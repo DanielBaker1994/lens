@@ -28,10 +28,10 @@ enum Executor {
     static let cache = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Caches/lens")
 
     /// `pick` / `input`: what the popup's pick and ask steps returned ({pick}, {input}).
-    static func perform(_ item: PaletteItem, ctx: AppContext, config: Config, pick: String? = nil, input: String? = nil) async -> Outcome {
+    static func perform(_ item: PaletteItem, ctx: AppContext, config: Config, pick: PickOption? = nil, pick2: PickOption? = nil, input: String? = nil) async -> Outcome {
         let a = item.action
         let started = Date()
-        Log.info("run", "\(a.id) in \(ctx.bundleID)\(item.entity.map { " on \($0.kind.rawValue) \(AppContext.short($0.value, 60))" } ?? "")\(pick.map { " pick=\($0)" } ?? "")\(input.map { " input=\($0)" } ?? "")")
+        Log.info("run", "\(a.id) in \(ctx.bundleID)\(item.entity.map { " on \($0.kind.rawValue) \(AppContext.short($0.value, 60))" } ?? "")\(pick.map { " pick=\($0.title)" } ?? "")\(pick2.map { " pick2=\($0.title)" } ?? "")\(input.map { " input=\($0)" } ?? "")")
 
         // 1. input
         var text = ""
@@ -71,12 +71,16 @@ enum Executor {
         }
         Log.info("run", "\(a.id) input: \(a.input.rawValue), \(text.count) chars\(selectAll ? " (whole field)" : "")\(files.isEmpty ? "" : ", \(files.count) files")")
         if a.input != .none && text.isEmpty { return .failed("Nothing to work on: no selection or text found in \(ctx.appName).") }
-        if a.run.hasPrefix("lens:") { return builtin(String(a.run.dropFirst(5)), item: item, ctx: ctx, text: text) }
+        if a.run.hasPrefix("lens:") {
+            return await builtin(String(a.run.dropFirst(5)), item: item, ctx: ctx, text: text, files: files, pick: pick, pick2: pick2, config: config)
+        }
 
         // 2. command
         var values = ["text": text, "url": ctx.url ?? "", "app": ctx.bundleID]
         if let e = item.entity { values["entity"] = e.value; values["target"] = e.target }
-        if let pick { values["pick"] = pick }
+        if let pick { values["pick"] = pick.value; values["pick_title"] = pick.title }
+        if let pick2 { values["pick2"] = pick2.value; values["pick2_title"] = pick2.title }
+        values["base"] = cache.appendingPathComponent(a.id).path
         if let input { values["input"] = input }
         values["files"] = files.map(Template.quote).joined(separator: " ")
         var file: URL?
@@ -152,8 +156,42 @@ enum Executor {
         return await TextIO.copy(selectAll: true) ?? ""
     }
 
-    private static func builtin(_ name: String, item: PaletteItem, ctx: AppContext, text: String) -> Outcome {
+    private static func builtin(_ name: String, item: PaletteItem, ctx: AppContext, text: String, files: [String],
+                                pick: PickOption?, pick2: PickOption?, config: Config) async -> Outcome {
         switch name {
+        case "webex-open":
+            guard let room = pick else { return .failed("No chat chosen.") }
+            Webex.open(room: room.value)
+            return .done(nil)
+        case "webex-download":
+            guard let room = pick, let file = pick2 else { return .failed("No file chosen.") }
+            do {
+                let saved = try await Webex(config: config).download(file.value, chat: chatName(room))
+                if Viewer.isImage(saved) { Viewer.shared.show(saved, returnTo: ctx.pid) } else { NSWorkspace.shared.open(saved) }
+                return .done("Saved to \(saved.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))")
+            } catch { return .failed("\(error)") }
+        case "webex-download-all":
+            guard let room = pick else { return .failed("No chat chosen.") }
+            do {
+                let w = try Webex(config: config)
+                let refs = try await w.files(room: room.value)
+                var saved: [URL] = []
+                for r in refs { saved.append(try await w.download(r.url, chat: chatName(room))) }
+                if let first = saved.first { NSWorkspace.shared.activateFileViewerSelecting(saved.isEmpty ? [] : [first]) }
+                return .result(text: saved.map { $0.path.replacingOccurrences(of: NSHomeDirectory(), with: "~") }.joined(separator: "\n").ifEmpty("No files in this chat."),
+                               note: "\(saved.count) files saved, no Webex pop-ups.", replace: nil)
+            } catch { return .failed("\(error)") }
+        case "webex-send":
+            // Finder: the selected files → chat (pick). Webex: a recent file (pick) → chat (pick2).
+            let paths = files.isEmpty ? [pick?.value].compactMap { $0 } : files
+            guard let room = files.isEmpty ? pick2 : pick, !paths.isEmpty else { return .failed("Nothing to send.") }
+            do {
+                try await Webex(config: config).send(files: paths, room: room.value)
+                return .done("Sent \(paths.count) file\(paths.count == 1 ? "" : "s") to \(chatName(room))")
+            } catch { return .failed("\(error)") }
+        case "webex-connect":
+            WebexConnectWindow.shared.show()
+            return .done(nil)
         case "copy":
             let v = text.isEmpty ? (ctx.selection ?? "") : text
             TextIO.setClipboard(v)
@@ -167,10 +205,23 @@ enum Executor {
             }
             Log.error("run", "\(item.action.id): no button matching /\(re)/ near the mouse any more")
             return .failed("The \(re) button near the mouse is gone (the app redrew). Hover the file and try again.")
+        case "view":
+            let path = item.entity?.target ?? files.first ?? text
+            Viewer.shared.show(URL(fileURLWithPath: path), returnTo: ctx.pid)
+            return .done(nil)
         default:
             return .failed("Unknown built-in lens:\(name)")
         }
     }
+}
+
+/// "Sam Lee  ·  person" → "Sam Lee" (the folder name under ~/Downloads/Webex).
+func chatName(_ p: PickOption) -> String {
+    p.title.components(separatedBy: "  ·  ").first ?? p.title
+}
+
+extension String {
+    func ifEmpty(_ s: String) -> String { isEmpty ? s : self }
 }
 
 /// `bash -c COMMAND` with Homebrew and ~/.local/bin on PATH; stdout/stderr captured; killed after `timeout`.

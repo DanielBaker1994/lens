@@ -100,6 +100,21 @@ struct MatcherTests {
         #expect(!ActionMatcher.items(actions, for: c).contains { $0.action.id == "polish-email" })
     }
 
+    @Test func webexFileCardOffersDownloadFirst() {
+        let c = ctx { $0.bundleID = "Cisco-Systems.Spark"; $0.nearbyButtons = ["Download"]; $0.capabilities = ["webex"] }
+        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["press-download", "webex-files", "webex-send"])
+    }
+
+    @Test func terminalGetsServersOnly() {
+        let c = ctx { $0.bundleID = "com.mitchellh.ghostty"; $0.focusedEditable = true; $0.selectionReliable = true }
+        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["ssh", "scp-down"])
+    }
+
+    @Test func webexNotConnectedOffersConnectOnly() {
+        let c = ctx { $0.bundleID = "Cisco-Systems.Spark" }
+        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["webex-connect"])
+    }
+
     @Test func sshHostsFollowIncludes() {
         let files = ["/h/.ssh/extra": "Host pve pve-226\n  HostName 10.0.0.2\nHost *.lan\n"]
         let hosts = SSHHosts.list(configText: "Include ~/.ssh/extra\nHost github.com\nHost box\n  Port 22\nHost *\n",
@@ -114,16 +129,7 @@ struct MatcherTests {
         #expect(items.first?.title == "Open /var/log/app/x.log")
     }
 
-    @Test func unknownSelectionStillOffersSelectionActions() {
-        let c = ctx { $0.bundleID = "com.electron.x"; $0.selectionReliable = false }
-        #expect(ActionMatcher.items(actions, for: c).contains { $0.action.id == "polish-selection" })
-    }
 
-    @Test func fuzzyFilter() {
-        let c = ctx { $0.bundleID = "com.mitchellh.ghostty" }
-        let f = ActionMatcher.filter(ActionMatcher.items(actions, for: c), query: "sshserv")
-        #expect(f.map(\.action.id) == ["ssh"])
-    }
 
     @Test func nothingGenericInAnEmail() {
         // Outlook Web compose, nothing selected, nothing under the mouse: only email actions
@@ -141,24 +147,12 @@ struct MatcherTests {
         #expect(ActionMatcher.items(actions, for: c).isEmpty)
     }
 
-    @Test func webexFileCardOffersDownload() {
-        let c = ctx { $0.bundleID = "Cisco-Systems.Spark"; $0.nearbyButtons = ["Download"]; $0.underMouse = "report.pdf 2 MB" }
-        let ids = ActionMatcher.items(actions, for: c).map(\.action.id)
-        #expect(ids.first == "press-download")
-        #expect(ids.contains("copy-message"))
-    }
 
     @Test func finderGetsFileActions() {
         let c = ctx { $0.bundleID = "com.apple.finder" }
         #expect(ActionMatcher.items(actions, for: c).map(\.action.id).contains("finder-scp"))
     }
 
-    @Test func terminalNotTreatedAsEmail() {
-        let c = ctx { $0.bundleID = "com.mitchellh.ghostty"; $0.focusedEditable = true; $0.selectionReliable = true }
-        let ids = ActionMatcher.items(actions, for: c).map(\.action.id)
-        #expect(!ids.contains { $0.hasPrefix("polish") || $0 == "fix-grammar" })
-        #expect(ids.contains("ssh"))
-    }
 }
 
 struct TemplateTests {

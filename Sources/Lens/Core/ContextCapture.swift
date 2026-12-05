@@ -15,6 +15,7 @@ enum ContextCapture {
             return ctx
         }
         ctx.bundleID = front.bundleIdentifier ?? ""
+        if Webex.connected { ctx.capabilities.append("webex") }
         ctx.appName = front.localizedName ?? ""
         ctx.pid = front.processIdentifier
         guard ctx.axTrusted else {
@@ -76,12 +77,15 @@ enum ContextCapture {
         var cf = CFRange(location: range.location, length: range.length)
         guard let v = AXValueCreate(.cfRange, &cf),
               AXUIElementSetAttributeValue(f, kAXSelectedTextRangeAttribute as CFString, v) == .success else { return false }
-        // read back: some apps accept the write and ignore it
-        var out: CFTypeRef?
-        var got = CFRange()
-        guard AXUIElementCopyAttributeValue(f, kAXSelectedTextRangeAttribute as CFString, &out) == .success, let out,
-              AXValueGetValue(out as! AXValue, .cfRange, &got) else { return false }
-        return got.location == range.location && got.length == range.length
+        // read back (Chrome applies it a moment later; some apps accept the write and ignore it): up to 0.5 s
+        for _ in 0..<10 {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+            var out: CFTypeRef?
+            var got = CFRange()
+            if AXUIElementCopyAttributeValue(f, kAXSelectedTextRangeAttribute as CFString, &out) == .success, let out,
+               AXValueGetValue(out as! AXValue, .cfRange, &got), got.location == range.location, got.length == range.length { return true }
+        }
+        return false
     }
 
     /// Mouse position in the Accessibility/CoreGraphics space (top-left origin of the primary display).

@@ -21,6 +21,8 @@ public struct AppContext: Sendable, Codable, Equatable {
     public var entities: [Entity] = []
     /// titles of pressable buttons around the mouse (e.g. a file card's "Download"), for `press` actions
     public var nearbyButtons: [String] = []
+    /// what is set up on this Mac, for `needs` ("webex" = a Webex token is stored)
+    public var capabilities: [String] = []
     /// Accessibility granted to this process.
     public var axTrusted = false
     /// How web accessibility was switched on for this app ("manual", "enhanced", "none").

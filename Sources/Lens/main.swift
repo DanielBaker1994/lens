@@ -90,7 +90,7 @@ case "run":
     args.removeFirst()
     let apply = flag("--apply")
     let entity = option("--entity")
-    let pickArg = option("--pick"), inputArg = option("--input")
+    let pickArg = option("--pick"), pick2Arg = option("--pick2"), inputArg = option("--input")
     guard let id = args.first else { print(usage); exit(2) }
     let config = Config.load()
     let ctx = await captureForCLI(ocr: false, mouse: true)
@@ -99,11 +99,18 @@ case "run":
         print("no action '\(id)' fits here: \(ctx.summary)")
         exit(1)
     }
-    if item.action.pick != nil && pickArg == nil {
-        let hosts = item.action.pick == "lens:ssh-hosts" ? Servers.all() : []
-        print("\(id) needs --pick (choices: \(hosts.joined(separator: " ")))"); exit(2)
+    // pick steps: --pick / --pick2 take a value or a title; without one, print the choices
+    func resolve(_ spec: String?, _ arg: String?, first: PickOption?) async -> PickOption? {
+        guard let spec else { return nil }
+        let opts = (try? await PickSources.options(spec, config: config, pick: first)) ?? []
+        if let arg, let hit = opts.first(where: { $0.value == arg || $0.title == arg || $0.title.hasPrefix(arg) }) { return hit }
+        if let arg { return PickOption(title: arg) }
+        print("\(id) needs a choice for \(spec):"); for o in opts { print("  \(o.title)\t\(o.value)") }
+        exit(2)
     }
-    let out = await Executor.perform(item, ctx: ctx, config: config, pick: pickArg, input: inputArg ?? (item.action.ask != nil ? item.action.askDefault : nil))
+    let p1 = await resolve(item.action.pick, pickArg, first: nil)
+    let p2 = await resolve(item.action.pick2, pick2Arg, first: p1)
+    let out = await Executor.perform(item, ctx: ctx, config: config, pick: p1, pick2: p2, input: inputArg ?? (item.action.ask != nil ? item.action.askDefault : nil))
     switch out {
     case .done(let msg): print(msg ?? "done")
     case .failed(let msg): print(msg); exit(1)

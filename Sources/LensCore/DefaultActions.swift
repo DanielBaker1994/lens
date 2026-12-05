@@ -8,6 +8,7 @@ public enum DefaultActions {
                                      "com.tinyspeck.slackmacgap", "com.apple.MobileSMS", "com.google.Chrome", "com.microsoft.edgemac",
                                      "com.apple.Safari", "com.brave.Browser"]
     static var writeApps: String { "[" + writeAppIDs.map { "\"\($0)\"" }.joined(separator: ", ") + "]" }
+    static var chatAndBrowsers: String { String(chatApps.dropLast()) + ", " + String(browsers.dropFirst()) }
     static let terminals = #"["com.mitchellh.ghostty", "com.apple.Terminal", "com.googlecode.iterm2"]"#
     static let polish = #"mdgen polish {file} --note 'goes back into an email/message box: body only, no front matter or subject'"#
     static let grammar = #"mdgen polish {file} --note 'fix spelling, grammar and punctuation only; keep the wording, tone and length; body only, no front matter or subject'"#
@@ -41,26 +42,46 @@ public enum DefaultActions {
     html_run = "mdgen email {file} {base} --no-clipboard"
     ok_exit = [0, 4]
 
-    # ---- chat: Webex, Teams, Slack, Messages ----
     [[action]]
-    id = "polish-message"
-    title = "Polish this message (agent, preview)"
-    keywords = ["clean", "rewrite", "webex"]
-    apps = \(chatApps)
+    id = "polish-draft-eml"
+    title = "Polish into a new Outlook draft (.eml, your message only)"
+    keywords = ["clean", "rewrite", "eml", "mdgen"]
+    apps = \(mailApps)
     input = "selection-or-field"
     role = "AXTextArea"
-    run = "\(polish)"
-    output = "replace"
+    mine_only = true
+    run = "\(polish) ; mdgen email {file} {base} --open --no-clipboard && echo draft: {base}.eml"
+    output = "show"
     ok_exit = [0, 4]
 
+    # ---- Webex ----
     [[action]]
-    id = "copy-message"
-    title = "Copy the message under the mouse"
-    apps = \(chatApps)
-    input = "under-mouse"
-    run = "lens:copy"
+    id = "webex-files"
+    title = "Files in a chat… (download, no pop-ups; photos open in the viewer)"
+    keywords = ["webex", "attachment", "download", "photo"]
+    apps = ["Cisco-Systems.Spark"]
+    needs = "webex"
+    pick = "lens:webex-rooms"
+    pick2 = "lens:webex-files"
+    run = "lens:webex-download"
 
-    # ---- writing: mail, chat, browser fields ----
+    [[action]]
+    id = "webex-send"
+    title = "Send a recent file to a chat…"
+    keywords = ["webex", "attach", "share", "upload"]
+    apps = ["Cisco-Systems.Spark"]
+    needs = "webex"
+    pick = "lens:recent-files"
+    pick2 = "lens:webex-rooms"
+    run = "lens:webex-send"
+
+    [[action]]
+    id = "webex-connect"
+    title = "Connect Webex (once: chats, files and sending without the Webex screens)"
+    apps = ["Cisco-Systems.Spark"]
+    needs = "!webex"
+    run = "lens:webex-connect"
+
     [[action]]
     id = "fix-grammar-email"
     title = "Fix spelling and grammar now (your message only, Outlook formatting)"
@@ -90,28 +111,6 @@ public enum DefaultActions {
     html_run = "mdgen email {file} {base} --no-clipboard"
     ok_exit = [0, 4]
 
-    [[action]]
-    id = "fix-grammar"
-    title = "Fix spelling and grammar now (no preview)"
-    keywords = ["grammar", "spell", "typo"]
-    apps = \(chatApps)
-    input = "selection-or-field"
-    role = "AXTextArea"
-    run = "\(grammar)"
-    output = "replace"
-    preview = false
-    ok_exit = [0, 4]
-
-    [[action]]
-    id = "polish-selection"
-    title = "Polish the selected text (agent, preview)"
-    keywords = ["clean", "rewrite"]
-    input = "selection"
-    run = "\(polish)"
-    output = "replace"
-    ok_exit = [0, 4]
-
-    # ---- a file card / attachment under the mouse (Webex, Outlook, Teams…): press its own Download button ----
     [[action]]
     id = "press-download"
     title = "Download this file"
@@ -158,19 +157,6 @@ public enum DefaultActions {
     output = "show"
 
     [[action]]
-    id = "path-nvim"
-    title = "Open in nvim: {entity}"
-    entity = "path"
-    run = "open -na Ghostty --args -e nvim {target}"
-
-    [[action]]
-    id = "path-quicklook"
-    title = "Quick Look {entity}"
-    entity = "path"
-    run = "qlmanage -p {target} >/dev/null 2>&1"
-
-    # ---- links, tickets, addresses ----
-    [[action]]
     id = "url-open"
     title = "Open {entity}"
     entity = "url"
@@ -194,13 +180,6 @@ public enum DefaultActions {
     title = "Open Jira {entity}"
     entity = "jira"
     run = "[ -n \\"$LENS_JIRA_URL\\" ] || { echo 'set jira_url in ~/external/lens/settings.toml'; exit 1; }; open \\"$LENS_JIRA_URL/browse/\\"{entity}"
-
-    [[action]]
-    id = "jira-worktree"
-    title = "Worktree for {entity}"
-    entity = "jira"
-    run = "~/.dotfiles/bash/worktree.sh {entity}"
-    output = "show"
 
     [[action]]
     id = "jira-copy"
@@ -234,20 +213,24 @@ public enum DefaultActions {
     output = "show"
 
     [[action]]
-    id = "finder-copy-paths"
-    title = "Copy paths of selected files"
+    id = "finder-webex"
+    title = "Send selected files to a Webex chat…"
+    keywords = ["webex", "attach", "share"]
     apps = ["com.apple.finder"]
+    needs = "webex"
     input = "files"
-    run = "lens:copy"
+    pick = "lens:webex-rooms"
+    run = "lens:webex-send"
 
     [[action]]
-    id = "finder-nvim"
-    title = "Open selected files in nvim"
+    id = "finder-eml"
+    title = "Make an Outlook draft from this markdown (.eml)"
+    keywords = ["email", "mdgen", "outlook", "draft"]
     apps = ["com.apple.finder"]
     input = "files"
-    run = "open -na Ghostty --args -e nvim {files}"
+    run = "for f in {files}; do mdgen email \\"$f\\" \\"${f%.md}\\" --open --no-clipboard && echo \\"draft: ${f%.md}.eml\\"; done; [ -d '/Applications/Microsoft Outlook.app' ] || open -R \\"${f%.md}.eml\\""
+    output = "show"
 
-    # ---- terminals ----
     [[action]]
     id = "ssh"
     title = "SSH to a server…"

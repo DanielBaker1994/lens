@@ -20,6 +20,8 @@ public struct Action: Sendable, Equatable, Identifiable {
     public var title: String
     public var apps: [String] = []
     public var url: String?
+    /// hidden when the browser URL matches (e.g. the mail sites that have their own email action)
+    public var notURL: String?
     public var input: Input = .none
     public var entity: EntityKind?
     /// Shell command (bash -c) with {file} {text} {entity} {target} {url} {app}, or a built-in `lens:NAME`.
@@ -30,6 +32,8 @@ public struct Action: Sendable, Equatable, Identifiable {
     public var enabled = true
     /// second step: pick one of these lines ({pick}); a shell command, or `lens:ssh-hosts`
     public var pick: String?
+    /// a further pick that can use the first ({pick} inside it): its choice is {pick2}
+    public var pick2: String?
     /// third step: type a value ({input}), prefilled with `askDefault`
     public var ask: String?
     public var askDefault = ""
@@ -43,6 +47,8 @@ public struct Action: Sendable, Equatable, Identifiable {
     public var mineOnly = false
     /// after the text is produced: a command that turns {file} (markdown) into Outlook HTML at {base}.email.html
     public var htmlRun: String?
+    /// shown only when the capability is there ("webex"), or only when it is missing ("!webex")
+    public var needs: String?
 
     public init(id: String, title: String, run: String) {
         self.id = id
@@ -103,6 +109,7 @@ public enum ActionConfig {
             if a.run.isEmpty && a.enabled { errors.append("action \(id): needs run"); continue }
             a.apps = t["apps"]?.strings ?? []
             a.url = t["url"]?.string
+            a.notURL = t["not_url"]?.string
             a.keywords = t["keywords"]?.strings ?? []
             if let v = t["input"]?.string {
                 guard let i = Action.Input(rawValue: v) else { errors.append("action \(id): unknown input '\(v)'"); continue }
@@ -118,6 +125,7 @@ public enum ActionConfig {
                 a.input = .entity
             }
             a.pick = t["pick"]?.string
+            a.pick2 = t["pick2"]?.string
             a.ask = t["ask"]?.string
             a.askDefault = t["ask_default"]?.string ?? ""
             a.preview = t["preview"]?.bool ?? true
@@ -125,6 +133,7 @@ public enum ActionConfig {
             a.role = t["role"]?.string
             a.mineOnly = t["mine_only"]?.bool ?? false
             a.htmlRun = t["html_run"]?.string
+            a.needs = t["needs"]?.string
             if let codes = t["ok_exit"]?.ints, !codes.isEmpty { a.okExit = codes.map { Int32($0) } }
             if let re = a.url, (try? NSRegularExpression(pattern: re)) == nil {
                 errors.append("action \(id): bad url regex"); continue
@@ -143,6 +152,11 @@ public enum ActionMatcher {
             if !a.apps.isEmpty && !a.apps.contains(where: { $0 == ctx.bundleID || $0 == ctx.appName }) { continue }
             if let re = a.url {
                 guard let url = ctx.url, url.range(of: re, options: .regularExpression) != nil else { continue }
+            }
+            if let re = a.notURL, let url = ctx.url, url.range(of: re, options: .regularExpression) != nil { continue }
+            if let n = a.needs {
+                let has = ctx.capabilities.contains(n.hasPrefix("!") ? String(n.dropFirst()) : n)
+                if n.hasPrefix("!") ? has : !has { continue }
             }
             if let re = a.press {
                 guard ctx.nearbyButtons.contains(where: { $0.range(of: re, options: [.regularExpression, .caseInsensitive]) != nil }) else { continue }
@@ -256,5 +270,17 @@ public enum SSHHosts {
         }
         var seen = Set<String>()
         return out.filter { seen.insert($0).inserted }
+    }
+}
+
+/// One row of a pick step: `title<TAB>value` (value defaults to the title).
+public struct PickOption: Sendable, Equatable, Hashable {
+    public let title: String
+    public let value: String
+    public init(title: String, value: String? = nil) { self.title = title; self.value = value ?? title }
+
+    public static func parse(_ line: String) -> PickOption {
+        let parts = line.split(separator: "\t", maxSplits: 1).map(String.init)
+        return parts.count == 2 ? PickOption(title: parts[0], value: parts[1]) : PickOption(title: line)
     }
 }

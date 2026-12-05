@@ -69,6 +69,12 @@ enum Servers {
     }
 }
 
+/// True while one of Lens's own windows (Servers, Connect Webex) is open: closing the popup must not steal focus from it.
+@MainActor
+enum ServersWindowOpen {
+    static var any: Bool { NSApp.windows.contains { $0.isVisible && !($0 is NSPanel) && $0.styleMask.contains(.titled) } }
+}
+
 /// The Servers window: add, edit, remove; Save writes ~/external/lens/ssh_config.
 @MainActor
 final class ServersWindow {

@@ -17,7 +17,7 @@ struct Config: Sendable {
     var hotkey: String { settings["hotkey"]?.string ?? "hyper+space" }
     /// OCR around the mouse when Accessibility finds nothing there (needs Screen Recording).
     var ocr: Bool { settings["ocr"]?.bool ?? true }
-    var grammarBadge: Bool { settings["grammar_badge"]?.bool ?? true }
+    var grammarBadge: Bool { settings["grammar_badge"]?.bool ?? false }
 
     /// Every top-level string setting as LENS_<KEY> for action commands (jira_url → $LENS_JIRA_URL).
     var environment: [String: String] {
@@ -52,23 +52,16 @@ struct Config: Sendable {
 
 hotkey = "hyper+space"     # modifiers: hyper cmd ctrl opt shift; keys: a-z 0-9 space return f1-f12 / , . ; ' [ ] - =
 ocr = true                 # read text under the mouse with OCR when Accessibility finds none (Screen Recording)
-grammar_badge = true       # Grammarly-style badge + underlines on the field you type in (mail, chat, browser)
+# grammar_badge = true     # badge + underlines on the email you are typing; click = fix now (off by default)
 # jira_url = "https://yourco.atlassian.net"   # actions see it as $LENS_JIRA_URL
 
+# Your own action (same fields as the built-ins):
 # [[action]]
-# id = "worktree"
-# title = "Worktree for {entity}"
-# entity = "jira"                  # path | url | jira | email: one row per match in the selection / under the mouse
-# run = "~/.dotfiles/bash/worktree.sh {entity}"
-# output = "show"                  # replace | clipboard | show | none
-#
-# [[action]]
-# id = "shout"
-# title = "UPPERCASE selection"
-# apps = []                        # bundle ids (empty = any app)
-# url = ""                         # regex on the browser URL (optional)
-# input = "selection"              # selection | field | selection-or-field | clipboard | under-mouse | none
-# run = "tr a-z A-Z < {file}"      # placeholders: {file} {text} {entity} {target} {url} {app}
-# output = "replace"
+# id = "my-action"
+# title = "What it does"
+# apps = ["Cisco-Systems.Spark"]   # the app it belongs to (bundle id)
+# input = "selection-or-field"     # selection | field | selection-or-field | under-mouse | files | none
+# run = "some-command {file}"      # placeholders: {file} {text} {entity} {target} {url} {pick} {input}
+# output = "replace"               # replace | show | clipboard | none
 """#
 }

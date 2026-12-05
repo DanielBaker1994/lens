@@ -46,9 +46,9 @@ final class PaletteModel {
         case result(text: String, note: String, replace: Executor.Replace?)
         case message(String, error: Bool)
         /// second step: choose one line ({pick}); the last row opens the Servers window for ssh hosts
-        case pick(PaletteItem, [String])
+        case pick(PaletteItem, [PickOption], first: PickOption?)
         /// third step: type a value ({input}) into the search field
-        case ask(PaletteItem, String?, String)
+        case ask(PaletteItem, PickOption?, PickOption?, String)
     }
 
     var ctx = AppContext()
@@ -57,16 +57,17 @@ final class PaletteModel {
     var selected = 0
     var mode: Mode = .list
     var ocrRunning = false
-    static let manageServers = "Manage servers…"
+    /// bumped on every show: puts the cursor back in the search field
+    var focusTick = 0
 
     var allItems: [PaletteItem] { ActionMatcher.items(config.actions, for: ctx) }
     var items: [PaletteItem] { ActionMatcher.filter(allItems, query: query) }
 
     /// Rows of the pick step, filtered by the search field.
-    var pickOptions: [String] {
-        guard case .pick(_, let all) = mode else { return [] }
+    var pickOptions: [PickOption] {
+        guard case .pick(_, let all, _) = mode else { return [] }
         let q = query.lowercased()
-        return q.isEmpty ? all : all.filter { $0.lowercased().contains(q) }
+        return q.isEmpty ? all : all.filter { $0.title.lowercased().contains(q) }
     }
 
     func move(_ d: Int) {
@@ -84,7 +85,7 @@ final class PaletteModel {
 struct PaletteView: View {
     @Bindable var model: PaletteModel
     var run: (PaletteItem) -> Void
-    var choose: (String) -> Void
+    var choose: (PickOption) -> Void
     var accept: () -> Void
     var copy: () -> Void
     @FocusState private var searchFocused: Bool
@@ -101,6 +102,7 @@ struct PaletteView: View {
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.white.opacity(0.12)))
         .onAppear { searchFocused = true }
+        .onChange(of: model.focusTick) { searchFocused = true }
     }
 
     private var header: some View {
@@ -141,11 +143,11 @@ struct PaletteView: View {
                 }
                 .onChange(of: model.selected) { _, s in withAnimation(nil) { proxy.scrollTo(s) } }
             }
-        case .pick(let item, _):
+        case .pick(let item, _, let first):
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(item.title).font(.system(size: 11)).foregroundStyle(.secondary).padding(.horizontal, 10).padding(.bottom, 4)
+                        Text(first.map { "\(item.title)  ›  \($0.title)" } ?? item.title).font(.system(size: 11)).foregroundStyle(.secondary).padding(.horizontal, 10).padding(.bottom, 4)
                         let options = model.pickOptions
                         ForEach(options.indices, id: \.self) { i in
                             pickRow(options[i], selected: i == model.selected).onTapGesture { model.selected = i; choose(options[i]) }
@@ -156,10 +158,10 @@ struct PaletteView: View {
                 }
                 .onChange(of: model.selected) { _, s in withAnimation(nil) { proxy.scrollTo(s) } }
             }
-        case .ask(let item, let pick, let prompt):
+        case .ask(let item, let pick, _, let prompt):
             VStack(alignment: .leading, spacing: 8) {
                 Text(item.title).font(.system(size: 12)).foregroundStyle(.secondary)
-                if let pick { Text("Server: \(pick)").font(.system(size: 13)) }
+                if let pick { Text("Chosen: \(pick.title)").font(.system(size: 13)) }
                 Text("\(prompt): type it above, ⏎ to run").font(.system(size: 13, weight: .medium))
             }
             .frame(maxWidth: .infinity, alignment: .leading).padding(16)
@@ -191,11 +193,11 @@ struct PaletteView: View {
         }
     }
 
-    private func pickRow(_ option: String, selected: Bool) -> some View {
+    private func pickRow(_ option: PickOption, selected: Bool) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: option == PaletteModel.manageServers ? "slider.horizontal.3" : "server.rack")
+            Image(systemName: option.value == PickSources.manageServers.value ? "slider.horizontal.3" : option.value.hasPrefix("/") ? "doc" : "chevron.right")
                 .frame(width: 18).foregroundStyle(selected ? .white : .secondary)
-            Text(option).lineLimit(1)
+            Text(option.title).lineLimit(1).truncationMode(.middle)
             Spacer()
         }
         .font(.system(size: 14))
@@ -241,7 +243,7 @@ struct PaletteView: View {
     private var placeholder: String {
         switch model.mode {
         case .pick: "Filter…"
-        case .ask(_, _, let prompt): prompt
+        case .ask(_, _, _, let prompt): prompt
         default: "Search actions…"
         }
     }

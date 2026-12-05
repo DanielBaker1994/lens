@@ -21,7 +21,12 @@ enum OCR {
             rect.origin.y = max(b.minY, min(rect.minY, b.maxY - rect.height))
             rect = rect.intersection(b)
         }
-        let image = try await SCScreenshotManager.captureImage(in: rect)
+        // completion-handler form: some apps (Webex) block capture and macOS hands back no image and no error,
+        // which the async form turns into a crash
+        let captured: CGImage? = await withCheckedContinuation { cont in
+            SCScreenshotManager.captureImage(in: rect) { img, _ in cont.resume(returning: img) }
+        }
+        guard let image = captured else { throw OCRError.blocked }
         var request = RecognizeTextRequest()
         request.recognitionLanguages = [Locale.Language(identifier: "en-US")]
         request.usesLanguageCorrection = false   // paths and ticket keys are not words
@@ -45,7 +50,12 @@ enum OCR {
     }
 
     enum OCRError: Error, CustomStringConvertible {
-        case noPermission
-        var description: String { "Screen Recording not granted" }
+        case noPermission, blocked
+        var description: String {
+            switch self {
+            case .noPermission: "Screen Recording not granted"
+            case .blocked: "the app under the mouse blocks screen capture"
+            }
+        }
     }
 }

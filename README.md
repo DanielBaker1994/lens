@@ -15,14 +15,16 @@ Every action belongs to the app in front, or to what is selected / under the mou
 
 | Where you are | What you get |
 |---|---|
-| Outlook Web / Gmail compose, Outlook, Mail | Polish this email (agent, preview → ⏎ replaces), Fix spelling and grammar now (no preview) |
-| Webex, Teams, Slack, Messages | Polish this message, Fix grammar now, Copy the message under the mouse |
-| Hovering a file card / attachment (Webex, Outlook…) | **Download this file**: Lens presses the card's own Download button |
-| Hovering or selecting a path (`/x/y`, `~/x`, `\\server\share`) | Open, Reveal, Copy, Open in nvim, Quick Look, **Download from a server (scp)…**, **Send to a server (scp)…** |
-| Hovering a link, ticket key, address | Open / Download / Copy; Open Jira KEY, Worktree for KEY; New email to |
-| Finder with files selected | Send selected files to a server (scp)…, Copy paths, Open in nvim |
+| Outlook Web / Gmail compose, Outlook, Mail | Polish this email (preview), Fix spelling and grammar now (no preview), Polish into a new Outlook draft (.eml). Only your message changes; the quoted thread is never touched; pasted with Outlook formatting (mdgen email) |
+| Webex | Files in a chat (download straight to ~/Downloads/Webex/<chat>, no pop-ups; photos open in Lens's viewer), Send a recent file to a chat. First time: Connect Webex (paste a token once) |
+| Hovering a file card / attachment | Download this file (Lens presses the card's own Download button) |
+| Hovering or selecting a path | Open, Reveal in Finder, Copy path, Download from a server (scp)…, Send to a server (scp)… |
+| Hovering a link, ticket key, address | Open / Download / Copy link; Open / Copy Jira key; New email to / Copy address |
+| Finder with files selected | Send to a server (scp)…, Send to a Webex chat…, Markdown → Outlook draft (.eml) |
 | Ghostty / Terminal / iTerm | SSH to a server…, Download a file from a server (scp)… |
-| Typing in mail / chat / browser fields | **Grammar badge** in the field's corner (✓ or issue count) + red underlines; click it = fix now |
+
+Optional: `grammar_badge = true` in settings shows a mistake count + underlines on the email you are typing
+(click = fix now).
 
 Server pickers list your Lens servers plus every `Host` in `~/.ssh/config` (and its Includes); the last row,
 **Manage servers…**, opens the Servers window (add / edit / remove, Save). Those servers are written to

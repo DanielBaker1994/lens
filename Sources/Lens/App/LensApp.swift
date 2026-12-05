@@ -69,8 +69,12 @@ final class LensApp: NSObject, NSApplicationDelegate {
         model.query = ""
         model.selected = 0
         model.mode = .list
-        Log.info("show", model.ctx.summary)
+        Log.info("show", "\(model.ctx.summary)\(model.ctx.capabilities.isEmpty ? "" : " [\(model.ctx.capabilities.joined(separator: ","))]") → \(model.items.map(\.action.id).joined(separator: " "))")
+        model.focusTick += 1
         panel.place()
+        // Lens becomes the active app while the popup is up (some apps, e.g. Webex, take the keyboard back from a
+        // floating panel otherwise); hide() hands focus back to the app you were in
+        NSApp.activate()
         panel.makeKeyAndOrderFront(nil)
         installKeyMonitor()
         if model.config.ocr, model.ctx.axTrusted, model.ctx.entities.isEmpty, Permissions.screenRecording {
@@ -80,8 +84,10 @@ final class LensApp: NSObject, NSApplicationDelegate {
 
     private func hide() {
         runTask?.cancel()
+        let wasVisible = panel.isVisible
         panel.orderOut(nil)
         if let m = keyMonitor { NSEvent.removeMonitor(m); keyMonitor = nil }
+        if wasVisible, NSApp.isActive, !ServersWindowOpen.any, !Viewer.shared.isVisible { NSRunningApplication(processIdentifier: model.ctx.pid)?.activate() }
     }
 
     private func ocrUnderMouse() {
@@ -153,9 +159,9 @@ final class LensApp: NSObject, NSApplicationDelegate {
                 return true
             default: return false
             }
-        case .ask(let item, let pick, _):
+        case .ask(let item, let pick, let pick2, _):
             if code == 53 { model.mode = .list; model.query = ""; return true }
-            if code == 36 || code == 76 { proceed(item, pick: pick, input: model.query.trimmingCharacters(in: .whitespaces)); return true }
+            if code == 36 || code == 76 { proceed(item, pick: pick, pick2: pick2, input: model.query.trimmingCharacters(in: .whitespaces)); return true }
             return false
         case .message:
             if code == 53 || code == 36 { model.mode = .list; return true }
@@ -167,35 +173,41 @@ final class LensApp: NSObject, NSApplicationDelegate {
 
     /// First step: an action with `pick` shows its choices; otherwise straight on.
     private func run(_ item: PaletteItem) {
-        guard let pick = item.action.pick else { return proceed(item, pick: nil, input: nil) }
+        guard let spec = item.action.pick else { return proceed(item, pick: nil, pick2: nil, input: nil) }
+        loadPick(item, spec: spec, first: nil)
+    }
+
+    private func loadPick(_ item: PaletteItem, spec: String, first: PickOption?) {
+        model.mode = .running("Loading \(first == nil ? "choices" : first!.title)…")
         Task {
-            var options: [String]
-            if pick == "lens:ssh-hosts" {
-                options = Servers.all() + [PaletteModel.manageServers]
-            } else {
-                let r = await Runner.run(pick, env: model.config.environment, timeout: 10)
-                options = r.stdout.split(separator: "\n").map(String.init).filter { !$0.isEmpty }
+            do {
+                let options = try await PickSources.options(spec, config: model.config, pick: first)
+                Log.info("pick", "\(item.action.id) \(spec.split(separator: " ").first ?? ""): \(options.count) choices")
+                model.query = ""
+                model.mode = .pick(item, options, first: first)
+                model.selected = 0
+            } catch {
+                Log.error("pick", "\(item.action.id): \(error)")
+                model.mode = .message("\(error)", error: true)
             }
-            Log.info("pick", "\(item.action.id): \(options.count) choices")
-            model.query = ""
-            model.mode = .pick(item, options)
-            model.selected = 0
         }
     }
 
-    /// Second step: a chosen line; then the ask step if the action has one.
-    private func choose(_ option: String) {
-        guard case .pick(let item, _) = model.mode else { return }
-        if option == PaletteModel.manageServers {
+    /// A chosen row: the next pick, the ask step, or run.
+    private func choose(_ option: PickOption) {
+        guard case .pick(let item, _, let first) = model.mode else { return }
+        if option.value == PickSources.manageServers.value {
             hide()
             ServersWindow.shared.show()
             return
         }
+        if first == nil, let spec2 = item.action.pick2 { return loadPick(item, spec: spec2, first: option) }
+        let (p1, p2) = first == nil ? (option, nil) : (first!, option)
         if let prompt = item.action.ask {
-            model.mode = .ask(item, option, prompt)
+            model.mode = .ask(item, p1, p2, prompt)
             model.query = item.action.askDefault
         } else {
-            proceed(item, pick: option, input: nil)
+            proceed(item, pick: p1, pick2: p2, input: nil)
         }
     }
 
@@ -208,10 +220,10 @@ final class LensApp: NSObject, NSApplicationDelegate {
             return
         }
         Log.info("grammar", "badge clicked in \(model.ctx.bundleID)")
-        proceed(item, pick: nil, input: nil)
+        proceed(item, pick: nil, pick2: nil, input: nil)
     }
 
-    private func proceed(_ item: PaletteItem, pick: String?, input: String?) {
+    private func proceed(_ item: PaletteItem, pick: PickOption?, pick2: PickOption?, input: String?) {
         let ctx = model.ctx
         let a = item.action
         // inputs Lens must copy out with ⌘A/⌘C, and actions that end in the target app, need the panel out of the way
@@ -221,7 +233,7 @@ final class LensApp: NSObject, NSApplicationDelegate {
         model.mode = .running(item.title)
         runTask = Task {
             if needsKeys { await withPanelHidden { await self.focusTarget() } }
-            let out = await Executor.perform(item, ctx: ctx, config: model.config, pick: pick, input: input)
+            let out = await Executor.perform(item, ctx: ctx, config: model.config, pick: pick, pick2: pick2, input: input)
             guard !Task.isCancelled else { return }
             switch out {
             case .done(let msg):
@@ -309,6 +321,7 @@ final class LensApp: NSObject, NSApplicationDelegate {
         add("Show over the app in front in 3 s", #selector(menuShowDelayed))
         m.addItem(.separator())
         add("Servers…", #selector(menuServers))
+        add("Connect Webex…", #selector(menuWebex))
         add("Edit ~/external/lens/settings.toml", #selector(menuEdit))
         add("Reload settings", #selector(menuReload), key: "r")
         add(permissionsTitle, #selector(menuPermissions))
@@ -329,6 +342,7 @@ final class LensApp: NSObject, NSApplicationDelegate {
     @objc private func menuEdit() { Config.ensureFile(); NSWorkspace.shared.open(Config.url) }
     @objc private func menuReload() { reload() }
     @objc private func menuServers() { ServersWindow.shared.show() }
+    @objc private func menuWebex() { WebexConnectWindow.shared.show() }
     @objc private func menuPermissions() { Permissions.request(); status?.menu = menu() }
     @objc private func menuLog() { NSWorkspace.shared.open(Log.url) }
     @objc private func menuQuit() { NSApp.terminate(nil) }
