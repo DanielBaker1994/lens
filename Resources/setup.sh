@@ -8,7 +8,6 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"   # Lens.app/Contents/Re
 APP="/Applications/Lens.app"
 case "$ROOT" in *.app/Contents/Resources) APP="${ROOT%/Contents/Resources}" ;; esac
 BUNDLE_ID="dev.danielbaker.lens"
-PANES="Accessibility ScreenCapture"
 AGENT="$HOME/Library/LaunchAgents/dev.danielbaker.lens.plist"
 
 # ---- shared helpers v1: identical in ~/.dotfiles/setup.sh and every app's setup.sh (setup.sh check compares) ----
@@ -58,15 +57,11 @@ check() {
     return "$rc"
 }
 
-# one privacy pane at a time; grants are keyed to the signing cert, so this is needed once per Mac
+# the running app raises the macOS prompts itself (Lens listed, window in front): never navigation steps
 permissions() {
-    local p
-    for p in $PANES; do
-        echo "  Turn ON Lens in Privacy & Security ▸ $p (not listed? drag it in from the Finder window)."
-        run open "x-apple.systempreferences:com.apple.preference.security?Privacy_$p"
-        run open -R "$APP"
-        if ! dry && [ -t 0 ] && [ "${YES_ALL:-0}" != 1 ]; then read -r -p "    Enter when done… " _ || true; fi
-    done
+    pgrep -qf "$APP/Contents/MacOS/" || run open -g "$APP"
+    dry || sleep 1
+    run "$APP/Contents/MacOS/Lens" permissions
 }
 
 stop() { try pkill -f "$APP/Contents/MacOS/"; }

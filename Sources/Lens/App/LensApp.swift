@@ -37,8 +37,8 @@ final class LensApp: NSObject, NSApplicationDelegate {
         DistributedNotificationCenter.default().addObserver(forName: Self.permissionsNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { Permissions.request(); self?.status?.menu = self?.menu() }
         }
-        // puts Lens in the Screen Recording list (macOS shows this prompt once, then never again)
-        if Permissions.accessibility && !Permissions.screenRecording { _ = CGRequestScreenCaptureAccess() }
+        // missing grant at launch (= right after install): raise the macOS prompt now, Lens listed, window in front
+        if !Permissions.accessibility || !Permissions.screenRecording { Permissions.request() }
     }
 
     private func reload() {
