@@ -5,11 +5,23 @@ import LensCore
 /// Usage: `let out = await Executor.perform(item, ctx: ctx, config: config)`
 @MainActor
 enum Executor {
+    /// How a result goes back into the app.
+    struct Replace: Sendable {
+        /// ⌘A first (the whole field)
+        var selectAll = false
+        /// select this UTF-16 range first (your message only; the quoted thread after it is never touched)
+        var range: NSRange?
+        /// rich version for Outlook (mdgen email HTML); plain text goes along with it
+        var html: String?
+        /// characters of quoted thread left alone (shown in the preview)
+        var untouched = 0
+    }
+
     enum Outcome: Sendable {
         /// finished; optional one-line message
         case done(String?)
-        /// text to preview; `replace` = Accept pastes it back (over the whole field when `selectAll`)
-        case result(text: String, note: String, replace: Bool, selectAll: Bool)
+        /// text to preview; `replace` non-nil = Accept pastes it back that way
+        case result(text: String, note: String, replace: Replace?)
         case failed(String)
     }
 
@@ -42,6 +54,20 @@ enum Executor {
             files = await TextIO.copyFiles()
             text = files.joined(separator: "\n")
             if files.isEmpty { return .failed("No files selected in \(ctx.appName).") }
+        }
+        var untouched = 0
+        var mineRange: NSRange?
+        if a.mineOnly && !text.isEmpty {
+            let parts = EmailSplit.split(text)
+            untouched = (parts.rest as NSString).length
+            if untouched > 0 && selectAll {   // the field holds a reply thread: edit and later select only your part
+                text = parts.mine
+                mineRange = NSRange(location: 0, length: parts.mineLength)
+                selectAll = false
+            } else if untouched > 0 {
+                text = parts.mine
+            }
+            Log.info("run", "\(a.id) your message: \(parts.mineLength) chars; quoted thread left untouched: \(untouched) chars")
         }
         Log.info("run", "\(a.id) input: \(a.input.rawValue), \(text.count) chars\(selectAll ? " (whole field)" : "")\(files.isEmpty ? "" : ", \(files.count) files")")
         if a.input != .none && text.isEmpty { return .failed("Nothing to work on: no selection or text found in \(ctx.appName).") }
@@ -85,17 +111,39 @@ enum Executor {
         switch a.output {
         case .replace:
             if produced == text { return .done(note.isEmpty ? "No changes." : "No changes. \(note)") }
-            return .result(text: produced, note: note, replace: true, selectAll: selectAll)
+            var html: String?
+            if let htmlRun = a.htmlRun {
+                html = await outlookHTML(produced, run: htmlRun, id: a.id, env: config.environment)
+            }
+            if untouched > 0 { note = (note.isEmpty ? "" : note + "\n") + "Only your message changes; the quoted thread below it (\(untouched) chars) is left untouched." }
+            if html != nil { note = (note.isEmpty ? "" : note + "\n") + "Pasted with Outlook formatting (mdgen email)." }
+            return .result(text: produced, note: note, replace: Replace(selectAll: selectAll, range: mineRange, html: html, untouched: untouched))
         case .clipboard:
             TextIO.setClipboard(produced)
             return .done("Copied to the clipboard.")
         case .show:
             let all = [r.stdout, r.stderr].filter { !$0.isEmpty }.joined(separator: "\n")
-            return .result(text: all.isEmpty ? "(no output)" : all, note: "", replace: false, selectAll: false)
+            return .result(text: all.isEmpty ? "(no output)" : all, note: "", replace: nil)
         case .none:
             let last = r.stdout.split(separator: "\n").last.map(String.init)
             return .done(last)
         }
+    }
+
+    /// Markdown → the Outlook HTML your mdgen email pipeline makes ({file} in, {base}.email.html out); nil on failure.
+    private static func outlookHTML(_ markdown: String, run: String, id: String, env: [String: String]) async -> String? {
+        let dir = cache.appendingPathComponent("html", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let md = dir.appendingPathComponent("\(id).md"), base = dir.appendingPathComponent(id).path
+        guard (try? markdown.write(to: md, atomically: true, encoding: .utf8)) != nil else { return nil }
+        let cmd = Template.expand(run, ["file": md.path, "base": base])
+        let started = Date()
+        Log.info("run", "\(id) html $ \(cmd)")
+        let r = await Runner.run(cmd, env: env, timeout: 60)
+        let html = try? String(contentsOfFile: base + ".email.html", encoding: .utf8)
+        Log.info("run", "\(id) html exit \(r.status) after \(String(format: "%.1f", Date().timeIntervalSince(started)))s, \(html?.count ?? 0) chars")
+        if r.status != 0 { Log.error("run", "\(id) html: \(AppContext.short(r.stderr, 400))") }
+        return r.status == 0 ? html : nil
     }
 
     /// The focused field's text: Accessibility value when the app exposes it, else ⌘A ⌘C.

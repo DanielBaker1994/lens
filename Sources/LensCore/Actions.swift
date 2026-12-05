@@ -37,6 +37,12 @@ public struct Action: Sendable, Equatable, Identifiable {
     public var preview = true
     /// only when a button near the mouse matches this regex (title/description), e.g. "download|save"; run = "lens:press"
     public var press: String?
+    /// field inputs: the focused field's role must match (e.g. "AXTextArea" = message bodies, not search boxes)
+    public var role: String?
+    /// email: work on your message only (stop at the quoted reply/forward thread) and replace only that
+    public var mineOnly = false
+    /// after the text is produced: a command that turns {file} (markdown) into Outlook HTML at {base}.email.html
+    public var htmlRun: String?
 
     public init(id: String, title: String, run: String) {
         self.id = id
@@ -116,6 +122,9 @@ public enum ActionConfig {
             a.askDefault = t["ask_default"]?.string ?? ""
             a.preview = t["preview"]?.bool ?? true
             a.press = t["press"]?.string
+            a.role = t["role"]?.string
+            a.mineOnly = t["mine_only"]?.bool ?? false
+            a.htmlRun = t["html_run"]?.string
             if let codes = t["ok_exit"]?.ints, !codes.isEmpty { a.okExit = codes.map { Int32($0) } }
             if let re = a.url, (try? NSRegularExpression(pattern: re)) == nil {
                 errors.append("action \(id): bad url regex"); continue
@@ -152,9 +161,10 @@ public enum ActionMatcher {
             case .selection:
                 if ctx.hasSelection { score += 3 } else if ctx.selectionReliable { continue }
             case .field:
+                guard roleFits(a, ctx) else { continue }
                 if ctx.focusedEditable { score += 2 } else if ctx.selectionReliable { continue }
             case .selectionOrField:
-                if ctx.hasSelection { score += 3 } else if ctx.focusedEditable { score += 2 } else if ctx.selectionReliable { continue }
+                if ctx.hasSelection { score += 3 } else if !roleFits(a, ctx) { continue } else if ctx.focusedEditable { score += 2 } else if ctx.selectionReliable { continue }
             case .underMouse:
                 guard let m = ctx.underMouse, !m.isEmpty else { continue }
                 score += 2
@@ -169,6 +179,12 @@ public enum ActionMatcher {
         return out.enumerated().sorted { l, r in
             l.element.score != r.element.score ? l.element.score > r.element.score : l.offset < r.offset
         }.map(\.element)
+    }
+
+    static func roleFits(_ a: Action, _ ctx: AppContext) -> Bool {
+        guard let re = a.role else { return true }
+        guard let r = ctx.focusedRole else { return !ctx.selectionReliable }   // unknown role (no AX): don't hide
+        return r.range(of: re, options: .regularExpression) != nil
     }
 
     /// Case-insensitive subsequence match over title + keywords; empty query keeps everything.

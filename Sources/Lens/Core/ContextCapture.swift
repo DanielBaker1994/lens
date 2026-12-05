@@ -69,6 +69,21 @@ enum ContextCapture {
         return AX.string(f, kAXValueAttribute)
     }
 
+    /// Select `range` (UTF-16) in the focused field of `pid`; true when the app reports it took effect.
+    static func select(_ range: NSRange, pid: pid_t) -> Bool {
+        let app = AX.app(pid)
+        guard let f = AX.element(app, kAXFocusedUIElementAttribute) else { return false }
+        var cf = CFRange(location: range.location, length: range.length)
+        guard let v = AXValueCreate(.cfRange, &cf),
+              AXUIElementSetAttributeValue(f, kAXSelectedTextRangeAttribute as CFString, v) == .success else { return false }
+        // read back: some apps accept the write and ignore it
+        var out: CFTypeRef?
+        var got = CFRange()
+        guard AXUIElementCopyAttributeValue(f, kAXSelectedTextRangeAttribute as CFString, &out) == .success, let out,
+              AXValueGetValue(out as! AXValue, .cfRange, &got) else { return false }
+        return got.location == range.location && got.length == range.length
+    }
+
     /// Mouse position in the Accessibility/CoreGraphics space (top-left origin of the primary display).
     static func mousePoint() -> CGPoint {
         CGEvent(source: nil)?.location ?? .zero

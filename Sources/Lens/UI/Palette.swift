@@ -43,7 +43,7 @@ final class PaletteModel {
     enum Mode {
         case list
         case running(String)
-        case result(text: String, note: String, replace: Bool, selectAll: Bool)
+        case result(text: String, note: String, replace: Executor.Replace?)
         case message(String, error: Bool)
         /// second step: choose one line ({pick}); the last row opens the Servers window for ssh hosts
         case pick(PaletteItem, [String])
@@ -168,7 +168,8 @@ struct PaletteView: View {
                 ProgressView()
                 Text(title).foregroundStyle(.secondary)
             }
-        case .result(let text, let note, let replace, _):
+        case .result(let text, let note, let replaceInfo):
+            let replace = replaceInfo != nil
             VStack(alignment: .leading, spacing: 8) {
                 if !note.isEmpty { Text(note).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(3) }
                 ScrollView {
@@ -232,7 +233,7 @@ struct PaletteView: View {
         case .list: "⏎ run   ↑↓ select   esc close"
         case .pick: "type to filter   ⏎ choose   esc back"
         case .ask: "⏎ run   esc back"
-        case .result(_, _, let replace, _): replace ? "⏎ replace in app   ⌘C copy   esc back" : "⌘C copy   esc back"
+        case .result(_, _, let replace): replace != nil ? "⏎ replace in app   ⌘C copy   esc back" : "⌘C copy   esc back"
         default: "esc back"
         }
     }

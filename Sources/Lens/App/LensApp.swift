@@ -134,9 +134,9 @@ final class LensApp: NSObject, NSApplicationDelegate {
                 return true
             default: return false
             }
-        case .result(_, _, let replace, _):
+        case .result(_, _, let replace):
             if code == 53 { model.mode = .list; return true }
-            if code == 36 || code == 76 { if replace { accept() }; return true }
+            if code == 36 || code == 76 { if replace != nil { accept() }; return true }
             if cmd && chars == "c" { copyResult(); return true }
             return false
         case .running:
@@ -203,7 +203,7 @@ final class LensApp: NSObject, NSApplicationDelegate {
     private func fixGrammarNow() {
         guard !panel.isVisible else { return }
         model.ctx = ContextCapture.capture(mouse: false)
-        guard let item = ActionMatcher.items(model.config.actions, for: model.ctx).first(where: { $0.action.id == "fix-grammar" }) else {
+        guard let item = ActionMatcher.items(model.config.actions, for: model.ctx).first(where: { $0.action.id.hasPrefix("fix-grammar") }) else {
             Log.error("grammar", "no fix-grammar action fits \(model.ctx.bundleID)")
             return
         }
@@ -230,14 +230,10 @@ final class LensApp: NSObject, NSApplicationDelegate {
                     try? await Task.sleep(for: .milliseconds(700))
                 }
                 hide()
-            case .result(let text, let note, let replace, let selectAll):
-                if replace && !a.preview {   // instant fixes: straight back into the app
-                    model.mode = .result(text: text, note: note, replace: true, selectAll: selectAll)
-                    accept()
-                    return
-                }
+            case .result(let text, let note, let replace):
+                model.mode = .result(text: text, note: note, replace: replace)
+                if replace != nil && !a.preview { accept(); return }   // instant fixes: straight back into the app
                 if !panel.isVisible { panel.makeKeyAndOrderFront(nil) }
-                model.mode = .result(text: text, note: note, replace: replace, selectAll: selectAll)
             case .failed(let msg):
                 if !panel.isVisible { panel.makeKeyAndOrderFront(nil) }
                 model.mode = .message(msg, error: true)
@@ -246,19 +242,34 @@ final class LensApp: NSObject, NSApplicationDelegate {
     }
 
     private func accept() {
-        guard case .result(let text, _, true, let selectAll) = model.mode else { return }
+        guard case .result(let text, _, let r?) = model.mode else { return }
         let pid = model.ctx.pid
-        Log.info("paste", "\(text.count) chars into \(model.ctx.bundleID) selectAll=\(selectAll)")
+        let app = model.ctx.bundleID
+        Log.info("paste", "\(text.count) chars into \(app): \(r.range.map { "your message only (first \($0.length) chars), \(r.untouched) quoted chars untouched" } ?? (r.selectAll ? "whole field" : "selection"))\(r.html != nil ? ", Outlook HTML" : "")")
         hide()
         Task {
             NSRunningApplication(processIdentifier: pid)?.activate()
             try? await Task.sleep(for: .milliseconds(150))
-            await TextIO.paste(text, selectAll: selectAll)
+            if let range = r.range {
+                guard ContextCapture.select(range, pid: pid) else {
+                    // never paste over the quoted thread: hand the result over instead
+                    Log.error("paste", "could not select only your message in \(app); result left on the clipboard")
+                    let pb = NSPasteboard.general
+                    pb.clearContents()
+                    if let h = r.html { pb.setString(h, forType: .html) }
+                    pb.setString(text, forType: .string)
+                    model.mode = .message("\(model.ctx.appName) didn't let Lens select just your message, so nothing was pasted (the quoted thread is safe). The fixed text is on the clipboard: select your part and press ⌘V.", error: true)
+                    panel.makeKeyAndOrderFront(nil)
+                    return
+                }
+            }
+            await TextIO.paste(text, selectAll: r.selectAll, html: r.html)
+            Log.info("paste", "done in \(app)")
         }
     }
 
     private func copyResult() {
-        guard case .result(let text, _, _, _) = model.mode else { return }
+        guard case .result(let text, _, _) = model.mode else { return }
         TextIO.setClipboard(text)
         model.mode = .message("Copied to the clipboard.", error: false)
     }

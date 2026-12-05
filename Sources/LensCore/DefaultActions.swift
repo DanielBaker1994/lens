@@ -21,8 +21,11 @@ public enum DefaultActions {
     apps = \(browsers)
     url = "outlook\\\\.(live|office|office365|cloud)\\\\.com|mail\\\\.google\\\\.com"
     input = "selection-or-field"
+    role = "AXTextArea"
     run = "\(polish)"
     output = "replace"
+    mine_only = true
+    html_run = "mdgen email {file} {base} --no-clipboard"
     ok_exit = [0, 4]
 
     [[action]]
@@ -31,8 +34,11 @@ public enum DefaultActions {
     keywords = ["clean", "rewrite"]
     apps = \(mailApps)
     input = "selection-or-field"
+    role = "AXTextArea"
     run = "\(polish)"
     output = "replace"
+    mine_only = true
+    html_run = "mdgen email {file} {base} --no-clipboard"
     ok_exit = [0, 4]
 
     # ---- chat: Webex, Teams, Slack, Messages ----
@@ -42,6 +48,7 @@ public enum DefaultActions {
     keywords = ["clean", "rewrite", "webex"]
     apps = \(chatApps)
     input = "selection-or-field"
+    role = "AXTextArea"
     run = "\(polish)"
     output = "replace"
     ok_exit = [0, 4]
@@ -55,11 +62,41 @@ public enum DefaultActions {
 
     # ---- writing: mail, chat, browser fields ----
     [[action]]
+    id = "fix-grammar-email"
+    title = "Fix spelling and grammar now (your message only, Outlook formatting)"
+    keywords = ["grammar", "spell", "typo"]
+    apps = \(browsers)
+    url = "outlook\\\\.(live|office|office365|cloud)\\\\.com|mail\\\\.google\\\\.com"
+    input = "selection-or-field"
+    role = "AXTextArea"
+    run = "\(grammar)"
+    output = "replace"
+    preview = false
+    mine_only = true
+    html_run = "mdgen email {file} {base} --no-clipboard"
+    ok_exit = [0, 4]
+
+    [[action]]
+    id = "fix-grammar-email-desktop"
+    title = "Fix spelling and grammar now (your message only, Outlook formatting)"
+    keywords = ["grammar", "spell", "typo"]
+    apps = \(mailApps)
+    input = "selection-or-field"
+    role = "AXTextArea"
+    run = "\(grammar)"
+    output = "replace"
+    preview = false
+    mine_only = true
+    html_run = "mdgen email {file} {base} --no-clipboard"
+    ok_exit = [0, 4]
+
+    [[action]]
     id = "fix-grammar"
     title = "Fix spelling and grammar now (no preview)"
     keywords = ["grammar", "spell", "typo"]
-    apps = \(writeApps)
+    apps = \(chatApps)
     input = "selection-or-field"
+    role = "AXTextArea"
     run = "\(grammar)"
     output = "replace"
     preview = false

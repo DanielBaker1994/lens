@@ -27,10 +27,11 @@ enum TextIO {
     }
 
     /// Replace the selection (or, with selectAll, the whole field) with `text` via ⌘V; the old clipboard is put back.
-    static func paste(_ text: String, selectAll: Bool) async {
+    static func paste(_ text: String, selectAll: Bool, html: String? = nil) async {
         let pb = NSPasteboard.general
         let saved = save(pb)
         pb.clearContents()
+        if let html { pb.setString(html, forType: .html) }   // Outlook / browsers take the rich version
         pb.setString(text, forType: .string)
         if selectAll {
             key(0, .maskCommand)

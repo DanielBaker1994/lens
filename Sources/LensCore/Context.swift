@@ -77,3 +77,38 @@ public enum Frontmatter {
         return (meta, body)
     }
 }
+
+/// Splits an email body into what you wrote and the quoted thread below it (reply/forward headers).
+/// Usage: `let s = EmailSplit.split(body); s.mine` (only ever edit this), `s.rest` (never touched)
+public enum EmailSplit {
+    public struct Parts: Sendable, Equatable {
+        public var mine: String
+        public var rest: String
+        /// UTF-16 length of `mine` as it sits at the start of the body (what to select before pasting)
+        public var mineLength: Int
+    }
+
+    private static let header = try! NSRegularExpression(pattern: #"^(?:From|Van|De|Von):\s.+$"#, options: [.anchorsMatchLines])
+    private static let followers = try! NSRegularExpression(pattern: #"^(?:Sent|Date|To|Subject|Cc|Envoyé|Gesendet|Verzonden):\s"#, options: [.anchorsMatchLines])
+    private static let markers = [
+        #"^-{2,}\s*(?:Original Message|Forwarded message|Weitergeleitete Nachricht)\s*-{2,}"#,
+        #"^_{10,}\s*$"#,
+        #"^On .{4,240}wrote:\s*$"#,
+        #"^Begin forwarded message:"#,
+    ].map { try! NSRegularExpression(pattern: $0, options: [.anchorsMatchLines, .caseInsensitive]) }
+
+    public static func split(_ body: String) -> Parts {
+        let ns = body as NSString
+        let all = NSRange(location: 0, length: ns.length)
+        var cut = ns.length
+        for re in markers { if let m = re.firstMatch(in: body, range: all) { cut = min(cut, m.range.location) } }
+        // "From: …" counts only when Sent:/Date:/To: follows within the next few lines (an Outlook reply header)
+        for m in header.matches(in: body, range: all) where m.range.location < cut {
+            let after = NSRange(location: m.range.location, length: min(400, ns.length - m.range.location))
+            if followers.firstMatch(in: body, range: after) != nil { cut = m.range.location; break }
+        }
+        var mine = ns.substring(to: cut)
+        while let last = mine.unicodeScalars.last, CharacterSet.whitespacesAndNewlines.contains(last) { mine.unicodeScalars.removeLast() }
+        return Parts(mine: mine, rest: ns.substring(from: cut), mineLength: (mine as NSString).length)
+    }
+}

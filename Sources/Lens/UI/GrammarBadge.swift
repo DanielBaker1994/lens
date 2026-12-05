@@ -45,13 +45,13 @@ final class GrammarBadge {
               DefaultActions.writeAppIDs.contains(front.bundleIdentifier ?? "") else { return hide() }
         let app = AX.app(front.processIdentifier)
         guard let f = AX.element(app, kAXFocusedUIElementAttribute),
-              AX.editableRoles.contains(AX.role(f) ?? "") || AX.isSettable(f, kAXValueAttribute),
+              AX.role(f) == "AXTextArea",   // message / email bodies, not search boxes or address bars
               let text = AX.string(f, kAXValueAttribute), text.count >= 3, text.count < 20000,
               let frame = Self.frame(of: f), frame.width > 80, frame.height > 18 else { return hide() }
 
         if text != lastText {
             lastText = text
-            lastIssues = check(text)
+            lastIssues = check(EmailSplit.split(text).mine)   // your message only, never the quoted thread
         }
         if frame != lastFrame || !badge.isVisible {
             lastFrame = frame

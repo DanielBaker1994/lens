@@ -4,16 +4,18 @@ import LensCore
 // Lens: app-aware popup. No arguments = the menu bar app.
 //   Lens probe [--delay N] [--no-mouse] [--ocr] [--json]   what Lens sees in the app in front (uses the terminal's grants)
 //   Lens items [--delay N]                                 the palette rows it would show there
-//   Lens run ID [--entity VALUE] [--delay N] [--apply]     run one action there; --apply pastes a replace result back
+//   Lens run ID [--entity V] [--pick V] [--input V] [--delay N] [--apply]   run one action there; --apply pastes back
 //   Lens show                                              toggle the popup of the running app
+//   Lens servers                                           (hosts the server pickers offer)
 //   Lens permissions                                       the running app asks for Accessibility / Screen Recording
 
 let usage = """
-Lens: app-aware popup (~/external/lens.toml). No arguments = the menu bar app.
+Lens: app-aware popup (~/external/lens/settings.toml). No arguments = the menu bar app.
   Lens probe [--delay N] [--no-mouse] [--ocr] [--json]
   Lens items [--delay N]
-  Lens run ID [--entity VALUE] [--delay N] [--apply]
+  Lens run ID [--entity V] [--pick V] [--input V] [--delay N] [--apply]
   Lens show
+  Lens servers                                           (hosts the server pickers offer)
   Lens permissions                                       (the running app asks for what is missing)
 """
 
@@ -88,6 +90,7 @@ case "run":
     args.removeFirst()
     let apply = flag("--apply")
     let entity = option("--entity")
+    let pickArg = option("--pick"), inputArg = option("--input")
     guard let id = args.first else { print(usage); exit(2) }
     let config = Config.load()
     let ctx = await captureForCLI(ocr: false, mouse: true)
@@ -96,24 +99,36 @@ case "run":
         print("no action '\(id)' fits here: \(ctx.summary)")
         exit(1)
     }
-    let out = await Executor.perform(item, ctx: ctx, config: config)
+    if item.action.pick != nil && pickArg == nil {
+        let hosts = item.action.pick == "lens:ssh-hosts" ? Servers.all() : []
+        print("\(id) needs --pick (choices: \(hosts.joined(separator: " ")))"); exit(2)
+    }
+    let out = await Executor.perform(item, ctx: ctx, config: config, pick: pickArg, input: inputArg ?? (item.action.ask != nil ? item.action.askDefault : nil))
     switch out {
     case .done(let msg): print(msg ?? "done")
     case .failed(let msg): print(msg); exit(1)
-    case .result(let text, let note, let replace, let selectAll):
+    case .result(let text, let note, let r):
         if !note.isEmpty { print("note: \(note)") }
         print(text)
-        if replace && apply {
+        if let r, apply {
             NSRunningApplication(processIdentifier: ctx.pid)?.activate()
             try? await Task.sleep(for: .milliseconds(150))
-            await TextIO.paste(text, selectAll: selectAll)
-            print("(pasted back into \(ctx.appName))")
+            if let range = r.range, !ContextCapture.select(range, pid: ctx.pid) {
+                print("(could not select only your message: nothing pasted)"); exit(1)
+            }
+            await TextIO.paste(text, selectAll: r.selectAll, html: r.html)
+            print("(pasted back into \(ctx.appName)\(r.range != nil ? ", your message only" : "")\(r.html != nil ? ", Outlook HTML" : ""))")
         }
     }
 case "permissions":
     // the running app asks macOS, so the prompt and the Settings list show Lens itself (not the terminal)
     DistributedNotificationCenter.default().postNotificationName(LensApp.permissionsNotification, object: nil, userInfo: nil, deliverImmediately: true)
     print("Asked Lens: turn it on in the window that opens (once per Mac; kept across updates).")
+case "servers":
+    // every host the server pickers offer: Lens's own (~/external/lens/ssh_config) first, then ~/.ssh/config's
+    let mine = Set(Servers.load().map(\.name))
+    for h in Servers.all() { print(mine.contains(h) ? "\(h)  (Lens)" : h) }
+    if !Servers.includeInstalled { print("! ~/.ssh/config does not Include ~/external/lens/ssh_config") }
 case "show":
     DistributedNotificationCenter.default().postNotificationName(LensApp.showNotification, object: nil, userInfo: nil, deliverImmediately: true)
 case "help", "-h", "--help":

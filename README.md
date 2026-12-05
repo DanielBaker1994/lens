@@ -11,20 +11,30 @@ An app-aware popup, Raycast stripped down to one job: press the hotkey over any 
 mouse** (file path, URL, Jira key, email address; via Accessibility, OCR when the app hides its text), and
 offers the actions that fit. Results that rewrite text are previewed, then pasted back into the app.
 
-| Where you are | What you get first |
+Every action belongs to the app in front, or to what is selected / under the mouse there. Nothing generic.
+
+| Where you are | What you get |
 |---|---|
-| Outlook Web compose (Chrome) | Polish email (your `mdgen polish` herdr agent) → preview → ⏎ replaces the body |
-| Any text field / any selection | Polish this text field / Polish selected text |
-| Hovering a path in WebEx, Chrome, anywhere | Open, Reveal in Finder, Copy, Open in nvim, Quick Look (UNC `\\server\share` → smb://) |
-| Hovering a link, ticket key, address | Open / Download / Copy; Open Jira KEY (`jira_url`) |
-| Anywhere | Inspect context, setup.sh check, Refresh AeroSpace, edit settings |
+| Outlook Web / Gmail compose, Outlook, Mail | Polish this email (agent, preview → ⏎ replaces), Fix spelling and grammar now (no preview) |
+| Webex, Teams, Slack, Messages | Polish this message, Fix grammar now, Copy the message under the mouse |
+| Hovering a file card / attachment (Webex, Outlook…) | **Download this file**: Lens presses the card's own Download button |
+| Hovering or selecting a path (`/x/y`, `~/x`, `\\server\share`) | Open, Reveal, Copy, Open in nvim, Quick Look, **Download from a server (scp)…**, **Send to a server (scp)…** |
+| Hovering a link, ticket key, address | Open / Download / Copy; Open Jira KEY, Worktree for KEY; New email to |
+| Finder with files selected | Send selected files to a server (scp)…, Copy paths, Open in nvim |
+| Ghostty / Terminal / iTerm | SSH to a server…, Download a file from a server (scp)… |
+| Typing in mail / chat / browser fields | **Grammar badge** in the field's corner (✓ or issue count) + red underlines; click it = fix now |
+
+Server pickers list your Lens servers plus every `Host` in `~/.ssh/config` (and its Includes); the last row,
+**Manage servers…**, opens the Servers window (add / edit / remove, Save). Those servers are written to
+`~/external/lens/ssh_config`, which `~/.ssh/config` Includes, so `ssh NAME` / `scp NAME:…` work in any terminal.
 
 Keys in the popup: type to filter, ↑↓, ⏎ run, esc close (in a preview: ⏎ replace, ⌘C copy, esc back).
 
-## Settings and your own actions: `~/external/lens.toml`
+## Settings and your own actions: `~/external/lens/settings.toml`
 
-Created with commented examples by "Lens: edit ~/external/lens.toml". Top-level keys: `hotkey`
-(`hyper+space`, same syntax as bansho), `ocr` (true), and any `name = "value"` (actions see `$LENS_NAME`).
+Created with commented examples from the menu bar icon ("Edit settings"). Top-level keys: `hotkey`
+(`hyper+space`, same syntax as bansho), `ocr` (true), `grammar_badge` (true), and any `name = "value"` (actions
+see `$LENS_NAME`, e.g. `jira_url`).
 Actions are `[[action]]` tables; the same `id` as a built-in replaces it, `enabled = false` hides it.
 Built-ins: `Sources/LensCore/DefaultActions.swift`.
 
@@ -37,7 +47,10 @@ run = "~/.dotfiles/bash/worktree.sh {entity}"
 output = "show"                       # replace | clipboard | show | none
 ```
 
-`input`: `selection`, `field`, `selection-or-field`, `clipboard`, `under-mouse`, `none`. `apps`: bundle ids.
+`input`: `selection`, `field`, `selection-or-field`, `clipboard`, `under-mouse`, `files` (Finder), `none`.
+`apps`: bundle ids. `pick`: a second step listing choices (`lens:ssh-hosts`, or a command printing lines) → `{pick}`.
+`ask` / `ask_default`: a third step where you type a value → `{input}`. `preview = false`: replace instantly.
+`press`: show only when a button near the mouse matches this regex; `run = "lens:press"` presses it.
 `url`: regex on the browser URL. `run`: `bash -c`, placeholders `{file}` (the input as a `.md` file, read back
 as the result) `{text}` `{entity}` `{target}` `{url}` `{app}`, shell-quoted. `ok_exit = [0, 4]` for mdgen.
 
@@ -66,16 +79,17 @@ Run from a terminal, the CLI uses the terminal's Accessibility/Screen Recording 
 
 ## Permissions (once per Mac; kept across updates by the stable signature)
 
-- **Accessibility**: read apps, post ⌘A/⌘C/⌘V. Without it Lens only knows the app name.
-- **Screen Recording**: OCR under the mouse. Optional.
-- `~/.dotfiles/setup.sh apps` opens both panes on first install; the menu bar icon shows ✓/✗ for each.
+- **Accessibility**: read apps, post ⌘A/⌘C/⌘V. **Screen Recording**: OCR under the mouse.
+- Lens raises the macOS prompt itself at launch when one is missing (Lens already listed, window in front), and on
+  `Lens permissions`. Nobody navigates System Settings (CONVENTIONS "Permissions").
 
 ## Paths
 
 | What | Where |
 |---|---|
-| Settings + your actions | `~/external/lens.toml` |
-| Log | `~/Library/Logs/lens/lens.log` (1 MB, then `.1`) |
+| Settings + your actions | `~/external/lens/settings.toml` (moved there from `~/external/lens.toml` on first launch) |
+| Your servers | `~/external/lens/ssh_config` (Servers window); `~/.ssh/config` gets `Include ~/external/lens/ssh_config` as its first line (backup `~/.ssh/config.bak-lens`) |
+| Log | `~/Library/Logs/lens/lens.log` (1 MB, then `.1`): every popup's context, each step of an action (input size, the exact command, exit code, seconds), pastes, presses, server edits, OCR, permissions |
 | Action input files | `~/Library/Caches/lens/<action>.md` |
 | Login item | `~/Library/LaunchAgents/dev.danielbaker.lens.plist` (`open -g /Applications/Lens.app`) |
 | Build | `~/Library/Caches/LensBuild/` |

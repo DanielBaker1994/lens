@@ -1,4 +1,5 @@
 import Testing
+import Foundation
 
 @testable import LensCore
 
@@ -88,7 +89,7 @@ struct MatcherTests {
     }
 
     @Test func outlookWebShowsPolishFirst() {
-        let c = ctx { $0.bundleID = "com.google.Chrome"; $0.url = "https://outlook.live.com/mail/0/"; $0.focusedEditable = true; $0.selectionReliable = true }
+        let c = ctx { $0.bundleID = "com.google.Chrome"; $0.url = "https://outlook.live.com/mail/0/"; $0.focusedEditable = true; $0.focusedRole = "AXTextArea"; $0.selectionReliable = true }
         let items = ActionMatcher.items(actions, for: c)
         #expect(items.first?.action.id == "polish-email")
         #expect(!items.contains { $0.action.id == "polish-selection" })   // nothing selected, and AX says so
@@ -126,8 +127,13 @@ struct MatcherTests {
 
     @Test func nothingGenericInAnEmail() {
         // Outlook Web compose, nothing selected, nothing under the mouse: only email actions
-        let c = ctx { $0.bundleID = "com.google.Chrome"; $0.url = "https://outlook.live.com/mail/0/"; $0.focusedEditable = true; $0.selectionReliable = true }
-        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["polish-email", "fix-grammar"])
+        let c = ctx { $0.bundleID = "com.google.Chrome"; $0.url = "https://outlook.live.com/mail/0/"; $0.focusedEditable = true; $0.focusedRole = "AXTextArea"; $0.selectionReliable = true }
+        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["polish-email", "fix-grammar-email"])
+    }
+
+    @Test func searchBoxIsNotWriting() {
+        let c = ctx { $0.bundleID = "com.google.Chrome"; $0.url = "https://www.google.com/search?q=x"; $0.focusedEditable = true; $0.focusedRole = "AXComboBox"; $0.selectionReliable = true }
+        #expect(ActionMatcher.items(actions, for: c).isEmpty)
     }
 
     @Test func plainPageWithNothingShowsNothing() {
@@ -177,5 +183,30 @@ struct FrontmatterTests {
 
     @Test func leavesPlainText() {
         #expect(Frontmatter.split("Hello --- there").meta == nil)
+    }
+}
+
+struct EmailSplitTests {
+    @Test func outlookReplyHeader() {
+        let body = "Hi Sam,\n\nsounds good, thx\n\nDan\n\n________________________________\nFrom: Sam Lee <sam@x.com>\nSent: Friday, December 5, 2026 9:00 AM\nTo: Dan\nSubject: Re: plan\n\nOld text"
+        let s = EmailSplit.split(body)
+        #expect(s.mine == "Hi Sam,\n\nsounds good, thx\n\nDan")
+        #expect(s.rest.hasPrefix("________________________________"))
+        #expect(s.mineLength == (s.mine as NSString).length)
+    }
+
+    @Test func fromWithoutHeaderIsMine() {
+        #expect(EmailSplit.split("From: the start of the year we grew.\nIt was good.").rest.isEmpty)
+    }
+
+    @Test func gmailStyle() {
+        let s = EmailSplit.split("ok see u then\n\nOn Fri, Dec 5, 2026 at 9:00 AM Sam <sam@x.com> wrote:\n> hi")
+        #expect(s.mine == "ok see u then")
+    }
+
+    @Test func newEmailIsAllMine() {
+        let s = EmailSplit.split("hello there\n")
+        #expect(s.mine == "hello there")
+        #expect(s.rest == "")
     }
 }
