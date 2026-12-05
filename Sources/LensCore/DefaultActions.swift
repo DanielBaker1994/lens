@@ -54,6 +54,15 @@ public enum DefaultActions {
     output = "show"
     ok_exit = [0, 4]
 
+    # ---- Chrome ----
+    [[action]]
+    id = "chrome-tabs"
+    title = "Switch to a tab or bookmark…"
+    keywords = ["tab", "bookmark", "find", "open", "fzf"]
+    apps = ["com.google.Chrome"]
+    pick = "lens:chrome-tabs"
+    run = "lens:chrome-open"
+
     # ---- Webex ----
     [[action]]
     id = "webex-files"
@@ -66,14 +75,25 @@ public enum DefaultActions {
     run = "lens:webex-download"
 
     [[action]]
-    id = "webex-send"
-    title = "Send a recent file to a chat…"
-    keywords = ["webex", "attach", "share", "upload"]
+    id = "webex-attach"
+    title = "Attach a recent file to a chat… (you press Enter to send)"
+    keywords = ["webex", "attach", "share", "upload", "send"]
     apps = ["Cisco-Systems.Spark"]
     needs = "webex"
     pick = "lens:recent-files"
     pick2 = "lens:webex-rooms"
-    run = "lens:webex-send"
+    run = "lens:webex-attach"
+
+    [[action]]
+    id = "webex-polish"
+    title = "Polish this message (Webex markdown kept correct, preview)"
+    keywords = ["clean", "rewrite", "grammar", "markdown"]
+    apps = ["Cisco-Systems.Spark"]
+    input = "selection-or-field"
+    mine_only = true
+    run = "mdgen polish {file} --note 'a Webex chat message, not an email: fix grammar and spelling, keep it short and in my voice; make the markdown render correctly in Webex (lists, **bold**, `code`, ```blocks```, links); no greeting or sign-off added; body only, no front matter or subject'"
+    output = "replace"
+    ok_exit = [0, 4]
 
     [[action]]
     id = "webex-connect"
@@ -135,6 +155,15 @@ public enum DefaultActions {
     title = "Copy path {entity}"
     entity = "path"
     run = "lens:copy"
+
+    [[action]]
+    id = "path-webex"
+    title = "Attach {entity} to a Webex chat… (you press Enter to send)"
+    keywords = ["webex", "attach", "share", "send"]
+    entity = "path"
+    needs = "webex"
+    pick = "lens:webex-rooms"
+    run = "lens:webex-attach"
 
     [[action]]
     id = "path-scp-down"
@@ -214,13 +243,13 @@ public enum DefaultActions {
 
     [[action]]
     id = "finder-webex"
-    title = "Send selected files to a Webex chat…"
-    keywords = ["webex", "attach", "share"]
+    title = "Attach selected files to a Webex chat… (you press Enter to send)"
+    keywords = ["webex", "attach", "share", "send"]
     apps = ["com.apple.finder"]
     needs = "webex"
     input = "files"
     pick = "lens:webex-rooms"
-    run = "lens:webex-send"
+    run = "lens:webex-attach"
 
     [[action]]
     id = "finder-eml"

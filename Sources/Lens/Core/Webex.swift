@@ -4,7 +4,8 @@ import LensCore
 import Security
 
 /// Webex without its windows: the Webex REST API (webexapis.com) lists your chats and their files, downloads files
-/// straight to ~/Downloads/Webex/<chat>/ (no pop-ups), sends files, and `webexteams://` jumps the app to a chat.
+/// straight to ~/Downloads/Webex/<chat>/ (no pop-ups); `webexteams://` jumps the app to a chat (attachments are pasted
+/// into its message box by TextIO.attach, never sent by Lens).
 /// Token: Keychain item "lens-webex" (Lens's "Connect Webex" popup), or $LENS_WEBEX_TOKEN. API base: setting `webex_api`.
 /// Usage: `try await Webex(config: c).rooms()`
 struct Webex {
@@ -121,29 +122,6 @@ struct Webex {
         try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: dest.path)
         Log.info("webex", "downloaded \(dest.lastPathComponent) (\((try? dest.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) bytes) to \(dir.path) in \(String(format: "%.1f", Date().timeIntervalSince(started)))s")
         return dest
-    }
-
-    /// Post files (one message each, the API takes one file per message) to a chat.
-    func send(files: [String], room: String) async throws {
-        for path in files {
-            let boundary = "lens-\(UUID().uuidString)"
-            var r = request("/messages", method: "POST")
-            r.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
-            let url = URL(fileURLWithPath: path)
-            let data = try Data(contentsOf: url)
-            var body = Data()
-            func add(_ s: String) { body.append(Data(s.utf8)) }
-            add("--\(boundary)\r\nContent-Disposition: form-data; name=\"roomId\"\r\n\r\n\(room)\r\n")
-            add("--\(boundary)\r\nContent-Disposition: form-data; name=\"files\"; filename=\"\(url.lastPathComponent)\"\r\nContent-Type: application/octet-stream\r\n\r\n")
-            body.append(data)
-            add("\r\n--\(boundary)--\r\n")
-            r.httpBody = body
-            let started = Date()
-            let (resp, h) = try await URLSession.shared.data(for: r)
-            let code = (h as? HTTPURLResponse)?.statusCode ?? 0
-            Log.info("webex", "sent \(url.lastPathComponent) (\(data.count) bytes) → \(code) in \(String(format: "%.1f", Date().timeIntervalSince(started)))s")
-            guard code == 200 else { throw Failure.http(code, String(decoding: resp.prefix(300), as: UTF8.self)) }
-        }
     }
 
     /// Bring the Webex app to a chat.

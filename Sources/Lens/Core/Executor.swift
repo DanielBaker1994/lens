@@ -181,14 +181,19 @@ enum Executor {
                 return .result(text: saved.map { $0.path.replacingOccurrences(of: NSHomeDirectory(), with: "~") }.joined(separator: "\n").ifEmpty("No files in this chat."),
                                note: "\(saved.count) files saved, no Webex pop-ups.", replace: nil)
             } catch { return .failed("\(error)") }
-        case "webex-send":
-            // Finder: the selected files → chat (pick). Webex: a recent file (pick) → chat (pick2).
-            let paths = files.isEmpty ? [pick?.value].compactMap { $0 } : files
-            guard let room = files.isEmpty ? pick2 : pick, !paths.isEmpty else { return .failed("Nothing to send.") }
-            do {
-                try await Webex(config: config).send(files: paths, room: room.value)
-                return .done("Sent \(paths.count) file\(paths.count == 1 ? "" : "s") to \(chatName(room))")
-            } catch { return .failed("\(error)") }
+        case "webex-attach":
+            // the file: Finder selection, a path in the app (entity), or a recent file (pick); the chat: the other pick
+            let paths = !files.isEmpty ? files : item.entity.map { [$0.target] } ?? [pick?.value].compactMap { $0 }
+            let room = (!files.isEmpty || item.entity != nil) ? pick : pick2
+            guard let room, !paths.isEmpty else { return .failed("Nothing to attach.") }
+            let missing = paths.filter { !FileManager.default.fileExists(atPath: $0) }
+            guard missing.isEmpty else { return .failed("Not found: \(missing.joined(separator: ", "))") }
+            await TextIO.attach(paths, inChat: room.value)
+            Log.info("run", "\(item.action.id) attached \(paths.count) file(s) in \(chatName(room)) (not sent)")
+            return .done("Attached to your message in \(chatName(room)): review it and press Enter to send.")
+        case "chrome-open":
+            guard let p = pick else { return .failed("Nothing chosen.") }
+            return await Chrome.open(p.value) ? .done(nil) : .failed("Chrome didn't switch (see ~/Library/Logs/lens/lens.log).")
         case "webex-connect":
             WebexConnectWindow.shared.show()
             return .done(nil)

@@ -105,7 +105,8 @@ enum ContextCapture {
         }
         guard AX.pid(el) != getpid() else { return }
         lastHover = el
-        ctx.nearbyButtons = buttons(near: el).map(\.title)
+        lastButtons = buttons(near: el)
+        ctx.nearbyButtons = lastButtons.map(\.title)
         var firstText: String?
         for _ in 0..<5 {
             if AX.role(el) == "AXWebArea" { break }   // the page itself: its URL is ctx.url, not "under the mouse"
@@ -131,6 +132,8 @@ enum ContextCapture {
 
     /// The element under the mouse at the last capture (for `press` actions).
     nonisolated(unsafe) static var lastHover: AXUIElement?
+    /// the buttons found around it at that moment (pressed directly: the tree can change once the popup is up)
+    nonisolated(unsafe) static var lastButtons: [(title: String, el: AXUIElement)] = []
 
     /// Pressable buttons around `el`: its own subtree, then each ancestor's (4 levels up, 300 nodes each).
     static func buttons(near el: AXUIElement) -> [(title: String, el: AXUIElement)] {
@@ -158,8 +161,8 @@ enum ContextCapture {
 
     /// Press the first button near the last hovered element whose title matches `regex`; returns its title.
     static func pressNearby(_ regex: String) -> String? {
-        guard let el = lastHover else { return nil }
-        for b in buttons(near: el) where b.title.range(of: regex, options: [.regularExpression, .caseInsensitive]) != nil {
+        let candidates = lastButtons + (lastHover.map { buttons(near: $0) } ?? [])
+        for b in candidates where b.title.range(of: regex, options: [.regularExpression, .caseInsensitive]) != nil {
             if AXUIElementPerformAction(b.el, kAXPressAction as CFString) == .success { return b.title }
         }
         return nil

@@ -16,11 +16,12 @@ Every action belongs to the app in front, or to what is selected / under the mou
 | Where you are | What you get |
 |---|---|
 | Outlook Web / Gmail compose, Outlook, Mail | Polish this email (preview), Fix spelling and grammar now (no preview), Polish into a new Outlook draft (.eml). Only your message changes; the quoted thread is never touched; pasted with Outlook formatting (mdgen email) |
-| Webex | Files in a chat (download straight to ~/Downloads/Webex/<chat>, no pop-ups; photos open in Lens's viewer), Send a recent file to a chat. First time: Connect Webex (paste a token once) |
+| Chrome | Switch to a tab or bookmark… (fuzzy; a bookmark already open switches to its tab, else opens it) |
+| Webex | Polish this message (Webex markdown kept correct, preview), Files in a chat (download straight to ~/Downloads/Webex/<chat>, no pop-ups; photos open in Lens's viewer), Attach a recent file to a chat. Attach = Lens opens the chat and pastes the file into your message box; **it never sends**, you press Enter. First time: Connect Webex (paste a token once) |
 | Hovering a file card / attachment | Download this file (Lens presses the card's own Download button) |
-| Hovering or selecting a path | Open, Reveal in Finder, Copy path, Download from a server (scp)…, Send to a server (scp)… |
+| Hovering or selecting a path (also in the terminal) | Open, Reveal in Finder, Copy path, Attach to a Webex chat…, Download from a server (scp)…, Send to a server (scp)… |
 | Hovering a link, ticket key, address | Open / Download / Copy link; Open / Copy Jira key; New email to / Copy address |
-| Finder with files selected | Send to a server (scp)…, Send to a Webex chat…, Markdown → Outlook draft (.eml) |
+| Finder with files selected | Send to a server (scp)…, Attach to a Webex chat…, Markdown → Outlook draft (.eml) |
 | Ghostty / Terminal / iTerm | SSH to a server…, Download a file from a server (scp)… |
 
 Optional: `grammar_badge = true` in settings shows a mistake count + underlines on the email you are typing

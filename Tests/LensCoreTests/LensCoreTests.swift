@@ -102,7 +102,7 @@ struct MatcherTests {
 
     @Test func webexFileCardOffersDownloadFirst() {
         let c = ctx { $0.bundleID = "Cisco-Systems.Spark"; $0.nearbyButtons = ["Download"]; $0.capabilities = ["webex"] }
-        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["press-download", "webex-files", "webex-send"])
+        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["press-download", "webex-files", "webex-attach", "webex-polish"])
     }
 
     @Test func terminalGetsServersOnly() {
@@ -110,9 +110,15 @@ struct MatcherTests {
         #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["ssh", "scp-down"])
     }
 
-    @Test func webexNotConnectedOffersConnectOnly() {
+    @Test func webexNotConnected() {
         let c = ctx { $0.bundleID = "Cisco-Systems.Spark" }
-        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["webex-connect"])
+        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["webex-polish", "webex-connect"])
+    }
+
+    @Test func terminalPathOffersCopyAndWebexAttach() {
+        let c = ctx { $0.bundleID = "com.mitchellh.ghostty"; $0.capabilities = ["webex"]; $0.selection = "~/reports/q3.pdf"; $0.selectionReliable = true }
+        let ids = ActionMatcher.items(actions, for: c).map(\.action.id)
+        #expect(ids.contains("path-copy") && ids.contains("path-webex"))
     }
 
     @Test func sshHostsFollowIncludes() {
@@ -134,17 +140,17 @@ struct MatcherTests {
     @Test func nothingGenericInAnEmail() {
         // Outlook Web compose, nothing selected, nothing under the mouse: only email actions
         let c = ctx { $0.bundleID = "com.google.Chrome"; $0.url = "https://outlook.live.com/mail/0/"; $0.focusedEditable = true; $0.focusedRole = "AXTextArea"; $0.selectionReliable = true }
-        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["polish-email", "fix-grammar-email"])
+        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["polish-email", "fix-grammar-email", "chrome-tabs"])
     }
 
     @Test func searchBoxIsNotWriting() {
         let c = ctx { $0.bundleID = "com.google.Chrome"; $0.url = "https://www.google.com/search?q=x"; $0.focusedEditable = true; $0.focusedRole = "AXComboBox"; $0.selectionReliable = true }
-        #expect(ActionMatcher.items(actions, for: c).isEmpty)
+        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["chrome-tabs"])
     }
 
-    @Test func plainPageWithNothingShowsNothing() {
+    @Test func plainPageShowsOnlyTheTabSwitcher() {
         let c = ctx { $0.bundleID = "com.google.Chrome"; $0.url = "https://news.ycombinator.com"; $0.selectionReliable = true }
-        #expect(ActionMatcher.items(actions, for: c).isEmpty)
+        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["chrome-tabs"])
     }
 
 

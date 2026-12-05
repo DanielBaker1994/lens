@@ -62,6 +62,20 @@ enum TextIO {
         return paths
     }
 
+    /// Webex: open the chat, then paste the files into its message box (an attachment waiting for you, never sent).
+    /// The clipboard keeps the file paths afterwards, so "copy path" comes for free.
+    static func attach(_ paths: [String], inChat room: String) async {
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.writeObjects(paths.map { URL(fileURLWithPath: $0) as NSURL })
+        pb.setString(paths.joined(separator: "\n"), forType: .string)
+        Webex.open(room: room)
+        try? await Task.sleep(for: .milliseconds(1500))   // Webex switches chat and focuses its message box
+        NSRunningApplication.runningApplications(withBundleIdentifier: "Cisco-Systems.Spark").first?.activate()
+        try? await Task.sleep(for: .milliseconds(300))
+        key(9, .maskCommand)   // ⌘V: attaches; no Enter is ever sent
+    }
+
     static func setClipboard(_ text: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)

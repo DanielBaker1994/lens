@@ -28,6 +28,8 @@ enum PickSources {
                 rows.append(PickOption(title: [i.name, size, r.from, String(r.created.prefix(10))].filter { !$0.isEmpty }.joined(separator: "  ·  "), value: r.url))
             }
             return rows
+        case "lens:chrome-tabs":
+            return await Chrome.options()
         case "lens:recent-files":
             return recentFiles().map { PickOption(title: "\($0.lastPathComponent)  ·  \($0.deletingLastPathComponent().lastPathComponent)", value: $0.path) }
         default:
