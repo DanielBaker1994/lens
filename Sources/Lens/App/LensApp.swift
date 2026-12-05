@@ -6,6 +6,7 @@ import SwiftUI
 @MainActor
 final class LensApp: NSObject, NSApplicationDelegate {
     static let showNotification = Notification.Name("dev.danielbaker.lens.show")
+    static let permissionsNotification = Notification.Name("dev.danielbaker.lens.permissions")
 
     private let panel = LensPanel()
     private let model = PaletteModel()
@@ -33,6 +34,11 @@ final class LensApp: NSObject, NSApplicationDelegate {
         DistributedNotificationCenter.default().addObserver(forName: Self.showNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.toggle() }
         }
+        DistributedNotificationCenter.default().addObserver(forName: Self.permissionsNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { Permissions.request(); self?.status?.menu = self?.menu() }
+        }
+        // puts Lens in the Screen Recording list (macOS shows this prompt once, then never again)
+        if Permissions.accessibility && !Permissions.screenRecording { _ = CGRequestScreenCaptureAccess() }
     }
 
     private func reload() {

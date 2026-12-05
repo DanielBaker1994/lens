@@ -6,6 +6,7 @@ import LensCore
 //   Lens items [--delay N]                                 the palette rows it would show there
 //   Lens run ID [--entity VALUE] [--delay N] [--apply]     run one action there; --apply pastes a replace result back
 //   Lens show                                              toggle the popup of the running app
+//   Lens permissions                                       the running app asks for Accessibility / Screen Recording
 
 let usage = """
 Lens: app-aware popup (~/external/lens.toml). No arguments = the menu bar app.
@@ -13,6 +14,7 @@ Lens: app-aware popup (~/external/lens.toml). No arguments = the menu bar app.
   Lens items [--delay N]
   Lens run ID [--entity VALUE] [--delay N] [--apply]
   Lens show
+  Lens permissions                                       (the running app asks for what is missing)
 """
 
 var args = Array(CommandLine.arguments.dropFirst())
@@ -108,6 +110,10 @@ case "run":
             print("(pasted back into \(ctx.appName))")
         }
     }
+case "permissions":
+    // the running app asks macOS, so the prompt and the Settings list show Lens itself (not the terminal)
+    DistributedNotificationCenter.default().postNotificationName(LensApp.permissionsNotification, object: nil, userInfo: nil, deliverImmediately: true)
+    print("Asked Lens: turn it on in the window that opens (once per Mac; kept across updates).")
 case "show":
     DistributedNotificationCenter.default().postNotificationName(LensApp.showNotification, object: nil, userInfo: nil, deliverImmediately: true)
 case "help", "-h", "--help":
