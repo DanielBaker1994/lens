@@ -16,11 +16,13 @@ final class LensApp: NSObject, NSApplicationDelegate {
     private var runTask: Task<Void, Never>?
     /// While Lens itself posts ⌘A/⌘C/⌘V the panel is hidden on purpose: don't treat that as "closed".
     private var busyHidden = false
+    private let grammar = GrammarBadge()
 
     func applicationDidFinishLaunching(_ note: Notification) {
         NSApp.setActivationPolicy(.accessory)
         Log.info("app", "start \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev") ax=\(Permissions.accessibility) screen=\(Permissions.screenRecording)")
         let host = NSHostingView(rootView: PaletteView(model: model, run: { [weak self] in self?.run($0) },
+                                                       choose: { [weak self] in self?.choose($0) },
                                                        accept: { [weak self] in self?.accept() },
                                                        copy: { [weak self] in self?.copyResult() }))
         panel.contentView = host
@@ -31,6 +33,9 @@ final class LensApp: NSObject, NSApplicationDelegate {
         }
         reload()
         setupStatusItem()
+        grammar.isSuppressed = { [weak self] in self?.panel.isVisible ?? false }
+        grammar.onFix = { [weak self] in self?.fixGrammarNow() }
+        if model.config.grammarBadge { grammar.start() }
         DistributedNotificationCenter.default().addObserver(forName: Self.showNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.toggle() }
         }
@@ -43,6 +48,7 @@ final class LensApp: NSObject, NSApplicationDelegate {
 
     private func reload() {
         model.config = Config.load()
+        Log.info("config", "\(model.config.actions.count) actions from defaults + \(Config.url.path)\(model.config.errors.isEmpty ? "" : ", \(model.config.errors.count) errors")")
         Hotkey.unregisterAll()
         do {
             try Hotkey.register(model.config.hotkey) { [weak self] in self?.toggle() }
@@ -136,6 +142,21 @@ final class LensApp: NSObject, NSApplicationDelegate {
         case .running:
             if code == 53 { runTask?.cancel(); model.mode = .list; return true }
             return true
+        case .pick:
+            switch code {
+            case 53: model.mode = .list; model.query = ""; return true
+            case 125: model.move(1); return true
+            case 126: model.move(-1); return true
+            case 36, 76:
+                let o = model.pickOptions
+                if o.indices.contains(model.selected) { choose(o[model.selected]) }
+                return true
+            default: return false
+            }
+        case .ask(let item, let pick, _):
+            if code == 53 { model.mode = .list; model.query = ""; return true }
+            if code == 36 || code == 76 { proceed(item, pick: pick, input: model.query.trimmingCharacters(in: .whitespaces)); return true }
+            return false
         case .message:
             if code == 53 || code == 36 { model.mode = .list; return true }
             return false
@@ -144,16 +165,63 @@ final class LensApp: NSObject, NSApplicationDelegate {
 
     // MARK: actions
 
+    /// First step: an action with `pick` shows its choices; otherwise straight on.
     private func run(_ item: PaletteItem) {
+        guard let pick = item.action.pick else { return proceed(item, pick: nil, input: nil) }
+        Task {
+            var options: [String]
+            if pick == "lens:ssh-hosts" {
+                options = Servers.all() + [PaletteModel.manageServers]
+            } else {
+                let r = await Runner.run(pick, env: model.config.environment, timeout: 10)
+                options = r.stdout.split(separator: "\n").map(String.init).filter { !$0.isEmpty }
+            }
+            Log.info("pick", "\(item.action.id): \(options.count) choices")
+            model.query = ""
+            model.mode = .pick(item, options)
+            model.selected = 0
+        }
+    }
+
+    /// Second step: a chosen line; then the ask step if the action has one.
+    private func choose(_ option: String) {
+        guard case .pick(let item, _) = model.mode else { return }
+        if option == PaletteModel.manageServers {
+            hide()
+            ServersWindow.shared.show()
+            return
+        }
+        if let prompt = item.action.ask {
+            model.mode = .ask(item, option, prompt)
+            model.query = item.action.askDefault
+        } else {
+            proceed(item, pick: option, input: nil)
+        }
+    }
+
+    /// The badge's click: fix the field in front right away (the fix-grammar action, no preview).
+    private func fixGrammarNow() {
+        guard !panel.isVisible else { return }
+        model.ctx = ContextCapture.capture(mouse: false)
+        guard let item = ActionMatcher.items(model.config.actions, for: model.ctx).first(where: { $0.action.id == "fix-grammar" }) else {
+            Log.error("grammar", "no fix-grammar action fits \(model.ctx.bundleID)")
+            return
+        }
+        Log.info("grammar", "badge clicked in \(model.ctx.bundleID)")
+        proceed(item, pick: nil, input: nil)
+    }
+
+    private func proceed(_ item: PaletteItem, pick: String?, input: String?) {
         let ctx = model.ctx
         let a = item.action
         // inputs Lens must copy out with ⌘A/⌘C, and actions that end in the target app, need the panel out of the way
         let needsKeys = (a.input == .selection && !ctx.hasSelection)
             || ((a.input == .field || a.input == .selectionOrField) && !ctx.hasSelection)
+            || a.input == .files
         model.mode = .running(item.title)
         runTask = Task {
             if needsKeys { await withPanelHidden { await self.focusTarget() } }
-            let out = await Executor.perform(item, ctx: ctx, config: model.config)
+            let out = await Executor.perform(item, ctx: ctx, config: model.config, pick: pick, input: input)
             guard !Task.isCancelled else { return }
             switch out {
             case .done(let msg):
@@ -163,6 +231,11 @@ final class LensApp: NSObject, NSApplicationDelegate {
                 }
                 hide()
             case .result(let text, let note, let replace, let selectAll):
+                if replace && !a.preview {   // instant fixes: straight back into the app
+                    model.mode = .result(text: text, note: note, replace: true, selectAll: selectAll)
+                    accept()
+                    return
+                }
                 if !panel.isVisible { panel.makeKeyAndOrderFront(nil) }
                 model.mode = .result(text: text, note: note, replace: replace, selectAll: selectAll)
             case .failed(let msg):
@@ -224,7 +297,8 @@ final class LensApp: NSObject, NSApplicationDelegate {
         for e in model.config.errors.prefix(5) { add("Config: \(e)", nil) }
         add("Show over the app in front in 3 s", #selector(menuShowDelayed))
         m.addItem(.separator())
-        add("Edit ~/external/lens.toml", #selector(menuEdit))
+        add("Servers…", #selector(menuServers))
+        add("Edit ~/external/lens/settings.toml", #selector(menuEdit))
         add("Reload settings", #selector(menuReload), key: "r")
         add(permissionsTitle, #selector(menuPermissions))
         add("Open log", #selector(menuLog))
@@ -243,6 +317,7 @@ final class LensApp: NSObject, NSApplicationDelegate {
     }
     @objc private func menuEdit() { Config.ensureFile(); NSWorkspace.shared.open(Config.url) }
     @objc private func menuReload() { reload() }
+    @objc private func menuServers() { ServersWindow.shared.show() }
     @objc private func menuPermissions() { Permissions.request(); status?.menu = menu() }
     @objc private func menuLog() { NSWorkspace.shared.open(Log.url) }
     @objc private func menuQuit() { NSApp.terminate(nil) }

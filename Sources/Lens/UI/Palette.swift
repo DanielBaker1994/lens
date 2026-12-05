@@ -45,6 +45,10 @@ final class PaletteModel {
         case running(String)
         case result(text: String, note: String, replace: Bool, selectAll: Bool)
         case message(String, error: Bool)
+        /// second step: choose one line ({pick}); the last row opens the Servers window for ssh hosts
+        case pick(PaletteItem, [String])
+        /// third step: type a value ({input}) into the search field
+        case ask(PaletteItem, String?, String)
     }
 
     var ctx = AppContext()
@@ -53,11 +57,24 @@ final class PaletteModel {
     var selected = 0
     var mode: Mode = .list
     var ocrRunning = false
+    static let manageServers = "Manage servers…"
 
     var allItems: [PaletteItem] { ActionMatcher.items(config.actions, for: ctx) }
     var items: [PaletteItem] { ActionMatcher.filter(allItems, query: query) }
 
+    /// Rows of the pick step, filtered by the search field.
+    var pickOptions: [String] {
+        guard case .pick(_, let all) = mode else { return [] }
+        let q = query.lowercased()
+        return q.isEmpty ? all : all.filter { $0.lowercased().contains(q) }
+    }
+
     func move(_ d: Int) {
+        if case .pick = mode {
+            let n = pickOptions.count
+            if n > 0 { selected = (selected + d + n) % n }
+            return
+        }
         let n = items.count
         guard n > 0 else { return }
         selected = (selected + d + n) % n
@@ -67,6 +84,7 @@ final class PaletteModel {
 struct PaletteView: View {
     @Bindable var model: PaletteModel
     var run: (PaletteItem) -> Void
+    var choose: (String) -> Void
     var accept: () -> Void
     var copy: () -> Void
     @FocusState private var searchFocused: Bool
@@ -96,7 +114,7 @@ struct PaletteView: View {
                     Text("Accessibility off").font(.system(size: 11, weight: .medium)).foregroundStyle(.orange)
                 }
             }
-            TextField("Search actions…", text: $model.query)
+            TextField(placeholder, text: $model.query)
                 .textFieldStyle(.plain)
                 .font(.system(size: 20))
                 .focused($searchFocused)
@@ -123,6 +141,28 @@ struct PaletteView: View {
                 }
                 .onChange(of: model.selected) { _, s in withAnimation(nil) { proxy.scrollTo(s) } }
             }
+        case .pick(let item, _):
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.title).font(.system(size: 11)).foregroundStyle(.secondary).padding(.horizontal, 10).padding(.bottom, 4)
+                        let options = model.pickOptions
+                        ForEach(options.indices, id: \.self) { i in
+                            pickRow(options[i], selected: i == model.selected).onTapGesture { model.selected = i; choose(options[i]) }
+                        }
+                        if options.isEmpty { Text("No match").foregroundStyle(.secondary).padding(10) }
+                    }
+                    .padding(8)
+                }
+                .onChange(of: model.selected) { _, s in withAnimation(nil) { proxy.scrollTo(s) } }
+            }
+        case .ask(let item, let pick, let prompt):
+            VStack(alignment: .leading, spacing: 8) {
+                Text(item.title).font(.system(size: 12)).foregroundStyle(.secondary)
+                if let pick { Text("Server: \(pick)").font(.system(size: 13)) }
+                Text("\(prompt): type it above, ⏎ to run").font(.system(size: 13, weight: .medium))
+            }
+            .frame(maxWidth: .infinity, alignment: .leading).padding(16)
         case .running(let title):
             VStack(spacing: 12) {
                 ProgressView()
@@ -148,6 +188,20 @@ struct PaletteView: View {
                     .frame(maxWidth: .infinity, alignment: .leading).padding(16)
             }
         }
+    }
+
+    private func pickRow(_ option: String, selected: Bool) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: option == PaletteModel.manageServers ? "slider.horizontal.3" : "server.rack")
+                .frame(width: 18).foregroundStyle(selected ? .white : .secondary)
+            Text(option).lineLimit(1)
+            Spacer()
+        }
+        .font(.system(size: 14))
+        .foregroundStyle(selected ? .white : .primary)
+        .padding(.horizontal, 10).padding(.vertical, 7)
+        .background(selected ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 7))
+        .contentShape(Rectangle())
     }
 
     private func row(_ item: PaletteItem, selected: Bool) -> some View {
@@ -176,8 +230,18 @@ struct PaletteView: View {
     private var footerText: String {
         switch model.mode {
         case .list: "⏎ run   ↑↓ select   esc close"
+        case .pick: "type to filter   ⏎ choose   esc back"
+        case .ask: "⏎ run   esc back"
         case .result(_, _, let replace, _): replace ? "⏎ replace in app   ⌘C copy   esc back" : "⌘C copy   esc back"
         default: "esc back"
+        }
+    }
+
+    private var placeholder: String {
+        switch model.mode {
+        case .pick: "Filter…"
+        case .ask(_, _, let prompt): prompt
+        default: "Search actions…"
         }
     }
 

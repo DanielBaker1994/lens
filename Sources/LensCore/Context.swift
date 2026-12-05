@@ -19,6 +19,8 @@ public struct AppContext: Sendable, Codable, Equatable {
     /// "ax" or "ocr".
     public var underMouseSource: String?
     public var entities: [Entity] = []
+    /// titles of pressable buttons around the mouse (e.g. a file card's "Download"), for `press` actions
+    public var nearbyButtons: [String] = []
     /// Accessibility granted to this process.
     public var axTrusted = false
     /// How web accessibility was switched on for this app ("manual", "enhanced", "none").

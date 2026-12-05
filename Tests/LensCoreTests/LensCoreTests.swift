@@ -62,7 +62,7 @@ struct TOMLTests {
         let l = ActionConfig.load(user: """
         jira_url = "https://j"
         [[action]]
-        id = "refresh-aerospace"
+        id = "path-quicklook"
         title = "x"
         enabled = false
         [[action]]
@@ -71,7 +71,7 @@ struct TOMLTests {
         run = "echo"
         """)
         #expect(l.errors.isEmpty)
-        #expect(!l.actions.contains { $0.id == "refresh-aerospace" })
+        #expect(!l.actions.contains { $0.id == "path-quicklook" })
         #expect(l.actions.last?.id == "mine")
         #expect(l.settings["jira_url"]?.string == "https://j")
     }
@@ -99,6 +99,13 @@ struct MatcherTests {
         #expect(!ActionMatcher.items(actions, for: c).contains { $0.action.id == "polish-email" })
     }
 
+    @Test func sshHostsFollowIncludes() {
+        let files = ["/h/.ssh/extra": "Host pve pve-226\n  HostName 10.0.0.2\nHost *.lan\n"]
+        let hosts = SSHHosts.list(configText: "Include ~/.ssh/extra\nHost github.com\nHost box\n  Port 22\nHost *\n",
+                                  home: "/h", read: { files[$0] })
+        #expect(hosts == ["pve", "pve-226", "github.com", "box"])
+    }
+
     @Test func pathUnderMouseGetsPathActions() {
         let c = ctx { $0.bundleID = "Cisco-Systems.Spark"; $0.underMouse = "logs are in /var/log/app/x.log ok" }
         let items = ActionMatcher.items(actions, for: c)
@@ -112,9 +119,39 @@ struct MatcherTests {
     }
 
     @Test func fuzzyFilter() {
-        let c = ctx { $0.bundleID = "x" }
-        let f = ActionMatcher.filter(ActionMatcher.items(actions, for: c), query: "refaero")
-        #expect(f.map(\.action.id) == ["refresh-aerospace"])
+        let c = ctx { $0.bundleID = "com.mitchellh.ghostty" }
+        let f = ActionMatcher.filter(ActionMatcher.items(actions, for: c), query: "sshserv")
+        #expect(f.map(\.action.id) == ["ssh"])
+    }
+
+    @Test func nothingGenericInAnEmail() {
+        // Outlook Web compose, nothing selected, nothing under the mouse: only email actions
+        let c = ctx { $0.bundleID = "com.google.Chrome"; $0.url = "https://outlook.live.com/mail/0/"; $0.focusedEditable = true; $0.selectionReliable = true }
+        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["polish-email", "fix-grammar"])
+    }
+
+    @Test func plainPageWithNothingShowsNothing() {
+        let c = ctx { $0.bundleID = "com.google.Chrome"; $0.url = "https://news.ycombinator.com"; $0.selectionReliable = true }
+        #expect(ActionMatcher.items(actions, for: c).isEmpty)
+    }
+
+    @Test func webexFileCardOffersDownload() {
+        let c = ctx { $0.bundleID = "Cisco-Systems.Spark"; $0.nearbyButtons = ["Download"]; $0.underMouse = "report.pdf 2 MB" }
+        let ids = ActionMatcher.items(actions, for: c).map(\.action.id)
+        #expect(ids.first == "press-download")
+        #expect(ids.contains("copy-message"))
+    }
+
+    @Test func finderGetsFileActions() {
+        let c = ctx { $0.bundleID = "com.apple.finder" }
+        #expect(ActionMatcher.items(actions, for: c).map(\.action.id).contains("finder-scp"))
+    }
+
+    @Test func terminalNotTreatedAsEmail() {
+        let c = ctx { $0.bundleID = "com.mitchellh.ghostty"; $0.focusedEditable = true; $0.selectionReliable = true }
+        let ids = ActionMatcher.items(actions, for: c).map(\.action.id)
+        #expect(!ids.contains { $0.hasPrefix("polish") || $0 == "fix-grammar" })
+        #expect(ids.contains("ssh"))
     }
 }
 

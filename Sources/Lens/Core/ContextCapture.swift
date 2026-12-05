@@ -85,6 +85,8 @@ enum ContextCapture {
             return
         }
         guard AX.pid(el) != getpid() else { return }
+        lastHover = el
+        ctx.nearbyButtons = buttons(near: el).map(\.title)
         var firstText: String?
         for _ in 0..<5 {
             if AX.role(el) == "AXWebArea" { break }   // the page itself: its URL is ctx.url, not "under the mouse"
@@ -106,6 +108,42 @@ enum ContextCapture {
             ctx.underMouse = firstText
             ctx.underMouseSource = "ax"
         }
+    }
+
+    /// The element under the mouse at the last capture (for `press` actions).
+    nonisolated(unsafe) static var lastHover: AXUIElement?
+
+    /// Pressable buttons around `el`: its own subtree, then each ancestor's (4 levels up, 300 nodes each).
+    static func buttons(near el: AXUIElement) -> [(title: String, el: AXUIElement)] {
+        var out: [(String, AXUIElement)] = []
+        var anchor: AXUIElement? = el
+        for _ in 0..<4 {
+            guard let a = anchor else { break }
+            var queue = [a], seen = 0
+            while !queue.isEmpty && seen < 300 {
+                let e = queue.removeFirst()
+                seen += 1
+                if AX.role(e) == "AXButton" || AX.role(e) == "AXLink" {
+                    let t = [kAXTitleAttribute, kAXDescriptionAttribute, kAXHelpAttribute]
+                        .compactMap { AX.string(e, $0) }.first { !$0.isEmpty }
+                    if let t, !out.contains(where: { $0.0 == t }) { out.append((t, e)) }
+                }
+                queue += AX.elements(e, kAXChildrenAttribute)
+            }
+            if !out.isEmpty { break }
+            guard let p = AX.element(a, kAXParentAttribute), AX.role(p) != "AXWebArea", AX.role(p) != "AXWindow" else { break }
+            anchor = p
+        }
+        return out
+    }
+
+    /// Press the first button near the last hovered element whose title matches `regex`; returns its title.
+    static func pressNearby(_ regex: String) -> String? {
+        guard let el = lastHover else { return nil }
+        for b in buttons(near: el) where b.title.range(of: regex, options: [.regularExpression, .caseInsensitive]) != nil {
+            if AXUIElementPerformAction(b.el, kAXPressAction as CFString) == .success { return b.title }
+        }
+        return nil
     }
 
     private static func webURL(from el: AXUIElement) -> String? {

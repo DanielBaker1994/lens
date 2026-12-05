@@ -5,6 +5,8 @@ import Foundation
 public struct Action: Sendable, Equatable, Identifiable {
     public enum Input: String, Sendable {
         case none, selection, field, clipboard, entity
+        /// files selected in Finder (⌘C → file URLs): {files}
+        case files
         case selectionOrField = "selection-or-field"
         case underMouse = "under-mouse"
     }
@@ -26,6 +28,15 @@ public struct Action: Sendable, Equatable, Identifiable {
     public var okExit: [Int32] = [0]
     public var keywords: [String] = []
     public var enabled = true
+    /// second step: pick one of these lines ({pick}); a shell command, or `lens:ssh-hosts`
+    public var pick: String?
+    /// third step: type a value ({input}), prefilled with `askDefault`
+    public var ask: String?
+    public var askDefault = ""
+    /// replace without the preview (instant fixes)
+    public var preview = true
+    /// only when a button near the mouse matches this regex (title/description), e.g. "download|save"; run = "lens:press"
+    public var press: String?
 
     public init(id: String, title: String, run: String) {
         self.id = id
@@ -100,6 +111,11 @@ public enum ActionConfig {
                 a.entity = k
                 a.input = .entity
             }
+            a.pick = t["pick"]?.string
+            a.ask = t["ask"]?.string
+            a.askDefault = t["ask_default"]?.string ?? ""
+            a.preview = t["preview"]?.bool ?? true
+            a.press = t["press"]?.string
             if let codes = t["ok_exit"]?.ints, !codes.isEmpty { a.okExit = codes.map { Int32($0) } }
             if let re = a.url, (try? NSRegularExpression(pattern: re)) == nil {
                 errors.append("action \(id): bad url regex"); continue
@@ -119,14 +135,18 @@ public enum ActionMatcher {
             if let re = a.url {
                 guard let url = ctx.url, url.range(of: re, options: .regularExpression) != nil else { continue }
             }
+            if let re = a.press {
+                guard ctx.nearbyButtons.contains(where: { $0.range(of: re, options: [.regularExpression, .caseInsensitive]) != nil }) else { continue }
+            }
             var score = 0
             if !a.apps.isEmpty { score += 4 }
+            if a.press != nil { score += 10 }   // the thing under the mouse wins
             if a.url != nil { score += 4 }
             switch a.input {
             case .entity:
                 guard let kind = a.entity else { continue }
                 for e in ctx.entities where e.kind == kind {
-                    out.append(PaletteItem(action: a, entity: e, score: score + 6))
+                    out.append(PaletteItem(action: a, entity: e, score: score + 8))
                 }
                 continue
             case .selection:
@@ -138,6 +158,8 @@ public enum ActionMatcher {
             case .underMouse:
                 guard let m = ctx.underMouse, !m.isEmpty else { continue }
                 score += 2
+            case .files:
+                guard !a.apps.isEmpty else { continue }   // only where an app says files are selectable (Finder)
             case .clipboard, .none:
                 break
             }
@@ -168,14 +190,15 @@ public enum ActionMatcher {
 
 public enum Template {
     /// Fills {name} placeholders with shell-quoted values; unknown names stay as written.
-    public static func expand(_ run: String, _ values: [String: String]) -> String {
+    /// `raw` names are inserted as written (already-quoted lists such as {files}).
+    public static func expand(_ run: String, _ values: [String: String], raw: Set<String> = []) -> String {
         var out = ""
         var i = run.startIndex
         while i < run.endIndex {
             if run[i] == "{", let close = run[i...].firstIndex(of: "}") {
                 let name = String(run[run.index(after: i)..<close])
                 if let v = values[name] {
-                    out += quote(v)
+                    out += raw.contains(name) ? v : quote(v)
                     i = run.index(after: close)
                     continue
                 }
@@ -192,4 +215,30 @@ public enum Template {
 
     /// True when the command reads the input file (so the result is the file read back).
     public static func usesFile(_ run: String) -> Bool { run.contains("{file}") }
+}
+
+/// Host aliases from ~/.ssh/config and the files it Includes (no wildcards), in file order.
+/// Usage: `SSHHosts.list(configText: text, read: { path in try? String(contentsOfFile: path) })`
+public enum SSHHosts {
+    public static func list(configText: String, home: String = NSHomeDirectory(), read: (String) -> String?, depth: Int = 0) -> [String] {
+        var out: [String] = []
+        for raw in configText.components(separatedBy: "\n") {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            let parts = line.split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "=" }).map(String.init)
+            guard parts.count >= 2 else { continue }
+            switch parts[0].lowercased() {
+            case "host":
+                out += parts.dropFirst().filter { !$0.contains("*") && !$0.contains("?") && !$0.hasPrefix("!") }
+            case "include" where depth < 3:
+                for inc in parts.dropFirst() {
+                    var path = inc.hasPrefix("~") ? home + inc.dropFirst() : inc
+                    if !path.hasPrefix("/") { path = home + "/.ssh/" + path }
+                    if let text = read(path) { out += list(configText: text, home: home, read: read, depth: depth + 1) }
+                }
+            default: break
+            }
+        }
+        var seen = Set<String>()
+        return out.filter { seen.insert($0).inserted }
+    }
 }

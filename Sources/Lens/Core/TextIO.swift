@@ -42,6 +42,25 @@ enum TextIO {
         restore(saved, pb)
     }
 
+    /// ⌘C in Finder (or any app that copies files) → the file paths; the old clipboard is put back.
+    static func copyFiles() async -> [String] {
+        let pb = NSPasteboard.general
+        let saved = save(pb)
+        let before = pb.changeCount
+        key(8, .maskCommand)
+        var paths: [String] = []
+        for _ in 0..<30 {
+            try? await Task.sleep(for: .milliseconds(20))
+            if pb.changeCount != before {
+                let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+                paths = urls.map(\.path)
+                break
+            }
+        }
+        restore(saved, pb)
+        return paths
+    }
+
     static func setClipboard(_ text: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
