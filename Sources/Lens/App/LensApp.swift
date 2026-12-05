@@ -1,0 +1,243 @@
+import AppKit
+import LensCore
+import SwiftUI
+
+/// The resident agent: hotkey → capture context → popup → run action → (preview → paste back).
+@MainActor
+final class LensApp: NSObject, NSApplicationDelegate {
+    static let showNotification = Notification.Name("dev.danielbaker.lens.show")
+
+    private let panel = LensPanel()
+    private let model = PaletteModel()
+    private var status: NSStatusItem?
+    private var keyMonitor: Any?
+    private var hotkeyError: String?
+    private var runTask: Task<Void, Never>?
+    /// While Lens itself posts ⌘A/⌘C/⌘V the panel is hidden on purpose: don't treat that as "closed".
+    private var busyHidden = false
+
+    func applicationDidFinishLaunching(_ note: Notification) {
+        NSApp.setActivationPolicy(.accessory)
+        Log.info("app", "start \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev") ax=\(Permissions.accessibility) screen=\(Permissions.screenRecording)")
+        let host = NSHostingView(rootView: PaletteView(model: model, run: { [weak self] in self?.run($0) },
+                                                       accept: { [weak self] in self?.accept() },
+                                                       copy: { [weak self] in self?.copyResult() }))
+        panel.contentView = host
+        panel.onResignKey = { [weak self] in
+            guard let self, !self.busyHidden, self.panel.isVisible else { return }
+            if case .running = self.model.mode { return }   // keep a running action visible
+            self.hide()
+        }
+        reload()
+        setupStatusItem()
+        DistributedNotificationCenter.default().addObserver(forName: Self.showNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.toggle() }
+        }
+    }
+
+    private func reload() {
+        model.config = Config.load()
+        Hotkey.unregisterAll()
+        do {
+            try Hotkey.register(model.config.hotkey) { [weak self] in self?.toggle() }
+            hotkeyError = nil
+            Log.info("hotkey", "registered \(model.config.hotkey)")
+        } catch {
+            hotkeyError = "\(error)"
+            Log.error("hotkey", "\(error)")
+        }
+        status?.menu = menu()
+    }
+
+    // MARK: show / hide
+
+    func toggle() {
+        if panel.isVisible { hide(); return }
+        model.ctx = ContextCapture.capture()
+        model.query = ""
+        model.selected = 0
+        model.mode = .list
+        Log.info("show", model.ctx.summary)
+        panel.place()
+        panel.makeKeyAndOrderFront(nil)
+        installKeyMonitor()
+        if model.config.ocr, model.ctx.axTrusted, model.ctx.entities.isEmpty, Permissions.screenRecording {
+            ocrUnderMouse()
+        }
+    }
+
+    private func hide() {
+        runTask?.cancel()
+        panel.orderOut(nil)
+        if let m = keyMonitor { NSEvent.removeMonitor(m); keyMonitor = nil }
+    }
+
+    private func ocrUnderMouse() {
+        let point = ContextCapture.mousePoint()
+        model.ocrRunning = true
+        Task {   // never leave the spinner up: Vision's first run can take a while to load its model
+            try? await Task.sleep(for: .seconds(3))
+            model.ocrRunning = false
+        }
+        Task {
+            defer { model.ocrRunning = false }
+            do {
+                guard let text = try await OCR.linesNear(point), panel.isVisible else { return }
+                var ctx = model.ctx
+                if Entities.detect(text).isEmpty && ctx.underMouse != nil { return }   // AX text beats entity-less OCR
+                ctx.underMouse = text
+                ctx.underMouseSource = "ocr"
+                ctx.refreshEntities()
+                model.ctx = ctx
+            } catch {
+                Log.error("ocr", "\(error)")
+            }
+        }
+    }
+
+    // MARK: keys
+
+    private func installKeyMonitor() {
+        if keyMonitor != nil { return }
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
+            let code = e.keyCode, cmd = e.modifierFlags.contains(.command), chars = e.charactersIgnoringModifiers ?? ""
+            let consumed = MainActor.assumeIsolated { () -> Bool in
+                guard let self, self.panel.isKeyWindow else { return false }
+                return self.handle(code: code, cmd: cmd, chars: chars)
+            }
+            return consumed ? nil : e
+        }
+    }
+
+    private func handle(code: UInt16, cmd: Bool, chars: String) -> Bool {
+        switch model.mode {
+        case .list:
+            switch code {
+            case 53: hide(); return true                                   // esc
+            case 125: model.move(1); return true                           // down
+            case 126: model.move(-1); return true                          // up
+            case 36, 76:                                                   // return
+                let items = model.items
+                if items.indices.contains(model.selected) { run(items[model.selected]) }
+                return true
+            default: return false
+            }
+        case .result(_, _, let replace, _):
+            if code == 53 { model.mode = .list; return true }
+            if code == 36 || code == 76 { if replace { accept() }; return true }
+            if cmd && chars == "c" { copyResult(); return true }
+            return false
+        case .running:
+            if code == 53 { runTask?.cancel(); model.mode = .list; return true }
+            return true
+        case .message:
+            if code == 53 || code == 36 { model.mode = .list; return true }
+            return false
+        }
+    }
+
+    // MARK: actions
+
+    private func run(_ item: PaletteItem) {
+        let ctx = model.ctx
+        let a = item.action
+        // inputs Lens must copy out with ⌘A/⌘C, and actions that end in the target app, need the panel out of the way
+        let needsKeys = (a.input == .selection && !ctx.hasSelection)
+            || ((a.input == .field || a.input == .selectionOrField) && !ctx.hasSelection)
+        model.mode = .running(item.title)
+        runTask = Task {
+            if needsKeys { await withPanelHidden { await self.focusTarget() } }
+            let out = await Executor.perform(item, ctx: ctx, config: model.config)
+            guard !Task.isCancelled else { return }
+            switch out {
+            case .done(let msg):
+                if let msg, !msg.isEmpty, a.output != .none || a.run.hasPrefix("lens:copy") {
+                    model.mode = .message(msg, error: false)
+                    try? await Task.sleep(for: .milliseconds(700))
+                }
+                hide()
+            case .result(let text, let note, let replace, let selectAll):
+                if !panel.isVisible { panel.makeKeyAndOrderFront(nil) }
+                model.mode = .result(text: text, note: note, replace: replace, selectAll: selectAll)
+            case .failed(let msg):
+                if !panel.isVisible { panel.makeKeyAndOrderFront(nil) }
+                model.mode = .message(msg, error: true)
+            }
+        }
+    }
+
+    private func accept() {
+        guard case .result(let text, _, true, let selectAll) = model.mode else { return }
+        let pid = model.ctx.pid
+        Log.info("paste", "\(text.count) chars into \(model.ctx.bundleID) selectAll=\(selectAll)")
+        hide()
+        Task {
+            NSRunningApplication(processIdentifier: pid)?.activate()
+            try? await Task.sleep(for: .milliseconds(150))
+            await TextIO.paste(text, selectAll: selectAll)
+        }
+    }
+
+    private func copyResult() {
+        guard case .result(let text, _, _, _) = model.mode else { return }
+        TextIO.setClipboard(text)
+        model.mode = .message("Copied to the clipboard.", error: false)
+    }
+
+    private func focusTarget() async {
+        NSRunningApplication(processIdentifier: model.ctx.pid)?.activate()
+        try? await Task.sleep(for: .milliseconds(120))
+    }
+
+    private func withPanelHidden(_ body: () async -> Void) async {
+        busyHidden = true
+        panel.orderOut(nil)
+        await body()
+        busyHidden = false
+    }
+
+    // MARK: menu bar
+
+    private func setupStatusItem() {
+        let s = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        s.button?.image = NSImage(systemSymbolName: "viewfinder", accessibilityDescription: "Lens")
+        s.menu = menu()
+        status = s
+    }
+
+    private func menu() -> NSMenu {
+        let m = NSMenu()
+        func add(_ title: String, _ sel: Selector?, key: String = "") {
+            let i = NSMenuItem(title: title, action: sel, keyEquivalent: key)
+            i.target = self
+            if sel == nil { i.isEnabled = false }
+            m.addItem(i)
+        }
+        add("Show Lens (\(model.config.hotkey))", #selector(menuShow))
+        if let e = hotkeyError { add("Hotkey: \(e)", nil) }
+        for e in model.config.errors.prefix(5) { add("Config: \(e)", nil) }
+        add("Show over the app in front in 3 s", #selector(menuShowDelayed))
+        m.addItem(.separator())
+        add("Edit ~/external/lens.toml", #selector(menuEdit))
+        add("Reload settings", #selector(menuReload), key: "r")
+        add(permissionsTitle, #selector(menuPermissions))
+        add("Open log", #selector(menuLog))
+        m.addItem(.separator())
+        add("Quit Lens", #selector(menuQuit), key: "q")
+        return m
+    }
+
+    private var permissionsTitle: String {
+        "Permissions: Accessibility \(Permissions.accessibility ? "✓" : "✗"), Screen Recording \(Permissions.screenRecording ? "✓" : "✗")"
+    }
+
+    @objc private func menuShow() { toggle() }
+    @objc private func menuShowDelayed() {
+        Task { try? await Task.sleep(for: .seconds(3)); toggle() }
+    }
+    @objc private func menuEdit() { Config.ensureFile(); NSWorkspace.shared.open(Config.url) }
+    @objc private func menuReload() { reload() }
+    @objc private func menuPermissions() { Permissions.request(); status?.menu = menu() }
+    @objc private func menuLog() { NSWorkspace.shared.open(Log.url) }
+    @objc private func menuQuit() { NSApp.terminate(nil) }
+}

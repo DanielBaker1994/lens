@@ -1,0 +1,195 @@
+import Foundation
+
+/// An entry in the palette: shown when its app/url/input/entity conditions fit the context.
+/// Defined as `[[action]]` tables (defaults below, overridden by id in ~/external/lens.toml).
+public struct Action: Sendable, Equatable, Identifiable {
+    public enum Input: String, Sendable {
+        case none, selection, field, clipboard, entity
+        case selectionOrField = "selection-or-field"
+        case underMouse = "under-mouse"
+    }
+    public enum Output: String, Sendable {
+        /// preview, then Accept pastes over the selection (or the whole field)
+        case replace
+        case clipboard, show, none
+    }
+
+    public var id: String
+    public var title: String
+    public var apps: [String] = []
+    public var url: String?
+    public var input: Input = .none
+    public var entity: EntityKind?
+    /// Shell command (bash -c) with {file} {text} {entity} {target} {url} {app}, or a built-in `lens:NAME`.
+    public var run: String
+    public var output: Output = .none
+    public var okExit: [Int32] = [0]
+    public var keywords: [String] = []
+    public var enabled = true
+
+    public init(id: String, title: String, run: String) {
+        self.id = id
+        self.title = title
+        self.run = run
+    }
+
+    /// The action applied to one entity: its title with {entity} filled in.
+    public func titled(for entity: Entity?) -> String {
+        guard let entity else { return title }
+        return title.replacingOccurrences(of: "{entity}", with: AppContext.short(entity.value, 40))
+    }
+}
+
+/// One palette row: an action, plus the entity it acts on.
+public struct PaletteItem: Sendable, Equatable, Identifiable {
+    public let action: Action
+    public let entity: Entity?
+    public let score: Int
+    public var id: String { action.id + "|" + (entity?.value ?? "") }
+    public var title: String { action.titled(for: entity) }
+}
+
+public enum ActionConfig {
+    public struct Loaded: Sendable {
+        public var actions: [Action]
+        public var settings: [String: TOMLValue]
+        public var errors: [String]
+    }
+
+    /// Defaults, then the user's file: same id replaces the default, `enabled = false` hides it.
+    public static func load(user text: String?) -> Loaded {
+        var errors: [String] = []
+        var actions = (try? decode(MiniTOML.parse(DefaultActions.toml), errors: &errors)) ?? []
+        var settings: [String: TOMLValue] = [:]
+        if let text {
+            do {
+                let doc = try MiniTOML.parse(text)
+                settings = doc.top
+                for a in decode(doc, errors: &errors) {
+                    if let i = actions.firstIndex(where: { $0.id == a.id }) { actions[i] = a } else { actions.append(a) }
+                }
+            } catch {
+                errors.append("lens.toml \(error)")
+            }
+        }
+        return Loaded(actions: actions.filter(\.enabled), settings: settings, errors: errors)
+    }
+
+    static func decode(_ doc: TOMLDoc, errors: inout [String]) -> [Action] {
+        var out: [Action] = []
+        for (n, t) in (doc.tables["action"] ?? []).enumerated() {
+            guard let id = t["id"]?.string, let title = t["title"]?.string else {
+                errors.append("action #\(n + 1): needs id and title"); continue
+            }
+            var a = Action(id: id, title: title, run: t["run"]?.string ?? "")
+            a.enabled = t["enabled"]?.bool ?? true
+            if a.run.isEmpty && a.enabled { errors.append("action \(id): needs run"); continue }
+            a.apps = t["apps"]?.strings ?? []
+            a.url = t["url"]?.string
+            a.keywords = t["keywords"]?.strings ?? []
+            if let v = t["input"]?.string {
+                guard let i = Action.Input(rawValue: v) else { errors.append("action \(id): unknown input '\(v)'"); continue }
+                a.input = i
+            }
+            if let v = t["output"]?.string {
+                guard let o = Action.Output(rawValue: v) else { errors.append("action \(id): unknown output '\(v)'"); continue }
+                a.output = o
+            }
+            if let v = t["entity"]?.string {
+                guard let k = EntityKind(rawValue: v) else { errors.append("action \(id): unknown entity '\(v)'"); continue }
+                a.entity = k
+                a.input = .entity
+            }
+            if let codes = t["ok_exit"]?.ints, !codes.isEmpty { a.okExit = codes.map { Int32($0) } }
+            if let re = a.url, (try? NSRegularExpression(pattern: re)) == nil {
+                errors.append("action \(id): bad url regex"); continue
+            }
+            out.append(a)
+        }
+        return out
+    }
+}
+
+public enum ActionMatcher {
+    /// Palette rows that fit `ctx`, best first. Entity actions get one row per matching entity.
+    public static func items(_ actions: [Action], for ctx: AppContext) -> [PaletteItem] {
+        var out: [PaletteItem] = []
+        for a in actions {
+            if !a.apps.isEmpty && !a.apps.contains(where: { $0 == ctx.bundleID || $0 == ctx.appName }) { continue }
+            if let re = a.url {
+                guard let url = ctx.url, url.range(of: re, options: .regularExpression) != nil else { continue }
+            }
+            var score = 0
+            if !a.apps.isEmpty { score += 4 }
+            if a.url != nil { score += 4 }
+            switch a.input {
+            case .entity:
+                guard let kind = a.entity else { continue }
+                for e in ctx.entities where e.kind == kind {
+                    out.append(PaletteItem(action: a, entity: e, score: score + 6))
+                }
+                continue
+            case .selection:
+                if ctx.hasSelection { score += 3 } else if ctx.selectionReliable { continue }
+            case .field:
+                if ctx.focusedEditable { score += 2 } else if ctx.selectionReliable { continue }
+            case .selectionOrField:
+                if ctx.hasSelection { score += 3 } else if ctx.focusedEditable { score += 2 } else if ctx.selectionReliable { continue }
+            case .underMouse:
+                guard let m = ctx.underMouse, !m.isEmpty else { continue }
+                score += 2
+            case .clipboard, .none:
+                break
+            }
+            out.append(PaletteItem(action: a, entity: nil, score: score))
+        }
+        // stable: higher score first, then file order
+        return out.enumerated().sorted { l, r in
+            l.element.score != r.element.score ? l.element.score > r.element.score : l.offset < r.offset
+        }.map(\.element)
+    }
+
+    /// Case-insensitive subsequence match over title + keywords; empty query keeps everything.
+    public static func filter(_ items: [PaletteItem], query: String) -> [PaletteItem] {
+        let q = query.lowercased().filter { !$0.isWhitespace }
+        guard !q.isEmpty else { return items }
+        return items.filter { item in
+            let hay = (item.title + " " + item.action.keywords.joined(separator: " ")).lowercased()
+            var it = hay.makeIterator()
+            for ch in q {
+                var hit = false
+                while let h = it.next() { if h == ch { hit = true; break } }
+                if !hit { return false }
+            }
+            return true
+        }
+    }
+}
+
+public enum Template {
+    /// Fills {name} placeholders with shell-quoted values; unknown names stay as written.
+    public static func expand(_ run: String, _ values: [String: String]) -> String {
+        var out = ""
+        var i = run.startIndex
+        while i < run.endIndex {
+            if run[i] == "{", let close = run[i...].firstIndex(of: "}") {
+                let name = String(run[run.index(after: i)..<close])
+                if let v = values[name] {
+                    out += quote(v)
+                    i = run.index(after: close)
+                    continue
+                }
+            }
+            out.append(run[i])
+            i = run.index(after: i)
+        }
+        return out
+    }
+
+    public static func quote(_ s: String) -> String {
+        "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+
+    /// True when the command reads the input file (so the result is the file read back).
+    public static func usesFile(_ run: String) -> Bool { run.contains("{file}") }
+}
