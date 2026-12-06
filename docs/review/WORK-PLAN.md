@@ -31,8 +31,8 @@ cat docs/review/WORK-PLAN.md      # this file: what I do, what is done, what I n
 |---|---|---|
 | 1 | Empty ⏎ in Rewrite = polish | done, `86127c5` |
 | 2 | Grammar fix edits only the changed words in place (formatting, signature, paragraphs kept; tested in the VM) | done, `86127c5` |
-| 3 | scp: Lens's own passphrase / PIN dialog (takes the keyboard, no click), one shared connection per host (10 min), background transfers with menu-bar progress + notification, no 90 s cap | done `6a09e8a` (dialog verified in the VM; shared connection untested) |
-| 4 | Popup on the active window, sized per mode; button on the left edge, a little above the middle, × only on hover, Liquid-Glass look | done `e4ccc2b` (untested) |
+| 3 | scp: Lens's own passphrase / PIN dialog (takes the keyboard, no click), one shared connection per host (10 min), background transfers with menu-bar progress + notification, no 90 s cap | done `6a09e8a`, fixed + tested `db1315e` (panel now really gets the keyboard; scp-reuse.sh 3× PASS) |
+| 4 | Popup on the active window, sized per mode; button on the left edge, a little above the middle, × only on hover, Liquid-Glass look | done `e4ccc2b`, fixed + tested `e097e04` (popup.sh PASS) |
 | 5 | Webex: attach to the chat you're in, no token, no chat picker | done `73772b1` (untested) |
 | 6 | Remembered remote folders per host + hosts ordered by the current ssh session and recency (your first ask) | next: the VM agent (ORCHESTRATOR-HANDOFF.md) |
 
