@@ -5,8 +5,8 @@ import LensCore
 /// Usage: `try await PickSources.options("lens:ssh-hosts", config: c, ctx: ctx, pick: nil)`
 @MainActor
 enum PickSources {
-    static let editSSHConfig = PickOption(title: "Edit ~/.ssh/config…", value: "lens:edit-ssh-config")
-    static let editServersINI = PickOption(title: "Edit common servers & folders (~/external/lens/ssh.ini)…", value: "lens:edit-ssh-ini")
+    /// Opens ~/external/lens/ssh.ini (common hosts + folders) and ~/.ssh/config.
+    static let editSSHConfig = PickOption(title: "Edit servers & folders (ssh.ini, ~/.ssh/config)…", value: "lens:edit-ssh-config")
     nonisolated static let errorMarker = "lens:error"
 
     static func options(_ spec: String, config: Config, ctx: AppContext, pick: PickOption?) async throws -> [PickOption] {
@@ -15,7 +15,7 @@ enum PickSources {
         switch name {
         case "lens:ssh-hosts":
             let hosts = History.shared.sshHosts(preferred: ctx.terminalSSHHost)
-            return hosts.map { PickOption(title: $0) } + [editServersINI, editSSHConfig]
+            return hosts.map { PickOption(title: $0) } + [editSSHConfig]
         case "lens:recent-files":
             let files = await Task.detached { recentFiles() }.value   // up to 12,000 entries: never on the main thread
             return files.map { PickOption(title: "\($0.lastPathComponent)  ·  \($0.deletingLastPathComponent().lastPathComponent)", value: $0.path) }

@@ -78,7 +78,9 @@ final class History {
         NSWorkspace.shared.open(serversINI)
     }
 
+    /// Opens ~/external/lens/ssh.ini (template if new) and ~/.ssh/config (created if missing).
     static func openSSHConfig() {
+        openServersINI()
         let fm = FileManager.default
         if !fm.fileExists(atPath: sshConfig.path) {
             try? fm.createDirectory(at: sshConfig.deletingLastPathComponent(), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])

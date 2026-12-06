@@ -172,7 +172,7 @@ foreground process), paths are on the server: they resolve against the remote pr
 Pressing **`⏎`** opens the **SSH Host Picker**: the pane's active `ssh` host, then the hosts in `~/external/lens/ssh.ini`, then recently used ones, then every host in `~/.ssh/config` (including `Include` globs), each once. Uploads then ask for the destination folder with that host's `ssh.ini` folders and recent folders as choices (type any other path):
 
 ```ini
-# ~/external/lens/ssh.ini (template written on first use; menu bar → Edit common servers & folders…)
+# ~/external/lens/ssh.ini (template written on first use; opened with ~/.ssh/config from the menu bar or the picker)
 [hosts]
 mediaserver
 pve-226

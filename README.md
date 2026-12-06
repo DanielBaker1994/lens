@@ -22,7 +22,7 @@ Keys in the popup: type to filter, `↑`/`↓`, `⏎` run, `Esc` close (in previ
 
 ## Common servers and folders: `~/external/lens/ssh.ini`
 
-Written as a commented template the first time a server is picked (menu bar: **Edit common servers & folders…**).
+Written as a commented template the first time a server is picked (menu bar **Edit ~/.ssh/config…** or the picker's **Edit servers & folders** row open it with `~/.ssh/config`).
 `[hosts]` lists hosts first in the picker; a `[host]` section lists the folders offered as that host's upload
 destination (you can still type any path).
 

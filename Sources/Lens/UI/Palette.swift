@@ -406,7 +406,7 @@ struct PaletteView: View {
         let isError = option.value == PickSources.errorMarker
         let icon = isError
             ? "exclamationmark.triangle"
-            : (option.value == PickSources.editSSHConfig.value || option.value == PickSources.editServersINI.value ? "gearshape" : option.value.hasPrefix("/") ? "doc" : "server.rack")
+            : (option.value == PickSources.editSSHConfig.value ? "gearshape" : option.value.hasPrefix("/") ? "doc" : "server.rack")
         return HStack(spacing: 10) {
             Image(systemName: icon)
                 .frame(width: 18)

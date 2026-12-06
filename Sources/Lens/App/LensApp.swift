@@ -372,11 +372,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             History.openSSHConfig()
             return
         }
-        if option.value == PickSources.editServersINI.value {
-            hide(restoreFocus: false)
-            History.openServersINI()
-            return
-        }
         if first == nil, let spec2 = item.action.pick2 {
             navStack.append((model.mode, model.query))
             return loadPick(item, spec: spec2, first: option)
@@ -826,7 +821,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         m.addItem(.separator())
         add("Edit ~/.ssh/config…", #selector(menuSSHConfig), symbol: "server.rack")
-        add("Edit common servers & folders…", #selector(menuServersINI), symbol: "folder.badge.gearshape")
         add("Open Settings…", #selector(menuEdit), symbol: "gearshape")
         add("Reload Settings", #selector(menuReload), key: "r")
         add(permissionsTitle, #selector(menuPermissions), symbol: Permissions.accessibility ? "checkmark.shield" : "exclamationmark.shield")
@@ -892,7 +886,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func menuEdit() { Config.ensureFile(); NSWorkspace.shared.open(Config.url) }
     @objc private func menuReload() { reload() }
     @objc private func menuSSHConfig() { History.openSSHConfig() }
-    @objc private func menuServersINI() { History.openServersINI() }
     @objc private func menuPermissions() { Permissions.request(openPane: true); status?.menu = menu() }
     @objc private func menuLog() { NSWorkspace.shared.open(Log.url) }
     @objc private func menuQuit() { NSApp.terminate(nil) }
