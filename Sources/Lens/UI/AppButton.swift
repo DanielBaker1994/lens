@@ -316,56 +316,50 @@ final class AppButton {
         var textChanged = false
         inComposeEmail = false
 
-        if isWritingApp, let focused = AX.element(app, kAXFocusedUIElementAttribute) {
-            let role = AX.role(focused) ?? ""
-            if role == "AXTextArea" {
-                inComposeEmail = DefaultActions.isEmailContext(bundleID: id, url: url)
-                LocalAI.prewarmIfAvailable(config: cfg)
-                if !cfg.grammarBadge || paused {
-                    state = paused ? .paused : .dormant
-                    currentIssues = []
-                    activeTarget = nil
-                    lines.orderOut(nil)
-                    popover.hide()
-                } else if let text = AX.string(focused, kAXValueAttribute), text.count >= 3, text.count < 20000 {
-                    let caret = caretLocation(in: focused)
-                    let mine = id == "Cisco-Systems.Spark" ? text : EmailSplit.split(text).mine
-                    let changed = text != lastText || caret != lastCaret
-                    // Mid-typing (debounce pending): keep the last checked text, issues and snapshot together so a
-                    // fix from the drawer/popover never applies old ranges to new text.
-                    let typing = changed && typingTimer != nil && activeTarget != nil
-                    if changed && !typing {
-                        lastText = text
-                        lastCaret = caret
-                        textChanged = true
-                        currentIssues = WritingChecker.check(mine, caretLocation: caret, tag: spellTag)
-                        popover.hide()
-                    }
-                    if !typing {
-                        activeTarget = WritingTargetSnapshot(
-                            pid: front.processIdentifier,
-                            bundleID: id,
-                            appName: currentAppName,
-                            isEmail: inComposeEmail,
-                            mine: mine,
-                            fullText: text,
-                            windowFrame: winFrame
-                        )
-                    }
-                    let correctness = currentIssues.filter { $0.category != .clarity }.count
-                    let clarity = currentIssues.filter { $0.category == .clarity }.count
-                    state = currentIssues.isEmpty ? .clean : .issues(correctness: correctness, clarity: clarity)
-                    activeField = focused
-                    activeFieldFrame = GrammarBadge.frame(of: focused)
-                    showUnderlines = !currentIssues.isEmpty
-                } else {
-                    lastText = ""
-                    currentIssues = []
-                    activeTarget = nil
-                    lines.orderOut(nil)
+        let rawFocused = AX.element(app, kAXFocusedUIElementAttribute)
+        let isEmailCtx = DefaultActions.isEmailContext(bundleID: id, url: url)
+        if isWritingApp, let focused = ContextCapture.resolveComposeTextArea(from: rawFocused, window: win, isEmail: isEmailCtx) {
+            inComposeEmail = isEmailCtx
+            LocalAI.prewarmIfAvailable(config: cfg, webex: id == "Cisco-Systems.Spark")
+            if !cfg.grammarBadge || paused {
+                state = paused ? .paused : .dormant
+                currentIssues = []
+                activeTarget = nil
+                lines.orderOut(nil)
+                popover.hide()
+            } else if let text = AX.string(focused, kAXValueAttribute), text.count >= 3, text.count < 20000 {
+                let caret = caretLocation(in: focused)
+                let mine = id == "Cisco-Systems.Spark" ? text : EmailSplit.split(text).mine
+                let changed = text != lastText || caret != lastCaret
+                // Mid-typing (debounce pending): keep the last checked text, issues and snapshot together so a
+                // fix from the drawer/popover never applies old ranges to new text.
+                let typing = changed && typingTimer != nil && activeTarget != nil
+                if changed && !typing {
+                    lastText = text
+                    lastCaret = caret
+                    textChanged = true
+                    currentIssues = WritingChecker.check(mine, caretLocation: caret, tag: spellTag)
                     popover.hide()
                 }
+                if !typing {
+                    activeTarget = WritingTargetSnapshot(
+                        pid: front.processIdentifier,
+                        bundleID: id,
+                        appName: currentAppName,
+                        isEmail: inComposeEmail,
+                        mine: mine,
+                        fullText: text,
+                        windowFrame: winFrame
+                    )
+                }
+                let correctness = currentIssues.filter { $0.category != .clarity }.count
+                let clarity = currentIssues.filter { $0.category == .clarity }.count
+                state = currentIssues.isEmpty ? .clean : .issues(correctness: correctness, clarity: clarity)
+                activeField = focused
+                activeFieldFrame = GrammarBadge.frame(of: focused)
+                showUnderlines = !currentIssues.isEmpty
             } else {
+                lastText = ""
                 currentIssues = []
                 activeTarget = nil
                 lines.orderOut(nil)

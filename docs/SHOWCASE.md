@@ -61,21 +61,17 @@ While composing an email, Lens docks a translucent **Liquid Glass capsule** dire
 
 ![Close-up of the Liquid Glass Orb](images/02b-orb-detail.png)
 
-### 2.1b 2-Tab Anchored Drawer (`Check` | `Rewrite`) & Hover Micro-Popover
+### 2.1b Anchored Review Drawer & Hover Micro-Popover
 
-Clicking the orb when issues are present opens the **2-Tab Liquid Glass Drawer** directly beneath the Subject line:
+Clicking the orb when issues are present opens the **Anchored Review Drawer** directly beneath the Subject line:
 
-- **`Check` tab (100% local, <30 ms via `WritingChecker`):** Combines macOS `NSSpellChecker`, deterministic local grammar rules (subject–verb agreement, repeated words, `a`/`an`, pronoun casing, spacing), optional blue clarity trims, and tech/code false-positive filtering.
+- **Instant local check (<30 ms via `WritingChecker`):** Combines macOS `NSSpellChecker`, deterministic local grammar rules (subject–verb agreement, repeated words, `a`/`an`, pronoun casing, spacing), optional blue clarity trims, and tech/code false-positive filtering.
   - **One-click batch fix (`⇧⏎`):** **`Fix N spelling & grammar issues`** applies all deterministic correctness fixes in reverse-offset order directly in place, preserving bold text, hyperlinks, fonts, signatures, and quoted threads.
   - **Keyboard-first stepping:** `↑`/`↓` (`J`/`K`) selects issues, `⏎` fixes one word in place while advancing to the next, `⌫`/`D` dismisses for the session, `A` adds to `~/external/lens/dictionary.txt`, and **`Tab`** switches straight to the full **Actions** palette.
-- **`Rewrite` tab:** One-click tone & brevity preset chips (**`Polish`**, **`Shorter`**, **`More direct`**, **`Warmer`**, **`Bullet points`**, and instant **`Strip formatting`**) plus your recent custom rewrite instructions.
+- **Explicit AI & Formatting bar:** Direct buttons for **`Apple FM`** (fast on-device grammar/spelling + light broken-Markdown fix), **`Sonnet`** (more flexible grammar/writing polish), and **`Strip format`** (instant, no AI). Whichever AI engine isn't available on the Mac is visibly **greyed out** with its reason.
 - **Hover micro-popover:** Hovering over an underlined word opens a click-through-safe Liquid Glass card for 1-click fix, Dismiss, or Add to Dictionary without stealing focus.
 
-![Anchored Review Drawer — Check Tab](images/02c-review-drawer.png)
-
-*Switching to the **Rewrite** tab inside the anchored drawer:*
-
-![Anchored Review Drawer — Rewrite Tab](images/02d-rewrite-tab.png)
+![Anchored Review Drawer](images/02c-review-drawer.png)
 
 ---
 
@@ -279,7 +275,7 @@ This roadmap tracks what is **already shipped** versus the remaining milestones 
 | **Milestone 1 — Adaptive Liquid Glass Floating Orb** | **Done** | Unified translucent iris pill (transparent unclipped margins, zero bounding box), live issue badge (`9` / `✓`, red for correctness, blue for clarity-only), right-click quick controls, anchored right under Subject in email |
 | **Milestone 2 — Inline Grammarly Experience** | **Done** | Unified local `WritingChecker` (spelling + deterministic grammar/clarity + tech false-positive filter), Anchored Review Drawer (`Fix all safe issues` + full keyboard nav + `Tab` to Actions), click-through-safe Hover Micro-Popover, `~/external/lens/dictionary.txt` + session dismiss, and true atomic in-place Undo |
 | **Milestone 3 — Event-Driven Tracking & Underlines** | **Done** | Event-driven `AXTracker` (`AXObserver` for app switch, focus, value, selection, window move/resize + 2.0 s watched-app safety fallback, zero idle work in other apps), 320 ms typing debounce, instant hide-on-scroll + 260 ms settle redraw, and strict-sanitized native + Chrome `AXStaticText`/marker underline geometry (`UnderlineLayout`) |
-| **Milestone 4 — AI Workspace Polish** | **Done** | 2-tab **`Check \| Rewrite`** anchored drawer with 6 one-click preset chips (`Polish`, `Shorter`, `More direct`, `Warmer`, `Bullet points`, `Strip formatting`) + MRU rewrites, and per-paragraph accept/reject checkboxes (`DiffHunks`) in the diff preview with `All` / `None` controls |
+| **Milestone 4 — Explicit Two-Engine Diff Workspace** | **Done** | Explicit **`Apple FM`** (fast on-device grammar/spelling with retained prewarmed session) vs. **`Sonnet`** (flexible grammar/writing polish) controls across Review Drawer, Action Palette, and Menu Bar—greying out whichever engine isn't available—plus per-paragraph accept/reject checkboxes (`DiffHunks`) in the diff preview with `All` / `None` controls |
 | **Top macOS Menu Bar** | **Done** | Custom iris template icon, front-app Quick Actions, All Features by App cheat sheet, live Writing & Checking controls, Personal Dictionary, per-app Floating Orb toggles, `ssh.ini` shortcut, Recent History |
 | **Apple On-Device `FoundationModels`** | **Done** | Offline ~0.7 s plain-text grammar engine + light Markdown fixes (broken backticks, links, bold), transparent `Lens check-ai` & `setup.sh` reporting, automatic `mdgen` fallback |
 | **Post-Apply Floating Diff Toast** | **Done** | Compact `before → after` card below the orb with true one-click atomic in-place Undo, `×` / `Esc` dismiss, and reopen from menu bar |

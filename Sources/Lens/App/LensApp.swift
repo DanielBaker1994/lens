@@ -40,6 +40,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var lastToastInfo: (title: String, subtitle: String?, changes: [ChangeDiff.Pair], windowFrame: CGRect?, pid: pid_t, canUndo: Bool)?
     /// While Lens itself posts ⌘A/⌘C/⌘V the panel is hidden on purpose: don't treat that as "closed".
     private var busyHidden = false
+    /// Grace window right after opening `LensPanel` so a trailing focus event from Chrome doesn't slam it shut.
+    private var ignoreResignUntil: Date = .distantPast
     private let button = AppButton()
     private let changeToast = ChangeToast()
     private let reviewDrawer = ReviewDrawer()
@@ -66,6 +68,11 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel.onResignKey = { [weak self] in
             guard let self, !self.busyHidden, self.panel.isVisible else { return }
             if case .running = self.model.mode { return }   // keep a running action visible
+            if Date() < self.ignoreResignUntil {
+                NSApp.activate(ignoringOtherApps: true)
+                self.panel.makeKeyAndOrderFront(nil)
+                return
+            }
             self.hide()
         }
         reload()
@@ -106,8 +113,15 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         reviewDrawer.onAddToDictionary = { [weak self] issue in self?.addIssueWordToDictionary(issue) }
         reviewDrawer.onSwitchToActions = { [weak self] in self?.openPaletteFromDrawer() }
         reviewDrawer.onOpenDictionary = { PersonalDictionary.shared.openFile() }
-        reviewDrawer.onRunRewritePreset = { [weak self] instruction in
-            self?.leaveDrawer { anchor in self?.runRewritePreset(instruction: instruction, anchor: anchor) }
+        reviewDrawer.onRunAppleFM = { [weak self] in
+            self?.leaveDrawer { anchor in
+                self?.runActionDirectly(ids: ["fix-grammar-email", "webex-fix-grammar"], fallbackTitle: "Fix grammar & spelling (Apple FM)", anchor: anchor)
+            }
+        }
+        reviewDrawer.onRunSonnet = { [weak self] in
+            self?.leaveDrawer { anchor in
+                self?.runActionDirectly(ids: ["rewrite-email", "webex-rewrite"], fallbackTitle: "Fix & polish writing (Sonnet)", input: "", anchor: anchor)
+            }
         }
         reviewDrawer.onStripFormatting = { [weak self] in
             self?.leaveDrawer { anchor in
@@ -168,16 +182,15 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if panel.isVisible { hide(); return }
         model.ctx = ContextCapture.capture(config: model.config)
         model.query = ""
-        model.selected = 0
+        model.selected = model.firstEnabledIndex()
         model.showDiff = true
         model.mode = .list
         navStack.removeAll()
         Log.info("show", "\(model.ctx.summary)\(model.ctx.capabilities.isEmpty ? "" : " [\(model.ctx.capabilities.joined(separator: ","))]") → \(model.items.map(\.action.id).joined(separator: " "))")
         model.focusTick += 1
         panel.place(window: model.ctx.windowFrame, pill: anchorOverride ?? button.currentFrame, size: LensPanel.size(for: model, window: model.ctx.windowFrame))
-        // Lens becomes the active app while the popup is up (some apps, e.g. Webex, take the keyboard back from a
-        // floating panel otherwise); hide() hands focus back to the app you were in
-        NSApp.activate()
+        ignoreResignUntil = Date().addingTimeInterval(0.45)
+        NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
         installKeyMonitor()
         if DefaultActions.terminalIDs.contains(model.ctx.bundleID) {
@@ -376,8 +389,12 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         proceed(item, pick: pick, pick2: pick2, input: value)
     }
 
-    /// First step: pick if set, else ask if set, otherwise straight on.
+    /// First step: pick if set, else ask if set, otherwise straight on. Ignores greyed-out unavailable actions.
     private func run(_ item: PaletteItem) {
+        if let reason = model.disabledReason(for: item) {
+            Log.info("run", "\(item.action.id) disabled: \(reason)")
+            return
+        }
         if let spec = item.action.pick {
             navStack.append((model.mode, model.query))
             loadPick(item, spec: spec, first: nil)
@@ -435,11 +452,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    /// Rewrite tab preset: run the email/Webex rewrite with `instruction` ("" = polish) straight to the diff preview.
-    private func runRewritePreset(instruction: String, anchor: NSRect? = nil) {
-        runActionDirectly(ids: ["rewrite-email", "webex-rewrite"], fallbackTitle: "Polish or rewrite…", input: instruction, anchor: anchor)
-    }
-
     /// Menu / context menu shortcut: open popup and run a matching action directly (or show a helpful notice if it doesn't fit here).
     /// `input` answers the action's ask step (skipping it); `anchor` places the popup there instead of at the pill.
     private func runActionDirectly(ids: [String], fallbackTitle: String, input: String? = nil, anchor: NSRect? = nil) {
@@ -463,7 +475,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.query = ""
         model.selected = 0
         panel.place(window: model.ctx.windowFrame, pill: anchor ?? button.currentFrame, size: LensPanel.size(for: model, window: model.ctx.windowFrame))
-        NSApp.activate()
+        ignoreResignUntil = Date().addingTimeInterval(0.45)
+        NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
         installKeyMonitor()
         if let input {
@@ -671,9 +684,15 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let anchor = button.currentFrame
         reviewTarget = target
         button.hideForOverlay()
+        let appleStatus = LocalAI.status(config: model.config)
+        let appleDisabled = appleStatus.isUsable ? nil : appleStatus.summary
+        let sonnetDisabled = Executor.isSonnetAvailable ? nil : "mdgen / herdr not installed on PATH"
         reviewDrawer.show(
             issues: button.currentIssues,
             appName: target.appName,
+            isEmail: target.isEmail,
+            appleFMDisabledReason: appleDisabled,
+            sonnetDisabledReason: sonnetDisabled,
             anchorPill: anchor,
             windowFrame: target.windowFrame,
             targetPID: target.pid
@@ -684,8 +703,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         leaveDrawer { [weak self] anchor in self?.toggle(anchorOverride: anchor) }
     }
 
-    /// Close the drawer, hand focus back to the app it was over, wait until that app is in front (so context capture
-    /// reads its field), then run `next` with the drawer's anchor.
+    /// Close the drawer, hand focus back to the app it was over, wait until that app is in front and settled
+    /// (so Chrome's delayed activation doesn't bounce `LensPanel` shut), then run `next` with the drawer's anchor.
     private func leaveDrawer(then next: @escaping @MainActor (NSRect?) -> Void) {
         let pid = reviewTarget?.pid ?? button.activeTarget?.pid ?? 0
         let savedAnchor = reviewDrawer.lastAnchorPill ?? button.currentFrame
@@ -697,6 +716,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     if NSWorkspace.shared.frontmostApplication?.processIdentifier == pid { break }
                     try? await Task.sleep(for: .milliseconds(30))
                 }
+                try? await Task.sleep(for: .milliseconds(90))
             }
             next(savedAnchor)
         }
@@ -1109,12 +1129,17 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             add("Missing optional CLI tools: \(missing)", nil)
         }
 
-        // Direct quick actions over the frontmost app
+        // Direct quick actions over the frontmost app (unavailable engines visibly greyed out)
         m.addItem(.separator())
         add("Quick Actions (front app)", nil)
-        add("Fix spelling & grammar", #selector(menuQuickFixGrammar), symbol: "checkmark.circle")
-        add("Polish or rewrite…", #selector(menuQuickRewrite), symbol: "sparkles")
-        add("Draft reply from notes", #selector(menuQuickDraftReply), symbol: "arrowshape.turn.up.left")
+        let appleFMStatus = LocalAI.status(config: model.config)
+        let sonnetReady = Executor.isSonnetAvailable
+        add(appleFMStatus.isUsable ? "Fix grammar & spelling (Apple FM)" : "Fix grammar & spelling (Apple FM — unavailable)",
+            appleFMStatus.isUsable ? #selector(menuQuickFixGrammar) : nil, symbol: "cpu")
+        add(sonnetReady ? "Fix & polish writing (Sonnet)" : "Fix & polish writing (Sonnet — not set up)",
+            sonnetReady ? #selector(menuQuickRewrite) : nil, symbol: "sparkles")
+        add(sonnetReady ? "Draft reply from notes" : "Draft reply from notes (Sonnet not set up)",
+            sonnetReady ? #selector(menuQuickDraftReply) : nil, symbol: "arrowshape.turn.up.left")
         add("Strip formatting", #selector(menuQuickStripFormatting), symbol: "eraser")
         add("Paste Markdown as formatted email", #selector(menuQuickPasteMarkdown), symbol: "doc.on.clipboard")
 

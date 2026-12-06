@@ -6,17 +6,13 @@ import SwiftUI
 @MainActor
 @Observable
 final class ReviewDrawerModel {
-    enum DrawerTab { case check, rewrite }
-
-    /// Always `.check` when the drawer opens from a pill with issues.
-    var tab: DrawerTab = .check
-    /// Up to 3 recent custom rewrite instructions (Rewrite tab).
-    var recentRewrites: [String] = []
     var issues: [WritingIssue] = []
     var selectedIndex: Int = 0
     var appName: String = ""
     var isApplying: Bool = false
-    var statusMessage: String?
+    var isEmail: Bool = true
+    var appleFMDisabledReason: String?
+    var sonnetDisabledReason: String?
 
     var selectedIssue: WritingIssue? {
         guard !issues.isEmpty else { return nil }
@@ -47,21 +43,21 @@ final class ReviewDrawerModel {
 }
 
 /// Anchored Liquid Glass Review Drawer that opens directly beneath the floating Lens orb.
-/// Supports 1-click single fixes, batch "Fix all safe issues", Dismiss, Add to Dictionary,
-/// switching to the full Actions palette (Tab), and full keyboard navigation (↑/↓/J/K/⏎/⇧⏎/⌫/D/A/Tab/Esc).
+/// Supports instant 1-click local fixes, batch "Fix all safe issues", Dismiss, Add to Dictionary,
+/// explicit Apple FM / Sonnet / Strip formatting triggers (greyed out when unavailable),
+/// switching to the full Actions palette (Tab), and keyboard navigation (↑/↓/J/K/⏎/⇧⏎/⌫/D/A/Tab/Esc).
 @MainActor
 final class ReviewDrawer {
     var onFixSingle: ((WritingIssue, String) -> Void)?
     var onFixAllSafe: (([WritingIssue]) -> Void)?
     var onDismiss: ((WritingIssue) -> Void)?
     var onAddToDictionary: ((WritingIssue) -> Void)?
+    var onRunAppleFM: (() -> Void)?
+    var onRunSonnet: (() -> Void)?
+    var onStripFormatting: (() -> Void)?
     var onSwitchToActions: (() -> Void)?
     var onOpenDictionary: (() -> Void)?
     var onClose: (() -> Void)?
-    /// Rewrite tab: run the email/Webex rewrite with this instruction ("" = polish).
-    var onRunRewritePreset: ((String) -> Void)?
-    /// Rewrite tab: strip formatting (instant, no AI).
-    var onStripFormatting: (() -> Void)?
 
     let model = ReviewDrawerModel()
     private var panel: ReviewDrawerPanel?
@@ -76,6 +72,9 @@ final class ReviewDrawer {
     func show(
         issues: [WritingIssue],
         appName: String,
+        isEmail: Bool,
+        appleFMDisabledReason: String?,
+        sonnetDisabledReason: String?,
         anchorPill: NSRect?,
         windowFrame: CGRect?,
         targetPID: pid_t
@@ -85,11 +84,11 @@ final class ReviewDrawer {
         self.windowFrame = windowFrame
         model.issues = issues
         model.appName = appName
+        model.isEmail = isEmail
+        model.appleFMDisabledReason = appleFMDisabledReason
+        model.sonnetDisabledReason = sonnetDisabledReason
         model.selectedIndex = 0
         model.isApplying = false
-        model.statusMessage = nil
-        model.tab = .check
-        model.recentRewrites = Array(History.shared.rewriteSuggestions().prefix(3))
 
         if panel == nil {
             let p = ReviewDrawerPanel()
@@ -108,13 +107,11 @@ final class ReviewDrawer {
                 },
                 onDismiss: { [weak self] issue in self?.onDismiss?(issue) },
                 onAddDict: { [weak self] issue in self?.onAddToDictionary?(issue) },
-                onSwitchActions: { [weak self] in
-                    self?.onSwitchToActions?()
-                },
-                onClose: { [weak self] in self?.hide(restoreFocus: true) },
-                onSelectTab: { [weak self] tab in self?.select(tab: tab) },
-                onRewrite: { [weak self] instruction in self?.onRunRewritePreset?(instruction) },
-                onStrip: { [weak self] in self?.onStripFormatting?() }
+                onAppleFM: { [weak self] in self?.onRunAppleFM?() },
+                onSonnet: { [weak self] in self?.onRunSonnet?() },
+                onStrip: { [weak self] in self?.onStripFormatting?() },
+                onSwitchActions: { [weak self] in self?.onSwitchToActions?() },
+                onClose: { [weak self] in self?.hide(restoreFocus: true) }
             )
             let host = ReviewDrawerHost(rootView: view)
             host.wantsLayer = true
@@ -137,13 +134,6 @@ final class ReviewDrawer {
         if isVisible {
             layoutPanel()
         }
-    }
-
-    func select(tab: ReviewDrawerModel.DrawerTab) {
-        guard model.tab != tab else { return }
-        model.tab = tab
-        Log.info("review", "drawer tab -> \(tab == .check ? "Check" : "Rewrite")")
-        if isVisible { layoutPanel() }
     }
 
     func refocus() {
@@ -181,24 +171,17 @@ final class ReviewDrawer {
         let windowCocoa = windowFrame.map { GrammarBadge.cocoa($0) }
         let isInComposePill = windowCocoa.map { anchorRect.maxX < $0.maxX - 40 } ?? false
 
-        let height: CGFloat
-        if model.tab == .rewrite {
-            // 3 rows of preset chips + optional recent instructions
-            let recents = CGFloat(model.recentRewrites.count)
-            height = 112 + 3 * 32 + 2 * 6 + 4 + (recents > 0 ? 22 + recents * 30 : 0)
-        } else {
-            let hasBatch = !model.safeIssues.isEmpty
-            let headerAndFooter: CGFloat = 112 + (hasBatch ? 42 : 0)
-            let cardHeight: CGFloat = 76
-            // Fit cleanly below the orb in email compose so the drawer never climbs over the Subject/To header
-            let maxCardsArea: CGFloat = isInComposePill
-                ? max(140, min(280, anchorRect.minY - screen.minY - headerAndFooter - 12))
-                : 296
-            let cardsArea: CGFloat = model.issues.isEmpty
-                ? 84
-                : min(CGFloat(model.issues.count) * cardHeight + 8, maxCardsArea)
-            height = headerAndFooter + cardsArea
-        }
+        let hasBatch = !model.safeIssues.isEmpty
+        // Header + engine bar + footer + optional batch CTA
+        let chromeHeight: CGFloat = 148 + (hasBatch ? 42 : 0)
+        let cardHeight: CGFloat = 76
+        let maxCardsArea: CGFloat = isInComposePill
+            ? max(110, min(268, anchorRect.minY - screen.minY - chromeHeight - 12))
+            : 280
+        let cardsArea: CGFloat = model.issues.isEmpty
+            ? 84
+            : min(CGFloat(model.issues.count) * cardHeight + 8, maxCardsArea)
+        let height = chromeHeight + cardsArea
 
         var x: CGFloat
         var y: CGFloat
@@ -220,13 +203,12 @@ final class ReviewDrawer {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, self.isVisible else { return event }
             let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-            // issue keys (↑ ↓ ⏎ ⌫) do nothing out of sight on the Rewrite tab
-            if self.model.tab == .rewrite, [125, 126, 36, 76, 51, 117].contains(event.keyCode) { return nil }
             switch event.keyCode {
             case 53: // Esc
                 self.hide(restoreFocus: true)
                 return nil
-            case 48: // Tab -> switch to Actions palette
+            case 48: // Tab -> switch to Actions palette (only when no modifiers, so ⌘Tab still switches apps)
+                guard mods.isEmpty else { return event }
                 Log.info("review", "Tab -> switching to Actions palette")
                 self.onSwitchToActions?()
                 return nil
@@ -248,7 +230,7 @@ final class ReviewDrawer {
                 if let issue = self.model.selectedIssue { self.onDismiss?(issue) }
                 return nil
             default:
-                if mods.isEmpty, self.model.tab == .check, let ch = event.charactersIgnoringModifiers?.lowercased() {
+                if mods.isEmpty, let ch = event.charactersIgnoringModifiers?.lowercased() {
                     switch ch {
                     case "j": self.model.move(1); return nil
                     case "k": self.model.move(-1); return nil
@@ -277,7 +259,7 @@ private final class ReviewDrawerPanel: NSPanel {
     var onResignKey: (() -> Void)?
 
     init() {
-        super.init(contentRect: NSRect(x: 0, y: 0, width: 392, height: 280),
+        super.init(contentRect: NSRect(x: 0, y: 0, width: 392, height: 300),
                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         isFloatingPanel = true
         level = .statusBar
@@ -304,29 +286,31 @@ private struct ReviewDrawerView: View {
     let onFixAll: () -> Void
     let onDismiss: (WritingIssue) -> Void
     let onAddDict: (WritingIssue) -> Void
+    let onAppleFM: () -> Void
+    let onSonnet: () -> Void
+    let onStrip: () -> Void
     let onSwitchActions: () -> Void
     let onClose: () -> Void
-    let onSelectTab: (ReviewDrawerModel.DrawerTab) -> Void
-    let onRewrite: (String) -> Void
-    let onStrip: () -> Void
-
-    /// Rewrite tab presets: title, SF Symbol, instruction (nil = Strip formatting, no AI).
-    private static let presets: [(title: String, symbol: String, instruction: String?)] = [
-        ("Polish", "sparkles", ""),
-        ("Shorter", "arrow.down.right.and.arrow.up.left", "make it shorter and more concise"),
-        ("More direct", "bolt", "make it clearer and more direct"),
-        ("Warmer", "sun.max", "make the tone warmer and friendlier"),
-        ("Bullet points", "list.bullet", "turn into concise bullet points"),
-        ("Strip formatting", "eraser", nil),
-    ]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            // Header (20 pt tall: the batch button below sits at dy + 69): iris + Check|Rewrite + Actions + close
+            // Header: Lens iris + counts + Actions + close
             HStack(spacing: 8) {
                 LensIrisIcon(size: 14)
                     .foregroundStyle(.primary.opacity(0.85))
-                tabPill
+                if model.issues.isEmpty {
+                    Text("All clear")
+                        .font(.system(size: 13, weight: .semibold))
+                } else {
+                    Text("\(model.issues.count) issue\(model.issues.count == 1 ? "" : "s")")
+                        .font(.system(size: 13, weight: .semibold))
+                    if model.correctnessCount > 0 {
+                        countPill(model.correctnessCount, color: Color(red: 0.90, green: 0.26, blue: 0.24))
+                    }
+                    if model.clarityCount > 0 {
+                        countPill(model.clarityCount, color: Color(red: 0.16, green: 0.48, blue: 0.92))
+                    }
+                }
                 Spacer()
                 Button(action: onSwitchActions) {
                     HStack(spacing: 3) {
@@ -338,36 +322,120 @@ private struct ReviewDrawerView: View {
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
-                    .background(Color.primary.opacity(0.07), in: Capsule())
+                    .background(Color.primary.opacity(0.08), in: Capsule())
                 }
                 .buttonStyle(.plain)
                 .focusEffectDisabled()
-                .help("Switch to all Lens actions (Tab)")
+                .help("Open all Lens actions (Tab)")
 
                 Button(action: onClose) {
                     Image(systemName: "xmark")
                         .font(.system(size: 9, weight: .bold))
                         .foregroundStyle(.secondary)
                         .frame(width: 20, height: 20)
-                        .background(Color.primary.opacity(0.07), in: Circle())
+                        .background(Color.primary.opacity(0.08), in: Circle())
                 }
                 .buttonStyle(.plain)
                 .focusEffectDisabled()
                 .help("Close (Esc)")
             }
 
-            if model.tab == .rewrite {
-                rewriteTab
+            // Primary local Batch Fix CTA (keeps dy + 69 stable)
+            let safeCount = model.safeIssues.count
+            if safeCount > 0 {
+                Button(action: onFixAll) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "wand.and.stars")
+                            .font(.system(size: 12, weight: .semibold))
+                        Text("Fix \(safeCount) spelling & grammar issue\(safeCount == 1 ? "" : "s")")
+                            .font(.system(size: 12, weight: .semibold))
+                        Spacer()
+                        Text("⇧⏎")
+                            .font(.system(size: 10, weight: .medium, design: .rounded))
+                            .opacity(0.85)
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 7)
+                    .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .focusEffectDisabled()
+                .disabled(model.isApplying)
+            }
+
+            Divider().opacity(0.35)
+
+            // Issue cards list
+            if model.issues.isEmpty {
+                VStack(spacing: 6) {
+                    Image(systemName: "checkmark.seal.fill")
+                        .font(.system(size: 22))
+                        .foregroundStyle(Color(red: 0.12, green: 0.70, blue: 0.44))
+                    Text("No local spelling or grammar issues")
+                        .font(.system(size: 12, weight: .medium))
+                }
+                .frame(maxWidth: .infinity, minHeight: 74)
             } else {
-                checkTab
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(spacing: 6) {
+                            ForEach(Array(model.issues.enumerated()), id: \.element.id) { idx, issue in
+                                IssueCardRow(
+                                    issue: issue,
+                                    selected: idx == model.selectedIndex,
+                                    disabled: model.isApplying,
+                                    onSelect: { model.selectedIndex = idx },
+                                    onFix: { rep in onFix(issue, rep) },
+                                    onDismiss: { onDismiss(issue) },
+                                    onAddDict: { onAddDict(issue) }
+                                )
+                                .id(issue.id)
+                            }
+                        }
+                        .padding(.vertical, 1)
+                    }
+                    .onChange(of: model.selectedIndex) { _, newIdx in
+                        if newIdx >= 0 && newIdx < model.issues.count {
+                            withAnimation(.easeOut(duration: 0.12)) {
+                                proxy.scrollTo(model.issues[newIdx].id, anchor: .center)
+                            }
+                        }
+                    }
+                }
             }
 
             Divider().opacity(0.30)
 
+            // Explicit AI engine & Strip formatting bar (unavailable engines visibly greyed out)
+            HStack(spacing: 6) {
+                engineChip(
+                    title: "Apple FM",
+                    symbol: "cpu",
+                    disabledReason: model.appleFMDisabledReason,
+                    tooltip: "Fast on-device grammar & spelling fix (before/after diff)",
+                    action: onAppleFM
+                )
+                engineChip(
+                    title: "Sonnet",
+                    symbol: "sparkles",
+                    disabledReason: model.sonnetDisabledReason,
+                    tooltip: "Flexible grammar & writing polish via Sonnet (before/after diff)",
+                    action: onSonnet
+                )
+                if model.isEmail {
+                    engineChip(
+                        title: "Strip format",
+                        symbol: "eraser",
+                        disabledReason: nil,
+                        tooltip: "Remove bold, underline, shadows, and foreign fonts (no AI)",
+                        action: onStrip
+                    )
+                }
+            }
+
             HStack(spacing: 8) {
-                Text(model.tab == .check
-                     ? "↑↓ Select  ⏎ Fix  ⌫ Dismiss  A Dict  Tab Actions"
-                     : "Click a preset  ·  Tab Actions")
+                Text("↑↓ Select  ⏎ Fix  ⌫ Dismiss  A Dict  Tab Actions")
                     .font(.system(size: 10))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -388,186 +456,34 @@ private struct ReviewDrawerView: View {
         .background(Color.clear)
     }
 
-    // MARK: header tabs
-
-    private var tabPill: some View {
-        HStack(spacing: 0) {
-            tabButton(.check) {
-                HStack(spacing: 4) {
-                    Text("Check")
-                    if model.issues.isEmpty {
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 8.5, weight: .bold))
-                            .foregroundStyle(Color(red: 0.12, green: 0.70, blue: 0.44))
-                    } else {
-                        if model.correctnessCount > 0 {
-                            countPill(model.correctnessCount, color: Color(red: 0.90, green: 0.26, blue: 0.24))
-                        }
-                        if model.clarityCount > 0 {
-                            countPill(model.clarityCount, color: Color(red: 0.16, green: 0.48, blue: 0.92))
-                        }
-                    }
-                }
+    private func engineChip(
+        title: String,
+        symbol: String,
+        disabledReason: String?,
+        tooltip: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        let disabled = disabledReason != nil || model.isApplying
+        return Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: symbol)
+                    .font(.system(size: 10.5, weight: .medium))
+                Text(title)
+                    .font(.system(size: 11, weight: .medium))
+                    .lineLimit(1)
             }
-            tabButton(.rewrite) {
-                HStack(spacing: 3) {
-                    Image(systemName: "wand.and.sparkles")
-                        .font(.system(size: 9.5, weight: .medium))
-                    Text("Rewrite")
-                }
-            }
-        }
-        .padding(2)
-        .background(Color.primary.opacity(0.07), in: Capsule())
-        .help(model.issues.isEmpty ? "No issues" : "\(model.issues.count) issue\(model.issues.count == 1 ? "" : "s")")
-    }
-
-    private func tabButton<Label: View>(_ tab: ReviewDrawerModel.DrawerTab, @ViewBuilder label: () -> Label) -> some View {
-        let active = model.tab == tab
-        return Button { withAnimation(.easeOut(duration: 0.14)) { onSelectTab(tab) } } label: {
-            label()
-                .font(.system(size: 11, weight: active ? .semibold : .medium))
-                .foregroundStyle(active ? .primary : .secondary)
-                .padding(.horizontal, 8)
-                .frame(height: 16)
-                .background(active ? AnyShapeStyle(Color.primary.opacity(0.12)) : AnyShapeStyle(Color.clear), in: Capsule())
-                .contentShape(Capsule())
+            .foregroundStyle(disabled ? .tertiary : .primary)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 5)
+            .padding(.horizontal, 7)
+            .background(Color.primary.opacity(disabled ? 0.03 : 0.08), in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.primary.opacity(disabled ? 0.05 : 0.12), lineWidth: 0.6))
+            .opacity(disabled ? 0.52 : 1.0)
         }
         .buttonStyle(.plain)
         .focusEffectDisabled()
-    }
-
-    // MARK: Rewrite tab
-
-    @ViewBuilder private var rewriteTab: some View {
-        Divider().opacity(0.35)
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
-            ForEach(Self.presets, id: \.title) { preset in
-                Button {
-                    if let instruction = preset.instruction { onRewrite(instruction) } else { onStrip() }
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: preset.symbol)
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(preset.instruction == nil ? Color.secondary : Color.accentColor)
-                            .frame(width: 16)
-                        Text(preset.title)
-                            .font(.system(size: 12, weight: .medium))
-                            .lineLimit(1)
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.horizontal, 10)
-                    .frame(height: 32)
-                    .background(Color.primary.opacity(0.05), in: Capsule())
-                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.6))
-                    .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .focusEffectDisabled()
-                .help(preset.instruction.map { $0.isEmpty ? "Polish the whole message" : "Rewrite: \($0)" } ?? "Strip formatting (no AI)")
-            }
-        }
-        .padding(.top, 2)
-        if !model.recentRewrites.isEmpty {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Recent")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.tertiary)
-                    .frame(height: 14)
-                ForEach(model.recentRewrites, id: \.self) { instruction in
-                    Button { onRewrite(instruction) } label: {
-                        HStack(spacing: 7) {
-                            Image(systemName: "clock.arrow.circlepath")
-                                .font(.system(size: 10))
-                                .foregroundStyle(.secondary)
-                            Text(instruction)
-                                .font(.system(size: 11.5))
-                                .lineLimit(1)
-                                .truncationMode(.tail)
-                            Spacer(minLength: 0)
-                        }
-                        .padding(.horizontal, 9)
-                        .frame(height: 26)
-                        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .focusEffectDisabled()
-                }
-            }
-        }
-        Spacer(minLength: 0)
-    }
-
-    // MARK: Check tab
-
-    @ViewBuilder private var checkTab: some View {
-        // Primary Batch Fix CTA
-        let safeCount = model.safeIssues.count
-        if safeCount > 0 {
-            Button(action: onFixAll) {
-                HStack(spacing: 6) {
-                    Image(systemName: "wand.and.stars")
-                        .font(.system(size: 12, weight: .semibold))
-                    Text("Fix \(safeCount) spelling & grammar issue\(safeCount == 1 ? "" : "s")")
-                        .font(.system(size: 12, weight: .semibold))
-                    Spacer()
-                    Text("⇧⏎")
-                        .font(.system(size: 10, weight: .medium, design: .rounded))
-                        .opacity(0.85)
-                }
-                .foregroundStyle(.white)
-                .padding(.horizontal, 11)
-                .padding(.vertical, 7)
-                .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            }
-            .buttonStyle(.plain)
-            .disabled(model.isApplying)
-        }
-
-        Divider().opacity(0.35)
-
-        // Issue cards list or clean empty state
-        if model.issues.isEmpty {
-            VStack(spacing: 6) {
-                Image(systemName: "checkmark.seal.fill")
-                    .font(.system(size: 22))
-                    .foregroundStyle(Color(red: 0.12, green: 0.70, blue: 0.44))
-                Text("No spelling or grammar issues")
-                    .font(.system(size: 12, weight: .medium))
-                Text("Open Rewrite to polish, shorten, or strip formatting.")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity, minHeight: 74)
-        } else {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(spacing: 6) {
-                        ForEach(Array(model.issues.enumerated()), id: \.element.id) { idx, issue in
-                            IssueCardRow(
-                                issue: issue,
-                                selected: idx == model.selectedIndex,
-                                disabled: model.isApplying,
-                                onSelect: { model.selectedIndex = idx },
-                                onFix: { rep in onFix(issue, rep) },
-                                onDismiss: { onDismiss(issue) },
-                                onAddDict: { onAddDict(issue) }
-                            )
-                            .id(issue.id)
-                        }
-                    }
-                    .padding(.vertical, 1)
-                }
-                .onChange(of: model.selectedIndex) { _, newIdx in
-                    if newIdx >= 0 && newIdx < model.issues.count {
-                        withAnimation(.easeOut(duration: 0.12)) {
-                            proxy.scrollTo(model.issues[newIdx].id, anchor: .center)
-                        }
-                    }
-                }
-            }
-        }
+        .disabled(disabled)
+        .help(disabledReason.map { "\(title) unavailable: \($0)" } ?? tooltip)
     }
 
     private func countPill(_ count: Int, color: Color) -> some View {
@@ -581,6 +497,7 @@ private struct ReviewDrawerView: View {
 }
 
 private struct IssueCardRow: View {
+    @Environment(\.colorScheme) private var colorScheme
     let issue: WritingIssue
     let selected: Bool
     let disabled: Bool
@@ -590,9 +507,14 @@ private struct IssueCardRow: View {
     let onAddDict: () -> Void
 
     private var dotColor: Color {
-        issue.category == .clarity
-            ? Color(red: 0.16, green: 0.48, blue: 0.92)
-            : Color(red: 0.90, green: 0.26, blue: 0.24)
+        if issue.category == .clarity {
+            return colorScheme == .dark
+                ? Color(red: 0.42, green: 0.72, blue: 1.0)
+                : Color(red: 0.14, green: 0.46, blue: 0.90)
+        }
+        return colorScheme == .dark
+            ? Color(red: 1.0, green: 0.46, blue: 0.44)
+            : Color(red: 0.84, green: 0.18, blue: 0.16)
     }
 
     var body: some View {
@@ -612,9 +534,10 @@ private struct IssueCardRow: View {
                             .foregroundStyle(.secondary)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
-                            .background(Color.primary.opacity(0.06), in: Capsule())
+                            .background(Color.primary.opacity(0.07), in: Capsule())
                     }
                     .buttonStyle(.plain)
+                    .focusEffectDisabled()
                     .help("Add \"\(issue.original)\" to personal dictionary (A)")
                 }
                 Button(action: onDismiss) {
@@ -623,15 +546,16 @@ private struct IssueCardRow: View {
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(Color.primary.opacity(0.06), in: Capsule())
+                        .background(Color.primary.opacity(0.07), in: Capsule())
                 }
                 .buttonStyle(.plain)
+                .focusEffectDisabled()
                 .help("Dismiss for this session (⌫)")
             }
 
             HStack(spacing: 6) {
                 Text(issue.original)
-                    .font(.system(size: 12.5))
+                    .font(.system(size: 12.5, weight: .medium))
                     .strikethrough()
                     .foregroundStyle(dotColor)
                     .lineLimit(1)
@@ -639,7 +563,7 @@ private struct IssueCardRow: View {
                 if !issue.suggestions.isEmpty {
                     Image(systemName: "arrow.right")
                         .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.secondary)
 
                     ForEach(Array(issue.suggestions.prefix(3).enumerated()), id: \.offset) { idx, suggestion in
                         Button(action: { onFix(suggestion) }) {
@@ -651,11 +575,12 @@ private struct IssueCardRow: View {
                                 .background(
                                     idx == 0
                                         ? AnyShapeStyle(Color(red: 0.12, green: 0.62, blue: 0.38))
-                                        : AnyShapeStyle(Color.primary.opacity(0.09)),
+                                        : AnyShapeStyle(Color.primary.opacity(0.10)),
                                     in: Capsule()
                                 )
                         }
                         .buttonStyle(.plain)
+                        .focusEffectDisabled()
                         .disabled(disabled)
                         .lineLimit(1)
                     }
@@ -672,11 +597,11 @@ private struct IssueCardRow: View {
         .padding(.vertical, 7)
         .background(
             RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(selected ? Color.accentColor.opacity(0.11) : Color.primary.opacity(0.04))
+                .fill(selected ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.05))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .strokeBorder(selected ? Color.accentColor.opacity(0.45) : Color.primary.opacity(0.06), lineWidth: 0.8)
+                .strokeBorder(selected ? Color.accentColor.opacity(0.50) : Color.primary.opacity(0.08), lineWidth: 0.8)
         )
         .contentShape(Rectangle())
         .onTapGesture(perform: onSelect)

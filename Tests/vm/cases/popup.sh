@@ -38,7 +38,8 @@ check "list over the app" '[ $px -ge $wx ] && [ $py -ge $wy ] && [ $((px + pw)) 
 check "list covers under a third of the window" '[ $((pw * ph * 3)) -le $((ww * wh)) ]'
 check "list has its search field" '[ $(~/lens/bin/axcount $(pgrep -x Lens) AXTextField) -ge 1 ]'
 
-~/lens/bin/keytap 36; waitlog "word edits|result in|failed" 30; sleep 1.5
+# In the Tart VM Apple FM is unavailable (greyed out), so the first enabled row is Sonnet (ask_optional -> ⏎ opens ask, ⏎ submits polish)
+~/lens/bin/keytap 36; sleep 0.6; ~/lens/bin/keytap 36; waitlog "exit 0|word edits|result in|failed" 30; sleep 1.5
 read px py pw ph <<< "$(lens 1)"; shot popup-preview
 echo "preview $px,$py ${pw}x$ph"
 check "preview over most of the window ($(( pw * ph * 100 / (ww * wh) )) %)" '[ $((pw * ph * 100 / (ww * wh))) -ge 60 ] && [ $px -ge $wx ] && [ $py -ge $wy ] && [ $((px + pw)) -le $((wx + ww)) ] && [ $((py + ph)) -le $((wy + wh)) ]'

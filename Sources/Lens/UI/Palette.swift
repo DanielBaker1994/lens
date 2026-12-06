@@ -168,14 +168,32 @@ final class PaletteModel {
         for i in hunks.indices where hunks[i].isChanged { hunks[i].accepted = accepted }
     }
 
+    func disabledReason(for item: PaletteItem) -> String? {
+        Executor.unavailableReason(for: item.action, config: config)
+    }
+
+    /// Index of the first enabled row in `items` (falling back to 0 if all are disabled).
+    func firstEnabledIndex() -> Int {
+        items.firstIndex(where: { disabledReason(for: $0) == nil }) ?? 0
+    }
+
     func move(_ d: Int) {
         if case .pick = mode {
             let n = pickOptions.count
             if n > 0 { selected = (selected + d + n) % n }
             return
         }
-        let n = items.count
+        let list = items
+        let n = list.count
         guard n > 0 else { return }
+        // Step past greyed-out/unavailable rows when enabled rows exist
+        for step in 1...n {
+            let candidate = (selected + d * step + n * n) % n
+            if disabledReason(for: list[candidate]) == nil {
+                selected = candidate
+                return
+            }
+        }
         selected = (selected + d + n) % n
     }
 }
@@ -243,8 +261,13 @@ struct PaletteView: View {
                     VStack(spacing: 2) {
                         let items = model.items
                         ForEach(items.indices, id: \.self) { i in
-                            row(items[i], selected: i == model.selected)
-                                .onTapGesture { model.selected = i; run(items[i]) }
+                            let reason = model.disabledReason(for: items[i])
+                            row(items[i], selected: i == model.selected && reason == nil, disabledReason: reason)
+                                .onTapGesture {
+                                    guard reason == nil else { return }
+                                    model.selected = i
+                                    run(items[i])
+                                }
                         }
                         if model.items.isEmpty {
                             emptyState
@@ -564,12 +587,21 @@ struct PaletteView: View {
         .contentShape(Rectangle())
     }
 
-    private func row(_ item: PaletteItem, selected: Bool) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: symbol(item)).frame(width: 18).foregroundStyle(selected ? .white : .secondary)
+    private func row(_ item: PaletteItem, selected: Bool, disabledReason: String?) -> some View {
+        let disabled = disabledReason != nil
+        return HStack(spacing: 10) {
+            Image(systemName: symbol(item)).frame(width: 18)
+                .foregroundStyle(disabled ? AnyShapeStyle(.tertiary) : (selected ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary)))
             Text(item.title).lineLimit(1).truncationMode(.middle)
             Spacer()
-            if let badge = rowBadge(item) {
+            if let reason = disabledReason {
+                let short = reason.lowercased().contains("not installed") ? "Not set up" : "Unavailable"
+                Text(short)
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(Color.primary.opacity(0.06), in: Capsule())
+            } else if let badge = rowBadge(item) {
                 Text(badge)
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(selected ? .white.opacity(0.85) : .secondary)
@@ -578,10 +610,12 @@ struct PaletteView: View {
             }
         }
         .font(.system(size: 14))
-        .foregroundStyle(selected ? .white : .primary)
+        .foregroundStyle(disabled ? AnyShapeStyle(.tertiary) : (selected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary)))
+        .opacity(disabled ? 0.58 : 1.0)
         .padding(.horizontal, 10).padding(.vertical, 7)
-        .background(selected ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 7))
+        .background((!disabled && selected) ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 7))
         .contentShape(Rectangle())
+        .help(disabledReason ?? "")
     }
 
     private func rowBadge(_ item: PaletteItem) -> String? {

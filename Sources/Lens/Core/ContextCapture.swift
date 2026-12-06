@@ -58,24 +58,29 @@ enum ContextCapture {
         let window = AX.element(app, kAXFocusedWindowAttribute)
         if let window { ctx.windowTitle = AX.string(window, kAXTitleAttribute); ctx.windowFrame = AX.frame(window) }
 
-        if let f = focused {
+        let isEmail = DefaultActions.isEmailContext(bundleID: ctx.bundleID, url: ctx.url)
+            || (ctx.bundleID == "com.google.Chrome" && ((ctx.windowTitle ?? "").lowercased().contains("outlook") || (ctx.windowTitle ?? "").lowercased().contains("gmail")))
+        let resolvedField = resolveComposeTextArea(from: focused, window: window, isEmail: isEmail) ?? focused
+
+        if let f = resolvedField {
             ctx.focusedRole = AX.role(f)
             ctx.fieldFrame = AX.frame(f)
+            let selSource = focused ?? f
             var sel: CFTypeRef?
-            let st = AXUIElementCopyAttributeValue(f, kAXSelectedTextAttribute as CFString, &sel)
+            let st = AXUIElementCopyAttributeValue(selSource, kAXSelectedTextAttribute as CFString, &sel)
             if st == .success {
                 ctx.selectionReliable = true
                 ctx.selection = (sel as? String).flatMap { $0.isEmpty ? nil : $0 }
                 var rv: CFTypeRef?
                 var cr = CFRange()
-                if ctx.selection != nil, AXUIElementCopyAttributeValue(f, kAXSelectedTextRangeAttribute as CFString, &rv) == .success,
+                if ctx.selection != nil, AXUIElementCopyAttributeValue(selSource, kAXSelectedTextRangeAttribute as CFString, &rv) == .success,
                    let rv, CFGetTypeID(rv) == AXValueGetTypeID(), AXValueGetValue(rv as! AXValue, .cfRange, &cr), cr.length > 0 {
                     ctx.selectionRange = NSRange(location: cr.location, length: cr.length)
                 }
             }
-            lastWebSelection = ctx.selection != nil ? AX.copy(f, "AXSelectedTextMarkerRange") : nil
-            if ctx.selection == nil, let web = AX.webSelection(f) {
-                lastWebSelection = AX.copy(f, "AXSelectedTextMarkerRange")
+            lastWebSelection = ctx.selection != nil ? AX.copy(selSource, "AXSelectedTextMarkerRange") : nil
+            if ctx.selection == nil, let web = AX.webSelection(selSource) ?? AX.webSelection(f) {
+                lastWebSelection = AX.copy(selSource, "AXSelectedTextMarkerRange") ?? AX.copy(f, "AXSelectedTextMarkerRange")
                 ctx.selectionReliable = true
                 ctx.selection = web.isEmpty ? nil : web
             }
@@ -88,7 +93,7 @@ enum ContextCapture {
                 ctx.hasQuotedThread = EmailSplit.hasQuotedThread(v)
                 lastFieldSnapshot = (ctx.pid, v)
             }
-            ctx.url = webURL(from: f)
+            ctx.url = webURL(from: f) ?? focused.flatMap { webURL(from: $0) }
         }
         if ctx.url == nil, let window { ctx.url = findWebArea(in: window).flatMap { AX.string($0, "AXURL") } }
 
@@ -172,17 +177,64 @@ enum ContextCapture {
         return u.path
     }
 
+    /// Walks up from a nested web-editor child (`AXStaticText`/`AXGroup` inside RoosterJS/Outlook Web) to its
+    /// enclosing `AXTextArea`, or locates the compose `AXTextArea` inside an email `AXWebArea` if Chrome focused the web area.
+    static func resolveComposeTextArea(from focused: AXUIElement?, window: AXUIElement?, isEmail: Bool) -> AXUIElement? {
+        let nonBodyInputs: Set<String> = ["AXTextField", "AXSearchField", "AXComboBox", "AXSecureTextField"]
+        if let f = focused {
+            let role = AX.role(f) ?? ""
+            if role == "AXTextArea" { return f }
+            if nonBodyInputs.contains(role) { return nil }
+            var cur: AXUIElement? = AX.element(f, kAXParentAttribute)
+            for _ in 0..<12 {
+                guard let c = cur else { break }
+                let r = AX.role(c) ?? ""
+                if r == "AXTextArea" { return c }
+                if r == "AXWebArea" || r == "AXWindow" || nonBodyInputs.contains(r) { break }
+                cur = AX.element(c, kAXParentAttribute)
+            }
+        }
+        guard isEmail, let window else { return nil }
+        // Only fall back to searching the email web area when focus wasn't explicitly on another input field
+        if let f = focused, let r = AX.role(f), nonBodyInputs.contains(r) { return nil }
+        let root = findWebArea(in: window) ?? window
+        var queue = [root]
+        var seen = 0
+        var best: (el: AXUIElement, area: CGFloat, focused: Bool)?
+        while !queue.isEmpty && seen < 300 {
+            let el = queue.removeFirst()
+            seen += 1
+            if AX.role(el) == "AXTextArea" {
+                let val = AX.string(el, kAXValueAttribute) ?? ""
+                let frame = AX.frame(el) ?? .zero
+                if !val.isEmpty && frame.height >= 50 {
+                    let isFocused = (AX.copy(el, kAXFocusedAttribute) as? Bool) == true
+                    let area = frame.width * frame.height
+                    if best == nil || (isFocused && !best!.focused) || (isFocused == best!.focused && area > best!.area) {
+                        best = (el, area, isFocused)
+                    }
+                }
+            }
+            queue += AX.elements(el, kAXChildrenAttribute)
+        }
+        return best?.el
+    }
+
     /// The focused field's full text (Accessibility), for "field" input without touching the clipboard.
     static func focusedValue(pid: pid_t) -> String? {
         let app = AX.app(pid)
-        guard let f = AX.element(app, kAXFocusedUIElementAttribute) else { return nil }
-        return AX.string(f, kAXValueAttribute)
+        let focused = AX.element(app, kAXFocusedUIElementAttribute)
+        let window = AX.element(app, kAXFocusedWindowAttribute)
+        let f = resolveComposeTextArea(from: focused, window: window, isEmail: true) ?? focused
+        return f.flatMap { AX.string($0, kAXValueAttribute) }
     }
 
     /// Snapshot of focused element's role, editability, and text value for pre-paste verification.
     static func focusedState(pid: pid_t) -> (role: String?, editable: Bool, value: String?) {
         let app = AX.app(pid)
-        guard let f = AX.element(app, kAXFocusedUIElementAttribute) else { return (nil, false, nil) }
+        let focused = AX.element(app, kAXFocusedUIElementAttribute)
+        let window = AX.element(app, kAXFocusedWindowAttribute)
+        guard let f = resolveComposeTextArea(from: focused, window: window, isEmail: true) ?? focused else { return (nil, false, nil) }
         let role = AX.role(f)
         let editable = AX.editableRoles.contains(role ?? "")
             || AX.isSettable(f, kAXValueAttribute)
@@ -219,7 +271,9 @@ enum ContextCapture {
     /// `exact`: only methods that place the selection by position (word edits: never another occurrence of the word).
     static func select(_ range: NSRange, pid: pid_t, exact: Bool = false) -> Bool {
         let app = AX.app(pid)
-        guard let f = AX.element(app, kAXFocusedUIElementAttribute) else { return false }
+        let focused = AX.element(app, kAXFocusedUIElementAttribute)
+        let window = AX.element(app, kAXFocusedWindowAttribute)
+        guard let f = resolveComposeTextArea(from: focused, window: window, isEmail: true) ?? focused else { return false }
         // a range the app accepts must also select the right text: Chrome counts offsets differently past blank lines
         let want = AX.string(f, kAXValueAttribute).flatMap { v in NSMaxRange(range) <= (v as NSString).length ? (v as NSString).substring(with: range) : nil }
         let squash = { (t: String) in t.filter { !$0.isWhitespace } }

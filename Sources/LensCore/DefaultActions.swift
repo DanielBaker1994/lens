@@ -16,10 +16,10 @@ public enum DefaultActions {
     public static let emailHTMLRun = "mdgen email {file} {base} --no-clipboard"
     static let grammar = #"mdgen polish {file} --note 'fix spelling, grammar and punctuation only; keep the wording, tone, length and every line break exactly as they are (plain text: add no Markdown, headings, bold or blank lines); body only, no front matter or subject'"#
     static let grammarWebex = #"mdgen polish {file} --note 'fix spelling, grammar and punctuation only; keep the wording, tone, length, Markdown, and every line break exactly as they are; body only, no front matter or subject'"#
-    static let rewriteEmail = #"mdgen polish {file} --note 'rewrite as asked (no instruction = polish: clear, professional, same meaning): '{input}'; goes back into an email/message box: body only, no front matter or subject'"#
-    static let rewriteWebex = #"mdgen polish {file} --note 'rewrite as asked (no instruction = polish: clear, professional, same meaning): '{input}'; a Webex chat message, not an email: keep the markdown valid in Webex (lists, **bold**, `code`, ```blocks```, links); no greeting or sign-off added; body only, no front matter or subject'"#
-    static let rewriteAsk = "Leave blank to polish, or describe how to change it"
-    static let rewritePlaceholder = "⏎ alone = polish · e.g. shorter, more direct, decline politely"
+    static let rewriteEmail = #"mdgen polish {file} --note 'fix spelling, grammar, and light phrasing/clarity as asked (no instruction = fix grammar & spelling and lightly polish clarity while preserving meaning and voice): '{input}'; goes back into an email/message box: body only, no front matter or subject'"#
+    static let rewriteWebex = #"mdgen polish {file} --note 'fix spelling, grammar, and light phrasing/clarity as asked (no instruction = fix grammar & spelling and lightly polish clarity): '{input}'; a Webex chat message, not an email: keep the markdown valid in Webex (lists, **bold**, `code`, ```blocks```, links); no greeting or sign-off added; body only, no front matter or subject'"#
+    static let rewriteAsk = "Press ⏎ to fix & polish, or add an optional note"
+    static let rewritePlaceholder = "⏎ alone = fix grammar & polish (Sonnet) · or type a note"
     static let draftReply = #"mdgen polish {file} --note 'the file has # MY NOTES and # THREAD (context, do not rewrite); write the full reply in my voice from MY NOTES using THREAD only for names and facts; replace the entire file with ONLY the reply body (no MY NOTES or THREAD sections, no quoted thread, no front matter or subject)'"#
 
     /// True when the URL's host is an Outlook Web host.
@@ -40,14 +40,13 @@ public enum DefaultActions {
 
     [[action]]
     id = "fix-grammar-email"
-    instant_unless_reply = true
-    title = "Fix spelling & grammar"
-    keywords = ["grammar", "spell", "spelling", "typo", "proofread", "outlook", "email"]
+    title = "Fix grammar & spelling · Apple FM"
+    keywords = ["grammar", "spell", "spelling", "typo", "proofread", "apple", "fm", "local", "outlook", "email"]
     apps = \(emailApps)
     url = "\(webmailURLTOML)"
     input = "selection-or-field"
     role = "AXTextArea"
-    run = "\(grammar)"
+    run = "lens:apple-fm-grammar"
     output = "replace"
     mine_only = true
     keep_lines = true
@@ -57,8 +56,8 @@ public enum DefaultActions {
     [[action]]
     id = "rewrite-email"
     ask_optional = true
-    title = "Polish or rewrite…"
-    keywords = ["polish", "rewrite", "improve", "clean", "tone", "shorter", "decline", "outlook", "email"]
+    title = "Fix & polish writing · Sonnet"
+    keywords = ["polish", "rewrite", "grammar", "spell", "sonnet", "improve", "clean", "outlook", "email"]
     apps = \(emailApps)
     url = "\(webmailURLTOML)"
     input = "selection-or-field"
@@ -118,12 +117,11 @@ public enum DefaultActions {
 
     [[action]]
     id = "webex-fix-grammar"
-    instant_unless_reply = true
-    title = "Fix spelling & grammar"
-    keywords = ["grammar", "spell", "spelling", "typo", "proofread", "webex"]
+    title = "Fix grammar & spelling · Apple FM"
+    keywords = ["grammar", "spell", "spelling", "typo", "proofread", "apple", "fm", "local", "webex"]
     apps = ["Cisco-Systems.Spark"]
     input = "selection-or-field"
-    run = "\(grammarWebex)"
+    run = "lens:apple-fm-grammar"
     output = "replace"
     keep_lines = true
     ok_exit = [0, 4]
@@ -131,8 +129,8 @@ public enum DefaultActions {
     [[action]]
     id = "webex-rewrite"
     ask_optional = true
-    title = "Polish or rewrite…"
-    keywords = ["polish", "rewrite", "improve", "clean", "tone", "shorter", "decline", "markdown", "webex"]
+    title = "Fix & polish writing · Sonnet"
+    keywords = ["polish", "rewrite", "grammar", "spell", "sonnet", "improve", "clean", "markdown", "webex"]
     apps = ["Cisco-Systems.Spark"]
     input = "selection-or-field"
     ask = "\(rewriteAsk)"

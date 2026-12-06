@@ -2,9 +2,9 @@ import Foundation
 import FoundationModels
 import LensCore
 
-/// On-device Apple Foundation Models (`FoundationModels.framework`, macOS 26+) for fast (<1 s warm),
-/// 100% offline plain-text spelling & grammar fixes — zero cloud calls, zero Markdown formatting changes.
-/// Automatically falls back to `mdgen polish` when Apple Intelligence is unavailable or disabled.
+/// On-device Apple Foundation Models (`FoundationModels.framework`, macOS 26+) for fast,
+/// 100% offline spelling & grammar fixes with optional light broken-Markdown cleanup.
+/// Retains a prewarmed `LanguageModelSession` in memory so the first call avoids cold KV-cache prefill.
 @MainActor
 enum LocalAI {
     enum Status: Sendable, Equatable {
@@ -14,6 +14,14 @@ enum LocalAI {
 
         var isUsable: Bool { self == .available }
 
+        var shortBadge: String {
+            switch self {
+            case .available: return "On-device"
+            case .disabledByConfig: return "Off"
+            case .unavailable: return "Unavailable"
+            }
+        }
+
         var summary: String {
             switch self {
             case .available:
@@ -21,29 +29,25 @@ enum LocalAI {
             case .disabledByConfig:
                 return "disabled (apple_ai = false in settings.toml)"
             case .unavailable(let reason):
-                return "unavailable (\(reason)) — falling back to mdgen polish"
+                return "unavailable (\(reason))"
             }
         }
     }
 
+    // Compact, direct instructions keep prompt tokens small for faster on-device prefill & decode.
     private static let emailGrammarInstructions = """
-    Fix spelling, grammar, punctuation, and broken light Markdown syntax ONLY.
-    Light Markdown fixes allowed ONLY when the user already started writing Markdown:
-    - Fix mismatched or broken inline code backticks (e.g. `cmd' or ``cmd` -> `cmd`).
-    - Fix mismatched bold markers (e.g. **word* -> **word**) or malformed Markdown links (e.g. [text](url -> [text](url)).
-    - Keep existing blockquotes (> ...), lists, links, and inline code intact.
-    Never add new Markdown (no new headings, bold, lists, or code blocks) to plain text.
-    Keep the exact wording, tone, length, and every line break unchanged.
-    Output ONLY the corrected text, with no commentary.
+    Fix spelling, grammar, and punctuation only. \
+    If the input already has broken Markdown (`code', **bold*, [text](url), fix the broken syntax; never add new Markdown to plain text. \
+    Keep wording, tone, and every line break unchanged. Output ONLY the corrected text.
     """
 
     private static let webexGrammarInstructions = """
-    Fix spelling, grammar, punctuation, and broken light Markdown syntax ONLY.
-    Fix mismatched inline code backticks (`cmd' -> `cmd`), broken bold (**word* -> **word**), or unclosed Markdown links ([text](url -> [text](url)).
-    Keep existing Webex Markdown, wording, tone, length, and every line break unchanged.
-    Never add new Markdown to plain text. Output ONLY the corrected text, with no commentary.
+    Fix spelling, grammar, punctuation, and broken Webex Markdown (`code', **bold*, [text](url) only. \
+    Keep existing Markdown, wording, tone, and every line break unchanged. Output ONLY the corrected text.
     """
 
+    private static var warmEmailSession: LanguageModelSession?
+    private static var warmWebexSession: LanguageModelSession?
     private static var lastPrewarm: Date?
 
     static func status(config: Config) -> Status {
@@ -67,48 +71,94 @@ enum LocalAI {
         }
     }
 
-    /// Prewarms the on-device session when a compose field is focused (at most once per 3 minutes) so the first fix is warm (~0.7 s).
-    static func prewarmIfAvailable(config: Config) {
+    /// Retains and prewarms an on-device session when a compose field is focused so the first fix runs warm.
+    static func prewarmIfAvailable(config: Config, webex: Bool = false) {
         guard status(config: config).isUsable else { return }
-        if let last = lastPrewarm, Date().timeIntervalSince(last) < 180 { return }
+        if webex {
+            if warmWebexSession != nil, let last = lastPrewarm, Date().timeIntervalSince(last) < 180 { return }
+            let s = LanguageModelSession(instructions: webexGrammarInstructions)
+            s.prewarm()
+            warmWebexSession = s
+        } else {
+            if warmEmailSession != nil, let last = lastPrewarm, Date().timeIntervalSince(last) < 180 { return }
+            let s = LanguageModelSession(instructions: emailGrammarInstructions)
+            s.prewarm()
+            warmEmailSession = s
+        }
         lastPrewarm = Date()
-        let session = LanguageModelSession(instructions: emailGrammarInstructions)
-        session.prewarm()
-        Log.info("localai", "prewarmed on-device FoundationModels session")
+        Log.info("localai", "prewarmed & retained on-device FoundationModels session (\(webex ? "webex" : "email"))")
+    }
+
+    private static func takeSession(webex: Bool) -> LanguageModelSession {
+        if webex, let warm = warmWebexSession {
+            warmWebexSession = nil
+            return warm
+        }
+        if !webex, let warm = warmEmailSession {
+            warmEmailSession = nil
+            return warm
+        }
+        return LanguageModelSession(instructions: webex ? webexGrammarInstructions : emailGrammarInstructions)
+    }
+
+    private static func replenishWarmSession(webex: Bool, config: Config) {
+        guard status(config: config).isUsable else { return }
+        let s = LanguageModelSession(instructions: webex ? webexGrammarInstructions : emailGrammarInstructions)
+        s.prewarm()
+        if webex { warmWebexSession = s } else { warmEmailSession = s }
+        lastPrewarm = Date()
     }
 
     /// Fixes spelling, grammar, and punctuation on-device using deterministic greedy decoding.
-    /// Returns nil if unavailable, cancelled, or output fails sanity guards (caller falls back to `mdgen polish`).
-    static func fixGrammar(_ text: String, webex: Bool, config: Config) async -> String? {
-        guard status(config: config).isUsable else { return nil }
-        let instructions = webex ? webexGrammarInstructions : emailGrammarInstructions
+    /// Returns the revised text or a human-readable failure reason.
+    static func fixGrammar(_ text: String, webex: Bool, config: Config) async -> Result<String, LocalAIError> {
+        let st = status(config: config)
+        guard st.isUsable else { return .failure(.unavailable(st.summary)) }
         let started = Date()
         let chunks = chunkText(text, maxChars: 2200)
         var outChunks: [String] = []
         let options = GenerationOptions(sampling: .greedy)
         for chunk in chunks {
-            if Task.isCancelled { return nil }
-            let session = LanguageModelSession(instructions: instructions)
+            if Task.isCancelled { return .failure(.cancelled) }
+            let session = takeSession(webex: webex)
             do {
                 let response = try await session.respond(to: chunk, options: options)
                 let cleaned = response.content.trimmingCharacters(in: CharacterSet.newlines)
                 guard isSaneGrammarOutput(original: chunk, revised: cleaned, allowMarkdown: webex) else {
-                    Log.error("localai", "output failed sanity guard (\(chunk.count) → \(cleaned.count) chars); falling back")
-                    return nil
+                    Log.error("localai", "output failed sanity guard (\(chunk.count) → \(cleaned.count) chars)")
+                    replenishWarmSession(webex: webex, config: config)
+                    return .failure(.invalidOutput)
                 }
                 outChunks.append(cleaned)
             } catch {
                 Log.error("localai", "on-device grammar failed: \(error.localizedDescription)")
-                return nil
+                replenishWarmSession(webex: webex, config: config)
+                return .failure(.runtime(error.localizedDescription))
             }
         }
+        replenishWarmSession(webex: webex, config: config)
         let result = outChunks.joined(separator: "\n\n")
         let secs = String(format: "%.2f", Date().timeIntervalSince(started))
         Log.info("localai", "on-device grammar completed in \(secs)s (\(text.count) → \(result.count) chars, \(chunks.count) chunk(s))")
-        return result
+        return .success(result)
     }
 
-    /// Splits long drafts on paragraph breaks so every chunk stays well within the on-device ~4k token window.
+    enum LocalAIError: Error, Sendable {
+        case unavailable(String)
+        case cancelled
+        case invalidOutput
+        case runtime(String)
+
+        var message: String {
+            switch self {
+            case .unavailable(let s): return "Apple Foundation Models \(s)."
+            case .cancelled: return ""
+            case .invalidOutput: return "Apple Foundation Models returned unexpected output; try Sonnet instead."
+            case .runtime(let s): return "Apple Foundation Models failed: \(s)"
+            }
+        }
+    }
+
     private static func chunkText(_ text: String, maxChars: Int) -> [String] {
         guard text.count > maxChars else { return [text] }
         let paragraphs = text.components(separatedBy: "\n\n")
@@ -128,7 +178,6 @@ enum LocalAI {
         return chunks
     }
 
-    /// Rejects hallucinated chatter, empty outputs, or unwanted Markdown invented on purely plain text.
     private static func isSaneGrammarOutput(original: String, revised: String, allowMarkdown: Bool) -> Bool {
         guard !revised.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         if original.count >= 20 {

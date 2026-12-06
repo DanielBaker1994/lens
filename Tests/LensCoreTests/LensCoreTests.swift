@@ -74,12 +74,16 @@ struct TOMLTests {
             let a = actions.first { $0.id == id }
             #expect(a?.preview == true, "\(id) must require preview")
         }
+        let fixEmail = actions.first { $0.id == "fix-grammar-email" }
+        #expect(fixEmail?.title == "Fix grammar & spelling · Apple FM")
+        #expect(fixEmail?.run == "lens:apple-fm-grammar")
+        #expect(fixEmail?.preview == true)
+
         let rewriteEmail = actions.first { $0.id == "rewrite-email" }
-        #expect(rewriteEmail?.title == "Polish or rewrite…")
+        #expect(rewriteEmail?.title == "Fix & polish writing · Sonnet")
         #expect(rewriteEmail?.keywords.contains("polish") == true)
         #expect(rewriteEmail?.ask == DefaultActions.rewriteAsk)
-        #expect(rewriteEmail?.askPlaceholder?.contains("shorter") == true)
-        #expect(rewriteEmail?.askPlaceholder?.contains("decline politely") == true)
+        #expect(rewriteEmail?.askPlaceholder?.contains("Sonnet") == true)
         #expect(rewriteEmail?.mineOnly == true)
         #expect(rewriteEmail?.role == "AXTextArea")
         #expect(rewriteEmail?.htmlRun == DefaultActions.emailHTMLRun)
@@ -88,10 +92,10 @@ struct TOMLTests {
         #expect(rewriteEmail?.run.contains("'{input}'") == true)
 
         let webexRewrite = actions.first { $0.id == "webex-rewrite" }
-        #expect(webexRewrite?.title == "Polish or rewrite…")
+        #expect(webexRewrite?.title == "Fix & polish writing · Sonnet")
         #expect(webexRewrite?.keywords.contains("polish") == true)
         #expect(webexRewrite?.ask == DefaultActions.rewriteAsk)
-        #expect(webexRewrite?.askPlaceholder?.contains("decline politely") == true)
+        #expect(webexRewrite?.askPlaceholder?.contains("Sonnet") == true)
         #expect(webexRewrite?.mineOnly == false)
         #expect(webexRewrite?.htmlRun == nil)
         #expect(webexRewrite?.okExit == [0, 4])
@@ -1169,7 +1173,7 @@ struct ReplyPromptTests {
             DefaultActions.rewriteEmail,
             ["file": "/tmp/a.md", "input": "don't agree; $(whoami) & \"shorter\""]
         )
-        #expect(cmd == #"mdgen polish '/tmp/a.md' --note 'rewrite as asked (no instruction = polish: clear, professional, same meaning): ''don'\''t agree; $(whoami) & "shorter"''; goes back into an email/message box: body only, no front matter or subject'"#)
+        #expect(cmd == #"mdgen polish '/tmp/a.md' --note 'fix spelling, grammar, and light phrasing/clarity as asked (no instruction = fix grammar & spelling and lightly polish clarity while preserving meaning and voice): ''don'\''t agree; $(whoami) & "shorter"''; goes back into an email/message box: body only, no front matter or subject'"#)
 
         let withInputPrompt = PromptAction.polishCommand(instruction: "tone: {input}")
         let expanded = Template.expand(withInputPrompt, ["file": "/tmp/b.md", "input": "warm & brief"])
@@ -1217,10 +1221,12 @@ struct ReplyPromptTests {
 }
 
 @Suite struct InstantGrammarTests {
-    @Test func grammarRowsPasteStraightAwayUnlessReplying() {   // fresh draft: no preview; replies keep it
+    @Test func grammarAndSonnetRowsShowBeforeAfterDiff() {
         let a = ActionConfig.load(user: nil).actions
-        for id in ["fix-grammar-email", "webex-fix-grammar"] { #expect(a.first { $0.id == id }?.instantUnlessReply == true) }
-        #expect(a.first { $0.id == "rewrite-email" }?.instantUnlessReply == false)
+        for id in ["fix-grammar-email", "webex-fix-grammar", "rewrite-email", "webex-rewrite"] {
+            #expect(a.first { $0.id == id }?.preview == true)
+            #expect(a.first { $0.id == id }?.instantUnlessReply == false)
+        }
         for id in ["rewrite-email", "webex-rewrite"] { #expect(a.first { $0.id == id }?.askOptional == true) }
     }
 }

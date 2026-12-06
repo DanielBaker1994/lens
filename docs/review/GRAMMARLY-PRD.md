@@ -69,15 +69,15 @@ Unify Lens's floating chrome into **one calm, adaptive macOS-native Liquid Glass
 4. At the top: a single primary button **`Fix 3 spelling & grammar issues`** (applies only deterministic high-confidence correctness fixes in reverse-offset order, preserving formatting) followed by individual cards for all 5 issues.
 5. User clicks **`Fix 3 spelling & grammar issues`**, reviews the 2 remaining clarity cards using `↓` / `⏎` (accept) or `⌫` (dismiss), sees the pill transition to a quiet **clean checkmark**, and closes with `Esc`. If they dislike the batch apply, `⌘Z` (or the persistent 6 s `Undo` pill button) reverts cleanly.
 
-#### Journey 4: AI Rewrite & Reply Drafting
-1. User types rough bullet points in an Outlook reply (`"cant make thursday, push to monday 2pm, ask alex for Q3 numbers"`) and opens Lens (`hyper+space` or clicks the pill's **Rewrite / Draft** tab).
-2. User selects **`Draft reply from notes`** (or **`Polish or rewrite…`** with a quick chip like `Shorter`, `More direct`, `Warmer`, or custom instruction).
-3. The pill and sheet clearly show an **AI working state** (distinct shimmer + `Drafting with AI… · Esc to cancel`).
+#### Journey 4: Explicit AI Grammar & Polish (Apple FM vs. Sonnet) & Reply Drafting
+1. User types an email draft or reply in Outlook and opens Lens (`hyper+space` or the Review Drawer's bottom bar).
+2. User explicitly chooses either **`Fix grammar & spelling · Apple FM`** (fast on-device spelling/grammar + light broken-Markdown cleanup) or **`Fix & polish writing · Sonnet`** (more flexible phrasing/grammar polish, with optional custom note) — or **`Draft reply from notes`** on replies. Whichever engine isn't available on the Mac is visibly greyed out.
+3. No preset tone-button bloat (`Shorter`, `Warmer`, `More direct`, `Bullet points` are explicitly out of scope).
 4. When ready, Lens displays a clean **word-level diff** with:
-   - Per-hunk accept/reject checkboxes (so the user can keep paragraph 1's rewrite while keeping paragraph 2 verbatim)
+   - Per-hunk accept/reject checkboxes (so the user can keep paragraph 1's edits while keeping paragraph 2 verbatim)
    - `Diff / Final` toggle (`⌘D`)
    - Explicit safety confirmation: `Signature & quoted thread untouched`
-5. User presses `⏎` to apply. Lens verifies the field hasn't changed underneath, applies rich HTML to the user's message only, and preserves undo.
+5. User presses `⏎` to apply. Lens verifies the field hasn't changed underneath, applies cleanly to the user's message only, and preserves atomic in-place undo.
 
 #### Journey 5: Non-Email Apps (Ghostty, Finder)
 1. User switches to dark-themed Ghostty.
@@ -297,7 +297,7 @@ Status key: **Done** = built and verified · **Partial** = plumbing exists, UX i
 | **FR-16** | Instant, reliable Undo (`⌘Z` + 6 s Undo pill) | `lastOriginalText` is buried in the menu bar (`Copy last pre-edit text (Undo)`) and only copies to clipboard; multi-word `TextIO.type` loops create N separate `⌘Z` steps. | **Partial** | **Medium-High** — needs an in-UI Undo toast/pill that actually restores text. |
 | **FR-17** | Explicit separation of local checks vs user-triggered AI | AI actions are already strictly user-triggered with instant `Esc` subprocess-group kill (`Executor.swift:615-626`); missing AI shimmer state on widget. | **Partial** | **Low-Medium** — architecture already respects this boundary. |
 | **FR-18** | Per-hunk accept/reject checkboxes in Diff View | `PaletteView` diff is all-or-nothing (`Diff / Final` with `⌘D`). | **Missing** | **Medium** — lets users reject over-eager AI edits per paragraph. |
-| **FR-19** | One-click Tone & Brevity presets + Reply drafting | `Polish or rewrite…` + MRU + `Draft reply from notes` exist (`LensApp.swift:318-334`), but preset chips (`Polish`, `Shorter`, `More direct`, `Warmer`) aren't pre-populated or tabbed beside Check. | **Partial** | **Medium** — easy discoverability win. |
+| **FR-19** | Explicit Apple FM vs. Sonnet Engine Choice + Reply Drafting | User explicitly picks **Apple FM** (fast on-device grammar/spelling) or **Sonnet** (flexible grammar/polish + optional custom note), with unavailable engines visibly greyed out. No preset tone chips (`Shorter`/`Warmer`/`More direct`/`Bullet points` dropped as out of scope). | **Done** | **None** |
 | **FR-20** | Strict Signature & Quoted-Thread Isolation | **Already built in `b93d731`!** `EmailSplit.split` (`Context.swift:199-260`) isolates both quoted threads and trailing signatures (`-- `, `Sent from my…`, `Best,/Thanks,/Regards,` on single or double newlines). Needs wider corporate-signature test cases. | **Done** | **Low** — already verified live in VM screenshots (`Best,\nDaniel` untouched). |
 | **FR-21** | Pre-apply verification & persistent clipboard fallback | **Already built!** `Executor.prePasteCheck` checks PID, editability, role, and full `fieldSnapshot`; clipboard fallbacks stay visible until dismissed. | **Done** | **None** |
 | **FR-22** | Never auto-send & preserve clipboard | **Already built!** `TextIO` saves/restores pasteboard and never synthesizes Enter/Send. | **Done** | **None** |
@@ -327,5 +327,5 @@ Status key: **Done** = built and verified · **Partial** = plumbing exists, UX i
    Build the unified local `WritingChecker` (`NSSpellChecker` + deterministic/Harper grammar & clarity rules + `Entities` false-positive filter + `dictionary.txt` + session dismiss), wire the Review Drawer (`Fix all safe issues` + keyboard navigation + 1-click Undo), and add the click-through-safe hover micro-popover using existing `InPlaceEdits` plumbing.
 3. **Milestone 3 — Smooth Chrome/Native Underlines + Event-Driven Tracking (FR-7, FR-8, FR-9):**
    Replace sawtooth `SquiggleView` with smooth category-colored underlines, add `AXBoundsForTextMarkerRange` for Chrome Outlook Web/Gmail, add active-word caret guard, and migrate from 0.8 s polling to `AXObserver` + scroll hide-on-start.
-4. **Milestone 4 — AI Workspace Polish (FR-17, FR-18, FR-19, FR-24):**
-   Add the 2-tab `Check | Rewrite` drawer with preset tone chips (`Polish`, `Shorter`, `More direct`, `Warmer`), per-hunk accept/reject checkboxes in the diff view, and snooze/per-app pause controls.
+4. **Milestone 4 — Explicit Two-Engine Diff Workspace (FR-17, FR-18, FR-19, FR-24):**
+   Expose explicit **Apple FM** vs. **Sonnet** choices (greying out whichever is unavailable), per-paragraph accept/reject checkboxes in the diff view, and snooze/per-app pause controls. (No preset tone-button tab.)

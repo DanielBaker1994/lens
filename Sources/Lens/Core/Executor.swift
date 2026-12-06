@@ -66,6 +66,26 @@ enum Executor {
 
     static let cache = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Caches/lens")
 
+    /// True when the local `mdgen` + `herdr` pipeline backing Sonnet writing actions is installed.
+    static var isSonnetAvailable: Bool {
+        findExecutable("mdgen") != nil && findExecutable("herdr") != nil
+    }
+
+    /// Human-readable reason an action should be greyed out in UI, or nil when available.
+    static func unavailableReason(for action: Action, config: Config) -> String? {
+        if action.run == "lens:apple-fm-grammar" {
+            let st = LocalAI.status(config: config)
+            return st.isUsable ? nil : st.summary
+        }
+        if action.run.contains("mdgen polish") {
+            return missingDependency(for: action.run, htmlRun: nil)
+        }
+        if action.run == "lens:paste-md-outlook", findExecutable("mdgen") == nil {
+            return "mdgen is not installed on PATH."
+        }
+        return nil
+    }
+
     /// Finds an executable on Lens's search PATH (~/.local/bin, Homebrew, /usr/local/bin, $PATH).
     static func findExecutable(_ name: String) -> String? {
         let fm = FileManager.default
@@ -204,51 +224,7 @@ enum Executor {
             )
         }
 
-        // Fast on-device grammar via Apple Foundation Models (<1 s warm, 100% offline, zero Markdown changes).
-        // Automatically falls through to mdgen polish when unavailable (e.g. MDM-disabled Mac or headless VM).
-        if a.keepLines, a.output == .replace, threadContext == nil,
-           let localRevised = await LocalAI.fixGrammar(text, webex: ctx.bundleID == "Cisco-Systems.Spark", config: config) {
-            if Task.isCancelled { return .done(nil) }
-            if localRevised == text { return .done("No spelling or grammar issues found.") }
-            var replace: Replace? = allowReplace
-                ? Replace(selectAll: selectAll, range: mineRange, html: nil, untouched: untouched, isReply: isReply,
-                          original: text, fieldSnapshot: fieldSnapshot, focusedRole: ctx.focusedRole,
-                          selectionRange: (!selectAll && mineRange == nil) ? ctx.selectionRange : nil)
-                : nil
-            if replace != nil, selectAll || mineRange != nil,
-               let fs = fieldSnapshot, fs.hasPrefix(text),
-               let edits = InPlaceEdits.edits(original: text, revised: localRevised), !edits.isEmpty {
-                replace?.edits = edits
-                Log.info("run", "\(a.id) \(edits.count) word edits in place (Apple on-device AI)")
-            }
-            let note = untouched > 0 && allowReplace
-                ? "On-device Apple Intelligence · quoted thread below (\(untouched) chars) stays untouched."
-                : "On-device Apple Intelligence."
-            return .result(text: localRevised, note: note, safetyWarning: safetyNote.isEmpty ? nil : safetyNote,
-                           original: text, html: nil, replace: replace)
-        }
-
         if let depError = missingDependency(for: a.run, htmlRun: a.htmlRun) {
-            // If mdgen/herdr aren't installed, fall back to instant on-device spelling fixes for grammar actions.
-            if a.keepLines, a.output == .replace, threadContext == nil, !MarkdownDetect.isMarkdown(text),
-               let local = localSpellingFix(text), local.revised != text {
-                Log.info("run", "\(a.id) \(local.count) word edits in place (on-device fallback)")
-                var replace: Replace? = allowReplace
-                    ? Replace(selectAll: selectAll, range: mineRange, html: nil, untouched: untouched, isReply: isReply,
-                              original: text, fieldSnapshot: fieldSnapshot, focusedRole: ctx.focusedRole,
-                              selectionRange: (!selectAll && mineRange == nil) ? ctx.selectionRange : nil)
-                    : nil
-                if replace != nil, selectAll || mineRange != nil,
-                   let fs = fieldSnapshot, fs.hasPrefix(text),
-                   let edits = InPlaceEdits.edits(original: text, revised: local.revised), !edits.isEmpty {
-                    replace?.edits = edits
-                }
-                let note = untouched > 0 && allowReplace
-                    ? "Fixed \(local.count) spelling issue\(local.count == 1 ? "" : "s") on-device · quoted thread untouched."
-                    : "Fixed \(local.count) spelling issue\(local.count == 1 ? "" : "s") on-device."
-                return .result(text: local.revised, note: note, safetyWarning: safetyNote.isEmpty ? nil : safetyNote,
-                               original: text, html: nil, replace: replace)
-            }
             Log.error("run", "\(a.id) \(depError)")
             return .failed(depError)
         }
@@ -439,6 +415,32 @@ enum Executor {
                                 selectAll: Bool, mineRange: NSRange?, untouched: Int, isReply: Bool,
                                 allowReplace: Bool, safetyNote: String, config: Config) async -> Outcome {
         switch name {
+        case "apple-fm-grammar":
+            let isWebex = ctx.bundleID == "Cisco-Systems.Spark"
+            switch await LocalAI.fixGrammar(text, webex: isWebex, config: config) {
+            case .failure(let err):
+                if case .cancelled = err { return .done(nil) }
+                return .failed(err.message)
+            case .success(let localRevised):
+                if Task.isCancelled { return .done(nil) }
+                if localRevised == text { return .done("No spelling or grammar issues found.") }
+                var replace: Replace? = allowReplace
+                    ? Replace(selectAll: selectAll, range: mineRange, html: nil, untouched: untouched, isReply: isReply,
+                              original: text, fieldSnapshot: fieldSnapshot, focusedRole: ctx.focusedRole,
+                              selectionRange: (!selectAll && mineRange == nil) ? ctx.selectionRange : nil)
+                    : nil
+                if replace != nil, selectAll || mineRange != nil,
+                   let fs = fieldSnapshot, fs.hasPrefix(text),
+                   let edits = InPlaceEdits.edits(original: text, revised: localRevised), !edits.isEmpty {
+                    replace?.edits = edits
+                    Log.info("run", "\(item.action.id) \(edits.count) word edits in place (Apple FM)")
+                }
+                let note = untouched > 0 && allowReplace
+                    ? "Apple FM (on-device) · quoted thread below (\(untouched) chars) stays untouched."
+                    : "Apple FM (on-device)."
+                return .result(text: localRevised, note: note, safetyWarning: safetyNote.isEmpty ? nil : safetyNote,
+                               original: text, html: nil, replace: replace)
+            }
         case "strip-formatting":
             let clean = PlainTextClean.normalize(text)
             guard !clean.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
