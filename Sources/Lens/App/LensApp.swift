@@ -42,6 +42,10 @@ final class LensApp: NSObject, NSApplicationDelegate {
             requestPermissions: { [weak self] in self?.requestPermissionsFromUI() }
         ))
         panel.contentView = host
+        model.onLayout = { [weak self] in
+            guard let self, self.panel.isVisible else { return }
+            self.panel.resize(to: LensPanel.size(for: self.model, window: self.model.ctx.windowFrame))
+        }
         panel.onResignKey = { [weak self] in
             guard let self, !self.busyHidden, self.panel.isVisible else { return }
             if case .running = self.model.mode { return }   // keep a running action visible
@@ -114,7 +118,7 @@ final class LensApp: NSObject, NSApplicationDelegate {
         navStack.removeAll()
         Log.info("show", "\(model.ctx.summary)\(model.ctx.capabilities.isEmpty ? "" : " [\(model.ctx.capabilities.joined(separator: ","))]") → \(model.items.map(\.action.id).joined(separator: " "))")
         model.focusTick += 1
-        panel.place()
+        panel.place(window: model.ctx.windowFrame, size: LensPanel.size(for: model, window: model.ctx.windowFrame))
         // Lens becomes the active app while the popup is up (some apps, e.g. Webex, take the keyboard back from a
         // floating panel otherwise); hide() hands focus back to the app you were in
         NSApp.activate()
@@ -378,7 +382,8 @@ final class LensApp: NSObject, NSApplicationDelegate {
         navStack.removeAll()
         model.query = ""
         model.selected = 0
-        panel.place()
+        model.mode = .running("Fix spelling and grammar")
+        panel.place(window: model.ctx.windowFrame, size: LensPanel.size(for: model, window: model.ctx.windowFrame))
         NSApp.activate()
         panel.makeKeyAndOrderFront(nil)
         installKeyMonitor()

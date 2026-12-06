@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// What Lens knows about the app it was invoked over. Filled by Lens's ContextCapture; printed by `Lens probe --json`.
@@ -6,6 +7,9 @@ public struct AppContext: Sendable, Codable, Equatable {
     public var appName: String = ""
     public var pid: Int32 = 0
     public var windowTitle: String?
+    /// Focused window and field frames (Accessibility: top-left origin of the primary display), for placing the popup.
+    public var windowFrame: CGRect?
+    public var fieldFrame: CGRect?
     /// Page URL for browsers (AXWebArea's AXURL).
     public var url: String?
     public var focusedRole: String?

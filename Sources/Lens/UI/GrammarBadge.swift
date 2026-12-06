@@ -134,12 +134,13 @@ final class BadgePanel: NSPanel {
 
     override var canBecomeKey: Bool { false }
     override func mouseDown(with event: NSEvent) {
-        let p = event.locationInWindow   // the Lens button's × is its top-right corner
-        if lens && p.x > frame.width - 16 && p.y > frame.height - 16 { onDismiss?() } else { onClick?() }
+        let p = event.locationInWindow   // the Lens button's × (shown on hover) is its top-right corner
+        if lens && host.hovering && p.x > frame.width - 16 && p.y > frame.height - 16 { onDismiss?() } else { onClick?() }
     }
 
     @MainActor func show(issues: Int, fieldFrame: CGRect) {
         lens = false
+        host.onHover = nil
         host.rootView = BadgeView(issues: issues)
         setContentSize(NSSize(width: 26, height: 26))
         let f = GrammarBadge.cocoa(fieldFrame)
@@ -156,7 +157,12 @@ final class BadgePanel: NSPanel {
 
     /// The Lens button at `origin` (Cocoa coordinates): click = popup, × = hide.
     @MainActor func showLens(at origin: NSPoint) {
-        if !lens { lens = true; host.rootView = BadgeView(issues: 0, lens: true); setContentSize(NSSize(width: 40, height: 40)) }
+        if !lens {
+            lens = true
+            host.rootView = BadgeView(issues: 0, lens: true)
+            host.onHover = { [weak host] on in host?.rootView = BadgeView(issues: 0, lens: true, hovering: on) }
+            setContentSize(NSSize(width: 40, height: 40))
+        }
         setFrameOrigin(origin)
         if !isVisible { orderFrontRegardless() }
         toolTip = "Lens (or hyper+space) · × hides it until you come back to this app"
@@ -168,24 +174,44 @@ final class BadgePanel: NSPanel {
     }
 }
 
-/// Lets the badge take the first click while another app is active.
+/// Lets the badge take the first click while another app is active, and tells the Lens button when the mouse is over it.
 final class BadgeHost: NSHostingView<BadgeView> {
+    var hovering = false
+    var onHover: ((Bool) -> Void)?
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+    }
+    override func mouseEntered(with event: NSEvent) { hovering = true; onHover?(true) }
+    override func mouseExited(with event: NSEvent) { hovering = false; onHover?(false) }
 }
 
 struct BadgeView: View {
     let issues: Int
     var lens = false
+    var hovering = false
     var body: some View {
         if lens {
+            // Liquid Glass lens: a clear glass disc over the window, an etched loupe; × and full opacity only on hover
             ZStack(alignment: .topTrailing) {
-                Circle().fill(Color(red: 0.07, green: 0.25, blue: 0.88).opacity(0.92))
-                    .overlay(Image(systemName: "sparkle.magnifyingglass").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white))
-                    .frame(width: 34, height: 34).padding([.leading, .top], 6).frame(width: 40, height: 40, alignment: .bottomLeading)
-                Circle().fill(Color(white: 0.15).opacity(0.9)).frame(width: 14, height: 14)
-                    .overlay(Image(systemName: "xmark").font(.system(size: 7, weight: .bold)).foregroundStyle(.white))
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Color(red: 0.11, green: 0.25, blue: 0.75))
+                    .frame(width: 34, height: 34)
+                    .glassEffect(.regular.tint(Color(red: 0.55, green: 0.65, blue: 1).opacity(0.18)).interactive(), in: .circle)
+                    .padding([.leading, .top], 6).frame(width: 40, height: 40, alignment: .bottomLeading)
+                if hovering {
+                    Circle().fill(Color(white: 0.15).opacity(0.85)).frame(width: 14, height: 14)
+                        .overlay(Image(systemName: "xmark").font(.system(size: 7, weight: .bold)).foregroundStyle(.white))
+                        .transition(.opacity)
+                }
             }
             .frame(width: 40, height: 40)
+            .opacity(hovering ? 1 : 0.7)
+            .scaleEffect(hovering ? 1.06 : 1)
+            .animation(.easeOut(duration: 0.15), value: hovering)
         } else {
             ZStack {
                 Circle().fill(issues == 0 ? Color.green.opacity(0.9) : Color.red.opacity(0.92))

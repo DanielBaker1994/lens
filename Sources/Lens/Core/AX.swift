@@ -75,5 +75,15 @@ enum AX {
         return ""
     }
 
+    /// Position + size (top-left origin of the primary display), nil when the element has none.
+    static func frame(_ el: AXUIElement) -> CGRect? {
+        guard let p = copy(el, kAXPositionAttribute), let s = copy(el, kAXSizeAttribute),
+              CFGetTypeID(p) == AXValueGetTypeID(), CFGetTypeID(s) == AXValueGetTypeID() else { return nil }
+        var pt = CGPoint.zero, sz = CGSize.zero
+        AXValueGetValue(p as! AXValue, .cgPoint, &pt)
+        AXValueGetValue(s as! AXValue, .cgSize, &sz)
+        return sz.width > 0 && sz.height > 0 ? CGRect(origin: pt, size: sz) : nil
+    }
+
     static let editableRoles: Set<String> = ["AXTextArea", "AXTextField", "AXComboBox", "AXSearchField"]
 }

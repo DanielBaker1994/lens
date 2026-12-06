@@ -44,9 +44,11 @@ final class AppButton {
             if !url.isEmpty { onOutlookWeb = url.range(of: DefaultActions.outlookWebURLPattern, options: .regularExpression) != nil }
             guard onOutlookWeb else { return panel.orderOut(nil) }   // an unreadable URL keeps the last answer (no flicker)
         }
-        // bottom-right corner of the window, in Cocoa coordinates (AX is top-left of the primary display)
-        let h = NSScreen.screens.first?.frame.height ?? 0
-        panel.showLens(at: NSPoint(x: frame.maxX - 62, y: h - frame.maxY + 22))
+        // left edge, a little above the middle; half tucked outside the window when the screen has room (Cocoa coords)
+        let f = GrammarBadge.cocoa(frame)
+        let screen = NSScreen.screens.first { $0.frame.intersects(f) }?.visibleFrame ?? f
+        let x = f.minX - 20 >= screen.minX ? f.minX - 20 : f.minX + 4
+        panel.showLens(at: NSPoint(x: x, y: f.maxY - f.height * 0.42 - 20))
     }
 
     private static func frame(of el: AXUIElement) -> CGRect? {

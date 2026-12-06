@@ -52,10 +52,11 @@ enum ContextCapture {
             }
         }
         let window = AX.element(app, kAXFocusedWindowAttribute)
-        if let window { ctx.windowTitle = AX.string(window, kAXTitleAttribute) }
+        if let window { ctx.windowTitle = AX.string(window, kAXTitleAttribute); ctx.windowFrame = AX.frame(window) }
 
         if let f = focused {
             ctx.focusedRole = AX.role(f)
+            ctx.fieldFrame = AX.frame(f)
             var sel: CFTypeRef?
             let st = AXUIElementCopyAttributeValue(f, kAXSelectedTextAttribute as CFString, &sel)
             if st == .success {

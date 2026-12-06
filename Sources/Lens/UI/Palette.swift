@@ -28,12 +28,51 @@ final class LensPanel: NSPanel {
         onResignKey?()
     }
 
-    /// Centre horizontally on the screen with the mouse, a fifth of the way down.
-    func place() {
-        let mouse = NSEvent.mouseLocation
-        let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.screens.first
-        guard let v = screen?.visibleFrame else { return }
-        setFrameOrigin(NSPoint(x: v.midX - frame.width / 2, y: v.maxY - v.height / 5 - frame.height))
+    /// Top-left corner the popup keeps while it changes size (Cocoa coordinates).
+    private var anchor = NSPoint.zero
+    private var window: CGRect?
+
+    /// Over the app in front: beside the Lens button (left edge, a little above the middle), never off screen.
+    /// Without a window frame: the screen with the mouse, a fifth of the way down.
+    func place(window axFrame: CGRect?, size: NSSize) {
+        window = axFrame.map { GrammarBadge.cocoa($0) }
+        if let w = window {
+            anchor = NSPoint(x: w.minX + 56, y: w.maxY - w.height * 0.42 + 120)
+        } else {
+            let mouse = NSEvent.mouseLocation
+            let v = (NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main)?.visibleFrame ?? .zero
+            anchor = NSPoint(x: v.midX - size.width / 2, y: v.maxY - v.height / 5)
+        }
+        resize(to: size)
+    }
+
+    /// New size, same top-left corner, kept on the screen.
+    func resize(to size: NSSize) {
+        var f = NSRect(x: anchor.x, y: anchor.y - size.height, width: size.width, height: size.height)
+        let screen = NSScreen.screens.first { $0.frame.contains(NSPoint(x: anchor.x + 1, y: anchor.y - 1)) } ?? NSScreen.main
+        if let v = screen?.visibleFrame {
+            f.origin.x = max(v.minX + 8, min(f.origin.x, v.maxX - f.width - 8))
+            f.origin.y = max(v.minY + 8, min(f.origin.y, v.maxY - f.height - 8))
+        }
+        setFrame(f, display: true, animate: false)
+    }
+
+    /// The size each mode wants: the list fits its rows; the preview takes most of the window so a whole reply fits.
+    @MainActor static func size(for model: PaletteModel, window axFrame: CGRect?) -> NSSize {
+        let w: CGFloat = 600, chrome: CGFloat = 78 + 34 + 16
+        switch model.mode {
+        case .list:
+            let n = model.items.count
+            return NSSize(width: w, height: n == 0 ? 250 : chrome + CGFloat(min(n, 10)) * 38)
+        case .pick:
+            return NSSize(width: w, height: chrome + 26 + CGFloat(max(1, min(model.pickOptions.count, 10))) * 38)
+        case .ask: return NSSize(width: w, height: 210)
+        case .running: return NSSize(width: w, height: 170)
+        case .message: return NSSize(width: w, height: 220)
+        case .result:
+            guard let f = axFrame else { return NSSize(width: 780, height: 580) }
+            return NSSize(width: min(1000, max(660, f.width * 0.6)), height: min(900, max(440, f.height * 0.75)))
+        }
     }
 }
 
@@ -53,9 +92,11 @@ final class PaletteModel {
 
     var ctx = AppContext()
     var config = Config.load()
-    var query = "" { didSet { selected = 0 } }
+    var query = "" { didSet { selected = 0; onLayout?() } }
     var selected = 0
-    var mode: Mode = .list
+    var mode: Mode = .list { didSet { onLayout?() } }
+    /// called when the popup should change size (mode or number of rows changed)
+    @ObservationIgnored var onLayout: (() -> Void)?
     var ocrRunning = false
     /// bumped on every show: puts the cursor back in the search field
     var focusTick = 0
@@ -99,7 +140,7 @@ struct PaletteView: View {
             Divider().opacity(0.4)
             footer
         }
-        .frame(width: 680, height: 440)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.white.opacity(0.12)))
         .onAppear { searchFocused = true }
@@ -127,10 +168,12 @@ struct PaletteView: View {
                     .help("Click to request Accessibility permission")
                 }
             }
-            TextField(placeholder, text: $model.query)
-                .textFieldStyle(.plain)
-                .font(.system(size: 20))
-                .focused($searchFocused)
+            if showsSearch {
+                TextField(placeholder, text: $model.query)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 20))
+                    .focused($searchFocused)
+            }
         }
         .padding(.horizontal, 16).padding(.vertical, 12)
     }
@@ -295,7 +338,6 @@ struct PaletteView: View {
             Image(systemName: symbol(item)).frame(width: 18).foregroundStyle(selected ? .white : .secondary)
             Text(item.title).lineLimit(1).truncationMode(.middle)
             Spacer()
-            if item.score >= 4 { Text("here").font(.system(size: 10, weight: .medium)).foregroundStyle(selected ? .white.opacity(0.8) : .secondary) }
         }
         .font(.system(size: 14))
         .foregroundStyle(selected ? .white : .primary)
@@ -321,6 +363,14 @@ struct PaletteView: View {
         case .running: "esc cancel"
         case .result(_, _, _, _, let replace): replace != nil ? "⏎ replace in app   ⌘C copy   esc back" : "⌘C copy   esc back"
         default: "esc back"
+        }
+    }
+
+    /// the search field only where typing does something (list, pick, ask)
+    private var showsSearch: Bool {
+        switch model.mode {
+        case .list, .pick, .ask: true
+        default: false
         }
     }
 

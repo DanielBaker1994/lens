@@ -26,17 +26,22 @@ Screenshots of these flows: the "Lens in action" artifact. Spec of the rows: `do
 
 ### 1.2 The Lens button
 
-- A small blue round button (magnifier icon) sits in the **bottom-right corner of the window** of: Outlook desktop,
+- A small Liquid-Glass lens button sits on the **left edge of the window, a little above the middle** (half outside the
+  window when the screen has room, 70 % opacity at rest) of: Outlook desktop,
   Outlook Web in Chrome (only when the page is Outlook Web), Webex, Ghostty, Finder.
 - **Click it** = exactly the same as hyper+space. It never takes focus away from your message, so the field you
   were typing in is still the one Lens works on. It takes the first click even though Lens is not the active app.
-- **× on its corner** hides it until you leave that app and come back (switching to another app and back brings it
+- **× on its corner** (shown only while the mouse is over the button) hides it until you leave that app and come back (switching to another app and back brings it
   back). It is not a permanent off switch.
 - **Menu bar → Lens button in ▸** has one tick per app (Outlook, Outlook Web (Chrome), Webex, Ghostty, Finder). All
   on by default. Stored by Lens itself (not in settings.toml). That is the only setting for the button.
 - It hides while the Lens popup is open, and moves with the window (checked about twice a second).
 
 ### 1.3 The popup
+
+- Opens over the app you're in, beside the Lens button, sized to what it shows: the list fits its rows, the preview of
+  a rewrite takes most of the window so the whole reply and its diff fit. The search field shows only where typing does
+  something (list, pickers, ask steps).
 
 - **Header line:** the app and what Lens sees there, e.g. `Google Chrome · outlook.office.com · field, 1415 chars`,
   `· 54 chars selected`, `· path …/report.pdf`, `· jira PAY-1234`.
