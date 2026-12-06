@@ -49,6 +49,10 @@ public struct Action: Sendable, Equatable, Identifiable {
     public var askPlaceholder: String?
     /// replace without the preview (instant fixes)
     public var preview = true
+    /// paste straight away when there is no quoted thread (a fresh draft); replies still get the preview
+    public var instantUnlessReply = false
+    /// the ask step may be left empty (Rewrite: ⏎ alone = polish)
+    public var askOptional = false
     /// field inputs: the focused field's role must match (e.g. "AXTextArea" = message bodies, not search boxes)
     public var role: String?
     /// email: work on your message only (stop at the quoted reply/forward thread) and replace only that
@@ -172,6 +176,8 @@ public enum ActionConfig {
             a.askDefault = t["ask_default"]?.string ?? ""
             a.askPlaceholder = t["ask_placeholder"]?.string
             if let v = t["preview"]?.bool { a.preview = v }
+            if let v = t["instant_unless_reply"]?.bool { a.instantUnlessReply = v }
+            if let v = t["ask_optional"]?.bool { a.askOptional = v }
             if let v = t["role"]?.string { a.role = v }
             if let v = t["mine_only"]?.bool { a.mineOnly = v }
             if let v = t["reply_context"]?.bool { a.replyContext = v }

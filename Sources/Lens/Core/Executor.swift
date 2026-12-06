@@ -79,7 +79,7 @@ enum Executor {
         let a = item.action
         let started = Date()
         Log.info("run", "\(a.id) in \(ctx.bundleID)\(item.entity.map { " on \($0.kind.rawValue) \(AppContext.short($0.value, 60))" } ?? "")\(pick.map { " pick=\($0.title)" } ?? "")\(pick2.map { " pick2=\($0.title)" } ?? "")\(input.map { " input=\($0)" } ?? "")")
-        if a.ask != nil && a.askDefault.isEmpty && (input ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        if a.ask != nil && !a.askOptional && a.askDefault.isEmpty && (input ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return .failed("\(a.ask ?? "Input") cannot be empty.")
         }
 
@@ -385,9 +385,6 @@ enum Executor {
         case "outlook-attach":
             let paths = !files.isEmpty ? files : item.entity.map { [$0.target] } ?? []
             return await Outlook.attach(paths, config: config)
-        case "chrome-open":
-            guard let p = pick else { return .failed("Nothing chosen.") }
-            return await Chrome.open(p.value) ? .done(nil) : .failed("Chrome didn't switch (see ~/Library/Logs/lens/lens.log).")
         case "webex-connect":
             WebexConnectWindow.shared.show()
             return .done(nil)

@@ -54,8 +54,6 @@ enum PickSources {
                 let size = i.size > 0 ? ByteCountFormatter.string(fromByteCount: Int64(i.size), countStyle: .file) : ""
                 return PickOption(title: [i.name, size, r.from, String(r.created.prefix(10))].filter { !$0.isEmpty }.joined(separator: "  ·  "), value: r.url)
             }
-        case "lens:chrome-tabs":
-            return await Chrome.options()
         case "lens:recent-files":
             return recentFiles().map { PickOption(title: "\($0.lastPathComponent)  ·  \($0.deletingLastPathComponent().lastPathComponent)", value: $0.path) }
         default:

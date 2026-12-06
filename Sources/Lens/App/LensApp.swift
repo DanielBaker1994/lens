@@ -122,7 +122,8 @@ final class LensApp: NSObject, NSApplicationDelegate {
                 try? await Task.sleep(for: .milliseconds(250))
                 if case .result(_, _, _, _, let r) = model.mode {
                     Log.info("dev", "dev-run \(id): result in, replace=\(r != nil)")
-                    if r != nil { accept() }
+                    let pastedItself = r.map { item.action.instantUnlessReply && $0.untouched == 0 && $0.range == nil } ?? false
+                    if r != nil && !pastedItself { accept() }
                     return
                 }
                 if case .message(let m, _) = model.mode { Log.info("dev", "dev-run \(id): message: \(m)"); return }
@@ -371,7 +372,7 @@ final class LensApp: NSObject, NSApplicationDelegate {
                 hide(restoreFocus: !switchesApp)
             case .result(let text, let note, let original, let html, let replace):
                 model.mode = .result(text: text, note: note, original: original, html: html, replace: replace)
-                if replace != nil && !a.preview { accept(); return }
+                if let r = replace, !a.preview || (a.instantUnlessReply && r.untouched == 0 && r.range == nil) { accept(); return }
                 // Always focus the preview so a single ⏎ replaces immediately.
                 NSApp.activate()
                 panel.makeKeyAndOrderFront(nil)
@@ -400,7 +401,7 @@ final class LensApp: NSObject, NSApplicationDelegate {
 
     private static func switchesApp(_ action: Action) -> Bool {
         let r = action.run
-        if ["lens:webex-attach", "lens:webex-code", "lens:outlook-attach", "lens:chrome-open", "lens:webex-download", "lens:webex-connect"].contains(r) {
+        if ["lens:webex-attach", "lens:webex-code", "lens:outlook-attach", "lens:webex-download", "lens:webex-connect"].contains(r) {
             return true
         }
         return r.hasPrefix("open ") || r.contains("; open ")

@@ -4,7 +4,7 @@ import Foundation
 /// Copy one into ~/external/lens/settings.toml (same id) to change it, or add `enabled = false`.
 public enum DefaultActions {
     public static let browserIDs = ["com.google.Chrome", "com.microsoft.edgemac", "com.apple.Safari", "com.brave.Browser"]
-    public static let mailAppIDs = ["com.microsoft.Outlook", "com.apple.mail"]
+    public static let mailAppIDs = ["com.microsoft.Outlook"]
     public static let outlookWebURLPattern = #"outlook\.(?:live|office|office365|cloud)\.com|outlook\.office365\.us|outlook\.cloud\.microsoft"#
     public static let webmailURLPattern = outlookWebURLPattern + #"|mail\.google\.com"#
 
@@ -16,9 +16,9 @@ public enum DefaultActions {
     public static let emailHTMLRun = "mdgen email {file} {base} --no-clipboard"
     static let polish = #"mdgen polish {file} --note 'goes back into an email/message box: body only, no front matter or subject'"#
     static let grammar = #"mdgen polish {file} --note 'fix spelling, grammar and punctuation only; keep the wording, tone and length; body only, no front matter or subject'"#
-    static let rewriteEmail = #"mdgen polish {file} --note 'rewrite: '{input}'; goes back into an email/message box: body only, no front matter or subject'"#
-    static let rewriteWebex = #"mdgen polish {file} --note 'rewrite: '{input}'; a Webex chat message, not an email: keep the markdown valid in Webex (lists, **bold**, `code`, ```blocks```, links); no greeting or sign-off added; body only, no front matter or subject'"#
-    static let rewritePlaceholder = "shorter, more direct, decline politely, push back on the date"
+    static let rewriteEmail = #"mdgen polish {file} --note 'rewrite as asked (no instruction = polish: clear, professional, same meaning): '{input}'; goes back into an email/message box: body only, no front matter or subject'"#
+    static let rewriteWebex = #"mdgen polish {file} --note 'rewrite as asked (no instruction = polish: clear, professional, same meaning): '{input}'; a Webex chat message, not an email: keep the markdown valid in Webex (lists, **bold**, `code`, ```blocks```, links); no greeting or sign-off added; body only, no front matter or subject'"#
+    static let rewritePlaceholder = "⏎ alone = polish · or: shorter, more direct, decline politely"
     static let draftReply = #"mdgen polish {file} --note 'the file has # MY NOTES and # THREAD (context, do not rewrite); write the full reply in my voice from MY NOTES using THREAD only for names and facts; replace the entire file with ONLY the reply body (no MY NOTES or THREAD sections, no quoted thread, no front matter or subject)'"#
 
     /// True when the URL's host is an Outlook Web host.
@@ -36,53 +36,8 @@ public enum DefaultActions {
 
     public static let toml = """
     # ---- email: Outlook Web / Gmail in a browser, Outlook and Mail on the Mac ----
-    [[action]]
-    id = "polish-email"
-    title = "Polish this email"
-    keywords = ["clean", "rewrite", "outlook", "agent", "preview"]
-    apps = \(browsers)
-    url = "\(webmailURLTOML)"
-    input = "selection-or-field"
-    role = "AXTextArea"
-    run = "\(polish)"
-    output = "replace"
-    mine_only = true
-    html_run = "mdgen email {file} {base} --no-clipboard"
-    ok_exit = [0, 4]
-
-    [[action]]
-    id = "polish-email-desktop"
-    title = "Polish this email"
-    keywords = ["clean", "rewrite", "agent", "preview"]
-    apps = \(mailApps)
-    input = "selection-or-field"
-    role = "AXTextArea"
-    run = "\(polish)"
-    output = "replace"
-    mine_only = true
-    html_run = "mdgen email {file} {base} --no-clipboard"
-    ok_exit = [0, 4]
-
-    [[action]]
-    id = "polish-draft-eml"
-    title = "Polish into an Outlook draft"
-    keywords = ["clean", "rewrite", "eml", "mdgen"]
-    apps = \(mailApps)
-    input = "selection-or-field"
-    role = "AXTextArea"
-    mine_only = true
-    run = "\(polish) ; mdgen email {file} {base} --open --no-clipboard && echo draft: {base}.eml"
-    output = "show"
-    ok_exit = [0, 4]
 
     # ---- Chrome ----
-    [[action]]
-    id = "chrome-tabs"
-    title = "Switch to a tab or bookmark…"
-    keywords = ["tab", "bookmark", "find", "open", "fzf"]
-    apps = ["com.google.Chrome"]
-    pick = "lens:chrome-tabs"
-    run = "lens:chrome-open"
 
     # ---- Webex ----
     [[action]]
@@ -106,17 +61,8 @@ public enum DefaultActions {
     run = "lens:webex-attach"
 
     [[action]]
-    id = "webex-polish"
-    title = "Polish this message"
-    keywords = ["clean", "rewrite", "grammar", "markdown", "webex"]
-    apps = ["Cisco-Systems.Spark"]
-    input = "selection-or-field"
-    run = "mdgen polish {file} --note 'a Webex chat message, not an email: fix grammar and spelling, keep it short and in my voice; make the markdown render correctly in Webex (lists, **bold**, `code`, ```blocks```, links); no greeting or sign-off added; body only, no front matter or subject'"
-    output = "replace"
-    ok_exit = [0, 4]
-
-    [[action]]
     id = "webex-rewrite"
+    ask_optional = true
     title = "Rewrite as…"
     keywords = ["rewrite", "tone", "shorter", "decline", "markdown", "webex"]
     apps = ["Cisco-Systems.Spark"]
@@ -137,6 +83,7 @@ public enum DefaultActions {
 
     [[action]]
     id = "fix-grammar-email"
+    instant_unless_reply = true
     title = "Fix spelling and grammar"
     keywords = ["grammar", "spell", "typo", "outlook"]
     apps = \(browsers)
@@ -151,6 +98,7 @@ public enum DefaultActions {
 
     [[action]]
     id = "fix-grammar-email-desktop"
+    instant_unless_reply = true
     title = "Fix spelling and grammar"
     keywords = ["grammar", "spell", "typo", "outlook"]
     apps = \(mailApps)
@@ -164,6 +112,7 @@ public enum DefaultActions {
 
     [[action]]
     id = "rewrite-email"
+    ask_optional = true
     title = "Rewrite as…"
     keywords = ["rewrite", "tone", "shorter", "decline", "outlook", "agent", "preview"]
     apps = \(browsers)
@@ -180,6 +129,7 @@ public enum DefaultActions {
 
     [[action]]
     id = "rewrite-email-desktop"
+    ask_optional = true
     title = "Rewrite as…"
     keywords = ["rewrite", "tone", "shorter", "decline", "outlook", "agent", "preview"]
     apps = \(mailApps)
@@ -250,19 +200,6 @@ public enum DefaultActions {
     html_run = "\(emailHTMLRun)"
 
     # ---- paths (selected, or under the mouse) ----
-    [[action]]
-    id = "path-open"
-    title = "Open {entity}"
-    entity = "path"
-    path_scope = "openable"
-    run = "open {target}"
-
-    [[action]]
-    id = "path-reveal"
-    title = "Reveal in Finder: {entity}"
-    entity = "path"
-    path_scope = "local"
-    run = "open -R {target}"
 
     [[action]]
     id = "path-outlook"
@@ -277,6 +214,7 @@ public enum DefaultActions {
     id = "path-webex"
     title = "Attach {entity} to Webex…"
     keywords = ["webex", "attach", "share"]
+    apps = \(terminals)
     entity = "path"
     path_scope = "local"
     needs = "webex"
@@ -287,6 +225,7 @@ public enum DefaultActions {
     id = "path-scp-down"
     title = "Download {entity} via scp…"
     keywords = ["scp", "ssh", "fetch"]
+    apps = \(terminals)
     entity = "path"
     path_scope = "remote"
     pick = "lens:ssh-hosts"
@@ -297,6 +236,7 @@ public enum DefaultActions {
     id = "path-scp-up"
     title = "Send {entity} via scp…"
     keywords = ["scp", "ssh", "upload"]
+    apps = \(terminals)
     entity = "path"
     path_scope = "local"
     pick = "lens:ssh-hosts"

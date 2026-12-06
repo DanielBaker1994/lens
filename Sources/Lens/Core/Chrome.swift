@@ -2,78 +2,9 @@ import AppKit
 import Foundation
 import LensCore
 
-/// Chrome tabs and bookmarks for the tab switcher. Tabs come from Chrome itself (osascript; macOS asks once to let
-/// Lens control Chrome), bookmarks from each profile's Bookmarks file. Usage: `await Chrome.options()`
+/// Chrome helpers for Outlook Web: bring the compose tab front, find its URL among bookmarks.
+/// Usage: `await Chrome.focusOutlookWebTab(composeURL:)`
 enum Chrome {
-    static let listTabs = """
-    const c = Application('Google Chrome'); const out = [];
-    c.windows().forEach(w => w.tabs().forEach((t, i) => out.push(t.title() + '\\t' + 'tab:' + w.id() + ':' + (i + 1) + ':' + t.url())));
-    out.join('\\n')
-    """
-
-    /// Open tabs first (title · host), then bookmarks not already open (★ title · host · profile).
-    static func options() async -> [PickOption] {
-        let r = await Runner.run("osascript -l JavaScript -e \(Template.quote(listTabs))", env: [:], timeout: 10)
-        var open = Set<String>()
-        var rows: [PickOption] = []
-        if r.status != 0 {
-            let err = r.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
-            Log.error("chrome", "listing tabs failed (exit \(r.status)): \(AppContext.short(err, 300))")
-            rows.append(PickOption(title: "Open tabs unavailable (Chrome Automation denied or Chrome not running)", value: PickSources.errorMarker))
-        } else {
-            for line in r.stdout.split(separator: "\n") {
-                let p = PickOption.parse(String(line))
-                let url = p.value.split(separator: ":", maxSplits: 3).dropFirst(3).first.map(String.init) ?? ""
-                open.insert(normalize(url))
-                rows.append(PickOption(title: "\(p.title)  ·  \(host(url))", value: p.value))
-            }
-        }
-        var bookmarkCount = 0
-        for b in bookmarks() where !open.contains(normalize(b.url)) {
-            rows.append(PickOption(title: "★ \(b.title)  ·  \(host(b.url))  ·  \(b.profile)", value: "url:" + b.url))
-            bookmarkCount += 1
-        }
-        Log.info("chrome", "\(open.count) tabs, \(bookmarkCount) bookmarks offered")
-        return rows
-    }
-
-    /// Focus a tab ("tab:WIN:INDEX:URL") or open a bookmark ("url:URL"), reusing an already-open tab if present.
-    static func open(_ value: String) async -> Bool {
-        if value.hasPrefix("tab:") {
-            let parts = value.split(separator: ":", maxSplits: 3).map(String.init)
-            guard parts.count >= 3, let winID = Int(parts[1]), let tabIdx = Int(parts[2]), tabIdx > 0 else { return false }
-            let js = "function run(argv) { const c = Application('Google Chrome'); const w = c.windows.byId(Number(argv[0])); w.activeTabIndex = Number(argv[1]); w.index = 1; c.activate(); }"
-            let r = await Runner.run("osascript -l JavaScript -e \(Template.quote(js)) -- \(Template.quote(String(winID))) \(Template.quote(String(tabIdx)))", env: [:], timeout: 10)
-            Log.info("chrome", "focus tab \(tabIdx) of window \(winID) → exit \(r.status)")
-            return r.status == 0
-        }
-        let url = value.hasPrefix("url:") ? String(value.dropFirst(4)) : value
-        guard !url.isEmpty else { return false }
-        let norm = normalize(url)
-        let reuseJS = """
-        function run(argv) {
-            const c = Application('Google Chrome');
-            const target = argv[0];
-            const norm = u => u.endsWith('/') ? u.slice(0, -1) : u;
-            for (const w of c.windows()) {
-                const tabs = w.tabs();
-                for (let i = 0; i < tabs.length; i++) {
-                    if (norm(tabs[i].url()) === target) { w.activeTabIndex = i + 1; w.index = 1; c.activate(); return 'reused'; }
-                }
-            }
-            return 'open';
-        }
-        """
-        let check = await Runner.run("osascript -l JavaScript -e \(Template.quote(reuseJS)) -- \(Template.quote(norm))", env: [:], timeout: 10)
-        if check.status == 0 && check.stdout.trimmingCharacters(in: .whitespacesAndNewlines) == "reused" {
-            Log.info("chrome", "reused open tab for \(host(url))")
-            return true
-        }
-        let r = await Runner.run("open -a 'Google Chrome' -- \(Template.quote(url))", env: [:], timeout: 10)
-        Log.info("chrome", "open \(host(url)) → exit \(r.status)")
-        return r.status == 0
-    }
-
     enum OutlookTabResult: String, Sendable { case front, switched, opened, failed }
 
     /// Leaves an Outlook Web tab in front if active, switches to an open Outlook Web (compose preferred) tab, or opens `composeURL`.
