@@ -103,26 +103,34 @@ public enum EmailSplit {
         }
     }
 
-    private static let header = try! NSRegularExpression(pattern: #"^(?:From|Van|De|Von):\s.+$"#, options: [.anchorsMatchLines])
+    private static let header = try! NSRegularExpression(pattern: #"^(?:From|Van|De|Von):\s[^\r\n]+\r?$"#, options: [.anchorsMatchLines])
     private static let followers = try! NSRegularExpression(pattern: #"^(?:Sent|Date|To|Subject|Cc|Envoyé|Gesendet|Verzonden):\s"#, options: [.anchorsMatchLines])
     private static let markers = [
         #"^-{2,}\s*(?:Original Message|Forwarded message|Weitergeleitete Nachricht|Message d'origine)\s*-{2,}"#,
-        #"^_{5,}\s*$"#,
-        #"^[─━—–]{5,}\s*$"#,
-        #"^On .{4,240}wrote:\s*$"#,
-        #"^On .{4,180}\n.{1,180}wrote:\s*$"#,
-        #"^Begin forwarded message:\s*$"#,
-        #"^>{1,3}\s*On .{4,240}wrote:\s*$"#,
+        #"^_{5,}[ \t]*\r?$"#,
+        #"^[─━—–]{5,}[ \t]*\r?$"#,
+        #"^On [^\r\n]{4,240}wrote:[ \t]*\r?$"#,
+        #"^On [^\r\n]{4,180}\r?\n[^\r\n]{1,180}wrote:[ \t]*\r?$"#,
+        #"^Begin forwarded message:[ \t]*\r?$"#,
+        #"^>{1,3}\s*On [^\r\n]{4,240}wrote:[ \t]*\r?$"#,
     ].map { try! NSRegularExpression(pattern: $0, options: [.anchorsMatchLines, .caseInsensitive]) }
 
     private static let weakClues = [
         #"^>\s*\S"#,
-        #"wrote:\s*$"#,
+        #"wrote:[ \t]*\r?$"#,
         #"\b(?:Original Message|Forwarded message)\b"#,
     ].map { try! NSRegularExpression(pattern: $0, options: [.anchorsMatchLines, .caseInsensitive]) }
     private static let midBodyHeader = try! NSRegularExpression(pattern: #"^(?:From|Sent|Date|To|Subject|Cc|Envoyé|Gesendet|Verzonden):\s"#, options: [.anchorsMatchLines])
     private static let replyTitle = try! NSRegularExpression(pattern: #"(?:^|\b)(?:re|fwd?):\s"#, options: [.caseInsensitive])
-    private static let emailOrTime = try! NSRegularExpression(pattern: #"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|\b\d{1,2}:\d{2}\s*(?:AM|PM)\b"#, options: [.caseInsensitive])
+    private static let paraBreak = try! NSRegularExpression(pattern: #"\r?\n[ \t]*\r?\n"#)
+    /// Sender/timestamp header patterns inside a reply tail (avoids bare prose times like "2:30 PM" or inline emails).
+    private static let replyTailClues = [
+        #"<[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}>"#,
+        #"^[ \t]*[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}[ \t]*\r?$"#,
+        #"(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\w*,?\s+)?(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\w*\.?\s+\d{1,2},?\s+\d{2,4}[^\r\n]{0,20}\d{1,2}:\d{2}"#,
+        #"\b\d{4}-\d{2}-\d{2}[ T]\d{1,2}:\d{2}\b"#,
+        #"\b\d{1,2}/\d{1,2}/\d{2,4},?\s+\d{1,2}:\d{2}\b"#,
+    ].map { try! NSRegularExpression(pattern: $0, options: [.anchorsMatchLines, .caseInsensitive]) }
 
     public static func split(_ body: String, windowTitle: String? = nil) -> Parts {
         let ns = body as NSString
@@ -142,10 +150,10 @@ public enum EmailSplit {
                 uncertain = true
             } else if let title = windowTitle,
                       replyTitle.firstMatch(in: title, range: NSRange(location: 0, length: (title as NSString).length)) != nil,
-                      let paraBreak = body.range(of: "\n\n") {
-                let tail = String(body[paraBreak.upperBound...])
-                let tailRange = NSRange(location: 0, length: (tail as NSString).length)
-                if emailOrTime.firstMatch(in: tail, range: tailRange) != nil { uncertain = true }
+                      let br = paraBreak.firstMatch(in: body, range: all) {
+                let tailLoc = br.range.location + br.range.length
+                let tailRange = NSRange(location: tailLoc, length: ns.length - tailLoc)
+                if replyTailClues.contains(where: { $0.firstMatch(in: body, range: tailRange) != nil }) { uncertain = true }
             }
         }
         var mine = ns.substring(to: cut)

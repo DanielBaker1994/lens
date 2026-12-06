@@ -210,12 +210,11 @@ public enum ActionMatcher {
                 score += 2
             case .files:
                 guard !a.apps.isEmpty else { continue }   // only where an app says files are selectable (Finder)
-                if !a.fileExtensions.isEmpty {
+                if ctx.selectedFilesReliable && ctx.selectedFiles.isEmpty { continue }
+                if !a.fileExtensions.isEmpty && (ctx.selectedFilesReliable || !ctx.selectedFiles.isEmpty) {
                     guard !ctx.selectedFiles.isEmpty,
                           ctx.selectedFiles.allSatisfy({ a.fileExtensions.contains(URL(fileURLWithPath: $0).pathExtension.lowercased()) })
                     else { continue }
-                } else if ctx.selectedFilesReliable && ctx.selectedFiles.isEmpty {
-                    continue
                 }
             case .clipboard, .none:
                 break
@@ -275,7 +274,7 @@ public enum SSHHosts {
     public static func list(configText: String, home: String = NSHomeDirectory(), read: (String) -> String?, depth: Int = 0) -> [String] {
         var out: [String] = []
         for raw in configText.components(separatedBy: "\n") {
-            let line = raw.trimmingCharacters(in: .whitespaces)
+            let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             let parts = line.split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "=" }).map(String.init)
             guard parts.count >= 2 else { continue }
             switch parts[0].lowercased() {

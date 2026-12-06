@@ -254,11 +254,6 @@ enum Executor {
         case "webex-connect":
             WebexConnectWindow.shared.show()
             return .done(nil)
-        case "copy":
-            let v = text.isEmpty ? (ctx.selection ?? "") : text
-            TextIO.setClipboard(v)
-            Log.info("run", "\(item.action.id) copied \(v.count) chars")
-            return .done("Copied \(AppContext.short(v.replacingOccurrences(of: "\n", with: " ")))")
         case "press":
             guard let re = item.action.press else { return .failed("press needs a press = regex") }
             if let title = ContextCapture.pressNearby(re) {
@@ -267,9 +262,6 @@ enum Executor {
             }
             Log.error("run", "\(item.action.id): no button matching /\(re)/ near the mouse any more")
             return .failed("The \(re) button near the mouse is gone (the app redrew). Hover the file and try again.")
-        case "ssh":
-            guard let host = pick?.value, !host.isEmpty else { return .failed("No server chosen.") }
-            return await openSSH(host: host, terminalBundleID: ctx.bundleID)
         case "scp-down":
             guard let host = pick?.value, !host.isEmpty else { return .failed("No server chosen.") }
             let remote = (item.entity?.value ?? input ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -284,49 +276,6 @@ enum Executor {
         default:
             return .failed("Unknown built-in lens:\(name)")
         }
-    }
-
-    /// Opens an interactive ssh session in the current terminal app without spawning a duplicate Ghostty instance.
-    private static func openSSH(host: String, terminalBundleID: String) async -> Outcome {
-        let sshCmd = "ssh \(Template.quote(host))"
-        let escaped = sshCmd.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
-        let script: String
-        switch terminalBundleID {
-        case "com.apple.Terminal":
-            script = """
-            tell application "Terminal"
-                activate
-                do script "\(escaped)"
-            end tell
-            """
-        case "com.googlecode.iterm2":
-            script = """
-            tell application "iTerm"
-                activate
-                create window with default profile command "\(escaped)"
-            end tell
-            """
-        default:
-            script = """
-            tell application "Ghostty"
-                activate
-                set cfg to new surface configuration
-                set command of cfg to "\(escaped)"
-                if (count of windows) > 0 then
-                    new tab in front window with configuration cfg
-                else
-                    new window with configuration cfg
-                end if
-            end tell
-            """
-        }
-        Log.info("ssh", "opening \(sshCmd) in \(terminalBundleID)")
-        let r = await Runner.run("osascript -e \(Template.quote(script))", env: [:], timeout: 10)
-        if r.status == 0 { return .done(nil) }
-        let err = r.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
-        Log.error("ssh", "osascript failed in \(terminalBundleID): \(err)")
-        TextIO.setClipboard(sshCmd)
-        return .failed("Couldn't open a new tab in \(terminalBundleID): \(err)\n\nCopied `\(sshCmd)` to the clipboard.")
     }
 
     /// Downloads a remote file/folder via scp into ~/Downloads without ever overwriting an existing path.

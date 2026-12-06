@@ -28,7 +28,7 @@ enum PickSources {
             let infos = await withTaskGroup(of: (Int, (name: String, size: Int)).self, returning: [(name: String, size: Int)].self) { group in
                 var results = Array<(name: String, size: Int)?>(repeating: nil, count: refs.count)
                 var nextIndex = 0
-                while nextIndex < min(maxConcurrent, refs.count) && !Task.isCancelled {
+                while nextIndex < min(maxConcurrent, refs.count) && !Task.isCancelled && !Webex.tokenInvalidated {
                     let i = nextIndex
                     let url = refs[i].url
                     nextIndex += 1
@@ -36,7 +36,7 @@ enum PickSources {
                 }
                 for await (idx, info) in group {
                     results[idx] = info
-                    if !Task.isCancelled && nextIndex < refs.count {
+                    if !Task.isCancelled && !Webex.tokenInvalidated && nextIndex < refs.count {
                         let i = nextIndex
                         let url = refs[i].url
                         nextIndex += 1
@@ -48,6 +48,7 @@ enum PickSources {
                 }
             }
             guard !Task.isCancelled else { return [] }
+            if Webex.tokenInvalidated { throw Webex.Failure.unauthorized }
             Log.info("webex", "fetched metadata for \(refs.count) files (concurrency \(maxConcurrent)) in \(String(format: "%.1f", Date().timeIntervalSince(started)))s")
             return zip(refs, infos).map { r, i in
                 let size = i.size > 0 ? ByteCountFormatter.string(fromByteCount: Int64(i.size), countStyle: .file) : ""

@@ -152,8 +152,40 @@ public enum TextDiff {
 /// Picks a non-overwriting path in `directory`: `name.ext`, then `name (2).ext`, `name (3).ext`…
 /// Usage: `UniquePath.next(in: dir, name: "report.pdf", exists: FileManager.default.fileExists)`
 public enum UniquePath {
+    /// Strips directory traversal, slashes, null bytes, and `.`/`..` from a filename.
+    public static func sanitize(_ name: String, fallback: String = "download") -> String {
+        let stripped = name.replacingOccurrences(of: "\0", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !stripped.isEmpty else { return fallback }
+        let leaf = (stripped as NSString).lastPathComponent
+            .replacingOccurrences(of: "/", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if leaf.isEmpty || leaf == "." || leaf == ".." { return fallback }
+        return leaf
+    }
+
+    /// Safe single-level subfolder name (replaces `/` with `-`, blocks `.`/`..` and null bytes).
+    public static func sanitizeFolder(_ name: String, fallback: String = "chat") -> String {
+        let cleaned = name.replacingOccurrences(of: "\0", with: "")
+            .replacingOccurrences(of: "/", with: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if cleaned.isEmpty || cleaned == "." || cleaned == ".." { return fallback }
+        return cleaned
+    }
+
+    /// Safe local download name for a remote scp path (falls back to "download" for `.`, `..`, `~`, or `/`).
+    public static func scpDownloadName(for remotePath: String) -> String {
+        var trimmed = remotePath.trimmingCharacters(in: .whitespacesAndNewlines)
+        while trimmed.count > 1 && trimmed.hasSuffix("/") { trimmed.removeLast() }
+        let baseName = (trimmed as NSString).lastPathComponent
+        if baseName.isEmpty || baseName == "." || baseName == ".." || baseName == "~" || baseName == "/" {
+            return "download"
+        }
+        return sanitize(baseName, fallback: "download")
+    }
+
     public static func next(in directory: String, name: String, exists: (String) -> Bool) -> String {
-        let clean = name.isEmpty ? "download" : name
+        let clean = sanitize(name, fallback: "download")
         let base = directory.hasSuffix("/") ? String(directory.dropLast()) : directory
         var candidate = "\(base)/\(clean)"
         guard exists(candidate) else { return candidate }

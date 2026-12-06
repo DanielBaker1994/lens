@@ -24,11 +24,11 @@ enum Servers {
         guard let text = try? String(contentsOf: file, encoding: .utf8) else { return [] }
         var out: [Server] = []
         for raw in text.components(separatedBy: "\n") {
-            let line = raw.trimmingCharacters(in: .whitespaces)
+            let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !line.hasPrefix("#") else { continue }
             let parts = line.split(maxSplits: 1, whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init)
             guard parts.count == 2 else { continue }
-            let v = parts[1].trimmingCharacters(in: .whitespaces)
+            let v = parts[1].trimmingCharacters(in: .whitespacesAndNewlines)
             switch parts[0].lowercased() {
             case "host": out.append(Server(name: v))
             case "hostname" where !out.isEmpty: out[out.count - 1].hostName = v
@@ -43,12 +43,18 @@ enum Servers {
 
     static func save(_ servers: [Server]) {
         var text = "# ~/external/lens/ssh_config: servers added in Lens (Servers window). Rewritten by Lens; ~/.ssh/config Includes it.\n"
-        for s in servers where !s.name.trimmingCharacters(in: .whitespaces).isEmpty {
-            text += "\nHost \(s.name.trimmingCharacters(in: .whitespaces))\n"
-            if !s.hostName.isEmpty { text += "  HostName \(s.hostName)\n" }
-            if !s.user.isEmpty { text += "  User \(s.user)\n" }
-            if !s.port.isEmpty { text += "  Port \(s.port)\n" }
-            if !s.identity.isEmpty { text += "  IdentityFile \(s.identity)\n" }
+        for s in servers {
+            let name = s.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty else { continue }
+            let hostName = s.hostName.trimmingCharacters(in: .whitespacesAndNewlines)
+            let user = s.user.trimmingCharacters(in: .whitespacesAndNewlines)
+            let port = s.port.trimmingCharacters(in: .whitespacesAndNewlines)
+            let identity = s.identity.trimmingCharacters(in: .whitespacesAndNewlines)
+            text += "\nHost \(name)\n"
+            if !hostName.isEmpty { text += "  HostName \(hostName)\n" }
+            if !user.isEmpty { text += "  User \(user)\n" }
+            if !port.isEmpty { text += "  Port \(port)\n" }
+            if !identity.isEmpty { text += "  IdentityFile \(identity)\n" }
         }
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? text.write(to: file, atomically: true, encoding: .utf8)

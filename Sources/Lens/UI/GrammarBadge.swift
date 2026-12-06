@@ -20,6 +20,8 @@ final class GrammarBadge {
     private let tag = NSSpellChecker.uniqueSpellDocumentTag()
 
     func start() {
+        timer?.invalidate()
+        timer = nil
         badge.onClick = { [weak self] in self?.onFix?() }
         timer = Timer.scheduledTimer(withTimeInterval: 0.8, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
@@ -84,7 +86,8 @@ final class GrammarBadge {
     /// AX frame (top-left origin of the primary display).
     static func frame(of el: AXUIElement) -> CGRect? {
         var p = CGPoint.zero, s = CGSize.zero
-        guard let pv = AX.copy(el, kAXPositionAttribute), let sv = AX.copy(el, kAXSizeAttribute),
+        guard let pv = AX.copy(el, kAXPositionAttribute), CFGetTypeID(pv) == AXValueGetTypeID(),
+              let sv = AX.copy(el, kAXSizeAttribute), CFGetTypeID(sv) == AXValueGetTypeID(),
               AXValueGetValue(pv as! AXValue, .cgPoint, &p), AXValueGetValue(sv as! AXValue, .cgSize, &s) else { return nil }
         return CGRect(origin: p, size: s)
     }
@@ -95,7 +98,7 @@ final class GrammarBadge {
         guard let arg = AXValueCreate(.cfRange, &cf) else { return nil }
         var out: CFTypeRef?
         guard AXUIElementCopyParameterizedAttributeValue(el, kAXBoundsForRangeParameterizedAttribute as CFString, arg, &out) == .success,
-              let v = out else { return nil }
+              let v = out, CFGetTypeID(v) == AXValueGetTypeID() else { return nil }
         var r = CGRect.zero
         guard AXValueGetValue(v as! AXValue, .cgRect, &r), r.width > 0, r.height > 0 else { return nil }
         return r

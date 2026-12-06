@@ -143,7 +143,7 @@ struct MatcherTests {
 
     @Test func terminalGetsServersOnly() {
         let c = ctx { $0.bundleID = "com.mitchellh.ghostty"; $0.focusedEditable = true; $0.selectionReliable = true }
-        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["ssh", "scp-down"])
+        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["scp-down"])
     }
 
     @Test func webexNotConnected() {
@@ -161,7 +161,6 @@ struct MatcherTests {
         let ids = ActionMatcher.items(actions, for: c, fileExists: { $0 == "/Users/me/q3.pdf" }).map(\.action.id)
         #expect(ids.contains("path-open"))
         #expect(ids.contains("path-reveal"))
-        #expect(ids.contains("path-copy"))
         #expect(ids.contains("path-webex"))
         #expect(ids.contains("path-scp-up"))
         #expect(!ids.contains("path-scp-down"))
@@ -171,27 +170,24 @@ struct MatcherTests {
         let c = ctx { $0.bundleID = "Cisco-Systems.Spark"; $0.capabilities = ["webex"]; $0.underMouse = "logs are in /var/log/app/x.log ok" }
         let items = ActionMatcher.items(actions, for: c, fileExists: { _ in false })
         let pathIDs = items.filter { $0.action.id.hasPrefix("path-") }.map(\.action.id)
-        #expect(pathIDs == ["path-copy", "path-scp-down"])
-        #expect(items.first?.title == "Copy path /var/log/app/x.log")
+        #expect(pathIDs == ["path-scp-down"])
     }
 
-    @Test func uncPathOffersOpenAndCopyOnly() {
+    @Test func uncPathOffersOpenOnly() {
         let c = ctx { $0.bundleID = "Cisco-Systems.Spark"; $0.underMouse = #"see \\fs01\share\Q3\plan.xlsx"# }
         let pathIDs = ActionMatcher.items(actions, for: c, fileExists: { _ in false })
             .filter { $0.action.id.hasPrefix("path-") }.map(\.action.id)
-        #expect(pathIDs == ["path-open", "path-copy"])
+        #expect(pathIDs == ["path-open"])
     }
 
     @Test func jiraOpenGatedOnJiraURL() {
         let noURL = ctx { $0.bundleID = "com.mitchellh.ghostty"; $0.underMouse = "working on PAY-123" }
         let noIDs = ActionMatcher.items(actions, for: noURL).map(\.action.id)
         #expect(!noIDs.contains("jira-open"))
-        #expect(noIDs.contains("jira-copy"))
 
         let withURL = ctx { $0.bundleID = "com.mitchellh.ghostty"; $0.capabilities = ["jira_url"]; $0.underMouse = "working on PAY-123" }
         let yesIDs = ActionMatcher.items(actions, for: withURL).map(\.action.id)
         #expect(yesIDs.contains("jira-open"))
-        #expect(yesIDs.contains("jira-copy"))
     }
 
     @Test func finderEmlOnlyForMarkdown() {
@@ -209,9 +205,17 @@ struct MatcherTests {
         let md = ctx { $0.bundleID = "com.apple.finder"; $0.selectedFilesReliable = true; $0.selectedFiles = ["/Users/me/note.md"] }
         #expect(ActionMatcher.items(actions, for: md).map(\.action.id) == ["finder-scp", "finder-eml"])
 
-        // When Finder AX couldn't read selection, keep generic file actions, still hide finder-eml
+        // Finder selection unreadable: offer both (the eml command skips non-Markdown files itself)
         let unknown = ctx { $0.bundleID = "com.apple.finder" }
-        #expect(ActionMatcher.items(actions, for: unknown).map(\.action.id) == ["finder-scp"])
+        #expect(ActionMatcher.items(actions, for: unknown).map(\.action.id) == ["finder-scp", "finder-eml"])
+    }
+
+    @Test func rejectedRowsStayOut() {   // the user rejected rows that only repeat right-click / ⌘C (2026-12-05)
+        let ids = Set(actions.map(\.id))
+        for gone in ["path-copy", "url-open", "url-download", "url-copy", "jira-copy", "email-new", "email-copy", "ssh"] {
+            #expect(!ids.contains(gone))
+        }
+        #expect(ids.isSuperset(of: ["polish-draft-eml", "finder-eml", "polish-email", "fix-grammar-email", "webex-files"]))
     }
 
     @Test func sshHostsFollowIncludes() {

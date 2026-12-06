@@ -13,11 +13,12 @@ struct Webex: Sendable {
     struct FileRef: Sendable { let url: String; let messageID: String; let from: String; let created: String }
 
     enum Failure: Error, CustomStringConvertible {
-        case noToken, unauthorized, http(Int, String)
+        case noToken, unauthorized, invalidURL(String), http(Int, String)
         var description: String {
             switch self {
             case .noToken: "Webex is not connected: run \"Connect Webex\" in the Lens popup over Webex."
             case .unauthorized: "Webex token expired or was rejected (401). Run \"Connect Webex\" to paste a fresh token."
+            case .invalidURL(let u): "Invalid Webex URL: \(u)"
             case .http(let c, let m): "Webex API \(c): \(m)"
             }
         }
@@ -32,8 +33,9 @@ struct Webex: Sendable {
 
     init(config: Config) throws {
         base = (config.settings["webex_api"]?.string ?? "https://webexapis.com/v1").trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let envToken = ProcessInfo.processInfo.environment["LENS_WEBEX_TOKEN"].flatMap { $0.isEmpty ? nil : $0 }
         guard !Self.tokenInvalidated,
-              let t = ProcessInfo.processInfo.environment["LENS_WEBEX_TOKEN"] ?? Self.storedToken(),
+              let t = envToken ?? Self.storedToken(),
               !t.isEmpty else { throw Failure.noToken }
         token = t
     }
@@ -82,13 +84,16 @@ struct Webex: Sendable {
 
     static var connected: Bool {
         guard !tokenInvalidated else { return false }
-        return ProcessInfo.processInfo.environment["LENS_WEBEX_TOKEN"] != nil || storedToken() != nil
+        if let env = ProcessInfo.processInfo.environment["LENS_WEBEX_TOKEN"], !env.isEmpty { return true }
+        return !(storedToken() ?? "").isEmpty
     }
 
     // MARK: API
 
-    private func request(_ path: String, method: String = "GET", timeout: TimeInterval = 30) -> URLRequest {
-        var r = URLRequest(url: URL(string: path.hasPrefix("http") ? path : base + path)!)
+    private func request(_ path: String, method: String = "GET", timeout: TimeInterval = 30) throws -> URLRequest {
+        let raw = path.hasPrefix("http") ? path : base + path
+        guard let url = URL(string: raw) else { throw Failure.invalidURL(raw) }
+        var r = URLRequest(url: url)
         r.httpMethod = method
         r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         r.timeoutInterval = timeout
@@ -97,7 +102,7 @@ struct Webex: Sendable {
 
     private func json(_ path: String) async throws -> [String: Any] {
         let started = Date()
-        let (data, resp) = try await URLSession.shared.data(for: request(path))
+        let (data, resp) = try await URLSession.shared.data(for: try request(path))
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         Log.info("webex", "GET \(path.split(separator: "?").first ?? "") → \(code) in \(String(format: "%.1f", Date().timeIntervalSince(started)))s")
         if code == 401 {
@@ -133,7 +138,7 @@ struct Webex: Sendable {
         let fallback = URL(string: url)?.lastPathComponent ?? "file"
         let host = URL(string: url)?.host ?? "webex"
         do {
-            let (_, resp) = try await URLSession.shared.data(for: request(url, method: "HEAD", timeout: 5))
+            let (_, resp) = try await URLSession.shared.data(for: try request(url, method: "HEAD", timeout: 5))
             guard let h = resp as? HTTPURLResponse else {
                 Log.error("webex", "HEAD \(host)/…/\(fallback): non-HTTP response")
                 return (fallback, 0)
@@ -158,7 +163,7 @@ struct Webex: Sendable {
     /// Download into ~/Downloads/Webex/<chat>/ and return the saved file (never overwrites).
     func download(_ url: String, chat: String) async throws -> URL {
         let started = Date()
-        let (tmp, resp) = try await URLSession.shared.download(for: request(url))
+        let (tmp, resp) = try await URLSession.shared.download(for: try request(url))
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         if code == 401 {
             Self.markUnauthorized()
@@ -166,7 +171,7 @@ struct Webex: Sendable {
         }
         guard let h = resp as? HTTPURLResponse, code == 200 else { throw Failure.http(code, "download failed") }
         let name = Self.filename(h) ?? URL(string: url)?.lastPathComponent ?? "file"
-        let safeChat = chat.replacingOccurrences(of: "/", with: "-")
+        let safeChat = UniquePath.sanitizeFolder(chat, fallback: "chat")
         let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads/Webex/\(safeChat)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let dest = URL(fileURLWithPath: UniquePath.next(in: dir.path, name: name, exists: FileManager.default.fileExists(atPath:)))
@@ -179,7 +184,11 @@ struct Webex: Sendable {
     /// Bring the Webex app to a chat.
     static func open(room: String) {
         let q = room.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? room
-        NSWorkspace.shared.open(URL(string: "webexteams://im?space=\(q)")!)
+        guard let url = URL(string: "webexteams://im?space=\(q)") else {
+            Log.error("webex", "invalid room URL for chat \(room.prefix(24))")
+            return
+        }
+        NSWorkspace.shared.open(url)
         Log.info("webex", "opened chat \(room.prefix(24))… in the Webex app")
     }
 
@@ -188,6 +197,8 @@ struct Webex: Sendable {
               let r = cd.range(of: #"filename\*?=(?:UTF-8'')?"?([^";]+)"?"#, options: .regularExpression) else { return nil }
         var v = String(cd[r]).replacingOccurrences(of: #"^filename\*?=(?:UTF-8'')?"?"#, with: "", options: .regularExpression)
         v = v.trimmingCharacters(in: CharacterSet(charactersIn: "\""))
-        return v.removingPercentEncoding ?? v
+        let decoded = v.removingPercentEncoding ?? v
+        let safe = UniquePath.sanitize(decoded, fallback: "")
+        return safe.isEmpty ? nil : safe
     }
 }

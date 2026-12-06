@@ -41,35 +41,35 @@ enum Chrome {
     static func open(_ value: String) async -> Bool {
         if value.hasPrefix("tab:") {
             let parts = value.split(separator: ":", maxSplits: 3).map(String.init)
-            guard parts.count >= 3 else { return false }
-            let js = "const c = Application('Google Chrome'); const w = c.windows.byId(\(parts[1])); w.activeTabIndex = \(parts[2]); w.index = 1; c.activate();"
-            let r = await Runner.run("osascript -l JavaScript -e \(Template.quote(js))", env: [:], timeout: 10)
-            Log.info("chrome", "focus tab \(parts[2]) of window \(parts[1]) → exit \(r.status)")
+            guard parts.count >= 3, let winID = Int(parts[1]), let tabIdx = Int(parts[2]), tabIdx > 0 else { return false }
+            let js = "function run(argv) { const c = Application('Google Chrome'); const w = c.windows.byId(Number(argv[0])); w.activeTabIndex = Number(argv[1]); w.index = 1; c.activate(); }"
+            let r = await Runner.run("osascript -l JavaScript -e \(Template.quote(js)) -- \(Template.quote(String(winID))) \(Template.quote(String(tabIdx)))", env: [:], timeout: 10)
+            Log.info("chrome", "focus tab \(tabIdx) of window \(winID) → exit \(r.status)")
             return r.status == 0
         }
-        let url = String(value.dropFirst(4))
+        let url = value.hasPrefix("url:") ? String(value.dropFirst(4)) : value
+        guard !url.isEmpty else { return false }
         let norm = normalize(url)
-        let escaped = norm.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "'", with: "\\'")
         let reuseJS = """
-        const c = Application('Google Chrome');
-        const target = '\(escaped)';
-        const norm = u => u.endsWith('/') ? u.slice(0, -1) : u;
-        let found = false;
-        for (const w of c.windows()) {
-            const tabs = w.tabs();
-            for (let i = 0; i < tabs.length; i++) {
-                if (norm(tabs[i].url()) === target) { w.activeTabIndex = i + 1; w.index = 1; c.activate(); found = true; break; }
+        function run(argv) {
+            const c = Application('Google Chrome');
+            const target = argv[0];
+            const norm = u => u.endsWith('/') ? u.slice(0, -1) : u;
+            for (const w of c.windows()) {
+                const tabs = w.tabs();
+                for (let i = 0; i < tabs.length; i++) {
+                    if (norm(tabs[i].url()) === target) { w.activeTabIndex = i + 1; w.index = 1; c.activate(); return 'reused'; }
+                }
             }
-            if (found) break;
+            return 'open';
         }
-        found ? 'reused' : 'open'
         """
-        let check = await Runner.run("osascript -l JavaScript -e \(Template.quote(reuseJS))", env: [:], timeout: 10)
+        let check = await Runner.run("osascript -l JavaScript -e \(Template.quote(reuseJS)) -- \(Template.quote(norm))", env: [:], timeout: 10)
         if check.status == 0 && check.stdout.trimmingCharacters(in: .whitespacesAndNewlines) == "reused" {
             Log.info("chrome", "reused open tab for \(host(url))")
             return true
         }
-        let r = await Runner.run("open -a 'Google Chrome' \(Template.quote(url))", env: [:], timeout: 10)
+        let r = await Runner.run("open -a 'Google Chrome' -- \(Template.quote(url))", env: [:], timeout: 10)
         Log.info("chrome", "open \(host(url)) → exit \(r.status)")
         return r.status == 0
     }

@@ -301,7 +301,7 @@ final class LensApp: NSObject, NSApplicationDelegate {
             guard !Task.isCancelled else { return }
             switch out {
             case .done(let msg):
-                if let msg, !msg.isEmpty, a.output != .none || a.run.hasPrefix("lens:copy") || a.run == "lens:webex-attach" {
+                if let msg, !msg.isEmpty, a.output != .none || a.run == "lens:webex-attach" {
                     model.mode = .message(msg, error: false)
                     if !panel.isVisible { panel.makeKeyAndOrderFront(nil) }
                     try? await Task.sleep(for: .milliseconds(1200))

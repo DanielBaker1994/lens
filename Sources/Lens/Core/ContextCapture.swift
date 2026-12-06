@@ -7,7 +7,11 @@ import LensCore
 /// Usage: `var ctx = ContextCapture.capture(); ctx.selection`
 @MainActor
 enum ContextCapture {
+    /// Full focused field text captured while the target app was frontmost (before Lens activates).
+    static var lastFieldSnapshot: (pid: pid_t, value: String)?
+
     static func capture(mouse: Bool = true, config: Config? = nil) -> AppContext {
+        lastFieldSnapshot = nil
         var ctx = AppContext()
         ctx.axTrusted = AXIsProcessTrusted()
         guard let front = NSWorkspace.shared.frontmostApplication else {
@@ -63,7 +67,10 @@ enum ContextCapture {
                 || AX.isSettable(f, kAXValueAttribute)
                 || AX.copy(f, "AXEditableAncestor") != nil
             ctx.focusedEditable = editable
-            if editable, let v = AX.string(f, kAXValueAttribute) { ctx.fieldLength = v.count }
+            if editable, let v = AX.string(f, kAXValueAttribute) {
+                ctx.fieldLength = v.count
+                lastFieldSnapshot = (ctx.pid, v)
+            }
             ctx.url = webURL(from: f)
         }
         if ctx.url == nil, let window { ctx.url = findWebArea(in: window).flatMap { AX.string($0, "AXURL") } }
@@ -81,35 +88,45 @@ enum ContextCapture {
 
     /// Reads Finder's selected file paths via Accessibility (no keystrokes).
     private static func selectedFinderFiles(focused: AXUIElement?, window: AXUIElement?) -> (paths: [String], reliable: Bool) {
-        var containers: [AXUIElement] = []
+        let listRoles: Set<String> = ["AXOutline", "AXList", "AXBrowser", "AXIconGroup", "AXTable"]
+        var containers: [(el: AXUIElement, isFocusedList: Bool)] = []
         if let f = focused {
-            containers.append(f)
-            if let p = AX.element(f, kAXParentAttribute) { containers.append(p) }
+            let role = AX.role(f) ?? ""
+            containers.append((f, listRoles.contains(role) || role == "AXGroup"))
+            if let p = AX.element(f, kAXParentAttribute) {
+                let pRole = AX.role(p) ?? ""
+                containers.append((p, listRoles.contains(pRole)))
+            }
         }
-        if let w = window { containers.append(w) }
-        var reliable = false
+        if let w = window { containers.append((w, false)) }
+        var reliableEmpty = false
+        var sawNonEmptyWithoutURL = false
         var paths: [String] = []
         var seen = Set<String>()
-        for c in containers {
+        for (c, isFocusedList) in containers {
             for attr in [kAXSelectedChildrenAttribute, kAXSelectedRowsAttribute, kAXSelectedCellsAttribute] {
                 var raw: CFTypeRef?
                 guard AXUIElementCopyAttributeValue(c, attr as CFString, &raw) == .success,
                       let arr = raw as? [AnyObject] else { continue }
-                reliable = true
+                if arr.isEmpty {
+                    if isFocusedList { reliableEmpty = true }
+                    continue
+                }
                 for obj in arr where CFGetTypeID(obj) == AXUIElementGetTypeID() {
                     if let path = filePath(from: obj as! AXUIElement), seen.insert(path).inserted {
                         paths.append(path)
                     }
                 }
                 if !paths.isEmpty { return (paths, true) }
+                sawNonEmptyWithoutURL = true
             }
         }
-        return (paths, reliable)
+        return ([], reliableEmpty && !sawNonEmptyWithoutURL)
     }
 
     private static func filePath(from el: AXUIElement, depth: Int = 0) -> String? {
         if let s = AX.string(el, "AXURL"), let u = URL(string: s), u.isFileURL { return u.path }
-        guard depth < 2 else { return nil }
+        guard depth < 3 else { return nil }
         for child in AX.elements(el, kAXChildrenAttribute).prefix(8) {
             if let p = filePath(from: child, depth: depth + 1) { return p }
         }
@@ -146,7 +163,8 @@ enum ContextCapture {
             RunLoop.current.run(until: Date().addingTimeInterval(0.05))
             var out: CFTypeRef?
             var got = CFRange()
-            if AXUIElementCopyAttributeValue(f, kAXSelectedTextRangeAttribute as CFString, &out) == .success, let out,
+            if AXUIElementCopyAttributeValue(f, kAXSelectedTextRangeAttribute as CFString, &out) == .success,
+               let out, CFGetTypeID(out) == AXValueGetTypeID(),
                AXValueGetValue(out as! AXValue, .cfRange, &got), got.location == range.location, got.length == range.length { return true }
         }
         return false

@@ -98,7 +98,6 @@ public enum DefaultActions {
     keywords = ["clean", "rewrite", "grammar", "markdown", "webex"]
     apps = ["Cisco-Systems.Spark"]
     input = "selection-or-field"
-    mine_only = true
     run = "mdgen polish {file} --note 'a Webex chat message, not an email: fix grammar and spelling, keep it short and in my voice; make the markdown render correctly in Webex (lists, **bold**, `code`, ```blocks```, links); no greeting or sign-off added; body only, no front matter or subject'"
     output = "replace"
     ok_exit = [0, 4]
@@ -154,12 +153,6 @@ public enum DefaultActions {
     run = "open -R {target}"
 
     [[action]]
-    id = "path-copy"
-    title = "Copy path {entity}"
-    entity = "path"
-    run = "lens:copy"
-
-    [[action]]
     id = "path-webex"
     title = "Attach {entity} to Webex…"
     keywords = ["webex", "attach", "share"]
@@ -192,49 +185,11 @@ public enum DefaultActions {
     output = "show"
 
     [[action]]
-    id = "url-open"
-    title = "Open {entity}"
-    entity = "url"
-    run = "open {entity}"
-
-    [[action]]
-    id = "url-download"
-    title = "Download {entity}"
-    keywords = ["curl", "save", "downloads"]
-    entity = "url"
-    run = "cd ~/Downloads && curl -fsSLOJ {entity} -w 'saved ~/Downloads/%{filename_effective}\\\\n'"
-    output = "show"
-
-    [[action]]
-    id = "url-copy"
-    title = "Copy link {entity}"
-    entity = "url"
-    run = "lens:copy"
-
-    [[action]]
     id = "jira-open"
     title = "Open Jira {entity}"
     entity = "jira"
     needs = "jira_url"
     run = "[ -n \\"$LENS_JIRA_URL\\" ] || { echo 'set jira_url in ~/external/lens/settings.toml'; exit 1; }; open \\"$LENS_JIRA_URL/browse/\\"{entity}"
-
-    [[action]]
-    id = "jira-copy"
-    title = "Copy {entity}"
-    entity = "jira"
-    run = "lens:copy"
-
-    [[action]]
-    id = "email-new"
-    title = "New email to {entity}"
-    entity = "email"
-    run = "open {target}"
-
-    [[action]]
-    id = "email-copy"
-    title = "Copy address {entity}"
-    entity = "email"
-    run = "lens:copy"
 
     # ---- Finder: the selected files ----
     [[action]]
@@ -266,16 +221,8 @@ public enum DefaultActions {
     apps = ["com.apple.finder"]
     input = "files"
     file_ext = ["md", "markdown"]
-    run = "for f in {files}; do mdgen email \\"$f\\" \\"${f%.md}\\" --open --no-clipboard && echo \\"draft: ${f%.md}.eml\\"; done; [ -d '/Applications/Microsoft Outlook.app' ] || open -R \\"${f%.md}.eml\\""
+    run = "for f in {files}; do case \\"$f\\" in *.md|*.markdown) b=\\"${f%.*}\\"; mdgen email \\"$f\\" \\"$b\\" --open --no-clipboard && echo \\"draft: $b.eml\\";; *) echo \\"skipped (not Markdown): $f\\";; esac; done; [ -d '/Applications/Microsoft Outlook.app' ] || open -R \\"$b.eml\\""
     output = "show"
-
-    [[action]]
-    id = "ssh"
-    title = "SSH to a server…"
-    keywords = ["ssh", "connect", "host"]
-    apps = \(terminals)
-    pick = "lens:ssh-hosts"
-    run = "lens:ssh"
 
     [[action]]
     id = "scp-down"
