@@ -590,6 +590,15 @@ struct TextDiffTests {
     @Test func identicalTextIsSingleSameSegment() {
         #expect(TextDiff.diff(original: "hello", revised: "hello") == [.same("hello")])
     }
+
+    @Test func changeDiffExtractsCompactBeforeAfterPairs() {
+        let old = "Thanks for the scheduel. I recieved it and we was hoping to run `make test' soon."
+        let new = "Thanks for the schedule. I received it and we were hoping to run `make test` soon."
+        let pairs = ChangeDiff.pairs(original: old, revised: new)
+        #expect(pairs.map(\.before) == ["scheduel", "recieved", "was", "test'"])
+        #expect(pairs.map(\.after) == ["schedule", "received", "were", "test`"])
+        #expect(ChangeDiff.pairs(original: "same", revised: "same").isEmpty)
+    }
 }
 
 struct UniquePathTests {

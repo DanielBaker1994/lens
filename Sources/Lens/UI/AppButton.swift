@@ -30,6 +30,9 @@ final class AppButton {
 
     private let panel = BadgePanel()
     private let lines = UnderlinePanel()
+
+    /// Current screen frame of the floating Lens pill (Cocoa coordinates), for anchoring compact change toasts beside it.
+    var currentFrame: NSRect? { panel.isVisible ? panel.frame : nil }
     private var timer: Timer?
     private var webEnabled: pid_t?
     private var onWebmail = false

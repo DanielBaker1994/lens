@@ -385,6 +385,66 @@ public enum PromptAction {
     }
 }
 
+/// Extracts compact before → after pairs from a text revision for the post-apply diff toast next to the Lens orb.
+/// Usage: `ChangeDiff.pairs(original: old, revised: new)`
+public enum ChangeDiff {
+    public struct Pair: Sendable, Equatable, Identifiable {
+        public let id: Int
+        public let before: String
+        public let after: String
+        public init(id: Int = 0, before: String, after: String) {
+            self.id = id
+            self.before = before
+            self.after = after
+        }
+    }
+
+    public static func pairs(original: String, revised: String, limit: Int = 20) -> [Pair] {
+        guard original != revised else { return [] }
+        let segs = TextDiff.diff(original: original, revised: revised)
+        var out: [Pair] = []
+        var rem = ""
+        var add = ""
+        var pending = false
+
+        func flush() {
+            guard pending else { return }
+            defer { rem = ""; add = ""; pending = false }
+            let b = rem.trimmingCharacters(in: .whitespacesAndNewlines)
+            let a = add.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !b.isEmpty || !a.isEmpty, b != a else { return }
+            out.append(Pair(id: out.count, before: compact(b), after: compact(a)))
+        }
+
+        for seg in segs {
+            switch seg {
+            case .same(let s):
+                // Coalesce tiny punctuation/space bridges (e.g. inside `make test' -> `make test`) into one readable change
+                if pending && !s.contains("\n") && s.count <= 2 && s.allSatisfy({ $0.isWhitespace || "`'\"()[]*".contains($0) }) {
+                    rem += s
+                    add += s
+                } else {
+                    flush()
+                }
+            case .removed(let s):
+                pending = true
+                rem += s
+            case .added(let s):
+                pending = true
+                add += s
+            }
+        }
+        flush()
+        return Array(out.prefix(limit))
+    }
+
+    private static func compact(_ s: String, maxLen: Int = 44) -> String {
+        let single = s.replacingOccurrences(of: "\n", with: " ⏎ ")
+        guard single.count > maxLen else { return single }
+        return String(single.prefix(maxLen - 1)) + "…"
+    }
+}
+
 /// Normalizes copied/pasted email text for Strip Formatting: replaces NBSP with regular spaces, drops zero-width chars,
 /// and normalizes CRLF/CR to LF while preserving every line break.
 public enum PlainTextClean {

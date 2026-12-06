@@ -36,5 +36,9 @@ read px py pw ph <<< "$(lens 1)"; shot popup-preview
 echo "preview $px,$py ${pw}x$ph"
 check "preview over most of the window ($(( pw * ph * 100 / (ww * wh) )) %)" '[ $((pw * ph * 100 / (ww * wh))) -ge 60 ] && [ $px -ge $wx ] && [ $py -ge $wy ] && [ $((px + pw)) -le $((wx + ww)) ] && [ $((py + ph)) -le $((wy + wh)) ]'
 check "preview has no search field" '[ $(~/lens/bin/axcount $(pgrep -x Lens) AXTextField) = 0 ]'
-~/lens/bin/keytap 53; sleep 0.5; ~/lens/bin/keytap 53; sleep 0.5
+~/lens/bin/keytap 36; waitlog "toast: shown beside orb" 15; sleep 1
+read tx ty tw th <<< "$(~/lens/bin/wins Lens | awk -F'\t' '$6>=260 && $6<=340 {print $4,$5,$6,$7; exit}')"
+shot popup-toast
+echo "toast $tx,$ty ${tw}x$th"
+check "change diff toast appears beside the orb" '[ -n "$tx" ] && grep -q "toast: shown beside orb" $LOG'
 [ $fails = 0 ] && echo PASS || echo "FAIL ($fails)"

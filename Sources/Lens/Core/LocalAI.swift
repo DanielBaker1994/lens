@@ -27,17 +27,21 @@ enum LocalAI {
     }
 
     private static let emailGrammarInstructions = """
-    Fix spelling, grammar, and punctuation errors ONLY.
+    Fix spelling, grammar, punctuation, and broken light Markdown syntax ONLY.
+    Light Markdown fixes allowed ONLY when the user already started writing Markdown:
+    - Fix mismatched or broken inline code backticks (e.g. `cmd' or ``cmd` -> `cmd`).
+    - Fix mismatched bold markers (e.g. **word* -> **word**) or malformed Markdown links (e.g. [text](url -> [text](url)).
+    - Keep existing blockquotes (> ...), lists, links, and inline code intact.
+    Never add new Markdown (no new headings, bold, lists, or code blocks) to plain text.
     Keep the exact wording, tone, length, and every line break unchanged.
-    Do not rephrase, do not add Markdown, headings, bold, or explanations.
-    Output ONLY the corrected plain text.
+    Output ONLY the corrected text, with no commentary.
     """
 
     private static let webexGrammarInstructions = """
-    Fix spelling, grammar, and punctuation errors ONLY.
-    Keep the exact wording, tone, length, existing Markdown, and every line break unchanged.
-    Do not rephrase or add explanations.
-    Output ONLY the corrected text.
+    Fix spelling, grammar, punctuation, and broken light Markdown syntax ONLY.
+    Fix mismatched inline code backticks (`cmd' -> `cmd`), broken bold (**word* -> **word**), or unclosed Markdown links ([text](url -> [text](url)).
+    Keep existing Webex Markdown, wording, tone, length, and every line break unchanged.
+    Never add new Markdown to plain text. Output ONLY the corrected text, with no commentary.
     """
 
     private static var lastPrewarm: Date?
@@ -124,14 +128,15 @@ enum LocalAI {
         return chunks
     }
 
-    /// Rejects hallucinated chatter, empty outputs, or unwanted Markdown wrappers on plain-text email fixes.
+    /// Rejects hallucinated chatter, empty outputs, or unwanted Markdown invented on purely plain text.
     private static func isSaneGrammarOutput(original: String, revised: String, allowMarkdown: Bool) -> Bool {
         guard !revised.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         if original.count >= 20 {
             let ratio = Double(revised.count) / Double(original.count)
             if ratio < 0.6 || ratio > 1.4 { return false }
         }
-        if !allowMarkdown && !MarkdownDetect.isMarkdown(original) && MarkdownDetect.isMarkdown(revised) {
+        let hadMarkdownChars = original.contains { "`*#[>".contains($0) }
+        if !allowMarkdown && !hadMarkdownChars && MarkdownDetect.isMarkdown(revised) {
             return false
         }
         return true

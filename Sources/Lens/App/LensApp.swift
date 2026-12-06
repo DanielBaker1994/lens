@@ -28,6 +28,7 @@ final class LensApp: NSObject, NSApplicationDelegate {
     /// While Lens itself posts ⌘A/⌘C/⌘V the panel is hidden on purpose: don't treat that as "closed".
     private var busyHidden = false
     private let button = AppButton()
+    private let changeToast = ChangeToast()
 
     func applicationDidFinishLaunching(_ note: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -68,6 +69,7 @@ final class LensApp: NSObject, NSApplicationDelegate {
         button.onOpenSettings = { [weak self] in self?.menuEdit() }
         button.onVisibilityChanged = { [weak self] in self?.status?.menu = self?.menu() }
         button.start()
+        changeToast.onUndo = { [weak self] in self?.menuCopyOriginal() }
         DistributedNotificationCenter.default().addObserver(forName: Self.showNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.toggle() }
         }
@@ -110,6 +112,7 @@ final class LensApp: NSObject, NSApplicationDelegate {
     // MARK: show / hide
 
     func toggle() {
+        changeToast.hide()
         if panel.isVisible { hide(); return }
         model.ctx = ContextCapture.capture(config: model.config)
         model.query = ""
@@ -458,6 +461,8 @@ final class LensApp: NSObject, NSApplicationDelegate {
         let pid = model.ctx.pid
         let app = model.ctx.bundleID
         let appName = model.ctx.appName
+        let winFrame = model.ctx.windowFrame
+        let changes = r.original.isEmpty ? [] : ChangeDiff.pairs(original: r.original, revised: text)
         let target = r.insertAtCursor
             ? "at cursor"
             : (r.range.map { "your message only (first \($0.length) chars), \(r.untouched) quoted chars untouched" } ?? (r.selectAll ? "whole field" : "selection"))
@@ -485,6 +490,9 @@ final class LensApp: NSObject, NSApplicationDelegate {
                 }
                 if done == edits.count {
                     Log.info("paste", "done in \(app): \(done) word edits in place")
+                    if !changes.isEmpty {
+                        showAppliedToast(changes: changes, stripped: false, windowFrame: winFrame, pid: pid, canUndo: !r.original.isEmpty)
+                    }
                 } else {
                     Log.error("paste", "\(done) of \(edits.count) word edits applied in \(app); full fix left on the clipboard")
                     abortPasteToClipboard(text: text, html: nil,
@@ -528,7 +536,21 @@ final class LensApp: NSObject, NSApplicationDelegate {
                 return
             }
             Log.info("paste", "done in \(app)")
+            if !changes.isEmpty || r.matchStyle {
+                showAppliedToast(changes: changes, stripped: r.matchStyle, windowFrame: winFrame, pid: pid, canUndo: !r.original.isEmpty)
+            }
         }
+    }
+
+    private func showAppliedToast(changes: [ChangeDiff.Pair], stripped: Bool, windowFrame: CGRect?, pid: pid_t, canUndo: Bool) {
+        let title = stripped && changes.isEmpty
+            ? "Formatting stripped"
+            : "\(changes.count) fix\(changes.count == 1 ? "" : "es") applied"
+        let subtitle = stripped && changes.isEmpty ? "Reset to plain text · Undo copies original" : nil
+        changeToast.show(
+            title: title, subtitle: subtitle, changes: changes,
+            anchorPill: button.currentFrame, windowFrame: windowFrame, targetPID: pid, canUndo: canUndo
+        )
     }
 
     private func abortPasteToClipboard(text: String, html: String?, reason: String) {
