@@ -43,7 +43,7 @@ final class PaletteModel {
     enum Mode {
         case list
         case running(String)
-        case result(text: String, note: String, original: String?, replace: Executor.Replace?)
+        case result(text: String, note: String, original: String?, html: String?, replace: Executor.Replace?)
         case message(String, error: Bool)
         /// second step: choose one line ({pick}); the last row opens the Servers window for ssh hosts
         case pick(PaletteItem, [PickOption], first: PickOption?)
@@ -187,7 +187,7 @@ struct PaletteView: View {
                 Text(title).foregroundStyle(.secondary)
                 Text("Press esc to cancel").font(.system(size: 11)).foregroundStyle(.tertiary)
             }
-        case .result(let text, let note, let original, let replaceInfo):
+        case .result(let text, let note, let original, _, let replaceInfo):
             let replace = replaceInfo != nil
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .top, spacing: 8) {
@@ -319,7 +319,7 @@ struct PaletteView: View {
         case .pick: "type to filter   ⏎ choose   esc back"
         case .ask: "⏎ run   esc back"
         case .running: "esc cancel"
-        case .result(_, _, _, let replace): replace != nil ? "⏎ replace in app   ⌘C copy   esc back" : "⌘C copy   esc back"
+        case .result(_, _, _, _, let replace): replace != nil ? "⏎ replace in app   ⌘C copy   esc back" : "⌘C copy   esc back"
         default: "esc back"
         }
     }

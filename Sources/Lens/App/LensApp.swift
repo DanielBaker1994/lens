@@ -6,6 +6,8 @@ import SwiftUI
 @MainActor
 final class LensApp: NSObject, NSApplicationDelegate {
     static let showNotification = Notification.Name("dev.danielbaker.lens.show")
+    /// Test hook (only when launched with LENS_DEV=1): `Lens dev-run ID [--accept]` runs a row as if picked.
+    static let devRunNotification = Notification.Name("dev.danielbaker.lens.dev-run")
     static let permissionsNotification = Notification.Name("dev.danielbaker.lens.permissions")
 
     private let panel = LensPanel()
@@ -14,8 +16,9 @@ final class LensApp: NSObject, NSApplicationDelegate {
     private var keyMonitor: Any?
     private var hotkeyError: String?
     private var runTask: Task<Void, Never>?
-    /// Previous modes for step-by-step Esc navigation (list → pick → pick2 → ask).
-    private var navStack: [PaletteModel.Mode] = []
+    private var runID: UInt64 = 0
+    /// Previous modes + queries for step-by-step Esc navigation (list → pick → pick2 → ask).
+    private var navStack: [(mode: PaletteModel.Mode, query: String)] = []
     /// Pre-edit text saved before the most recent accepted replace, for one-click Undo recovery.
     private var lastOriginalText: String?
     /// While Lens itself posts ⌘A/⌘C/⌘V the panel is hidden on purpose: don't treat that as "closed".
@@ -46,6 +49,13 @@ final class LensApp: NSObject, NSApplicationDelegate {
         if model.config.grammarBadge { grammar.start() }
         DistributedNotificationCenter.default().addObserver(forName: Self.showNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.toggle() }
+        }
+        if ProcessInfo.processInfo.environment["LENS_DEV"] == "1" {
+            DistributedNotificationCenter.default().addObserver(forName: Self.devRunNotification, object: nil, queue: .main) { [weak self] n in
+                let id = n.userInfo?["id"] as? String ?? "", accept = (n.userInfo?["accept"] as? String) == "1"
+                MainActor.assumeIsolated { self?.devRun(id, accept: accept) }
+            }
+            Log.info("dev", "dev-run hook on (LENS_DEV=1)")
         }
         DistributedNotificationCenter.default().addObserver(forName: Self.permissionsNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { Permissions.request(openPane: true); self?.status?.menu = self?.menu() }
@@ -92,25 +102,58 @@ final class LensApp: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func hide() {
+    /// Test hook: open the popup over the app in front, run row `id`, and with `accept` press Replace when the result is in.
+    private func devRun(_ id: String, accept auto: Bool) {
+        if !panel.isVisible { toggle() }
+        guard let item = model.items.first(where: { $0.action.id == id }) else {
+            Log.error("dev", "dev-run \(id): not offered here (\(model.items.map(\.action.id).joined(separator: " ")))")
+            return hide()
+        }
+        Log.info("dev", "dev-run \(id) accept=\(auto)")
+        run(item)
+        guard auto else { return }
+        Task { @MainActor in
+            for _ in 0..<240 {   // up to 60 s for the agent
+                try? await Task.sleep(for: .milliseconds(250))
+                if case .result(_, _, _, _, let r) = model.mode {
+                    Log.info("dev", "dev-run \(id): result in, replace=\(r != nil)")
+                    if r != nil { accept() }
+                    return
+                }
+                if case .message(let m, _) = model.mode { Log.info("dev", "dev-run \(id): message: \(m)"); return }
+            }
+            Log.error("dev", "dev-run \(id): no result after 60 s")
+        }
+    }
+
+    private func hide(restoreFocus: Bool = true) {
+        runID &+= 1
         runTask?.cancel()
         runTask = nil
         navStack.removeAll()
         let wasVisible = panel.isVisible
         panel.orderOut(nil)
         if let m = keyMonitor { NSEvent.removeMonitor(m); keyMonitor = nil }
-        if wasVisible, NSApp.isActive, !ServersWindowOpen.any, !Viewer.shared.isVisible {
+        if restoreFocus, wasVisible, NSApp.isActive, !ServersWindowOpen.any, !Viewer.shared.isVisible {
             NSRunningApplication(processIdentifier: model.ctx.pid)?.activate()
         }
     }
 
     private func stepBack() {
-        model.query = ""
+        runID &+= 1
+        runTask?.cancel()
+        runTask = nil
         model.selected = 0
         if let prev = navStack.popLast() {
-            model.mode = prev
+            model.mode = prev.mode
+            if case .ask = prev.mode {
+                model.query = prev.query
+            } else {
+                model.query = ""
+            }
             model.focusTick += 1
         } else {
+            model.query = ""
             model.mode = .list
             model.focusTick += 1
         }
@@ -172,15 +215,13 @@ final class LensApp: NSObject, NSApplicationDelegate {
                 return true
             default: return false
             }
-        case .result(_, _, _, let replace):
+        case .result(_, _, _, _, let replace):
             if code == 53 { stepBack(); return true }
             if code == 36 || code == 76 { if replace != nil { accept() }; return true }
             if cmd && chars == "c" { copyResult(); return true }
             return false
         case .running:
             if code == 53 {
-                runTask?.cancel()
-                runTask = nil
                 stepBack()
                 return true
             }
@@ -201,6 +242,7 @@ final class LensApp: NSObject, NSApplicationDelegate {
         case .ask(let item, let pick, let pick2, _):
             if code == 53 { stepBack(); return true }
             if code == 36 || code == 76 {
+                navStack.append((model.mode, model.query))
                 proceed(item, pick: pick, pick2: pick2, input: model.query.trimmingCharacters(in: .whitespaces))
                 return true
             }
@@ -216,27 +258,29 @@ final class LensApp: NSObject, NSApplicationDelegate {
     /// First step: an action with `pick` shows its choices; otherwise straight on.
     private func run(_ item: PaletteItem) {
         guard let spec = item.action.pick else { return proceed(item, pick: nil, pick2: nil, input: nil) }
-        navStack.append(model.mode)
+        navStack.append((model.mode, model.query))
         loadPick(item, spec: spec, first: nil)
     }
 
     private func loadPick(_ item: PaletteItem, spec: String, first: PickOption?) {
         runTask?.cancel()
+        runID &+= 1
+        let myRunID = runID
         model.mode = .running("Loading \(first == nil ? "choices" : first!.title)…")
         runTask = Task {
             do {
                 let options = try await PickSources.options(spec, config: model.config, pick: first)
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, self.runID == myRunID else { return }
                 Log.info("pick", "\(item.action.id) \(spec.split(separator: " ").first ?? ""): \(options.count) choices")
                 model.query = ""
                 model.mode = .pick(item, options, first: first)
                 model.selected = 0
                 model.focusTick += 1
             } catch {
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, self.runID == myRunID else { return }
                 Log.error("pick", "\(item.action.id): \(error)")
-                handleWebexAuthFailureIfNeeded(error)
                 model.mode = .message("\(error)", error: true)
+                _ = handleWebexAuthFailureIfNeeded(error)
             }
         }
     }
@@ -246,22 +290,22 @@ final class LensApp: NSObject, NSApplicationDelegate {
         guard case .pick(let item, _, let first) = model.mode else { return }
         if option.value == PickSources.errorMarker { return }
         if option.value == PickSources.manageServers.value {
-            hide()
+            hide(restoreFocus: false)
             ServersWindow.shared.show()
             return
         }
         if first == nil, let spec2 = item.action.pick2 {
-            navStack.append(model.mode)
+            navStack.append((model.mode, model.query))
             return loadPick(item, spec: spec2, first: option)
         }
         let (p1, p2) = first == nil ? (option, nil) : (first!, option)
         if let prompt = item.action.ask {
-            navStack.append(model.mode)
+            navStack.append((model.mode, model.query))
             model.mode = .ask(item, p1, p2, prompt)
             model.query = item.action.askDefault
             model.focusTick += 1
         } else {
-            navStack.append(model.mode)
+            navStack.append((model.mode, model.query))
             proceed(item, pick: p1, pick2: p2, input: nil)
         }
     }
@@ -287,107 +331,121 @@ final class LensApp: NSObject, NSApplicationDelegate {
 
     private func proceed(_ item: PaletteItem, pick: PickOption?, pick2: PickOption?, input: String?) {
         runTask?.cancel()
+        runID &+= 1
+        let myRunID = runID
         let ctx = model.ctx
         let a = item.action
-        // inputs Lens must copy out with ⌘A/⌘C, and actions that end in the target app, need the panel out of the way
-        let needsKeys = (a.input == .selection && !ctx.hasSelection)
-            || ((a.input == .field || a.input == .selectionOrField) && !ctx.hasSelection)
-            || (a.input == .files && ctx.selectedFiles.isEmpty)
         model.mode = .running(item.title)
         runTask = Task {
-            if needsKeys { await withPanelHidden { await self.focusTarget() } }
-            guard !Task.isCancelled else { return }
-            let out = await Executor.perform(item, ctx: ctx, config: model.config, pick: pick, pick2: pick2, input: input)
-            guard !Task.isCancelled else { return }
+            let out = await Executor.perform(
+                item, ctx: ctx, config: model.config, pick: pick, pick2: pick2, input: input,
+                withTargetFocused: { body in await self.withTargetFocused(body) }
+            )
+            guard !Task.isCancelled, self.runID == myRunID else { return }
             switch out {
             case .done(let msg):
+                let switchesApp = Self.switchesApp(a)
                 if let msg, !msg.isEmpty, a.output != .none || a.run == "lens:webex-attach" {
                     model.mode = .message(msg, error: false)
-                    if !panel.isVisible { panel.makeKeyAndOrderFront(nil) }
-                    try? await Task.sleep(for: .milliseconds(1200))
+                    if !panel.isVisible {
+                        if switchesApp { panel.orderFrontRegardless() } else { panel.makeKeyAndOrderFront(nil) }
+                    }
+                    do { try await Task.sleep(for: .milliseconds(1200)) } catch { return }
+                    guard !Task.isCancelled, self.runID == myRunID else { return }
                 }
-                hide()
-            case .result(let text, let note, let original, let replace):
-                model.mode = .result(text: text, note: note, original: original, replace: replace)
+                hide(restoreFocus: !switchesApp)
+            case .result(let text, let note, let original, let html, let replace):
+                model.mode = .result(text: text, note: note, original: original, html: html, replace: replace)
                 if replace != nil && !a.preview { accept(); return }
-                if !panel.isVisible {
-                    NSApp.activate()
-                    panel.makeKeyAndOrderFront(nil)
-                }
+                // Always focus the preview so a single ⏎ replaces immediately.
+                NSApp.activate()
+                panel.makeKeyAndOrderFront(nil)
+                installKeyMonitor()
             case .failed(let msg):
+                model.mode = .message(msg, error: true)
                 if !Webex.connected {
                     model.ctx.capabilities.removeAll { $0 == "webex" }
                     status?.menu = menu()
+                    if msg.contains("401") || msg.lowercased().contains("expired") {
+                        hide(restoreFocus: false)
+                        WebexConnectWindow.shared.show()
+                        return
+                    }
                 }
-                if !panel.isVisible {
-                    NSApp.activate()
-                    panel.makeKeyAndOrderFront(nil)
-                }
-                model.mode = .message(msg, error: true)
+                NSApp.activate()
+                panel.makeKeyAndOrderFront(nil)
+                installKeyMonitor()
             }
         }
     }
 
-    private func handleWebexAuthFailureIfNeeded(_ error: Error) {
-        guard !Webex.connected else { return }
+    private static func switchesApp(_ action: Action) -> Bool {
+        let r = action.run
+        if ["lens:webex-attach", "lens:chrome-open", "lens:webex-download", "lens:webex-connect"].contains(r) {
+            return true
+        }
+        return r.hasPrefix("open ") || r.contains("; open ")
+    }
+
+    @discardableResult
+    private func handleWebexAuthFailureIfNeeded(_ error: Error) -> Bool {
+        guard !Webex.connected else { return false }
         model.ctx.capabilities.removeAll { $0 == "webex" }
         status?.menu = menu()
         if "\(error)".contains("401") || "\(error)".lowercased().contains("expired") {
+            hide(restoreFocus: false)
             WebexConnectWindow.shared.show()
+            return true
         }
+        return false
     }
 
     private func accept() {
-        guard case .result(let text, _, _, let r?) = model.mode else { return }
+        guard case .result(let text, _, _, let resultHTML, let r?) = model.mode else { return }
+        let html = resultHTML ?? r.html
         let pid = model.ctx.pid
         let app = model.ctx.bundleID
         let appName = model.ctx.appName
-        Log.info("paste", "\(text.count) chars into \(app): \(r.range.map { "your message only (first \($0.length) chars), \(r.untouched) quoted chars untouched" } ?? (r.selectAll ? "whole field" : "selection"))\(r.html != nil ? ", Outlook HTML" : "")")
+        Log.info("paste", "\(text.count) chars into \(app): \(r.range.map { "your message only (first \($0.length) chars), \(r.untouched) quoted chars untouched" } ?? (r.selectAll ? "whole field" : "selection"))\(html != nil ? ", Outlook HTML" : "")")
         hide()
         Task {
             NSRunningApplication(processIdentifier: pid)?.activate()
             try? await Task.sleep(for: .milliseconds(150))
 
-            // 1. Verify the target app actually came to the front
-            guard TextIO.verifyFrontmost(pid, action: "accept-precheck") else {
-                abortPasteToClipboard(text: text, html: r.html,
-                                      reason: "Couldn't return focus to \(appName), so nothing was pasted. The result is on the clipboard (⌘V).")
+            // 1. Verify target app, editability, focused role, and field snapshot
+            if let reason = Executor.prePasteCheck(pid: pid, replace: r, app: app, appName: appName) {
+                abortPasteToClipboard(text: text, html: html, reason: reason)
                 return
             }
 
-            // 2. Verify the focused element / text did not change while the agent ran
-            let state = ContextCapture.focusedState(pid: pid)
-            if let expectedRole = r.focusedRole, let currentRole = state.role, currentRole != expectedRole {
-                Log.error("paste", "aborted in \(app): focused role changed (\(expectedRole) → \(currentRole))")
-                abortPasteToClipboard(text: text, html: r.html,
-                                      reason: "Focus moved to another control in \(appName) while Lens was running, so nothing was pasted. The result is on the clipboard (⌘V).")
-                return
-            }
-            if let snapshot = r.fieldSnapshot, let currentVal = state.value, currentVal != snapshot {
-                Log.error("paste", "aborted in \(app): field text changed while agent ran (\(snapshot.count) → \(currentVal.count) chars)")
-                abortPasteToClipboard(text: text, html: r.html,
-                                      reason: "The message changed while Lens was running, so nothing was pasted. The result is on the clipboard (⌘V).")
-                return
-            }
-
-            // 3. Select only the user's message if this is a reply thread
+            // 2. Select only the user's message if this is a reply thread
             if let range = r.range {
                 guard ContextCapture.select(range, pid: pid) else {
                     Log.error("paste", "could not select only your message in \(app); result left on the clipboard")
-                    abortPasteToClipboard(text: text, html: r.html,
+                    abortPasteToClipboard(text: text, html: html,
                                           reason: "\(appName) didn't let Lens select just your message, so nothing was pasted (the quoted thread is safe). The fixed text is on the clipboard: select your part and press ⌘V.")
                     return
                 }
             }
 
-            // 4. Save pre-edit text for Undo recovery, then paste
+            // 2b. Pasting over a selection: put that exact selection back first (activating apps can drop it)
+            if r.range == nil, !r.selectAll {
+                guard let sr = r.selectionRange, ContextCapture.select(sr, pid: pid) else {
+                    Log.error("paste", "selection in \(app) could not be restored (range \(r.selectionRange.map { "\($0)" } ?? "unknown")); result left on the clipboard")
+                    abortPasteToClipboard(text: text, html: html,
+                                          reason: "Not replaced: \(appName) lost your selection, so Lens left your text alone. The fixed text is on the clipboard: select the text and press ⌘V.")
+                    return
+                }
+            }
+
+            // 3. Save pre-edit text for Undo recovery, then paste
             if !r.original.isEmpty {
                 lastOriginalText = r.original
                 status?.menu = menu()
             }
-            let pasted = await TextIO.paste(text, selectAll: r.selectAll, html: r.html, expectedPID: pid)
+            let pasted = await TextIO.paste(text, selectAll: r.selectAll, html: html, expectedPID: pid)
             guard pasted else {
-                abortPasteToClipboard(text: text, html: r.html,
+                abortPasteToClipboard(text: text, html: html,
                                       reason: "\(appName) lost focus right before pasting, so nothing was pasted. The result is on the clipboard (⌘V).")
                 return
             }
@@ -407,24 +465,31 @@ final class LensApp: NSObject, NSApplicationDelegate {
     }
 
     private func copyResult() {
-        guard case .result(let text, _, _, let r) = model.mode else { return }
+        guard case .result(let text, _, _, let html, let r) = model.mode else { return }
         let pb = NSPasteboard.general
         pb.clearContents()
-        if let html = r?.html { pb.setString(html, forType: .html) }
+        if let html = html ?? r?.html { pb.setString(html, forType: .html) }
         pb.setString(text, forType: .string)
         model.mode = .message("Copied to the clipboard.", error: false)
     }
 
-    private func focusTarget() async {
-        NSRunningApplication(processIdentifier: model.ctx.pid)?.activate()
-        try? await Task.sleep(for: .milliseconds(120))
-    }
-
-    private func withPanelHidden(_ body: () async -> Void) async {
+    /// Briefly hides the panel and activates the target app for keystroke copy, then brings Lens + spinner right back.
+    private func withTargetFocused(_ body: @MainActor () async -> Void) async {
         busyHidden = true
         panel.orderOut(nil)
-        await body()
+        NSRunningApplication(processIdentifier: model.ctx.pid)?.activate()
+        do {
+            try await Task.sleep(for: .milliseconds(120))
+            await body()
+        } catch {
+            busyHidden = false
+            return
+        }
         busyHidden = false
+        guard !Task.isCancelled else { return }
+        NSApp.activate()
+        panel.makeKeyAndOrderFront(nil)
+        installKeyMonitor()
     }
 
     // MARK: menu bar

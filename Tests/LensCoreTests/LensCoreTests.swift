@@ -74,6 +74,8 @@ struct TOMLTests {
             let a = actions.first { $0.id == id }
             #expect(a?.preview == true, "\(id) must require preview")
         }
+        let webexPolish = actions.first { $0.id == "webex-polish" }
+        #expect(webexPolish?.mineOnly == false, "webex-polish must not apply email reply splitting")
     }
 
     @Test func userOverridesAndDisables() {
@@ -136,8 +138,8 @@ struct MatcherTests {
         #expect(!ActionMatcher.items(actions, for: c).contains { $0.action.id == "polish-email" })
     }
 
-    @Test func saveButtonDoesNotTriggerPressDownload() {
-        let c = ctx { $0.bundleID = "com.google.Chrome"; $0.url = "https://jira.corp.com"; $0.nearbyButtons = ["Save", "Save changes", "Download"] }
+    @Test func jiraPageWithoutEntitiesShowsOnlyTabSwitcher() {
+        let c = ctx { $0.bundleID = "com.google.Chrome"; $0.url = "https://jira.corp.com" }
         #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["chrome-tabs"])
     }
 
@@ -219,8 +221,8 @@ struct MatcherTests {
     }
 
     @Test func sshHostsFollowIncludes() {
-        let files = ["/h/.ssh/extra": "Host pve pve-226\n  HostName 10.0.0.2\nHost *.lan\n"]
-        let hosts = SSHHosts.list(configText: "Include ~/.ssh/extra\nHost github.com\nHost box\n  Port 22\nHost *\n",
+        let files = ["/h/.ssh/extra": "Host pve pve-226\r\n  HostName 10.0.0.2\r\nHost *.lan\r\n"]
+        let hosts = SSHHosts.list(configText: "Include ~/.ssh/extra\r\nHost github.com\r\nHost box\r\n  Port 22\r\nHost *\r\n",
                                   home: "/h", read: { files[$0] })
         #expect(hosts == ["pve", "pve-226", "github.com", "box"])
     }
@@ -296,6 +298,35 @@ struct UniquePathTests {
         #expect(UniquePath.next(in: "/dl", name: "fresh.pdf", exists: { existing.contains($0) }) == "/dl/fresh.pdf")
         #expect(UniquePath.next(in: "/dl", name: "report.pdf", exists: { existing.contains($0) }) == "/dl/report (3).pdf")
         #expect(UniquePath.next(in: "/dl", name: "README", exists: { existing.contains($0) }) == "/dl/README (2)")
+    }
+
+    @Test func sanitizesTraversalAndUnsafeNames() {
+        #expect(UniquePath.sanitize("../../../.zshrc") == ".zshrc")
+        #expect(UniquePath.sanitize("Q3/Report.pdf") == "Report.pdf")
+        #expect(UniquePath.sanitize("..") == "download")
+        #expect(UniquePath.sanitize(".") == "download")
+        #expect(UniquePath.sanitize("/") == "download")
+        #expect(UniquePath.sanitize("foo/..") == "download")
+        #expect(UniquePath.sanitize("a\0b.txt") == "ab.txt")
+        #expect(UniquePath.next(in: "/dl", name: "../../etc/passwd", exists: { _ in false }) == "/dl/passwd")
+        #expect(UniquePath.next(in: "/dl", name: "..", exists: { _ in false }) == "/dl/download")
+        #expect(UniquePath.sanitizeFolder("..") == "chat")
+        #expect(UniquePath.sanitizeFolder(".") == "chat")
+        #expect(UniquePath.sanitizeFolder("Team A/B") == "Team A-B")
+        #expect(UniquePath.sanitizeFolder("foo\0bar") == "foobar")
+    }
+
+    @Test func scpDownloadNameAvoidsDotfilesAndTilde() {
+        #expect(UniquePath.scpDownloadName(for: ".") == "download")
+        #expect(UniquePath.scpDownloadName(for: "..") == "download")
+        #expect(UniquePath.scpDownloadName(for: "~") == "download")
+        #expect(UniquePath.scpDownloadName(for: "~/") == "download")
+        #expect(UniquePath.scpDownloadName(for: "/") == "download")
+        #expect(UniquePath.scpDownloadName(for: "/foo/..") == "download")
+        #expect(UniquePath.scpDownloadName(for: "/foo/.") == "download")
+        #expect(UniquePath.scpDownloadName(for: "") == "download")
+        #expect(UniquePath.scpDownloadName(for: "/var/log/app/") == "app")
+        #expect(UniquePath.scpDownloadName(for: "~/notes/report.pdf") == "report.pdf")
     }
 }
 
@@ -388,10 +419,36 @@ struct EmailSplitTests {
         #expect(replyTitleWithTail.rest.isEmpty)
         #expect(replyTitleWithTail.uncertain == true)
 
-        // Clean reply box with no thread text in it should NOT be flagged uncertain
+        // Clean reply box with no thread text in it should NOT be flagged uncertain, even with bare time or inline email
         let cleanReply = EmailSplit.split("Sure thing, see you at 3!\n\nDan", windowTitle: "Re: Q3 Plan - Outlook")
         #expect(cleanReply.rest.isEmpty)
         #expect(cleanReply.uncertain == false)
+
+        let cleanMeetingTime = EmailSplit.split("Hi Alice,\n\nCan we meet at 2:30 PM?\n\nDan", windowTitle: "Re: Sync - Outlook")
+        #expect(cleanMeetingTime.rest.isEmpty)
+        #expect(cleanMeetingTime.uncertain == false)
+
+        let cleanInlineEmail = EmailSplit.split("Hi Alice,\n\nPlease cc bob@corp.com on the invite.\n\nDan", windowTitle: "Re: Sync - Outlook")
+        #expect(cleanInlineEmail.rest.isEmpty)
+        #expect(cleanInlineEmail.uncertain == false)
+    }
+
+    @Test func crlfLineEndingsSplitCleanly() {
+        let wrapped = EmailSplit.split("Got it.\r\n\r\nOn Fri, Dec 5, 2026 at 9:00 AM\r\nSam Lee <sam@x.com> wrote:\r\n> hi")
+        #expect(wrapped.mine == "Got it.")
+        #expect(wrapped.mineLength == ("Got it." as NSString).length)
+        #expect(wrapped.rest.hasPrefix("On Fri"))
+        #expect(wrapped.uncertain == false)
+
+        let outlook = EmailSplit.split("Hi Sam,\r\n\r\nLooks good.\r\n\r\nFrom: Sam Lee <sam@x.com>\r\nSent: Friday 9:00 AM\r\nOld")
+        #expect(outlook.mine == "Hi Sam,\r\n\r\nLooks good.")
+        #expect(outlook.mineLength == (outlook.mine as NSString).length)
+        #expect(outlook.rest.hasPrefix("From: Sam Lee"))
+        #expect(outlook.uncertain == false)
+
+        let crlfUncertain = EmailSplit.split("Sure thing!\r\n\r\nSam Lee <sam@corp.com>\r\nOld body", windowTitle: "Re: Plan - Outlook")
+        #expect(crlfUncertain.rest.isEmpty)
+        #expect(crlfUncertain.uncertain == true)
     }
 
     @Test func newEmailIsAllMine() {

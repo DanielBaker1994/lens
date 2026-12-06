@@ -114,18 +114,21 @@ case "run":
     switch out {
     case .done(let msg): print(msg ?? "done")
     case .failed(let msg): print(msg); exit(1)
-    case .result(let text, let note, _, let r):
+    case .result(let text, let note, _, let html, let r):
         if !note.isEmpty { print("note: \(note)") }
         print(text)
         if let r, apply {
             NSRunningApplication(processIdentifier: ctx.pid)?.activate()
             try? await Task.sleep(for: .milliseconds(150))
+            if let reason = Executor.prePasteCheck(pid: ctx.pid, replace: r, app: ctx.bundleID, appName: ctx.appName) {
+                print("(\(reason))"); exit(1)
+            }
             if let range = r.range, !ContextCapture.select(range, pid: ctx.pid) {
                 print("(could not select only your message: nothing pasted)"); exit(1)
             }
-            let pasted = await TextIO.paste(text, selectAll: r.selectAll, html: r.html, expectedPID: ctx.pid)
+            let pasted = await TextIO.paste(text, selectAll: r.selectAll, html: html ?? r.html, expectedPID: ctx.pid)
             guard pasted else { print("(target app was not in front: nothing pasted)"); exit(1) }
-            print("(pasted back into \(ctx.appName)\(r.range != nil ? ", your message only" : "")\(r.html != nil ? ", Outlook HTML" : ""))")
+            print("(pasted back into \(ctx.appName)\(r.range != nil ? ", your message only" : "")\((html ?? r.html) != nil ? ", Outlook HTML" : ""))")
         }
     }
 case "permissions":
@@ -137,6 +140,10 @@ case "servers":
     let mine = Set(Servers.load().map(\.name))
     for h in Servers.all() { print(mine.contains(h) ? "\(h)  (Lens)" : h) }
     if !Servers.includeInstalled { print("! ~/.ssh/config does not Include ~/external/lens/ssh_config") }
+case "dev-run":   // test hook: the running app (launched with LENS_DEV=1) runs a row itself, so its keystrokes land
+    guard let id = args.dropFirst().first else { print("Lens dev-run ID [--accept]"); exit(2) }
+    DistributedNotificationCenter.default().postNotificationName(LensApp.devRunNotification, object: nil,
+        userInfo: ["id": id, "accept": args.contains("--accept") ? "1" : "0"], deliverImmediately: true)
 case "show":
     DistributedNotificationCenter.default().postNotificationName(LensApp.showNotification, object: nil, userInfo: nil, deliverImmediately: true)
 case "help", "-h", "--help":

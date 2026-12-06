@@ -51,7 +51,6 @@ output = "show"                       # replace | clipboard | show | none
 `input`: `selection`, `field`, `selection-or-field`, `clipboard`, `under-mouse`, `files` (Finder), `none`.
 `apps`: bundle ids. `pick`: a second step listing choices (`lens:ssh-hosts`, or a command printing lines) → `{pick}`.
 `ask` / `ask_default`: a third step where you type a value → `{input}`. `preview = false`: replace instantly.
-`press`: show only when a button near the mouse matches this regex; `run = "lens:press"` presses it.
 `url`: regex on the browser URL. `run`: `bash -c`, placeholders `{file}` (the input as a `.md` file, read back
 as the result) `{text}` `{entity}` `{target}` `{url}` `{app}`, shell-quoted. `ok_exit = [0, 4]` for mdgen.
 
@@ -92,11 +91,16 @@ Run from a terminal, the CLI uses the terminal's Accessibility/Screen Recording 
 |---|---|
 | Settings + your actions | `~/external/lens/settings.toml` (moved there from `~/external/lens.toml` on first launch) |
 | Your servers | `~/external/lens/ssh_config` (Servers window); `~/.ssh/config` gets `Include ~/external/lens/ssh_config` as its first line (backup `~/.ssh/config.bak-lens`) |
-| Log | `~/Library/Logs/lens/lens.log` (1 MB, then `.1`): every popup's context, each step of an action (input size, the exact command, exit code, seconds), pastes, presses, server edits, OCR, permissions |
-| Action input files | `~/Library/Caches/lens/<action>.md` |
+| Webex token | macOS Keychain generic password item `lens-webex` (account `webex`) |
+| Chrome bookmarks & profiles (read) | `~/Library/Application Support/Google/Chrome/Local State`, `.../Default/Bookmarks`, `.../Profile */Bookmarks` |
+| Recent files picker (read) | `~/Downloads`, `~/Desktop`, `~/Documents` |
+| Webex downloads | `~/Downloads/Webex/<chat>/` |
+| scp downloads | `~/Downloads/` |
+| Log | `~/Library/Logs/lens/lens.log` (1 MB, then `.1`): every popup's context, each step of an action (input size, the exact command, exit code, seconds), pastes, server edits, OCR, permissions |
+| Action input & HTML cache | `~/Library/Caches/lens/<action>.md`, `~/Library/Caches/lens/html/` |
 | Login item | `~/Library/LaunchAgents/dev.danielbaker.lens.plist` (`open -g /Applications/Lens.app`) |
 | Build | `~/Library/Caches/LensBuild/` |
-| Calls | `mdgen` (`~/.local/bin`, dotfiles), `herdr` (via mdgen), `open`, `curl`, `ssh`/`scp` |
+| Calls | `mdgen` (`~/.local/bin`, dotfiles), `herdr` (via mdgen), `open`, `scp` |
 
 ## Known limits
 

@@ -29,8 +29,6 @@ public struct Action: Sendable, Equatable, Identifiable {
     public var title: String
     public var apps: [String] = []
     public var url: String?
-    /// hidden when the browser URL matches (e.g. the mail sites that have their own email action)
-    public var notURL: String?
     public var input: Input = .none
     public var entity: EntityKind?
     /// Shell command (bash -c) with {file} {text} {entity} {target} {url} {app}, or a built-in `lens:NAME`.
@@ -48,8 +46,6 @@ public struct Action: Sendable, Equatable, Identifiable {
     public var askDefault = ""
     /// replace without the preview (instant fixes)
     public var preview = true
-    /// only when a button near the mouse matches this regex (title/description); run = "lens:press"
-    public var press: String?
     /// field inputs: the focused field's role must match (e.g. "AXTextArea" = message bodies, not search boxes)
     public var role: String?
     /// email: work on your message only (stop at the quoted reply/forward thread) and replace only that
@@ -122,7 +118,6 @@ public enum ActionConfig {
             if a.run.isEmpty && a.enabled { errors.append("action \(id): needs run"); continue }
             a.apps = t["apps"]?.strings ?? []
             a.url = t["url"]?.string
-            a.notURL = t["not_url"]?.string
             a.keywords = t["keywords"]?.strings ?? []
             if let v = t["input"]?.string {
                 guard let i = Action.Input(rawValue: v) else { errors.append("action \(id): unknown input '\(v)'"); continue }
@@ -142,7 +137,6 @@ public enum ActionConfig {
             a.ask = t["ask"]?.string
             a.askDefault = t["ask_default"]?.string ?? ""
             a.preview = t["preview"]?.bool ?? true
-            a.press = t["press"]?.string
             a.role = t["role"]?.string
             a.mineOnly = t["mine_only"]?.bool ?? false
             a.htmlRun = t["html_run"]?.string
@@ -172,17 +166,12 @@ public enum ActionMatcher {
             if let re = a.url {
                 guard let url = ctx.url, url.range(of: re, options: .regularExpression) != nil else { continue }
             }
-            if let re = a.notURL, let url = ctx.url, url.range(of: re, options: .regularExpression) != nil { continue }
             if let n = a.needs {
                 let has = ctx.capabilities.contains(n.hasPrefix("!") ? String(n.dropFirst()) : n)
                 if n.hasPrefix("!") ? has : !has { continue }
             }
-            if let re = a.press {
-                guard ctx.nearbyButtons.contains(where: { $0.range(of: re, options: [.regularExpression, .caseInsensitive]) != nil }) else { continue }
-            }
             var score = 0
             if !a.apps.isEmpty { score += 4 }
-            if a.press != nil { score += 10 }   // the thing under the mouse wins
             if a.url != nil { score += 4 }
             switch a.input {
             case .entity:

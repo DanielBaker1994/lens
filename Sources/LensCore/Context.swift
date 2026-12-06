@@ -13,14 +13,14 @@ public struct AppContext: Sendable, Codable, Equatable {
     /// Characters in the focused field, when it exposes its value.
     public var fieldLength: Int?
     public var selection: String?
+    /// UTF-16 range of `selection` in the focused field (restored before pasting over it).
+    public var selectionRange: NSRange?
     /// True when the focused element answered the selected-text query, so an empty selection is real.
     public var selectionReliable = false
     public var underMouse: String?
     /// "ax" or "ocr".
     public var underMouseSource: String?
     public var entities: [Entity] = []
-    /// titles of pressable buttons around the mouse (e.g. a file card's "Download"), for `press` actions
-    public var nearbyButtons: [String] = []
     /// what is set up on this Mac, for `needs` ("webex" = a Webex token is stored, "jira_url" = configured)
     public var capabilities: [String] = []
     /// Finder selected file paths (from Accessibility when available).
