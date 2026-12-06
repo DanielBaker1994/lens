@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# lens-vm: run Lens's GUI tests inside a headless macOS VM (Tart), never on the owner's screen.
+#   Tests/vm/lens-vm up | down | status | ip      boot (headless) / stop the VM
+#   Tests/vm/lens-vm sync                         make app on the host, copy Lens.app + fixtures + stubs in
+#   Tests/vm/lens-vm ssh [CMD…]                   shell or one command in the VM (Lens at ~/lens)
+#   Tests/vm/lens-vm pull GUEST HOST              copy a file out (screenshots, logs)
+# The VM (lens-test) is an APFS clone of bansho's ks-test (macOS 26, login admin/admin, sshd has
+# Accessibility + Screen Recording). scp tests use the UTM VM (utm-ubuntu), never real hosts.
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "$0")/../.." && pwd -P)
+TART=${TART:-$(command -v tart || echo "$HOME/.local/bin/tart")}
+VM=${LENS_VM:-lens-test}
+GUSER=admin; GPASS=admin
+STATE=$HOME/Library/Caches/LensBuild/vm
+KEY=$STATE/id_ed25519
+G=/Users/$GUSER/lens
+# the system ssh: Local Network privacy blocks Homebrew's openssh from the VM subnet
+SSH=/usr/bin/ssh
+BASE=(-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5)
+OPTS=("${BASE[@]}" -o IdentitiesOnly=yes -o PasswordAuthentication=no -i "$KEY")
+
+die() { printf 'lens-vm: %s\n' "$*" >&2; exit 1; }
+say() { printf 'lens-vm: %s\n' "$*"; }
+running() { "$TART" list --format json | python3 -c "import json,sys;sys.exit(0 if any(v['Name']=='$VM' and v['State']=='running' for v in json.load(sys.stdin)) else 1)"; }
+ip() { "$TART" ip "$VM" --wait "${1:-5}" 2>/dev/null; }
+gssh() { local a; a=$(ip) || die "VM not running (lens-vm up)"; "$SSH" "${OPTS[@]}" "$GUSER@$a" "$@"; }
+grsync() { local a x args=(); a=$(ip) || die "VM not running"; for x in "$@"; do args+=("${x/#:/$GUSER@$a:}"); done; rsync -a -e "$SSH ${OPTS[*]}" "${args[@]}"; }
+
+up() {
+    mkdir -p "$STATE"
+    running || { say "booting $VM (headless) …"; nohup "$TART" run --no-graphics "$VM" >"$STATE/run.log" 2>&1 & }
+    local a i; a=$(ip 180) || die "no IP within 180 s (see $STATE/run.log)"
+    [ -f "$KEY" ] || ssh-keygen -q -t ed25519 -N "" -C lens-vm -f "$KEY"
+    for i in $(seq 1 60); do
+        "$SSH" "${OPTS[@]}" "$GUSER@$a" true 2>/dev/null && { say "up at $a"; return 0; }
+        sshpass -p "$GPASS" "$SSH" "${BASE[@]}" -o PubkeyAuthentication=no -o PreferredAuthentications=password "$GUSER@$a" \
+            "mkdir -p ~/.ssh && chmod 700 ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys" <"$KEY.pub" 2>/dev/null || sleep 5
+    done
+    die "ssh to $a never answered"
+}
+
+sync_in() {
+    up >/dev/null
+    say "make app …"
+    ( cd "$ROOT" && make app >"$STATE/make.log" 2>&1 ) || { tail -20 "$STATE/make.log"; die "make app failed"; }
+    gssh "mkdir -p $G/bin $G/fixtures $G/shots"
+    grsync --delete "$HOME/Library/Caches/LensBuild/Lens.app/" ":$G/Lens.app/"
+    grsync "$ROOT/Tests/fixtures/" ":$G/fixtures/"
+    grsync "$ROOT/Tests/vm/guest/" ":$G/bin/"
+    grsync "$ROOT/Tests/vm/test.toml" ":$G/test.toml"
+    mkdir -p "$STATE/bin"   # the VM has no swiftc: build the live-test helpers here
+    for t in axfocus click wins; do
+        [ "$STATE/bin/$t" -nt "$ROOT/Tests/live/$t.swift" ] || swiftc -O -o "$STATE/bin/$t" "$ROOT/Tests/live/$t.swift"
+    done
+    grsync "$STATE/bin/" ":$G/bin/"
+    gssh ". $G/bin/g.sh && install_stubs"
+    say "synced: $G/Lens.app"
+}
+
+case "${1:-}" in
+    up) up ;;
+    down) running && "$TART" stop "$VM" >/dev/null && say stopped || say "not running" ;;
+    status) running && echo "running ($(ip || echo no ip))" || echo stopped ;;
+    ip) ip ;;
+    sync) sync_in ;;
+    ssh) shift; gssh "$@" ;;
+    pull) [ $# -eq 3 ] || die "usage: lens-vm pull GUEST HOST"; grsync ":$2" "$3" ;;
+    *) die "usage: lens-vm up|down|status|ip|sync|ssh [cmd]|pull GUEST HOST" ;;
+esac

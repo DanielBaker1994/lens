@@ -15,7 +15,7 @@ public enum DefaultActions {
     static let terminals = #"["com.mitchellh.ghostty", "com.apple.Terminal", "com.googlecode.iterm2"]"#
     public static let emailHTMLRun = "mdgen email {file} {base} --no-clipboard"
     static let polish = #"mdgen polish {file} --note 'goes back into an email/message box: body only, no front matter or subject'"#
-    static let grammar = #"mdgen polish {file} --note 'fix spelling, grammar and punctuation only; keep the wording, tone and length; body only, no front matter or subject'"#
+    static let grammar = #"mdgen polish {file} --note 'fix spelling, grammar and punctuation only; keep the wording, tone, length and every line break exactly as they are (plain text: add no Markdown, headings, bold or blank lines); body only, no front matter or subject'"#
     static let rewriteEmail = #"mdgen polish {file} --note 'rewrite as asked (no instruction = polish: clear, professional, same meaning): '{input}'; goes back into an email/message box: body only, no front matter or subject'"#
     static let rewriteWebex = #"mdgen polish {file} --note 'rewrite as asked (no instruction = polish: clear, professional, same meaning): '{input}'; a Webex chat message, not an email: keep the markdown valid in Webex (lists, **bold**, `code`, ```blocks```, links); no greeting or sign-off added; body only, no front matter or subject'"#
     static let rewritePlaceholder = "⏎ alone = polish · or: shorter, more direct, decline politely"
@@ -93,6 +93,7 @@ public enum DefaultActions {
     run = "\(grammar)"
     output = "replace"
     mine_only = true
+    keep_lines = true
     html_run = "mdgen email {file} {base} --no-clipboard"
     ok_exit = [0, 4]
 
@@ -107,6 +108,7 @@ public enum DefaultActions {
     run = "\(grammar)"
     output = "replace"
     mine_only = true
+    keep_lines = true
     html_run = "\(emailHTMLRun)"
     ok_exit = [0, 4]
 

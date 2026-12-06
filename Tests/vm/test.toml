@@ -1,0 +1,3 @@
+# Lens settings for the VM tests (LENS_CONFIG): OCR off, the rest default.
+hotkey = "hyper+space"
+ocr = false

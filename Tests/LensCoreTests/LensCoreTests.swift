@@ -875,6 +875,56 @@ struct ReplyPromptTests {
         #expect(EmailText.paragraphs("Hi\n\nalready paragraphs\nkept") == "Hi\n\nalready paragraphs\nkept")
         #expect(EmailText.paragraphs("one line") == "one line")
     }
+
+    @Test func plainTextStaysPlainMarkdownGetsHTML() {
+        #expect(!EmailText.wantsHTML(original: "Hi Sarah,\nThanks for the schedule.\nBest,\nDaniel",
+                                     produced: "Hi Sarah,\nThanks for the schedule.\nBest,\nDaniel"))
+        #expect(EmailText.wantsHTML(original: "notes", produced: "- one\n- two\n- three"))
+        #expect(EmailText.wantsHTML(original: "see **this**", produced: "see **this**"))
+    }
+
+    @Test func inPlaceEditsChangeOnlyWords() throws {
+        let o = "Hi Sarah,\nThanks for the scheduel. There is two seperate clauses.\nBest,\nDaniel"
+        let r = "Hi Sarah,\nThanks for the schedule. There are two separate clauses.\nBest,\nDaniel"
+        let e = try #require(InPlaceEdits.edits(original: o, revised: r))
+        // applied last-first to the original they give the revision
+        var t = o as NSString
+        for x in e { t = t.replacingCharacters(in: x.range, with: x.replacement) as NSString }
+        #expect(t as String == r)
+        #expect(e.count == 3)
+        #expect(e.allSatisfy { !$0.replacement.contains("\n") })
+        #expect(e.first!.range.location > e.last!.range.location)   // last first
+    }
+
+    @Test func inPlaceEditsInsertionTakesWordBefore() throws {
+        let e = try #require(InPlaceEdits.edits(original: "see you friday", revised: "see you on friday"))
+        var t = "see you friday" as NSString
+        for x in e { t = t.replacingCharacters(in: x.range, with: x.replacement) as NSString }
+        #expect(t as String == "see you on friday")
+        #expect(e.allSatisfy { $0.range.length > 0 })
+    }
+
+    @Test func inPlaceEditsRefuseLineChanges() {
+        #expect(InPlaceEdits.edits(original: "Best,\nDaniel", revised: "Best,\n\nDaniel") == nil)
+        #expect(InPlaceEdits.edits(original: "a b", revised: "a b") == [])
+    }
+
+    @Test func blankCountMapsAcrossLineBreaks() {
+        let value = "Hi Sarah,\nThanks for the scheduel."      // AXValue
+        let page = "Hi Sarah,\n\nThanks for the scheduel."    // page text: an extra blank line
+        let r = (value as NSString).range(of: "scheduel")
+        let k0 = BlankCount.nonBlank((value as NSString).substring(to: r.location))
+        let p0 = BlankCount.offset(in: page, nonBlank: k0, startOfNext: true)!
+        let p1 = BlankCount.offset(in: page, nonBlank: k0 + 8, startOfNext: false)!
+        #expect((page as NSString).substring(with: NSRange(location: p0, length: p1 - p0)) == "scheduel")
+        #expect(BlankCount.offset(in: "ab", nonBlank: 5, startOfNext: false) == nil)
+    }
+
+    @Test func grammarRowsKeepLines() {
+        let a = ActionConfig.load(user: nil).actions
+        for id in ["fix-grammar-email", "fix-grammar-email-desktop"] { #expect(a.first { $0.id == id }?.keepLines == true) }
+        #expect(a.first { $0.id == "rewrite-email" }?.keepLines == false)
+    }
 }
 
 @Suite struct CodeBlockTests {

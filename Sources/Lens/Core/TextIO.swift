@@ -78,6 +78,29 @@ enum TextIO {
         return true
     }
 
+    /// Types `text` over the selection as key events (no clipboard); "" deletes the selection. False if focus moved.
+    static func type(_ text: String, expectedPID: pid_t) async -> Bool {
+        guard !Task.isCancelled, verifyFrontmost(expectedPID, action: "type") else { return false }
+        guard let src = CGEventSource(stateID: .privateState) else { return false }
+        if text.isEmpty { key(51, []); try? await Task.sleep(for: .milliseconds(30)); return true }   // delete
+        let units = Array(text.utf16)
+        var i = 0
+        while i < units.count {   // macOS takes up to 20 UTF-16 units per key event
+            var chunk = Array(units[i..<min(i + 20, units.count)])
+            if (0xD800...0xDBFF).contains(chunk.last ?? 0), i + chunk.count < units.count { chunk.removeLast() }   // keep surrogate pairs together
+            guard let down = CGEvent(keyboardEventSource: src, virtualKey: 0, keyDown: true),
+                  let up = CGEvent(keyboardEventSource: src, virtualKey: 0, keyDown: false) else { return false }
+            down.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: chunk)
+            up.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: chunk)
+            down.post(tap: .cghidEventTap)
+            up.post(tap: .cghidEventTap)
+            i += chunk.count
+            try? await Task.sleep(for: .milliseconds(12))
+        }
+        try? await Task.sleep(for: .milliseconds(40))
+        return true
+    }
+
     /// ⌘C in Finder (or any app that copies files) → the file paths; the old clipboard is put back.
     static func copyFiles(expectedPID: pid_t? = nil) async -> [String] {
         guard !Task.isCancelled, verifyFrontmost(expectedPID, action: "copy-files") else { return [] }

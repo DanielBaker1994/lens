@@ -208,6 +208,12 @@ public enum EmailText {
     public static func paragraphs(_ s: String) -> String {
         s.contains("\n\n") ? s : s.replacingOccurrences(of: "\n", with: "\n\n")
     }
+
+    /// True when a rewrite should go back as Outlook HTML: the text you wrote or the result is Markdown.
+    /// Plain text in and out stays plain. Usage: `EmailText.wantsHTML(original: mine, produced: fixed)`
+    public static func wantsHTML(original: String, produced: String) -> Bool {
+        MarkdownDetect.isMarkdown(original) || MarkdownDetect.isMarkdown(produced)
+    }
 }
 
 /// Wraps text in a Markdown fenced code block, widening the fence when the text contains ```.
@@ -448,4 +454,82 @@ public enum OutlookAppleScript {
         end tell
     end run
     """
+}
+
+/// The word-level edits that turn `original` into `revised`, last first, so a fix can be applied in place (select the
+/// words, type the new ones) and the app keeps its own paragraphs, fonts, links and signature.
+/// Ranges are UTF-16 in `original`. A pure insertion takes the word before it along, so no edit is empty.
+/// Usage: `for e in InPlaceEdits.edits(original: mine, revised: fixed) { select(e.range); type(e.replacement) }`
+public enum InPlaceEdits {
+    public struct Edit: Sendable, Equatable {
+        public let range: NSRange
+        public let replacement: String
+        public init(range: NSRange, replacement: String) { self.range = range; self.replacement = replacement }
+    }
+
+    /// nil when the change isn't a set of small word edits (whitespace or line structure changed, or too many edits).
+    public static func edits(original: String, revised: String, maxEdits: Int = 60) -> [Edit]? {
+        var out: [Edit] = []
+        var pos = 0                       // UTF-16 offset in original
+        var pendingStart: Int?, removed = "", added = ""
+        var lastSame = ""                 // the same-text before the pending change (for insertions)
+        func flush() -> Bool {
+            guard let start = pendingStart else { return true }
+            defer { pendingStart = nil; removed = ""; added = "" }
+            var loc = start, rem = removed, add = added
+            // whitespace or line breaks changing alone: not a word edit
+            if rem.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && add.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return rem == add }
+            if rem.contains("\n") || add.contains("\n") { return false }
+            // drop whitespace both sides share at the ends
+            while let r = rem.first, let a = add.first, r == a, r.isWhitespace { rem.removeFirst(); add.removeFirst(); loc += String(r).utf16.count }
+            while let r = rem.last, let a = add.last, r == a, r.isWhitespace { rem.removeLast(); add.removeLast() }
+            if rem.isEmpty {              // insertion: take the word before it along
+                let gap = String(lastSame.reversed().prefix { $0 == " " || $0 == "\t" }.reversed())
+                let word = String(lastSame.dropLast(gap.count).reversed().prefix { !$0.isWhitespace }.reversed())
+                guard !word.isEmpty else { return false }
+                loc -= (word + gap).utf16.count; rem = word + gap; add = word + gap + add
+            }
+            out.append(Edit(range: NSRange(location: loc, length: rem.utf16.count), replacement: add))
+            return true
+        }
+        for seg in TextDiff.diff(original: original, revised: revised) {
+            switch seg {
+            case .same(let s):
+                guard flush() else { return nil }
+                lastSame = s; pos += s.utf16.count
+            case .removed(let s):
+                if pendingStart == nil { pendingStart = pos }
+                removed += s; pos += s.utf16.count
+            case .added(let s):
+                if pendingStart == nil { pendingStart = pos }
+                added += s
+            }
+        }
+        guard flush(), out.count <= maxEdits else { return nil }
+        return out.reversed()
+    }
+}
+
+/// Maps positions between two texts that differ only in blanks (AXValue vs a web page's text) by counting non-blank
+/// characters. Usage: `BlankCount.offset(in: page, nonBlank: BlankCount.nonBlank(prefix), startOfNext: true)`
+public enum BlankCount {
+    public static func nonBlank(_ s: String) -> Int { s.reduce(0) { $1.isWhitespace ? $0 : $0 + 1 } }
+
+    /// UTF-16 offset in `text` after `n` non-blank characters: at the start of the next non-blank one (`startOfNext`),
+    /// or right after the n-th. nil when `text` has fewer.
+    public static func offset(in text: String, nonBlank n: Int, startOfNext: Bool) -> Int? {
+        var seen = 0, pos = 0
+        if n == 0 && !startOfNext { return 0 }
+        for ch in text {
+            if !ch.isWhitespace {
+                if seen == n && startOfNext { return pos }
+                seen += 1
+                pos += ch.utf16.count
+                if seen == n && !startOfNext { return pos }
+            } else {
+                pos += ch.utf16.count
+            }
+        }
+        return seen == n && startOfNext ? pos : nil
+    }
 }

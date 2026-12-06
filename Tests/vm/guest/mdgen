@@ -1,0 +1,34 @@
+#!/Users/admin/py/bin/python3
+# Test stand-in for mdgen in the VM (no AI): `mdgen polish FILE --note N` fixes the fixture's known typos in place,
+# keeping every line break; a note with "bullet" turns sentences into a Markdown list. `mdgen email FILE BASE`
+# writes BASE.email.html (paragraphs, lists, bold) so the Outlook HTML path can be checked.
+import html, re, sys, time
+args = sys.argv[1:]
+FIX = {"scheduel": "schedule", "recieved": "received", "we was": "we were", "tommorrow": "tomorrow",
+       "There is two": "There are two", "seperate": "separate", "definately": "definitely",
+       "accomodate": "accommodate", "calender": "calendar", "occured": "occurred", "yesterdays": "yesterday's",
+       "the fix have": "the fix has", "recieve": "receive", "Fridays": "Friday's"}
+if args[:1] == ["polish"]:
+    f = args[1]; note = args[args.index("--note") + 1] if "--note" in args else ""
+    t = open(f).read(); n = 0; open(f + ".in", "w").write(t)
+    for a, b in FIX.items():
+        n += t.count(a); t = t.replace(a, b)
+    if "bullet" in note.lower():
+        t = "\n".join("- " + s.strip() for s in re.split(r"(?<=\.)\s+", t) if s.strip())
+    time.sleep(0.3)
+    open(f, "w").write(t)
+    print(f"stub: fixed {n} issues")
+    sys.exit(0 if n or "bullet" in note.lower() else 4)
+if args[:1] == ["email"]:
+    src, base = args[1], args[2]
+    out = []
+    for block in re.split(r"\n\s*\n", open(src).read().strip()):
+        lines = block.split("\n")
+        md = lambda s: re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", html.escape(s))
+        if all(re.match(r"\s*[-*] ", l) for l in lines):
+            out.append("<ul>" + "".join(f"<li>{md(re.sub(r'^\s*[-*] ', '', l))}</li>" for l in lines) + "</ul>")
+        else:
+            out.append("<p>" + "<br>".join(md(l) for l in lines) + "</p>")
+    open(base + ".email.html", "w").write("<html><body>" + "".join(out) + "</body></html>")
+    sys.exit(0)
+sys.exit(2)

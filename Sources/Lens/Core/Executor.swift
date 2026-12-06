@@ -26,6 +26,8 @@ enum Executor {
         var selectionRange: NSRange?
         /// paste at the current cursor without select-all or selection restoration (e.g. Paste Markdown as Outlook formatting)
         var insertAtCursor = false
+        /// grammar fixes: change only these words in place (last first), so the app keeps its paragraphs, fonts and links
+        var edits: [InPlaceEdits.Edit]?
     }
 
     enum Outcome: Sendable {
@@ -181,7 +183,7 @@ enum Executor {
             Log.info("run", "\(a.id) your message: \(parts.mineLength) chars; quoted thread left untouched: \(untouched) chars; uncertain=\(parts.uncertain)")
         }
         // web editors report each typed line as one "\n": make them paragraphs so the agent and Markdown keep them
-        if a.output == .replace && (a.mineOnly || a.replyContext) { text = EmailText.paragraphs(text) }
+        if a.output == .replace && (a.mineOnly || a.replyContext) && !a.keepLines { text = EmailText.paragraphs(text) }
         Log.info("run", "\(a.id) input: \(a.input.rawValue), \(text.count) chars\(threadContext.map { " + \($0.count) chars thread context" } ?? "")\(selectAll ? " (whole field)" : "")\(files.isEmpty ? "" : ", \(files.count) files")")
         if a.input != .none && text.isEmpty { return .failed("Nothing to work on: no selection or text found in \(ctx.appName).") }
         if a.run.hasPrefix("lens:") {
@@ -247,20 +249,31 @@ enum Executor {
         case .replace:
             if produced == text { return .done(note.isEmpty ? "No changes." : "No changes. \(note)") }
             var html: String?
-            if let htmlRun = a.htmlRun {
+            // Outlook HTML only for Markdown: plain text goes back as plain text, so the app keeps its own font,
+            // width and line breaks (mdgen email's styling would restyle a grammar fix)
+            if let htmlRun = a.htmlRun, EmailText.wantsHTML(original: text, produced: produced) {
                 html = await outlookHTML(produced, run: htmlRun, id: a.id, env: config.environment)
                 if Task.isCancelled { return .done(nil) }
+            } else if a.htmlRun != nil {
+                Log.info("run", "\(a.id) plain text in and out: pasting plain text (no Outlook HTML)")
             }
             if !safetyNote.isEmpty { note = (note.isEmpty ? "" : note + "\n") + safetyNote }
             if untouched > 0 && allowReplace {
                 note = (note.isEmpty ? "" : note + "\n") + "Only your message changes; the quoted thread below it (\(untouched) chars) is left untouched."
             }
             if html != nil { note = (note.isEmpty ? "" : note + "\n") + "Outlook HTML ready (mdgen email)." }
-            let replace: Replace? = allowReplace
+            var replace: Replace? = allowReplace
                 ? Replace(selectAll: selectAll, range: mineRange, html: html, untouched: untouched,
                           original: text, fieldSnapshot: fieldSnapshot, focusedRole: ctx.focusedRole,
                           selectionRange: (!selectAll && mineRange == nil) ? ctx.selectionRange : nil)
                 : nil
+            // a grammar fix on your part / the whole field: word edits in place instead of replacing the block
+            if a.keepLines, html == nil, replace != nil, selectAll || mineRange != nil,
+               let fs = fieldSnapshot, fs.hasPrefix(text),
+               let edits = InPlaceEdits.edits(original: text, revised: produced), !edits.isEmpty {
+                replace?.edits = edits
+                Log.info("run", "\(a.id) \(edits.count) word edits in place")
+            }
             return .result(text: produced, note: note, original: text, html: html, replace: replace)
         case .clipboard:
             TextIO.setClipboard(produced)

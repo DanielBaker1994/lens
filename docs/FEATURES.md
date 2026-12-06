@@ -91,7 +91,13 @@ These rules apply to Fix spelling and grammar, Rewrite as…, Draft reply from m
 - **Preview.** Shows the result with Diff (red removed, green added) or Final. ⏎ = Replace in app, ⌘C = copy
   (with Outlook formatting), Esc = back. Fix spelling and grammar skips the preview on a fresh message (no quoted
   thread) and pastes straight away; on replies it shows the preview.
-- **Putting it back.** Lens brings the app back to the front and selects exactly your part:
+- **Fix spelling and grammar changes only the words that changed.** Lens selects each corrected word in place and
+  types the fix (no clipboard), last first, so your paragraphs, fonts, links and signature stay exactly as they were.
+  Each selection is confirmed against the expected word before typing; if one can't be confirmed, Lens stops and puts
+  the fully fixed text on the clipboard.
+- **Plain text stays plain.** Outlook HTML (`mdgen email`) is used only when your text or the result is Markdown
+  (lists, **bold**, headings, links); otherwise the result is pasted as plain text in the app's own font.
+- **Putting it back** (Rewrite, Draft reply). Lens brings the app back to the front and selects exactly your part:
   - plain text fields: by character range;
   - Outlook Web / web editors: Chrome only accepts its own text markers, so Lens finds your part in the page text
     by its first and last words and selects that, then checks the selection is exactly your text before pasting;
@@ -118,16 +124,17 @@ tested. "Copy" = the Outlook Web copy in `Tests/fixtures/` (real Outlook Web mar
 - **Offered:** typing in a message body. Top row, so hyper+space then ⏎ runs it.
 - **You:** hyper+space (or the Lens button) → ⏎. On a reply: look at the preview → ⏎.
 - **Lens:** reads your part (or your selection) → grammar-only instruction ("fix spelling, grammar and punctuation
-  only; keep the wording, tone and length") → Outlook formatting → pastes over your part only.
-- **Result:** fresh message: fixed text pasted, no preview. Reply: diff preview, then your part replaced; the quoted
-  thread is untouched.
+  only; keep the wording, tone, length and every line break") → changes only the corrected words in place.
+- **Result:** fresh message: fixed straight away, no preview. Reply: diff preview, then the words are fixed in place;
+  formatting, signature and quoted thread untouched.
 - **Fails safe:** see section 3 (result on clipboard, your text untouched).
 - **Tested:** on the copy, reply and new message, through the real app.
 
 #### Rewrite as…
 - **Offered:** typing in a message body (second row).
 - **You:** pick it → type how it should change (shorter, more direct, decline politely, push back on the date) or
-  press ⏎ with nothing typed to polish (clear, professional, same meaning) → preview → ⏎.
+  press ⏎ with nothing typed to polish (clear, professional, same meaning; fixed 2026-12-06: an empty ⏎ used to do
+  nothing) → preview → ⏎.
 - **Lens:** your part + your instruction → `mdgen polish` → Outlook formatting → replaces your part.
 - **Result:** the rewritten text in place; quoted thread untouched.
 - **Tested:** on the copy: "shorter, more direct" and an empty instruction on a reply.

@@ -282,7 +282,7 @@ final class LensApp: NSObject, NSApplicationDelegate {
             if code == 53 { stepBack(); return true }
             if code == 36 || code == 76 {
                 let entered = model.query.trimmingCharacters(in: .whitespacesAndNewlines)
-                if entered.isEmpty && item.action.askDefault.isEmpty { return true }
+                if entered.isEmpty && item.action.askDefault.isEmpty && !item.action.askOptional { return true }   // Rewrite: ⏎ alone = polish
                 navStack.append((model.mode, model.query))
                 proceed(item, pick: pick, pick2: pick2, input: entered)
                 return true
@@ -471,6 +471,26 @@ final class LensApp: NSObject, NSApplicationDelegate {
             // 1. Verify target app, editability, focused role, and field snapshot
             if let reason = Executor.prePasteCheck(pid: pid, replace: r, app: app, appName: appName) {
                 abortPasteToClipboard(text: text, html: html, reason: reason)
+                return
+            }
+
+            // 1b. Grammar fix: change only the words that changed (select each, type the fix), last first
+            if let edits = r.edits, !edits.isEmpty {
+                lastOriginalText = r.original
+                status?.menu = menu()
+                var done = 0
+                for e in edits {
+                    guard TextIO.verifyFrontmost(pid, action: "edit"), ContextCapture.select(e.range, pid: pid, exact: true) else { break }
+                    guard await TextIO.type(e.replacement, expectedPID: pid) else { break }
+                    done += 1
+                }
+                if done == edits.count {
+                    Log.info("paste", "done in \(app): \(done) word edits in place")
+                } else {
+                    Log.error("paste", "\(done) of \(edits.count) word edits applied in \(app); full fix left on the clipboard")
+                    abortPasteToClipboard(text: text, html: nil,
+                                          reason: "Fixed \(done) of \(edits.count) in \(appName); Lens couldn't select the rest, so it stopped. The fully fixed text is on the clipboard (⌘V).")
+                }
                 return
             }
 
