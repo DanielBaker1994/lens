@@ -23,14 +23,28 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var runID: UInt64 = 0
     /// Previous modes + queries for step-by-step Esc navigation (list → pick → pick2 → ask).
     private var navStack: [(mode: PaletteModel.Mode, query: String)] = []
-    /// Pre-edit text saved before the most recent accepted replace, for one-click Undo recovery.
+    /// Pre-edit text saved before the most recent accepted replace, for Undo recovery.
     private var lastOriginalText: String?
+    /// Full context for true one-click in-place Undo (restores words in place while preserving rich formatting).
+    private struct UndoSnapshot {
+        let pid: pid_t
+        let bundleID: String
+        let isEmail: Bool
+        let originalMine: String
+        let appliedMine: String
+        let singleEdit: (newRange: NSRange, originalWord: String)?
+        let windowFrame: CGRect?
+    }
+    private var lastUndoSnapshot: UndoSnapshot?
     /// Most recent applied change toast payload so "Show Last Diff Card" in the top menu bar can reopen it anytime.
     private var lastToastInfo: (title: String, subtitle: String?, changes: [ChangeDiff.Pair], windowFrame: CGRect?, pid: pid_t, canUndo: Bool)?
     /// While Lens itself posts ⌘A/⌘C/⌘V the panel is hidden on purpose: don't treat that as "closed".
     private var busyHidden = false
     private let button = AppButton()
     private let changeToast = ChangeToast()
+    private let reviewDrawer = ReviewDrawer()
+    /// Snapshot of target captured right when opening the Review Drawer.
+    private var reviewTarget: WritingTargetSnapshot?
 
     func applicationDidFinishLaunching(_ note: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -64,15 +78,40 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 ? NSImage(systemSymbolName: "arrow.up.arrow.down.circle", accessibilityDescription: "Lens transfer running")
                 : Self.lensMenuBarIcon()
         }
-        button.isSuppressed = { [weak self] in self?.panel.isVisible ?? false }
+        button.isSuppressed = { [weak self] in (self?.panel.isVisible ?? false) || (self?.reviewDrawer.isVisible ?? false) }
         button.configProvider = { [weak self] in self?.model.config ?? Config.load() }
         button.onClick = { [weak self] in self?.toggle() }
+        button.onOpenReview = { [weak self] in self?.openReviewDrawer() }
         button.onFixGrammar = { [weak self] in self?.runActionDirectly(ids: ["fix-grammar-email", "webex-fix-grammar"], fallbackTitle: "Fix spelling & grammar") }
         button.onStripFormatting = { [weak self] in self?.runActionDirectly(ids: ["strip-formatting"], fallbackTitle: "Strip formatting") }
+        button.onApplySingleIssue = { [weak self] issue, rep, snap in
+            self?.applySingleIssue(issue, replacement: rep, target: snap, keepDrawerOpen: false)
+        }
+        button.onDismissIssue = { [weak self] issue in self?.dismissIssue(issue) }
+        button.onAddWordToDictionary = { [weak self] issue in self?.addIssueWordToDictionary(issue) }
+        button.onOpenDictionary = { PersonalDictionary.shared.openFile() }
         button.onOpenSettings = { [weak self] in self?.menuEdit() }
         button.onVisibilityChanged = { [weak self] in self?.status?.menu = self?.menu() }
         button.start()
-        changeToast.onUndo = { [weak self] in self?.menuCopyOriginal() }
+
+        reviewDrawer.onFixSingle = { [weak self] issue, rep in
+            guard let self, let target = self.reviewTarget ?? self.button.activeTarget else { return }
+            self.applySingleIssue(issue, replacement: rep, target: target, keepDrawerOpen: true)
+        }
+        reviewDrawer.onFixAllSafe = { [weak self] issues in
+            guard let self, let target = self.reviewTarget ?? self.button.activeTarget else { return }
+            self.applyBatchIssues(issues, target: target)
+        }
+        reviewDrawer.onDismiss = { [weak self] issue in self?.dismissIssue(issue) }
+        reviewDrawer.onAddToDictionary = { [weak self] issue in self?.addIssueWordToDictionary(issue) }
+        reviewDrawer.onSwitchToActions = { [weak self] in self?.openPaletteFromDrawer() }
+        reviewDrawer.onOpenDictionary = { PersonalDictionary.shared.openFile() }
+        reviewDrawer.onClose = { [weak self] in
+            self?.reviewTarget = nil
+            if self?.panel.isVisible == false { self?.button.forceRecheck() }
+        }
+
+        changeToast.onUndo = { [weak self] in self?.performUndo() }
         DistributedNotificationCenter.default().addObserver(forName: Self.showNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.toggle() }
         }
@@ -114,8 +153,10 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: show / hide
 
-    func toggle() {
+    func toggle(anchorOverride: NSRect? = nil) {
         changeToast.hide()
+        reviewDrawer.hide(restoreFocus: false)
+        button.hidePopover()
         if panel.isVisible { hide(); return }
         model.ctx = ContextCapture.capture(config: model.config)
         model.query = ""
@@ -125,7 +166,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         navStack.removeAll()
         Log.info("show", "\(model.ctx.summary)\(model.ctx.capabilities.isEmpty ? "" : " [\(model.ctx.capabilities.joined(separator: ","))]") → \(model.items.map(\.action.id).joined(separator: " "))")
         model.focusTick += 1
-        panel.place(window: model.ctx.windowFrame, pill: button.currentFrame, size: LensPanel.size(for: model, window: model.ctx.windowFrame))
+        panel.place(window: model.ctx.windowFrame, pill: anchorOverride ?? button.currentFrame, size: LensPanel.size(for: model, window: model.ctx.windowFrame))
         // Lens becomes the active app while the popup is up (some apps, e.g. Webex, take the keyboard back from a
         // floating panel otherwise); hide() hands focus back to the app you were in
         NSApp.activate()
@@ -492,6 +533,12 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             // 1b. Grammar fix: change only the words that changed (select each, type the fix), last first
             if let edits = r.edits, !edits.isEmpty {
                 lastOriginalText = r.original
+                lastUndoSnapshot = UndoSnapshot(
+                    pid: pid, bundleID: app,
+                    isEmail: DefaultActions.isEmailContext(bundleID: app, url: model.ctx.url),
+                    originalMine: r.original, appliedMine: text,
+                    singleEdit: nil, windowFrame: winFrame
+                )
                 status?.menu = menu()
                 var done = 0
                 for e in edits {
@@ -501,6 +548,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
                 if done == edits.count {
                     Log.info("paste", "done in \(app): \(done) word edits in place")
+                    button.forceRecheck()
                     if !changes.isEmpty {
                         showAppliedToast(changes: changes, stripped: false, windowFrame: winFrame, pid: pid, canUndo: !r.original.isEmpty)
                     }
@@ -535,6 +583,12 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             // 3. Save pre-edit text for Undo recovery, then paste
             if !r.original.isEmpty {
                 lastOriginalText = r.original
+                lastUndoSnapshot = UndoSnapshot(
+                    pid: pid, bundleID: app,
+                    isEmail: DefaultActions.isEmailContext(bundleID: app, url: model.ctx.url),
+                    originalMine: r.original, appliedMine: text,
+                    singleEdit: nil, windowFrame: winFrame
+                )
                 status?.menu = menu()
             }
             let pasted = await TextIO.paste(
@@ -547,6 +601,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 return
             }
             Log.info("paste", "done in \(app)")
+            button.forceRecheck()
             if !changes.isEmpty || r.matchStyle {
                 showAppliedToast(changes: changes, stripped: r.matchStyle, windowFrame: winFrame, pid: pid, canUndo: !r.original.isEmpty)
             }
@@ -557,11 +612,325 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let title = stripped && changes.isEmpty
             ? "Formatting stripped"
             : "\(changes.count) fix\(changes.count == 1 ? "" : "es") applied"
-        let subtitle = stripped && changes.isEmpty ? "Reset to plain text · Undo copies original" : nil
+        let subtitle = stripped && changes.isEmpty ? "Reset to plain text · Undo restores original" : nil
         lastToastInfo = (title, subtitle, changes, windowFrame, pid, canUndo)
         changeToast.show(
             title: title, subtitle: subtitle, changes: changes,
             anchorPill: button.currentFrame, windowFrame: windowFrame, targetPID: pid, canUndo: canUndo
+        )
+    }
+
+    // MARK: Inline Grammarly Review Drawer, Single/Batch Fixes & Atomic Undo
+
+    private func openReviewDrawer() {
+        changeToast.hide()
+        button.hidePopover()
+        guard let target = button.activeTarget, !button.currentIssues.isEmpty else {
+            toggle()
+            return
+        }
+        let anchor = button.currentFrame
+        reviewTarget = target
+        button.hideForOverlay()
+        reviewDrawer.show(
+            issues: button.currentIssues,
+            appName: target.appName,
+            anchorPill: anchor,
+            windowFrame: target.windowFrame,
+            targetPID: target.pid
+        )
+    }
+
+    private func openPaletteFromDrawer() {
+        let pid = reviewTarget?.pid ?? button.activeTarget?.pid ?? 0
+        let savedAnchor = reviewDrawer.lastAnchorPill ?? button.currentFrame
+        reviewDrawer.hide(restoreFocus: true)
+        Task {
+            if pid > 0 {
+                NSRunningApplication(processIdentifier: pid)?.activate()
+                for _ in 0..<15 {
+                    if NSWorkspace.shared.frontmostApplication?.processIdentifier == pid { break }
+                    try? await Task.sleep(for: .milliseconds(30))
+                }
+            }
+            self.toggle(anchorOverride: savedAnchor)
+        }
+    }
+
+    private func applySingleIssue(_ issue: WritingIssue, replacement: String, target: WritingTargetSnapshot, keepDrawerOpen: Bool) {
+        reviewDrawer.model.isApplying = true
+        button.hidePopover()
+        let pid = target.pid
+        let originalMine = target.mine
+        let chosen = WritingIssue(
+            category: issue.category,
+            range: issue.range,
+            original: issue.original,
+            suggestions: [replacement],
+            title: issue.title,
+            detail: issue.detail,
+            isSafeAutoFix: issue.isSafeAutoFix
+        )
+        let appliedMine = WritingRules.applyFixes([chosen], to: originalMine)
+        let newRange = NSRange(location: issue.range.location, length: (replacement as NSString).length)
+
+        Task {
+            NSRunningApplication(processIdentifier: pid)?.activate()
+            try? await Task.sleep(for: .milliseconds(100))
+
+            guard TextIO.verifyFrontmost(pid, action: "inline-fix"),
+                  let liveFull = ContextCapture.focusedValue(pid: pid) else {
+                reviewDrawer.model.isApplying = false
+                return
+            }
+            let liveMine = target.isEmail ? EmailSplit.split(liveFull).mine : liveFull
+            let liveNS = liveMine as NSString
+            guard NSMaxRange(issue.range) <= liveNS.length,
+                  liveNS.substring(with: issue.range) == issue.original else {
+                Log.info("review", "inline fix aborted: text shifted under range")
+                refreshReviewState(pid: pid, template: target, keepDrawerOpen: keepDrawerOpen)
+                return
+            }
+
+            guard ContextCapture.select(issue.range, pid: pid, exact: true),
+                  await TextIO.type(replacement, expectedPID: pid) else {
+                Log.error("review", "inline fix failed to select/type '\(issue.original)' -> '\(replacement)'")
+                reviewDrawer.model.isApplying = false
+                return
+            }
+
+            lastOriginalText = originalMine
+            lastUndoSnapshot = UndoSnapshot(
+                pid: pid,
+                bundleID: target.bundleID,
+                isEmail: target.isEmail,
+                originalMine: originalMine,
+                appliedMine: appliedMine,
+                singleEdit: (newRange: newRange, originalWord: issue.original),
+                windowFrame: target.windowFrame
+            )
+            status?.menu = menu()
+            Log.info("review", "inline fix applied: '\(issue.original)' -> '\(replacement)'")
+
+            try? await Task.sleep(for: .milliseconds(80))
+            let remaining = refreshReviewState(pid: pid, template: target, keepDrawerOpen: keepDrawerOpen)
+            if !keepDrawerOpen || remaining.isEmpty {
+                if keepDrawerOpen { reviewDrawer.hide(restoreFocus: true) }
+                let pair = ChangeDiff.Pair(before: issue.original, after: replacement)
+                showAppliedToast(changes: [pair], stripped: false, windowFrame: target.windowFrame, pid: pid, canUndo: true)
+            } else {
+                reviewDrawer.refocus()
+            }
+        }
+    }
+
+    private func applyBatchIssues(_ issues: [WritingIssue], target: WritingTargetSnapshot) {
+        let safe = issues
+            .filter { $0.primarySuggestion != nil }
+            .sorted { $0.range.location > $1.range.location }
+        guard !safe.isEmpty else { return }
+
+        reviewDrawer.hide(restoreFocus: false)
+        button.hidePopover()
+        let pid = target.pid
+        let originalMine = target.mine
+        let appliedMine = WritingRules.applyFixes(safe, to: originalMine)
+        let changes = ChangeDiff.pairs(original: originalMine, revised: appliedMine)
+
+        Task {
+            NSRunningApplication(processIdentifier: pid)?.activate()
+            try? await Task.sleep(for: .milliseconds(120))
+
+            guard TextIO.verifyFrontmost(pid, action: "batch-fix"),
+                  let liveFull = ContextCapture.focusedValue(pid: pid) else { return }
+            let liveMine = target.isEmail ? EmailSplit.split(liveFull).mine : liveFull
+            guard liveMine == originalMine else {
+                Log.info("review", "batch fix aborted: draft changed before apply")
+                button.forceRecheck()
+                return
+            }
+
+            var done = 0
+            for issue in safe {
+                guard let fix = issue.primarySuggestion else { continue }
+                guard TextIO.verifyFrontmost(pid, action: "batch-edit"),
+                      ContextCapture.select(issue.range, pid: pid, exact: true),
+                      await TextIO.type(fix, expectedPID: pid) else { break }
+                done += 1
+            }
+
+            lastOriginalText = originalMine
+            lastUndoSnapshot = UndoSnapshot(
+                pid: pid,
+                bundleID: target.bundleID,
+                isEmail: target.isEmail,
+                originalMine: originalMine,
+                appliedMine: appliedMine,
+                singleEdit: nil,
+                windowFrame: target.windowFrame
+            )
+            status?.menu = menu()
+            Log.info("review", "batch fix applied: \(done)/\(safe.count) safe issues in \(target.bundleID)")
+            try? await Task.sleep(for: .milliseconds(80))
+            button.forceRecheck()
+            if !changes.isEmpty {
+                showAppliedToast(changes: changes, stripped: false, windowFrame: target.windowFrame, pid: pid, canUndo: true)
+            }
+        }
+    }
+
+    private func dismissIssue(_ issue: WritingIssue) {
+        PersonalDictionary.shared.dismissForSession(issue)
+        if let target = reviewTarget ?? button.activeTarget {
+            let remaining = refreshReviewState(pid: target.pid, template: target, keepDrawerOpen: reviewDrawer.isVisible)
+            if reviewDrawer.isVisible && remaining.isEmpty {
+                reviewDrawer.hide(restoreFocus: true)
+            }
+        } else {
+            button.forceRecheck()
+        }
+    }
+
+    private func addIssueWordToDictionary(_ issue: WritingIssue) {
+        PersonalDictionary.shared.add(issue.original)
+        if let target = reviewTarget ?? button.activeTarget {
+            let remaining = refreshReviewState(pid: target.pid, template: target, keepDrawerOpen: reviewDrawer.isVisible)
+            if reviewDrawer.isVisible && remaining.isEmpty {
+                reviewDrawer.hide(restoreFocus: true)
+            }
+        } else {
+            button.forceRecheck()
+        }
+    }
+
+    @discardableResult
+    private func refreshReviewState(pid: pid_t, template: WritingTargetSnapshot, keepDrawerOpen: Bool) -> [WritingIssue] {
+        button.forceRecheck()
+        guard let liveFull = ContextCapture.focusedValue(pid: pid) else {
+            if keepDrawerOpen { reviewDrawer.update(issues: []) }
+            return []
+        }
+        let liveMine = template.isEmail ? EmailSplit.split(liveFull).mine : liveFull
+        let updated = WritingChecker.check(liveMine, caretLocation: nil, tag: NSSpellChecker.uniqueSpellDocumentTag())
+        reviewTarget = WritingTargetSnapshot(
+            pid: pid,
+            bundleID: template.bundleID,
+            appName: template.appName,
+            isEmail: template.isEmail,
+            mine: liveMine,
+            fullText: liveFull,
+            windowFrame: template.windowFrame
+        )
+        if keepDrawerOpen {
+            reviewDrawer.update(issues: updated)
+        }
+        return updated
+    }
+
+    /// True one-click atomic Undo: restores pre-edit text directly in-place (preserving rich formatting via
+    /// word-level edits whenever possible, falling back cleanly to mine-range paste or clipboard copy).
+    private func performUndo() {
+        guard let snap = lastUndoSnapshot else {
+            menuCopyOriginal()
+            return
+        }
+        let pid = snap.pid
+        Task {
+            NSRunningApplication(processIdentifier: pid)?.activate()
+            try? await Task.sleep(for: .milliseconds(120))
+
+            guard TextIO.verifyFrontmost(pid, action: "undo"),
+                  let liveFull = ContextCapture.focusedValue(pid: pid) else {
+                fallbackUndoToClipboard(snap)
+                return
+            }
+
+            // Fast Path A: single-word inline edit undo
+            if let single = snap.singleEdit {
+                let liveMine = snap.isEmail ? EmailSplit.split(liveFull).mine : liveFull
+                let ns = liveMine as NSString
+                if NSMaxRange(single.newRange) <= ns.length {
+                    let expectedWord = (snap.appliedMine as NSString).substring(with: single.newRange)
+                    if ns.substring(with: single.newRange) == expectedWord,
+                       ContextCapture.select(single.newRange, pid: pid, exact: true),
+                       await TextIO.type(single.originalWord, expectedPID: pid) {
+                        finishInPlaceUndo(snap, count: 1)
+                        return
+                    }
+                }
+            }
+
+            let emailSplit = snap.isEmail ? EmailSplit.split(liveFull) : nil
+            let liveMine = emailSplit?.mine ?? liveFull
+            let hasTrailingUntouched = emailSplit.map { !$0.signature.isEmpty || !$0.rest.isEmpty } ?? false
+            let liveMineLen = emailSplit?.mineLength ?? (liveMine as NSString).length
+            let matchesApplied = liveMine.trimmingCharacters(in: .whitespacesAndNewlines)
+                == snap.appliedMine.trimmingCharacters(in: .whitespacesAndNewlines)
+
+            // Fast Path B: word-level in-place reverse diff (preserves bold/links/fonts!)
+            if matchesApplied, let wordEdits = InPlaceEdits.edits(original: liveMine, revised: snap.originalMine), !wordEdits.isEmpty {
+                var done = 0
+                for e in wordEdits {
+                    guard TextIO.verifyFrontmost(pid, action: "undo-edit"),
+                          ContextCapture.select(e.range, pid: pid, exact: true),
+                          await TextIO.type(e.replacement, expectedPID: pid) else { break }
+                    done += 1
+                }
+                if done == wordEdits.count {
+                    finishInPlaceUndo(snap, count: done)
+                    return
+                }
+            }
+
+            // Fallback Path C: replace only `mine` (leaving signature & quoted thread untouched)
+            if matchesApplied {
+                let selectAll = !hasTrailingUntouched
+                if !selectAll {
+                    let range = NSRange(location: 0, length: liveMineLen)
+                    guard ContextCapture.select(range, pid: pid) else {
+                        fallbackUndoToClipboard(snap)
+                        return
+                    }
+                }
+                let ok = await TextIO.paste(snap.originalMine, selectAll: selectAll, html: nil, expectedPID: pid)
+                if ok {
+                    finishInPlaceUndo(snap, count: 0)
+                    return
+                }
+            }
+
+            // Safety Fallback D: draft already diverged — never clobber new typing, copy original safely
+            fallbackUndoToClipboard(snap)
+        }
+    }
+
+    private func finishInPlaceUndo(_ snap: UndoSnapshot, count: Int) {
+        lastUndoSnapshot = nil
+        status?.menu = menu()
+        Log.info("undo", "restored pre-edit text in-place in \(snap.bundleID)\(count > 0 ? " (\(count) word edit(s))" : "")")
+        button.forceRecheck()
+        changeToast.show(
+            title: "Reverted changes",
+            subtitle: "Previous text restored in place",
+            changes: [],
+            anchorPill: button.currentFrame,
+            windowFrame: snap.windowFrame,
+            targetPID: snap.pid,
+            canUndo: false
+        )
+    }
+
+    private func fallbackUndoToClipboard(_ snap: UndoSnapshot) {
+        TextIO.setClipboard(snap.originalMine)
+        Log.info("undo", "draft diverged or unfocused; copied original text (\(snap.originalMine.count) chars) to clipboard")
+        changeToast.show(
+            title: "Original copied to clipboard",
+            subtitle: "Text changed since edit · Press ⌘V to restore",
+            changes: [],
+            anchorPill: button.currentFrame,
+            windowFrame: snap.windowFrame,
+            targetPID: snap.pid,
+            canUndo: false
         )
     }
 
@@ -758,13 +1127,21 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             add("Apple Intelligence On-Device Grammar", #selector(menuToggleAppleAI), to: sub, checked: model.config.appleAI)
             add("Status: \(aiStatus.summary)", nil, to: sub)
             sub.addItem(.separator())
+            add("Personal Dictionary… (\(PersonalDictionary.shared.words.count) words)", #selector(menuOpenDictionary), to: sub, symbol: "text.book.closed")
+            if PersonalDictionary.shared.sessionDismissedCount > 0 {
+                add("Reset \(PersonalDictionary.shared.sessionDismissedCount) Dismissed Suggestion(s)", #selector(menuClearDismissals), to: sub)
+            }
+            sub.addItem(.separator())
             if lastToastInfo != nil {
                 add("Show Last Diff Card", #selector(menuShowLastDiff), to: sub, symbol: "list.bullet.rectangle")
             } else {
                 add("Show Last Diff Card (none yet)", nil, to: sub)
             }
+            if lastUndoSnapshot != nil {
+                add("Undo Last Edit (In-Place)", #selector(menuUndoInPlace), to: sub, symbol: "arrow.uturn.backward")
+            }
             if lastOriginalText != nil {
-                add("Copy Last Pre-Edit Text (Undo)", #selector(menuCopyOriginal), to: sub, symbol: "arrow.uturn.backward")
+                add("Copy Last Pre-Edit Text", #selector(menuCopyOriginal), to: sub, symbol: "doc.on.clipboard")
             } else {
                 add("Copy Last Pre-Edit Text (none yet)", nil, to: sub)
             }
@@ -820,6 +1197,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         m.addItem(.separator())
+        add("Edit ~/external/lens/ssh.ini…", #selector(menuServersINI), symbol: "list.bullet.rectangle.portrait")
         add("Edit ~/.ssh/config…", #selector(menuSSHConfig), symbol: "server.rack")
         add("Open Settings…", #selector(menuEdit), symbol: "gearshape")
         add("Reload Settings", #selector(menuReload), key: "r")
@@ -878,6 +1256,12 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func menuShowDelayed() {
         Task { try? await Task.sleep(for: .seconds(3)); toggle() }
     }
+    @objc private func menuOpenDictionary() { PersonalDictionary.shared.openFile() }
+    @objc private func menuClearDismissals() {
+        PersonalDictionary.shared.clearSessionDismissals()
+        button.forceRecheck()
+    }
+    @objc private func menuUndoInPlace() { performUndo() }
     @objc private func menuCopyOriginal() {
         guard let orig = lastOriginalText else { return }
         TextIO.setClipboard(orig)
@@ -885,6 +1269,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc private func menuEdit() { Config.ensureFile(); NSWorkspace.shared.open(Config.url) }
     @objc private func menuReload() { reload() }
+    @objc private func menuServersINI() { History.openServersINI() }
     @objc private func menuSSHConfig() { History.openSSHConfig() }
     @objc private func menuPermissions() { Permissions.request(openPane: true); status?.menu = menu() }
     @objc private func menuLog() { NSWorkspace.shared.open(Log.url) }

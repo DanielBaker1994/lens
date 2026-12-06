@@ -2,16 +2,32 @@ import AppKit
 import ApplicationServices
 import LensCore
 
+/// Snapshot of the currently monitored compose target (used by the Review Drawer & Hover Micro-Popover).
+struct WritingTargetSnapshot {
+    let pid: pid_t
+    let bundleID: String
+    let appName: String
+    let isEmail: Bool
+    let mine: String
+    let fullText: String
+    let windowFrame: CGRect?
+}
+
 /// Unified floating Liquid Glass Lens widget controller (merges the old AppButton + GrammarBadge into one control).
-/// - In email (Outlook, Outlook Web, Gmail) & Webex compose fields: shows live spelling/grammar issue count or clean checkmark,
-///   draws smooth underlines when bounds are available, and prewarms Apple's on-device FoundationModels session.
+/// - In email (Outlook, Outlook Web, Gmail) & Webex compose fields: runs local `WritingChecker` (spelling + grammar + clarity),
+///   renders smooth category-colored underlines (native + Chrome `AXBoundsForTextMarkerRange`), shows a click-through-safe hover
+///   micro-popover on underlined words, and opens the Anchored Review Drawer when clicking a badge with issues.
 /// - In Ghostty / Finder: shows a calm, low-profile neutral glass iris pill on the right edge (never covers left-edge herdr tabs).
-/// - Right-click opens a native context menu (Pause checking 1 hr, Hide widget in this app, Open Settings).
 @MainActor
 final class AppButton {
     var onClick: (() -> Void)?
+    var onOpenReview: (() -> Void)?
     var onFixGrammar: (() -> Void)?
     var onStripFormatting: (() -> Void)?
+    var onApplySingleIssue: ((WritingIssue, String, WritingTargetSnapshot) -> Void)?
+    var onDismissIssue: ((WritingIssue) -> Void)?
+    var onAddWordToDictionary: ((WritingIssue) -> Void)?
+    var onOpenDictionary: (() -> Void)?
     var onOpenSettings: (() -> Void)?
     var onVisibilityChanged: (() -> Void)?
     var isSuppressed: () -> Bool = { false }
@@ -30,14 +46,20 @@ final class AppButton {
 
     private let panel = BadgePanel()
     private let lines = UnderlinePanel()
+    private let popover = IssuePopover()
 
     /// Current visual screen frame of the floating Lens pill (excluding transparent shadow margin, Cocoa coordinates).
     var currentFrame: NSRect? { panel.isVisible ? panel.frame.insetBy(dx: 10, dy: 10) : nil }
     var isCheckingPaused: Bool { pausedUntil.map { $0 > Date() } ?? false }
+    private(set) var currentIssues: [WritingIssue] = []
+    private(set) var activeTarget: WritingTargetSnapshot?
 
     func pauseChecking(minutes: Int = 60) {
         pausedUntil = Date().addingTimeInterval(TimeInterval(minutes * 60))
         lines.orderOut(nil)
+        popover.hide()
+        issueScreenRects = []
+        stopHoverMonitor()
         Log.info("button", "live checking paused for \(minutes) min")
     }
 
@@ -46,7 +68,32 @@ final class AppButton {
         lastText = ""
         Log.info("button", "live checking resumed")
     }
+
+    /// Forces an immediate recheck on the next cycle (called right after a fix, dismiss, dictionary add, or Undo).
+    func forceRecheck() {
+        lastText = ""
+        lastCaret = nil
+        popover.hide()
+        tick()
+    }
+
+    func hidePopover() {
+        popover.hide()
+    }
+
+    /// Temporarily hides the orb pill & hover popover while an anchored overlay (Review Drawer) is open,
+    /// without clearing `currentIssues` or `activeTarget`.
+    func hideForOverlay() {
+        panel.orderOut(nil)
+        popover.hide()
+        stopHoverMonitor()
+    }
+
     private var timer: Timer?
+    private var hoverMonitor: Any?
+    private var hoverIntentTimer: Timer?
+    private var pendingHoverIssueID: String?
+    private var issueScreenRects: [(issue: WritingIssue, rect: NSRect)] = []
     private var webEnabled: pid_t?
     private var onWebmail = false
     private var currentBundleID = ""
@@ -55,14 +102,35 @@ final class AppButton {
     private var pausedUntil: Date?
     private var lastText = ""
     private var lastCaret: Int?
-    private var lastIssues: [NSRange] = []
+    private var lastBoundsFieldFrame: CGRect?
+    private var cachedBounds: [(issue: WritingIssue, axRect: CGRect)] = []
     private let spellTag = NSSpellChecker.uniqueSpellDocumentTag()
 
     func start() {
-        panel.onClick = { [weak self] in Log.info("button", "clicked"); self?.onClick?() }
+        panel.onClick = { [weak self] in
+            guard let self else { return }
+            self.popover.hide()
+            if !self.currentIssues.isEmpty, self.activeTarget != nil {
+                Log.info("button", "clicked -> open review drawer (\(self.currentIssues.count) issues)")
+                self.onOpenReview?()
+            } else {
+                Log.info("button", "clicked -> open palette")
+                self.onClick?()
+            }
+        }
         panel.onContextMenu = { [weak self] in self?.buildContextMenu() ?? NSMenu() }
+        popover.onFix = { [weak self] issue, replacement in
+            guard let self, let snap = self.activeTarget else { return }
+            self.onApplySingleIssue?(issue, replacement, snap)
+        }
+        popover.onDismiss = { [weak self] issue in
+            self?.onDismissIssue?(issue)
+        }
+        popover.onAddDict = { [weak self] issue in
+            self?.onAddWordToDictionary?(issue)
+        }
         timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: 0.6, repeats: true) { [weak self] _ in
+        timer = Timer.scheduledTimer(withTimeInterval: 0.55, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
     }
@@ -76,8 +144,14 @@ final class AppButton {
     private func hideAll() {
         panel.orderOut(nil)
         lines.orderOut(nil)
+        popover.hide()
+        stopHoverMonitor()
+        issueScreenRects = []
+        cachedBounds = []
+        lastBoundsFieldFrame = nil
         lastText = ""
-        lastIssues = []
+        currentIssues = []
+        activeTarget = nil
         inComposeEmail = false
     }
 
@@ -117,6 +191,7 @@ final class AppButton {
         var showUnderlines = false
         var activeField: AXUIElement?
         var activeFieldFrame: CGRect?
+        var textChanged = false
         inComposeEmail = false
 
         if isWritingApp, let focused = AX.element(app, kAXFocusedUIElementAttribute) {
@@ -127,36 +202,81 @@ final class AppButton {
                 let paused = pausedUntil.map { $0 > Date() } ?? false
                 if !cfg.grammarBadge || paused {
                     state = paused ? .paused : .dormant
+                    currentIssues = []
+                    activeTarget = nil
                     lines.orderOut(nil)
+                    popover.hide()
                 } else if let text = AX.string(focused, kAXValueAttribute), text.count >= 3, text.count < 20000 {
                     let caret = caretLocation(in: focused)
+                    let mine = id == "Cisco-Systems.Spark" ? text : EmailSplit.split(text).mine
                     if text != lastText || caret != lastCaret {
                         lastText = text
                         lastCaret = caret
-                        let mine = id == "Cisco-Systems.Spark" ? text : EmailSplit.split(text).mine
-                        lastIssues = GrammarBadge.check(mine, caretLocation: caret, tag: spellTag)
+                        textChanged = true
+                        currentIssues = WritingChecker.check(mine, caretLocation: caret, tag: spellTag)
+                        popover.hide()
                     }
-                    state = lastIssues.isEmpty ? .clean : .issues(lastIssues.count)
+                    activeTarget = WritingTargetSnapshot(
+                        pid: front.processIdentifier,
+                        bundleID: id,
+                        appName: currentAppName,
+                        isEmail: inComposeEmail,
+                        mine: mine,
+                        fullText: text,
+                        windowFrame: winFrame
+                    )
+                    let correctness = currentIssues.filter { $0.category != .clarity }.count
+                    let clarity = currentIssues.filter { $0.category == .clarity }.count
+                    state = currentIssues.isEmpty ? .clean : .issues(correctness: correctness, clarity: clarity)
                     activeField = focused
                     activeFieldFrame = GrammarBadge.frame(of: focused)
-                    showUnderlines = !lastIssues.isEmpty
+                    showUnderlines = !currentIssues.isEmpty
                 } else {
                     lastText = ""
-                    lastIssues = []
+                    currentIssues = []
+                    activeTarget = nil
                     lines.orderOut(nil)
+                    popover.hide()
                 }
             } else {
+                currentIssues = []
+                activeTarget = nil
                 lines.orderOut(nil)
+                popover.hide()
             }
         } else {
+            currentIssues = []
+            activeTarget = nil
             lines.orderOut(nil)
+            popover.hide()
         }
 
         if showUnderlines, let f = activeField, let ff = activeFieldFrame, ff.width > 80, ff.height > 18 {
-            let rects = lastIssues.prefix(150).compactMap { GrammarBadge.bounds(of: $0, in: f) }
-            lines.show(rects: rects, fieldFrame: ff)
+            if textChanged || lastBoundsFieldFrame != ff {
+                lastBoundsFieldFrame = ff
+                cachedBounds = GrammarBadge.boundsForIssues(
+                    currentIssues,
+                    in: f,
+                    fieldTextValue: lastText,
+                    isWeb: id == "com.google.Chrome"
+                )
+            }
+            let underlineItems = cachedBounds.map { ($0.axRect, $0.issue.category == .clarity) }
+            lines.show(items: underlineItems, fieldFrame: ff)
+            let fieldCocoa = GrammarBadge.cocoa(ff)
+            issueScreenRects = cachedBounds.compactMap { entry in
+                let r = GrammarBadge.cocoa(entry.axRect)
+                guard fieldCocoa.intersects(r) else { return nil }
+                return (entry.issue, r.insetBy(dx: -2, dy: -3))
+            }
+            if !issueScreenRects.isEmpty { startHoverMonitor() } else { stopHoverMonitor() }
         } else {
+            cachedBounds = []
+            lastBoundsFieldFrame = nil
+            issueScreenRects = []
             lines.orderOut(nil)
+            popover.hide()
+            stopHoverMonitor()
         }
 
         // Placement:
@@ -189,6 +309,59 @@ final class AppButton {
         )
     }
 
+    // MARK: Hover Micro-Popover Monitor (click-through safe)
+
+    private func startHoverMonitor() {
+        guard hoverMonitor == nil else { return }
+        hoverMonitor = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved) { [weak self] _ in
+            MainActor.assumeIsolated { self?.handleMouseMoved() }
+        }
+    }
+
+    private func stopHoverMonitor() {
+        hoverIntentTimer?.invalidate()
+        hoverIntentTimer = nil
+        pendingHoverIssueID = nil
+        if let m = hoverMonitor {
+            NSEvent.removeMonitor(m)
+            hoverMonitor = nil
+        }
+    }
+
+    private func handleMouseMoved() {
+        guard !isSuppressed(), !issueScreenRects.isEmpty else {
+            popover.hide()
+            return
+        }
+        let mouse = NSEvent.mouseLocation
+        if popover.isPointerInside {
+            popover.cancelScheduledHide()
+            return
+        }
+        if let hit = issueScreenRects.first(where: { $0.rect.contains(mouse) }) {
+            popover.cancelScheduledHide()
+            if popover.currentIssue?.id == hit.issue.id, popover.isVisible { return }
+            if pendingHoverIssueID == hit.issue.id { return }
+            pendingHoverIssueID = hit.issue.id
+            hoverIntentTimer?.invalidate()
+            hoverIntentTimer = Timer.scheduledTimer(withTimeInterval: 0.18, repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.pendingHoverIssueID == hit.issue.id, !self.isSuppressed() else { return }
+                    if hit.rect.contains(NSEvent.mouseLocation) {
+                        self.popover.show(issue: hit.issue, wordRect: hit.rect)
+                    }
+                }
+            }
+        } else {
+            pendingHoverIssueID = nil
+            hoverIntentTimer?.invalidate()
+            hoverIntentTimer = nil
+            if popover.isVisible && !popover.isPointerInside {
+                popover.scheduleHide(after: 0.24)
+            }
+        }
+    }
+
     private func caretLocation(in el: AXUIElement) -> Int? {
         var rv: CFTypeRef?
         var cr = CFRange()
@@ -206,6 +379,9 @@ final class AppButton {
             i.target = self
             m.addItem(i)
         }
+        if !currentIssues.isEmpty {
+            add("Review \(currentIssues.count) issue\(currentIssues.count == 1 ? "" : "s")…", #selector(ctxOpenReview))
+        }
         add("Open Lens (\(HotkeyFormat.display(cfg.hotkey)))", #selector(ctxOpen))
         if inComposeEmail || currentBundleID == "Cisco-Systems.Spark" {
             add("Fix spelling & grammar", #selector(ctxFixGrammar))
@@ -220,6 +396,7 @@ final class AppButton {
         } else {
             add("Pause live checking for 1 hour", #selector(ctxPauseChecking))
         }
+        add("Personal Dictionary…", #selector(ctxOpenDictionary))
         if !currentBundleID.isEmpty {
             add("Hide Lens button in \(currentAppName)", #selector(ctxHideInApp))
         }
@@ -227,11 +404,13 @@ final class AppButton {
         return m
     }
 
+    @objc private func ctxOpenReview() { onOpenReview?() }
     @objc private func ctxOpen() { onClick?() }
     @objc private func ctxFixGrammar() { onFixGrammar?() }
     @objc private func ctxStripFormatting() { onStripFormatting?() }
     @objc private func ctxPauseChecking() { pauseChecking(minutes: 60) }
     @objc private func ctxResumeChecking() { resumeChecking() }
+    @objc private func ctxOpenDictionary() { onOpenDictionary?() }
     @objc private func ctxHideInApp() {
         guard !currentBundleID.isEmpty else { return }
         Self.set(currentBundleID, false)

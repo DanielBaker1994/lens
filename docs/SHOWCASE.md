@@ -34,10 +34,10 @@ Clicking the **Lens iris icon** in the top macOS menu bar surfaces every capabil
 
 - **Quick Actions (front app):** Run context-aware actions for whatever app is currently in front (e.g., all 5 email actions while writing in Outlook).
 - **All Features by App:** Built-in cheat sheet organized by *Email*, *Webex*, *Terminal*, *Finder*, and *Anywhere* so buried features stay discoverable.
-- **Writing & Checking:** Live toggles for **Live Grammar Checking**, **Pause for 1 Hour / Resume**, **Apple Intelligence (On-Device)** with live availability readout, **Show Last Diff Card**, and **Copy Last Pre-Edit Text (Undo)**.
+- **Writing & Checking:** Live toggles for **Live Grammar Checking**, **Pause for 1 Hour / Resume**, **Apple Intelligence (On-Device)** with live availability readout, **Personal Dictionary…** (`~/external/lens/dictionary.txt`), **Show Last Diff Card**, **Undo Last Edit (In-Place)**, and **Copy Last Pre-Edit Text**.
 - **Floating Orb In:** Per-app checkboxes to show or hide the floating orb in Outlook, Chrome, Webex, Ghostty, Terminal, and Finder independently.
 - **Recent History:** View and clear recent rewrite instructions and SSH hosts/folders.
-- **System & Config:** One-click access to `~/.ssh/config`, `~/external/lens/settings.toml`, hot-reload settings (`⌘R`), Accessibility permission status, and live logs.
+- **System & Config:** One-click access to `~/external/lens/ssh.ini`, `~/.ssh/config`, `~/external/lens/settings.toml`, hot-reload settings (`⌘R`), Accessibility permission status, and live logs.
 
 ![Top macOS Menu Bar](images/01-menubar.png)
 
@@ -60,6 +60,16 @@ While composing an email, Lens docks a translucent **Liquid Glass capsule** dire
 *Close-up of the adaptive Liquid Glass capsule:*
 
 ![Close-up of the Liquid Glass Orb](images/02b-orb-detail.png)
+
+### 2.1b Anchored Review Drawer & Hover Micro-Popover (Milestone 2)
+
+Clicking the orb when issues are present opens the **Anchored Review Drawer** directly beneath the Subject line — running 100% locally in <30 ms via `WritingChecker` (macOS `NSSpellChecker` + deterministic local grammar rules for subject–verb agreement, repeated words, `a`/`an`, pronoun casing, spacing + optional blue clarity trims + tech/code false-positive filtering):
+
+- **One-click batch fix (`⇧⏎`):** **`Fix N spelling & grammar issues`** applies all deterministic correctness fixes in reverse-offset order directly in place, preserving bold text, hyperlinks, fonts, signatures, and quoted threads.
+- **Per-issue cards & keyboard navigation:** Step with `↑`/`↓` (`J`/`K`), press `⏎` to fix a single word in place (drawer stays open and advances cleanly), `⌫`/`D` to dismiss for the session, `A` to add to `~/external/lens/dictionary.txt`, or **`Tab`** to jump straight into the full **Actions** palette.
+- **Hover micro-popover:** Hovering over an underlined word opens a click-through-safe Liquid Glass card for 1-click fix, Dismiss, or Add to Dictionary without stealing focus.
+
+![Anchored Review Drawer](images/02c-review-drawer.png)
 
 ---
 
@@ -96,10 +106,14 @@ Immediately after Lens applies grammar fixes, two things happen together:
 1. The floating orb switches to a **green checkmark (`✓`)**.
 2. A compact **Liquid Glass diff card** pops up directly beneath the orb listing every exact `before → after` change (`scheduel → schedule`, `was → were`, `is → are`, etc.).
 
-- Dismiss with **`Esc`** (without stealing your draft) or click **`×`** — or click **`Undo`** to recover your exact pre-edit text immediately.
+- Dismiss with **`Esc`** (without stealing your draft) or click **`×`** — or click **`Undo`** to restore your exact pre-edit text **directly in place** (word-by-word so rich formatting survives!).
 - Reopen the card anytime from the top menu bar (**Writing & Checking → Show Last Diff Card**).
 
 ![Post-Apply Diff Toast and Clean Orb](images/05-email-diff-toast.png)
+
+*Clicking **Undo** restores every edited word directly in place without losing formatting:*
+
+![Atomic In-Place Undo Confirmation](images/05b-atomic-undo.png)
 
 ---
 
@@ -205,6 +219,10 @@ Set `jira_url = "https://your-org.atlassian.net"` in `~/external/lens/settings.t
 | Context | Key | Action |
 |---|---|---|
 | Anywhere | `⌃⌥⇧⌘Space` | Open / toggle Lens contextual palette |
+| Review Drawer | `↑` / `↓` (`J` / `K`) | Navigate detected spelling, grammar, and clarity issues |
+| Review Drawer | `⏎` · `⇧⏎` | Fix selected issue in place · Fix all safe issues in batch |
+| Review Drawer | `⌫` / `D` · `A` | Dismiss for session · Add word to personal dictionary |
+| Review Drawer | `Tab` · `Esc` | Switch to full Actions palette · Close & return focus |
 | Action list / Picker | Type text | Fuzzy-filter rows (`word prefix` ranked above subsequence) |
 | Action list / Picker | `↑` / `↓` · `⏎` | Select row · Run / pick |
 | Action list / Picker | `Esc` | Go back one step, or close palette |
@@ -238,6 +256,7 @@ Lens check-ai                 # Transparently report Apple Foundation Models ava
 make install                  # Build, sign, and install to /Applications
 make test                     # Run all Swift Testing unit tests
 Tests/vm/lens-vm run popup    # Run headless macOS VM GUI verification suite
+Tests/vm/lens-vm run review   # Run headless macOS VM Milestone 2 Review Drawer & Undo suite
 ```
 
 ---
@@ -250,34 +269,23 @@ This roadmap tracks what is **already shipped** versus the remaining milestones 
 
 | Area | Status | What Shipped |
 |---|---|---|
-| **Adaptive Liquid Glass Floating Orb** | **Done** | Unified translucent iris pill (transparent unclipped margins, zero bounding box), live issue badge (`7` / `✓`), right-click quick controls, anchored right under Subject in email |
-| **Top macOS Menu Bar** | **Done** | Custom iris template icon, front-app Quick Actions, All Features by App cheat sheet, live Writing & Checking controls, per-app Floating Orb toggles, Recent History |
+| **Adaptive Liquid Glass Floating Orb** | **Done** | Unified translucent iris pill (transparent unclipped margins, zero bounding box), live issue badge (`9` / `✓`, red for correctness, blue for clarity-only), right-click quick controls, anchored right under Subject in email |
+| **Milestone 2 — Inline Grammarly Experience** | **Done** | Unified local `WritingChecker` (spelling + deterministic grammar/clarity + tech false-positive filter), Anchored Review Drawer (`Fix all safe issues` + full keyboard nav + `Tab` to Actions), click-through-safe Hover Micro-Popover, `~/external/lens/dictionary.txt` + session dismiss, and true atomic in-place Undo |
+| **Top macOS Menu Bar** | **Done** | Custom iris template icon, front-app Quick Actions, All Features by App cheat sheet, live Writing & Checking controls, Personal Dictionary, per-app Floating Orb toggles, `ssh.ini` shortcut, Recent History |
 | **Apple On-Device `FoundationModels`** | **Done** | Offline ~0.7 s plain-text grammar engine + light Markdown fixes (broken backticks, links, bold), transparent `Lens check-ai` & `setup.sh` reporting, automatic `mdgen` fallback |
-| **Post-Apply Floating Diff Toast** | **Done** | Compact `before → after` card below the orb with one-click Undo, `×` / `Esc` dismiss, and reopen from menu bar |
+| **Post-Apply Floating Diff Toast** | **Done** | Compact `before → after` card below the orb with true one-click atomic in-place Undo, `×` / `Esc` dismiss, and reopen from menu bar |
 | **Instant Strip Formatting** | **Done** | `lens:strip-formatting` (`⌥⇧⌘V` Paste & Match Style) clears bold/underlines/shadows/fonts back to email defaults while protecting signatures & quoted threads |
 | **Signature & Thread Safety** | **Done** | `EmailSplit` isolates signatures and quoted threads; pre-paste verification + clipboard preservation; never auto-sends |
-| **Finder, Terminal SCP & Jira** | **Done** | `ssh.ini` + `~/.ssh/config` + MRU host/folder picker, `ControlMaster` reuse, Ghostty split-pane/prompt/`herdr` path detection, Finder `.md` → Outlook `.eml`, cross-app Jira quick-open |
+| **Finder, Terminal SCP & Jira** | **Done** | `ssh.ini` + `~/.ssh/config` + MRU host/folder picker, `ControlMaster` reuse, Ghostty split-pane/prompt/`herdr` path detection, macOS 26 Finder file-reference URL resolution, Finder `.md` → Outlook `.eml`, cross-app Jira quick-open |
 
 ---
 
-### Next — Milestone 2: Inline Grammarly Experience (Highest Value Next)
+### Next — Milestone 3: Event-Driven Tracking & Underline Polish
 
 | Priority | Capability | Why It Matters |
 |---|---|---|
-| **P0** | **Per-issue hover/click micro-popover** | Fix a single typo in <100 ms with 1 click (`Accept` · `Dismiss` · `Add to dictionary`) without running a full-draft pass |
-| **P0** | **Anchored Review Drawer** | Clicking the orb's issue count opens an inline list of all detected issues with a single **`Fix all safe issues`** batch button + keyboard navigation (`↓`/`⏎`/`⌫`/`A`) |
-| **P1** | **Personal Dictionary & Session Dismiss** | Local `~/external/lens/dictionary.txt` + `NSSpellChecker.learnWord` so names, acronyms, and internal terms stop getting flagged |
-| **P1** | **Tech & Workplace False-Positive Filter** | Automatically skip URLs, file paths, Jira keys, code identifiers, and camelCase tokens during live checking |
-| **P1** | **True One-Click Atomic Undo** | Wire the diff toast's `Undo` button to restore pre-edit text directly in-place inside the compose field (not just copying to clipboard) |
-
----
-
-### Planned — Milestone 3: Smooth Underlines & Event-Driven Tracking
-
-| Priority | Capability | Why It Matters |
-|---|---|---|
-| **P1** | **Smooth category-colored underlines** | Replace jagged zigzags with smooth 1.5 pt viewport-clipped lines: **Red** (Correctness: spelling/grammar) vs. **Blue** (Clarity: wordy phrases), with an active-word caret guard so words aren't underlined mid-keystroke |
-| **P1** | **Chrome `AXBoundsForTextMarkerRange`** | Reliable underline positioning inside Chrome `contenteditable` editors (Outlook Web & Gmail) |
+| **P1** | **Event-driven `AXObserver` tracking & hide-on-scroll** | Replace fixed 0.55 s polling timers with native Accessibility notifications + instant hide-on-scroll so overlays never drift or burn idle CPU |
+| **P1** | **Chrome underline coordinate calibration** | Refine `AXBoundsForTextMarkerRange` handling for Chrome `contenteditable` editors alongside verified native macOS underlines |
 | **P2** | **Event-driven `AXObserver` tracking** | Replace fixed polling timers with native Accessibility notifications + instant hide-on-scroll so underlines never drift |
 
 ---

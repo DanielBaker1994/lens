@@ -8,7 +8,7 @@ var f: CGEventFlags = []
 if a.count > 2 { f = a[2] == "hyper" ? [.maskCommand, .maskControl, .maskAlternate, .maskShift] : .maskCommand }
 for down in [true, false] {
     let e = CGEvent(keyboardEventSource: src, virtualKey: code, keyDown: down)!
-    if !f.isEmpty { e.flags = f }
+    e.flags = f
     e.post(tap: .cghidEventTap)
 }
 usleep(30000)   // exiting at once drops the events before macOS delivers them

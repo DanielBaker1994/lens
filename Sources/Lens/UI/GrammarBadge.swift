@@ -25,14 +25,19 @@ struct LensIrisIcon: View {
 
 /// Visual state of the unified Liquid Glass floating Lens widget.
 enum WidgetVisualState: Equatable {
-    case dormant              // non-compose app (Ghostty/Finder) or empty compose
-    case clean                // compose checked, 0 issues
-    case issues(Int)          // compose checked, N spelling/grammar issues
-    case paused               // live checking paused by user
+    case dormant                           // non-compose app (Ghostty/Finder) or empty compose
+    case clean                             // compose checked, 0 issues
+    case issues(correctness: Int, clarity: Int) // compose checked, N spelling/grammar/clarity issues
+    case paused                            // live checking paused by user
+
+    var totalIssues: Int {
+        if case .issues(let c, let cl) = self { return c + cl }
+        return 0
+    }
 }
 
 /// Unified adaptive Liquid Glass floating panel (replaces both the old opaque cobalt FAB and separate GrammarBadge).
-/// Never takes focus; accepts first click; right-click opens a native context menu (replaces fragile 14 pt hover ×).
+/// Never takes focus; accepts first click; right-click opens a native context menu.
 final class BadgePanel: NSPanel {
     var onClick: (() -> Void)?
     var onContextMenu: (() -> NSMenu)?
@@ -63,7 +68,7 @@ final class BadgePanel: NSPanel {
         if event.modifierFlags.contains(.control) {
             showMenu(with: event)
         } else {
-            onClick?()
+            DispatchQueue.main.async { [weak self] in self?.onClick?() }
         }
     }
 
@@ -103,8 +108,9 @@ final class BadgePanel: NSPanel {
 
     private static func tooltip(for state: WidgetVisualState, hotkey: String, appName: String) -> String {
         switch state {
-        case .issues(let n):
-            return "Lens (\(hotkey)): \(n) spelling/grammar issue\(n == 1 ? "" : "s") · Click to open, right-click for options"
+        case .issues(let corr, let clar):
+            let total = corr + clar
+            return "Lens (\(hotkey)): \(total) suggestion\(total == 1 ? "" : "s") · Click to review, right-click for options"
         case .clean:
             return "Lens (\(hotkey)): looks clean · Click for rewrite/strip formatting, right-click for options"
         case .paused:
@@ -154,13 +160,17 @@ struct WidgetPillView: View {
             LensIrisIcon(size: 14)
                 .foregroundStyle(.primary.opacity(state == .paused ? 0.45 : 0.88))
             switch state {
-            case .issues(let n):
+            case .issues(let corr, let clar):
+                let n = corr + clar
+                let badgeColor = corr > 0
+                    ? Color(red: 0.90, green: 0.26, blue: 0.24)
+                    : Color(red: 0.16, green: 0.48, blue: 0.92)
                 Text(n > 99 ? "99+" : "\(n)")
                     .font(.system(size: 11, weight: .bold, design: .rounded))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 5)
                     .frame(minWidth: 18, minHeight: 18)
-                    .background(Color(red: 0.90, green: 0.26, blue: 0.24), in: Capsule())
+                    .background(badgeColor, in: Capsule())
             case .clean:
                 Image(systemName: "checkmark")
                     .font(.system(size: 8, weight: .bold))
@@ -195,7 +205,7 @@ struct WidgetPillView: View {
     }
 }
 
-/// Utilities shared for AX geometry conversion and smooth non-blocking underlines.
+/// Utilities shared for AX geometry conversion, Chrome/native range bounds, and smooth non-blocking underlines.
 @MainActor
 enum GrammarBadge {
     /// AX frame (top-left origin of the primary display).
@@ -219,65 +229,91 @@ enum GrammarBadge {
         return r
     }
 
+    /// Computes AX screen rects for a batch of writing issues in both native editors (`AXBoundsForRange`)
+    /// and Chrome web editors (`AXBoundsForTextMarkerRange`, caching the page text once per batch).
+    static func boundsForIssues(
+        _ issues: [WritingIssue],
+        in el: AXUIElement,
+        fieldTextValue: String,
+        isWeb: Bool
+    ) -> [(issue: WritingIssue, axRect: CGRect)] {
+        let capped = Array(issues.prefix(80))
+        guard !capped.isEmpty else { return [] }
+
+        // Native fast path first (Outlook Desktop, TextEdit, etc.)
+        if !isWeb {
+            return capped.compactMap { issue in
+                bounds(of: issue.range, in: el).map { (issue, $0) }
+            }
+        }
+
+        // Chrome web editors (Outlook Web, Gmail): map UTF-16 ranges via AXTextMarker + AXBoundsForTextMarkerRange.
+        func param(_ n: String, _ arg: CFTypeRef) -> CFTypeRef? {
+            var v: CFTypeRef?
+            return AXUIElementCopyParameterizedAttributeValue(el, n as CFString, arg, &v) == .success ? v : nil
+        }
+
+        guard let s0 = AX.copy(el, "AXStartTextMarker"),
+              let e0 = AX.copy(el, "AXEndTextMarker"),
+              let fieldMarkerRange = param("AXTextMarkerRangeForUIElement", el),
+              let fieldText = param("AXStringForTextMarkerRange", fieldMarkerRange) as? String, !fieldText.isEmpty,
+              let all = param("AXTextMarkerRangeForUnorderedTextMarkers", [s0, e0] as CFArray),
+              let doc = param("AXStringForTextMarkerRange", all) as? String else {
+            // Fallback to native AXBoundsForRange just in case
+            return capped.compactMap { issue in
+                bounds(of: issue.range, in: el).map { (issue, $0) }
+            }
+        }
+
+        let d = doc as NSString
+        let at = d.range(of: fieldText)
+        guard at.location != NSNotFound else { return [] }
+        let base = at.location
+        let valNS = fieldTextValue as NSString
+
+        func marker(atTextOffset target: Int) -> CFTypeRef? {
+            var i = target
+            for _ in 0..<5 {
+                guard let m = param("AXTextMarkerForIndex", NSNumber(value: i)),
+                      let r = param("AXTextMarkerRangeForUnorderedTextMarkers", [s0, m] as CFArray),
+                      let upTo = param("AXStringForTextMarkerRange", r) as? String else { return nil }
+                let delta = target - (upTo as NSString).length
+                if delta == 0 { return m }
+                i += delta
+            }
+            return nil
+        }
+
+        var results: [(WritingIssue, CGRect)] = []
+        for issue in capped {
+            guard NSMaxRange(issue.range) <= valNS.length else { continue }
+            let want = valNS.substring(with: issue.range)
+            let k0 = BlankCount.nonBlank(valNS.substring(to: issue.range.location))
+            let k1 = k0 + BlankCount.nonBlank(want)
+            guard let p0 = BlankCount.offset(in: fieldText, nonBlank: k0, startOfNext: !(want.first?.isWhitespace ?? false)),
+                  let p1 = BlankCount.offset(in: fieldText, nonBlank: k1, startOfNext: want.last?.isWhitespace ?? false),
+                  let sm = marker(atTextOffset: base + p0),
+                  let em = marker(atTextOffset: base + p1),
+                  let rng = param("AXTextMarkerRangeForUnorderedTextMarkers", [sm, em] as CFArray),
+                  let rectVal = param("AXBoundsForTextMarkerRange", rng),
+                  CFGetTypeID(rectVal) == AXValueGetTypeID() else { continue }
+            var rect = CGRect.zero
+            if AXValueGetValue(rectVal as! AXValue, .cgRect, &rect),
+               rect.width > 2, rect.width < 320, rect.height > 6, rect.height < 48 {
+                results.append((issue, rect))
+            }
+        }
+        if let first = results.first {
+            Log.info("underlines", "web bounds: \(results.count)/\(capped.count) issues (first '\(first.0.original)' -> \(Int(first.1.minX)),\(Int(first.1.minY)) \(Int(first.1.width))x\(Int(first.1.height)))")
+        }
+        return results
+    }
+
     /// AX (top-left of primary display) rect → Cocoa (bottom-left of primary display) rect across all monitors.
     static func cocoa(_ r: CGRect) -> NSRect {
         let primaryHeight = NSScreen.screens.first(where: { $0.frame.origin == .zero })?.frame.height
             ?? CGDisplayBounds(CGMainDisplayID()).height
         return NSRect(x: r.minX, y: primaryHeight - r.maxY, width: r.width, height: r.height)
-    }
-
-    /// Spelling + grammar issues in `text` as UTF-16 ranges, skipping URLs/paths/emails/Jira keys/@mentions/acronyms and the active caret word.
-    static func check(_ text: String, caretLocation: Int?, tag: Int) -> [NSRange] {
-        let ns = text as NSString
-        guard ns.length >= 3 else { return [] }
-        let skipRanges = ignoredRanges(in: text)
-        let results = NSSpellChecker.shared.check(
-            text, range: NSRange(location: 0, length: ns.length),
-            types: NSTextCheckingResult.CheckingType.spelling.rawValue | NSTextCheckingResult.CheckingType.grammar.rawValue,
-            options: nil, inSpellDocumentWithTag: tag, orthography: nil, wordCount: nil
-        )
-        var ranges: [NSRange] = []
-        for r in results {
-            let subRanges: [NSRange]
-            if r.resultType == .grammar, let details = r.grammarDetails, !details.isEmpty {
-                subRanges = details.compactMap { ($0[NSGrammarRange] as? NSValue).map { NSRange(location: r.range.location + $0.rangeValue.location, length: $0.rangeValue.length) } }
-            } else {
-                subRanges = [r.range]
-            }
-            for sr in subRanges where sr.length > 0 && NSMaxRange(sr) <= ns.length {
-                if let caret = caretLocation, caret >= sr.location && caret <= NSMaxRange(sr) { continue }
-                if skipRanges.contains(where: { NSIntersectionRange($0, sr).length > 0 }) { continue }
-                let word = ns.substring(with: sr)
-                if r.resultType == .spelling {
-                    if word.contains(where: { $0.isNumber || $0 == "_" }) { continue }
-                    if word.count >= 2 && word.count <= 5 && word.allSatisfy({ $0.isUppercase }) { continue }
-                }
-                ranges.append(sr)
-            }
-        }
-        return ranges
-    }
-
-    /// Ranges of URLs, emails, paths, Jira keys, inline code, and @mentions to exempt from spell-checking.
-    private static func ignoredRanges(in text: String) -> [NSRange] {
-        let ns = text as NSString
-        var out: [NSRange] = []
-        for e in Entities.detect(text) {
-            var search = NSRange(location: 0, length: ns.length)
-            while search.length > 0 {
-                let hit = ns.range(of: e.value, range: search)
-                guard hit.location != NSNotFound else { break }
-                out.append(hit)
-                let next = NSMaxRange(hit)
-                search = NSRange(location: next, length: ns.length - next)
-            }
-        }
-        if let re = try? NSRegularExpression(pattern: #"(?:@[A-Za-z0-9._-]+|`[^`\n]+`)"#) {
-            for m in re.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
-                out.append(m.range)
-            }
-        }
-        return out
     }
 }
 
@@ -299,29 +335,39 @@ final class UnderlinePanel: NSPanel {
 
     override var canBecomeKey: Bool { false }
 
-    @MainActor func show(rects: [CGRect], fieldFrame: CGRect) {
-        guard !rects.isEmpty else { orderOut(nil); return }
+    @MainActor func show(items: [(rect: CGRect, isClarity: Bool)], fieldFrame: CGRect) {
+        guard !items.isEmpty else { orderOut(nil); return }
         let f = GrammarBadge.cocoa(fieldFrame)
         setFrame(f, display: false)
-        view.lines = rects.map { GrammarBadge.cocoa($0) }
-            .map { NSRect(x: $0.minX - f.minX, y: $0.minY - f.minY, width: $0.width, height: $0.height) }
-            .filter { $0.maxY > 0 && $0.minY < f.height && $0.maxX > 0 && $0.minX < f.width }
+        view.lines = items.compactMap { item in
+            let r = GrammarBadge.cocoa(item.rect)
+            let local = NSRect(x: r.minX - f.minX, y: r.minY - f.minY, width: r.width, height: r.height)
+            guard local.width > 2, local.width < min(320, f.width * 0.65),
+                  local.height > 6, local.height < 48,
+                  local.minY >= 2, local.maxY <= f.height,
+                  local.minX >= 0, local.maxX <= f.width else { return nil }
+            return (local, item.isClarity)
+        }
+        guard !view.lines.isEmpty else { orderOut(nil); return }
         view.needsDisplay = true
         if !isVisible { orderFrontRegardless() }
     }
 }
 
 final class SmoothUnderlineView: NSView {
-    var lines: [NSRect] = []
+    var lines: [(rect: NSRect, isClarity: Bool)] = []
     override func draw(_ dirtyRect: NSRect) {
-        NSColor.systemRed.withAlphaComponent(0.82).setStroke()
-        for r in lines {
+        for item in lines {
+            let color = item.isClarity
+                ? NSColor.systemBlue.withAlphaComponent(0.78)
+                : NSColor.systemRed.withAlphaComponent(0.84)
+            color.setStroke()
             let path = NSBezierPath()
             path.lineWidth = 1.6
             path.lineCapStyle = .round
-            let y = max(1.0, r.minY + 1.0)
-            path.move(to: NSPoint(x: r.minX, y: y))
-            path.line(to: NSPoint(x: r.maxX, y: y))
+            let y = max(1.0, item.rect.minY + 1.0)
+            path.move(to: NSPoint(x: item.rect.minX, y: y))
+            path.line(to: NSPoint(x: item.rect.maxX, y: y))
             path.stroke()
         }
     }

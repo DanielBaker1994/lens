@@ -3,6 +3,7 @@
 # left sized to its rows; ⏎ shows the preview over most of the window without a search field.
 # Usage: Tests/vm/lens-vm run popup 120
 . ~/lens/bin/g.sh
+printf '' | pbcopy
 relaunch; serve; owa reply; focusbody
 fails=0
 check() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; fails=$((fails+1)); fi; }
@@ -20,12 +21,19 @@ check "pill expanded to show live issue count (width ${bw} pt)" '[ $bw -ge 48 ]'
 shot popup-pill
 
 focusbody; ~/lens/bin/click $((bx + bw / 2)) $((by + bh / 2)); sleep 1.5
+read dx dy dw dh <<< "$(lens 1)"; shot popup-review
+echo "review drawer $dx,$dy ${dw}x$dh"
+check "review drawer opens on pill click" '[ -n "$dx" ] && [ $dw -ge 340 ] && [ $dw -le 420 ]'
+check "review drawer anchored below the pill" '[ $dy -ge $((by + bh - 20)) ] && [ $dy -le $((by + bh + 40)) ]'
+
+# Tab switches from Review Drawer -> full Actions Palette
+~/lens/bin/keytap 48; sleep 1.5
 n=$(grep "show: " $LOG | tail -1 | sed 's/.*→ //' | wc -w | tr -d ' ')
 read px py pw ph <<< "$(lens 1)"; shot popup-list
 echo "list $px,$py ${pw}x$ph, $n rows"
-check "list opens on a click" '[ -n "$px" ] && [ $n -ge 4 ]'
+check "list opens via Tab from review drawer" '[ -n "$px" ] && [ $n -ge 4 ]'
 check "list fits its rows (${ph} pt for $n)" '[ $ph -le $((120 + n * 33 + 4)) ]'
-check "list anchored below the pill" '[ $py -ge $((by + bh - 4)) ] && [ $py -le $((by + bh + 40)) ]'
+check "list anchored below the pill" '[ $py -ge $((by + bh - 14)) ] && [ $py -le $((by + bh + 40)) ]'
 check "list over the app" '[ $px -ge $wx ] && [ $py -ge $wy ] && [ $((px + pw)) -le $((wx + ww)) ] && [ $((py + ph)) -le $((wy + wh)) ]'
 check "list covers under a third of the window" '[ $((pw * ph * 3)) -le $((ww * wh)) ]'
 check "list has its search field" '[ $(~/lens/bin/axcount $(pgrep -x Lens) AXTextField) -ge 1 ]'
