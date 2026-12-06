@@ -1,11 +1,12 @@
 import Foundation
 import LensCore
 
-/// Where a pick step's rows come from: built-in lists (SSH hosts from ~/.ssh/config + MRU, recent files) or a command's lines.
+/// Where a pick step's rows come from: built-in lists (SSH hosts from ssh.ini + ~/.ssh/config + MRU, recent files) or a command's lines.
 /// Usage: `try await PickSources.options("lens:ssh-hosts", config: c, ctx: ctx, pick: nil)`
 @MainActor
 enum PickSources {
-    static let editSSHConfig = PickOption(title: "Edit ~/.ssh/config…", value: "lens:edit-ssh-config")
+    /// Opens ~/external/lens/ssh.ini (common hosts + folders) and ~/.ssh/config.
+    static let editSSHConfig = PickOption(title: "Edit servers & folders (ssh.ini, ~/.ssh/config)…", value: "lens:edit-ssh-config")
     nonisolated static let errorMarker = "lens:error"
 
     static func options(_ spec: String, config: Config, ctx: AppContext, pick: PickOption?) async throws -> [PickOption] {
@@ -27,7 +28,7 @@ enum PickSources {
     static func emptyMessage(for spec: String?) -> String {
         switch spec?.split(separator: " ").first.map(String.init) {
         case "lens:recent-files": return "No recent files found in Downloads, Desktop, or Documents (last 14 days)."
-        case "lens:ssh-hosts": return "No SSH hosts found in ~/.ssh/config."
+        case "lens:ssh-hosts": return "No SSH hosts found in ~/external/lens/ssh.ini or ~/.ssh/config."
         default: return "No options available."
         }
     }

@@ -3,7 +3,7 @@
 ```bash
 hyper+space                     # anywhere: popup with actions for the active app, field, selection, or item under the mouse
 make install                    # build, sign, install to /Applications via ~/.dotfiles/setup.sh apps
-Lens probe                      # inspect what Lens sees in the app in front (--json, --delay 2)
+Lens probe                      # inspect what Lens sees in the app in front (--json, --delay 2, --app ID, --at X,Y)
 ```
 
 An app-aware macOS command palette: press `⌃⌥⇧⌘Space` (`hyper+space`) or click the high-contrast right-edge Lens button, and Lens detects **which app** (and browser URL), **what you selected or are typing in**, and **what file path or Jira key is under your mouse** (via Accessibility + `herdr` terminal context — no OCR or Screen Recording permission required).
@@ -14,11 +14,37 @@ Every action belongs to the app in front. Nothing generic. See **[docs/SHOWCASE.
 |---|---|
 | **Outlook desktop, Outlook Web, Gmail** | **Fix spelling & grammar** (uses Apple's on-device Foundation Models in ~0.7 s offline with zero Markdown when available, transparently reported by `setup.sh check`, falling back to `mdgen polish`; protects signatures and quoted threads; instant on new drafts, diff preview on replies), **Polish or rewrite…** (`⏎` alone polishes; remembers recent instructions), **Draft reply from notes** (replies only), **Paste Markdown as formatted email** (Outlook desktop & Outlook Web when clipboard holds Markdown; ranked #1), **Strip formatting** (instantly clears bold, underlines, shadows, and foreign fonts/sizes back to the email's default body font) |
 | **Webex** *(token-free)* | **Fix spelling & grammar**, **Polish or rewrite…** (keeps valid Webex Markdown), **Attach recent file to this chat…** (pastes into the open chat box; never sends) |
-| **Ghostty / Terminal / iTerm2** | **Upload `{entity}` to server…** (local paths, including relative filenames resolved against `herdr` cwd) and **Download `{entity}` from server…** (remote paths), using `~/.ssh/config` directly with active `ssh` host + MRU ordering and per-host remote folder history |
+| **Ghostty / Terminal / iTerm2** | **Upload `{entity}` to server…** (local file) and **Download `{entity}` from server…** (in an `ssh` pane): the path comes from the selection, the word under the mouse (in the split pane under it), or the focused pane's recent output; relative names resolve against `herdr`'s cwd or the shell prompt's folder. Hosts: active `ssh` host, `ssh.ini`, recent, `~/.ssh/config`; folders: recent + `ssh.ini` |
 | **Finder** *(files selected)* | **Upload selected files to server…**, **Open Markdown as Outlook draft** (when `.md`/`.markdown` files are selected) |
 | **Anywhere** | **Open Jira `{entity}`** when `jira_url` is set in settings |
 
 Keys in the popup: type to filter, `↑`/`↓`, `⏎` run, `Esc` close (in preview: `⏎` replace, `⌘C` copy, `⌘D` toggle Diff/Final, `Esc` back).
+
+## Common servers and folders: `~/external/lens/ssh.ini`
+
+Written as a commented template the first time a server is picked (menu bar **Edit ~/.ssh/config…** or the picker's **Edit servers & folders** row open it with `~/.ssh/config`).
+`[hosts]` lists hosts first in the picker; a `[host]` section lists the folders offered as that host's upload
+destination (you can still type any path).
+
+```ini
+[hosts]
+mediaserver
+pve-226
+
+[mediaserver]
+/srv/media
+/root/scripts
+```
+
+## Paths
+
+| Path | What |
+|---|---|
+| `~/external/lens/settings.toml` | settings and your own actions |
+| `~/external/lens/ssh.ini` | common SSH hosts and their folders |
+| `~/.ssh/config` (+ `Include`s) | every SSH host alias (read only) |
+| `~/Library/Application Support/lens/history.json` | recent rewrite instructions, hosts, remote folders |
+| `~/Library/Logs/lens/lens.log` | log |
 
 ## Settings and custom prompts: `~/external/lens/settings.toml`
 

@@ -5,12 +5,12 @@
 ```bash
 make test        # LensCore unit tests (TOML, entities, matching, templates, hotkey specs)
 make run         # build + open the bundle;  make install = what other Macs get
-Lens probe       # from a terminal: what Lens sees in the app in front
+Lens probe       # from a terminal: what Lens sees in the app in front (--app com.apple.finder, --at X,Y: no focus change)
 ```
 
 - `Sources/LensCore`: pure logic, tested. `Sources/Lens`: AppKit app + CLI (`main.swift`).
 - Test against Chrome without touching `~/external`: `LENS_CONFIG=/tmp/x.toml Lens run ID --apply`.
-- Built-in actions live in `Sources/LensCore/DefaultActions.swift`; user ones in `~/external/lens/settings.toml`; servers in `~/external/lens/ssh_config`.
+- Built-in actions live in `Sources/LensCore/DefaultActions.swift`; user ones in `~/external/lens/settings.toml`; common servers + folders in `~/external/lens/ssh.ini` (hosts also from `~/.ssh/config`).
 - After a change: `make test`, then `make run` and press the hotkey over Chrome. README "Known limits" lists what is
   untested (desktop Outlook, WebEx).
 - Every action must be tied to the app in front or to what is selected / under the mouse. Never add generic rows

@@ -3,13 +3,16 @@ import Foundation
 import LensCore
 
 /// Persistent MRU history (rewrite instructions, SSH hosts, per-host remote folders) at ~/Library/Application Support/lens/history.json,
-/// plus direct `~/.ssh/config` reading (with Include glob expansion).
+/// plus direct `~/.ssh/config` reading (with Include glob expansion) and `~/external/lens/ssh.ini` (common hosts + folders).
 @MainActor
 final class History {
     static let shared = History()
     static let file = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Application Support/lens/history.json")
     static let sshConfig = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".ssh/config")
+    /// $LENS_SSH_INI overrides the path (tests).
+    static let serversINI = ProcessInfo.processInfo.environment["LENS_SSH_INI"].map { URL(fileURLWithPath: $0) }
+        ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("external/lens/ssh.ini")
 
     private(set) var store: HistoryStore
 
@@ -35,7 +38,10 @@ final class History {
     }
 
     func rewriteSuggestions() -> [String] { store.rewriteInstructions }
-    func dirSuggestions(for host: String) -> [String] { store.dirs(for: host) }
+    /// Upload destinations for `host`: recently used, then its ssh.ini folders, then `~`.
+    func dirSuggestions(for host: String) -> [String] {
+        SSHChoices.dirs(recent: store.remoteDirs[host] ?? [], configured: Self.servers().paths[host] ?? [])
+    }
     func recentHosts() -> [String] { store.sshHosts }
 
     func clear() {
@@ -43,15 +49,38 @@ final class History {
         save()
     }
 
-    /// All non-wildcard SSH hosts from `~/.ssh/config` (and its Includes), ordered by preferred → MRU → config order.
+    /// SSH hosts for the pick step: the terminal's active ssh host, ssh.ini hosts, recently used, then every
+    /// non-wildcard host in `~/.ssh/config` (and its Includes).
     func sshHosts(preferred: String? = nil) -> [String] {
         let cfg = (try? String(contentsOf: Self.sshConfig, encoding: .utf8)) ?? ""
         let raw = SSHHosts.list(configText: cfg, read: { try? String(contentsOfFile: $0, encoding: .utf8) })
             .filter { $0 != "github.com" }
-        return store.orderedHosts(raw, preferred: preferred)
+        return SSHChoices.hosts(active: preferred, configured: Self.servers().hosts, recent: store.sshHosts, sshConfig: raw)
     }
 
+    /// ~/external/lens/ssh.ini, read fresh each time (a commented template is written when there is none).
+    static func servers() -> SSHServersINI {
+        ensureServersINI()
+        return SSHServersINI.parse((try? String(contentsOf: serversINI, encoding: .utf8)) ?? "")
+    }
+
+    static func ensureServersINI() {
+        let fm = FileManager.default
+        guard !fm.fileExists(atPath: serversINI.path) else { return }
+        try? fm.createDirectory(at: serversINI.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if (try? SSHServersINI.template.write(to: serversINI, atomically: true, encoding: .utf8)) != nil {
+            Log.info("ssh", "wrote the template \(serversINI.path)")
+        }
+    }
+
+    static func openServersINI() {
+        ensureServersINI()
+        NSWorkspace.shared.open(serversINI)
+    }
+
+    /// Opens ~/external/lens/ssh.ini (template if new) and ~/.ssh/config (created if missing).
     static func openSSHConfig() {
+        openServersINI()
         let fm = FileManager.default
         if !fm.fileExists(atPath: sshConfig.path) {
             try? fm.createDirectory(at: sshConfig.deletingLastPathComponent(), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])

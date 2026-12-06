@@ -513,21 +513,6 @@ public struct HistoryStore: Sendable, Codable, Equatable {
         }
     }
 
-    public func dirs(for host: String) -> [String] {
-        let saved = remoteDirs[host] ?? []
-        return saved.contains("~") ? saved : saved + ["~"]
-    }
-
-    /// Orders `hosts`: optional `preferred` (e.g. active terminal ssh host) first, then MRU, then remaining in original order.
-    public func orderedHosts(_ hosts: [String], preferred: String? = nil) -> [String] {
-        var out: [String] = []
-        var seen = Set<String>()
-        if let p = preferred, !p.isEmpty, seen.insert(p).inserted { out.append(p) }
-        for h in sshHosts where hosts.contains(h) && seen.insert(h).inserted { out.append(h) }
-        for h in hosts where seen.insert(h).inserted { out.append(h) }
-        return out
-    }
-
     private static func bump(_ value: String, in list: [String], limit: Int) -> [String] {
         Array(([value] + list.filter { $0 != value }).prefix(limit))
     }

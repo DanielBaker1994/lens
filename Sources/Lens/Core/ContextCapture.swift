@@ -10,11 +10,16 @@ enum ContextCapture {
     /// Full focused field text captured while the target app was frontmost (before Lens activates).
     static var lastFieldSnapshot: (pid: pid_t, value: String)?
 
+    /// `Lens probe --at X,Y`: read "under the mouse" at this point instead (diagnostics; the mouse is not moved).
+    static var probePoint: CGPoint?
+    /// `Lens probe --app BUNDLE_ID`: read this running app instead of the frontmost one (diagnostics; nothing is activated).
+    static var probeApp: NSRunningApplication?
+
     static func capture(mouse: Bool = true, config: Config? = nil) -> AppContext {
         lastFieldSnapshot = nil
         var ctx = AppContext()
         ctx.axTrusted = AXIsProcessTrusted()
-        guard let front = NSWorkspace.shared.frontmostApplication else {
+        guard let front = probeApp ?? NSWorkspace.shared.frontmostApplication else {
             ctx.notes.append("no frontmost app")
             return ctx
         }
@@ -93,56 +98,78 @@ enum ContextCapture {
             ctx.selectedFilesReliable = sel.reliable
         }
 
+        lastTerminalScreen = nil
+        if DefaultActions.terminalIDs.contains(ctx.bundleID), let f = focused, AX.role(f) == "AXTextArea",
+           let screen = AX.string(f, kAXValueAttribute) {
+            lastTerminalScreen = screen
+            // without herdr: the focused text area's rows (split at pane borders), for paths in recent output
+            ctx.terminalRecent = TerminalText.splitPanes(screen).suffix(80).joined(separator: "\n")
+        }
+
         if mouse { readUnderMouse(&ctx) }
         ctx.refreshEntities()
         return ctx
     }
 
-    /// Reads Finder's selected file paths via Accessibility (no keystrokes).
+    /// Reads Finder's selected file paths via Accessibility (no keystrokes). On macOS 26 the focused element is often
+    /// the sidebar (an AXOutline with nothing selected) and items carry file *reference* URLs (`file:///.file/id=…`),
+    /// so every file view in the window is checked and reference URLs are resolved to real paths.
     private static func selectedFinderFiles(focused: AXUIElement?, window: AXUIElement?) -> (paths: [String], reliable: Bool) {
-        let listRoles: Set<String> = ["AXOutline", "AXList", "AXBrowser", "AXIconGroup", "AXTable"]
-        var containers: [(el: AXUIElement, isFocusedList: Bool)] = []
+        let listRoles: Set<String> = ["AXOutline", "AXList", "AXBrowser", "AXIconGroup", "AXTable", "AXGroup"]
+        var containers: [AXUIElement] = []
         if let f = focused {
-            let role = AX.role(f) ?? ""
-            containers.append((f, listRoles.contains(role) || role == "AXGroup"))
-            if let p = AX.element(f, kAXParentAttribute) {
-                let pRole = AX.role(p) ?? ""
-                containers.append((p, listRoles.contains(pRole)))
+            containers.append(f)
+            if let p = AX.element(f, kAXParentAttribute) { containers.append(p) }
+        }
+        // bounded breadth-first walk of the window: list containers, without descending into their rows
+        if let w = window {
+            var queue = [w], seen = 0
+            while !queue.isEmpty && seen < 300 {
+                let el = queue.removeFirst()
+                seen += 1
+                let role = AX.role(el) ?? ""
+                if listRoles.contains(role) && role != "AXGroup" { containers.append(el); continue }
+                queue += AX.elements(el, kAXChildrenAttribute)
             }
         }
-        if let w = window { containers.append((w, false)) }
-        var reliableEmpty = false
-        var sawNonEmptyWithoutURL = false
-        var paths: [String] = []
-        var seen = Set<String>()
-        for (c, isFocusedList) in containers {
-            for attr in [kAXSelectedChildrenAttribute, kAXSelectedRowsAttribute, kAXSelectedCellsAttribute] {
+        var fileViewEmpty = false, unreadable = false
+        var paths: [String] = [], seen = Set<String>()
+        for c in containers where listRoles.contains(AX.role(c) ?? "") {
+            var answered = false, selectedAny = false
+            for attr in [kAXSelectedRowsAttribute, kAXSelectedChildrenAttribute, kAXSelectedCellsAttribute] {
                 var raw: CFTypeRef?
-                guard AXUIElementCopyAttributeValue(c, attr as CFString, &raw) == .success,
-                      let arr = raw as? [AnyObject] else { continue }
-                if arr.isEmpty {
-                    if isFocusedList { reliableEmpty = true }
-                    continue
-                }
-                for obj in arr where CFGetTypeID(obj) == AXUIElementGetTypeID() {
-                    if let path = filePath(from: obj as! AXUIElement), seen.insert(path).inserted {
-                        paths.append(path)
-                    }
-                }
+                guard AXUIElementCopyAttributeValue(c, attr as CFString, &raw) == .success, let arr = raw as? [AnyObject] else { continue }
+                answered = true
+                let els = arr.filter { CFGetTypeID($0) == AXUIElementGetTypeID() }.map { $0 as! AXUIElement }
+                if els.isEmpty { continue }
+                selectedAny = true
+                for el in els { if let p = filePath(from: el), seen.insert(p).inserted { paths.append(p) } }
                 if !paths.isEmpty { return (paths, true) }
-                sawNonEmptyWithoutURL = true
+            }
+            if selectedAny { unreadable = true; continue }
+            // an empty answer counts only from a file view inside a scroll area (not the sidebar or the path bar)
+            if answered, AX.element(c, kAXParentAttribute).flatMap(AX.role) == "AXScrollArea",
+               AX.elements(c, kAXChildrenAttribute).prefix(4).contains(where: { filePath(from: $0) != nil }) {
+                fileViewEmpty = true
             }
         }
-        return ([], reliableEmpty && !sawNonEmptyWithoutURL)
+        return ([], fileViewEmpty && !unreadable)
     }
 
+    /// A file URL (Finder's AXURL, often a `file:///.file/id=` reference URL) on the element or a near descendant, as a path.
     private static func filePath(from el: AXUIElement, depth: Int = 0) -> String? {
-        if let s = AX.string(el, "AXURL"), let u = URL(string: s), u.isFileURL { return u.path }
+        if let s = AX.string(el, "AXURL"), let path = filePath(fromURL: s) { return path }
         guard depth < 3 else { return nil }
         for child in AX.elements(el, kAXChildrenAttribute).prefix(8) {
             if let p = filePath(from: child, depth: depth + 1) { return p }
         }
         return nil
+    }
+
+    static func filePath(fromURL s: String) -> String? {
+        guard let u = URL(string: s), u.isFileURL else { return nil }
+        if u.path.hasPrefix("/.file/id=") { return (u as NSURL).filePathURL?.path }
+        return u.path
     }
 
     /// The focused field's full text (Accessibility), for "field" input without touching the clipboard.
@@ -355,7 +382,7 @@ enum ContextCapture {
 
     /// Element under the mouse, then up to 4 parents: the first text with an entity in it wins, else the first text.
     static func readUnderMouse(_ ctx: inout AppContext) {
-        let p = mousePoint()
+        let p = probePoint ?? mousePoint()
         let system = AXUIElementCreateSystemWide()
         AXUIElementSetMessagingTimeout(system, 0.5)
         var hit: AXUIElement?
@@ -365,15 +392,18 @@ enum ContextCapture {
         }
         guard AX.pid(el) != getpid() else { return }
         var firstText: String?
+        let terminal = DefaultActions.terminalIDs.contains(ctx.bundleID)
         for _ in 0..<5 {
             if AX.role(el) == "AXWebArea" { break }   // the page itself: its URL is ctx.url, not "under the mouse"
             for attr in ["AXURL", kAXValueAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXHelpAttribute] {
                 guard let s = AX.string(el, attr)?.trimmingCharacters(in: .whitespacesAndNewlines),
                       !s.isEmpty else { continue }
-                // Large terminal buffers (e.g. Ghostty AXTextArea > 4000 chars): read only the line(s) at the mouse point
-                if attr == kAXValueAttribute && s.count >= 4000 {
-                    if let nearby = lineUnderMouse(in: el, at: p) {
-                        if !Entities.detect(nearby).isEmpty {
+                // Terminals and large buffers: read only the line(s) at the mouse point, never the whole screen
+                if attr == kAXValueAttribute && (s.count >= 4000 || (terminal && AX.role(el) == "AXTextArea")) {
+                    let raw = AX.string(el, kAXValueAttribute) ?? s
+                    if let nearby = lineUnderMouse(in: el, at: p) ?? cellUnderMouse(in: el, text: raw, at: p) {
+                        // a terminal's row is the answer even without an absolute path (relative names resolve later)
+                        if terminal || !Entities.detect(nearby).isEmpty {
                             ctx.underMouse = nearby
                             ctx.underMouseSource = "ax-line"
                             ctx.notes.append("mouse line from \(AX.role(el) ?? "?") at \(Int(p.x)),\(Int(p.y))")
@@ -467,42 +497,71 @@ enum ContextCapture {
         return pieces.joined(separator: "\n")
     }
 
-    /// Queries `herdr` (when installed and frontmost app is a terminal) for focused pane cwd and active ssh host.
+    /// Terminals whose text area has no position queries (Ghostty: only AXStringForRange/AXLineForIndex): the row and
+    /// column under the mouse from the element's frame, then the split pane at that column (herdr/tmux borders) and the
+    /// word there when it reads like a path; a path wrapped onto the next row is joined.
+    private static func cellUnderMouse(in el: AXUIElement, text: String, at point: CGPoint) -> String? {
+        var text = text
+        var vr = CFRange()
+        if let v = AX.copy(el, kAXVisibleCharacterRangeAttribute), CFGetTypeID(v) == AXValueGetTypeID(),
+           AXValueGetValue(v as! AXValue, .cfRange, &vr), vr.length > 0, vr.location + vr.length <= (text as NSString).length {
+            text = (text as NSString).substring(with: NSRange(location: vr.location, length: vr.length))   // scrollback: on-screen rows only
+        }
+        guard let frame = AX.frame(el), let cell = TerminalText.cell(text: text, frame: frame, point: point) else { return nil }
+        let rows = TerminalText.lines(text)
+        let line = rows[cell.row]
+        let seg = TerminalText.paneSegment(line, column: cell.column)
+        if let w = TerminalText.word(in: line, at: cell.column), w.contains("/") || w.contains(".") {
+            if !Entities.detect(w).isEmpty || TerminalText.looksLikeFile(w) { return w }
+        }
+        if !Entities.detect(seg).isEmpty { return seg }
+        for (a, b) in [(cell.row, cell.row + 1), (cell.row - 1, cell.row)] where a >= 0 && b < rows.count {
+            let joined = TerminalText.paneSegment(rows[a], column: cell.column) + TerminalText.paneSegment(rows[b], column: cell.column)
+            if !Entities.detect(joined).isEmpty { return joined }
+        }
+        return seg.isEmpty ? nil : seg
+    }
+
+    /// The terminal's visible screen (focused text area), kept to check that herdr's focused pane is what is on screen.
+    static var lastTerminalScreen: String?
+
+    /// Asks `herdr` (when installed and a terminal is in front) for the focused pane's folder, its ssh host and its recent
+    /// output. Skipped when that pane's text is not on the screen in front (herdr running in another window or app).
     static func enrichTerminal(_ ctx: AppContext, env: [String: String]) async -> AppContext {
         guard DefaultActions.terminalIDs.contains(ctx.bundleID),
               let herdr = Executor.findExecutable("herdr") else { return ctx }
-        let r = await Runner.run("\(Template.quote(herdr)) pane list --json", env: env, timeout: 1.5)
-        guard r.status == 0, let data = r.stdout.data(using: .utf8),
-              let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return ctx }
-        let active = arr.first(where: { ($0["focused"] as? Bool) == true || ($0["is_active"] as? Bool) == true }) ?? arr.first
-        guard let pane = active else { return ctx }
+        let h = Template.quote(herdr)
+        let list = await Runner.run("\(h) pane list", env: env, timeout: 1.5)
+        guard list.status == 0, let pane = Herdr.focusedPane(list.stdout) else {
+            Log.info("terminal", "herdr pane list: exit \(list.status), no focused pane")
+            return ctx
+        }
+        let id = Template.quote(pane.id)
+        async let readRun = Runner.run("\(h) pane read \(id) --source recent --lines 80", env: env, timeout: 1.5)
+        async let infoRun = Runner.run("\(h) pane process-info --pane \(id)", env: env, timeout: 1.5)
+        let (read, info) = await (readRun, infoRun)
+        let recent = read.status == 0 ? read.stdout : ""
+        if let screen = lastTerminalScreen, !recent.isEmpty, !onScreen(recent, screen: screen) {
+            Log.info("terminal", "herdr pane \(pane.id) is not the screen in front: ignored")
+            return ctx
+        }
         var updated = ctx
-        if let cwd = (pane["foreground_cwd"] as? String) ?? (pane["cwd"] as? String), !cwd.isEmpty {
-            updated.terminalCwd = cwd
-        }
-        if let paneID = pane["id"].map({ "\($0)" }), !paneID.isEmpty {
-            let pr = await Runner.run("\(Template.quote(herdr)) pane process-info --pane \(Template.quote(paneID)) --json", env: env, timeout: 1.5)
-            if pr.status == 0, let pdata = pr.stdout.data(using: .utf8),
-               let obj = try? JSONSerialization.jsonObject(with: pdata) as? [String: Any],
-               let argv = obj["argv"] as? [String],
-               let first = argv.first, (first == "ssh" || first.hasSuffix("/ssh")) {
-                // First non-flag token after `ssh` (skipping option values like -p 22, -i key, -o Opt)
-                let takesArg: Set<String> = ["-b", "-c", "-D", "-E", "-e", "-F", "-I", "-i", "-J", "-L", "-l", "-m", "-O", "-o", "-p", "-Q", "-R", "-S", "-W", "-w"]
-                var skip = false
-                for tok in argv.dropFirst() {
-                    if skip { skip = false; continue }
-                    if takesArg.contains(tok) { skip = true; continue }
-                    if tok.hasPrefix("-") { continue }
-                    let host = tok.split(separator: "@").last.map(String.init) ?? tok
-                    if !host.isEmpty { updated.terminalSSHHost = host; break }
-                }
-            }
-        }
-        if updated.terminalCwd != ctx.terminalCwd || updated.terminalSSHHost != ctx.terminalSSHHost {
-            updated.refreshEntities()
-            Log.info("terminal", "herdr cwd=\(updated.terminalCwd ?? "-") ssh=\(updated.terminalSSHHost ?? "-")")
-        }
+        if let cwd = pane.cwd { updated.terminalCwd = cwd }
+        if info.status == 0, let host = Herdr.sshHost(info.stdout) { updated.terminalSSHHost = host }
+        if !recent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { updated.terminalRecent = recent }
+        updated.notes.append("herdr pane \(pane.id)")
+        updated.refreshEntities()
+        Log.info("terminal", "herdr pane=\(pane.id) cwd=\(updated.terminalCwd ?? "-") ssh=\(updated.terminalSSHHost ?? "-") paths=\(updated.entities.filter { $0.kind == .path }.count)")
         return updated
+    }
+
+    /// True when one of the pane's longer recent lines appears on `screen` (whitespace squashed).
+    static func onScreen(_ paneText: String, screen: String) -> Bool {
+        let squash = { (t: String) in t.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+        let flat = squash(screen)
+        let candidates = TerminalText.lines(paneText).suffix(15).map(squash).filter { $0.count >= 12 }
+        guard !candidates.isEmpty else { return true }
+        return candidates.contains { flat.contains($0) }
     }
 
     static func webURL(from el: AXUIElement) -> String? {

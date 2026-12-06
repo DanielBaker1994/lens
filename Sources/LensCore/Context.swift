@@ -38,6 +38,8 @@ public struct AppContext: Sendable, Codable, Equatable {
     /// Terminal context (from `herdr` when available): active pane's working directory and ssh host.
     public var terminalCwd: String?
     public var terminalSSHHost: String?
+    /// The focused terminal pane's last screenful (herdr `pane read`, else the focused text area), for paths in recent output.
+    public var terminalRecent: String?
     /// Accessibility granted to this process.
     public var axTrusted = false
     /// How web accessibility was switched on for this app ("manual", "enhanced", "none").
@@ -53,39 +55,39 @@ public struct AppContext: Sendable, Codable, Equatable {
 
     public var hasSelection: Bool { !(selection ?? "").isEmpty }
 
-    /// Entities from the selection first, then the text under the mouse (resolving relative filenames in terminals).
-    public mutating func refreshEntities(fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }) {
+    /// True in a terminal whose focused pane runs `ssh`: paths there are on the server, not this Mac.
+    public var inRemoteShell: Bool {
+        DefaultActions.terminalIDs.contains(bundleID) && !(terminalSSHHost ?? "").isEmpty
+    }
+
+    /// Entities from the selection, then the text under the mouse, then (terminals) file paths in the focused pane's
+    /// recent output. Relative names resolve against the pane's folder: herdr's cwd or the last prompt locally; in an
+    /// ssh pane only the remote prompt's folder, unchecked.
+    public mutating func refreshEntities(home: String = NSHomeDirectory(),
+                                         fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) },
+                                         isFolder: (String) -> Bool = { p in
+                                             var d: ObjCBool = false
+                                             return FileManager.default.fileExists(atPath: p, isDirectory: &d) && d.boolValue
+                                         }) {
         var all: [Entity] = []
-        if let s = selection, !s.isEmpty { all += Entities.detect(s) }
-        if let m = underMouse, !m.isEmpty { all += Entities.detect(m) }
-        if let cwd = terminalCwd, !cwd.isEmpty {
-            let sources = [selection, underMouse].compactMap { $0 }.filter { !$0.isEmpty }
-            for text in sources {
-                for rel in Self.relativePaths(in: text, cwd: cwd, fileExists: fileExists) {
-                    all.append(Entity(.path, rel))
-                }
-            }
+        let remote = inRemoteShell
+        let prompt = (terminalRecent ?? underMouse).flatMap(TerminalText.lastPromptFolder)
+        let folder: String? = remote ? prompt : (terminalCwd.flatMap { $0.isEmpty ? nil : $0 } ?? prompt.map { TerminalText.expand($0, home: home) })
+        for text in [selection, underMouse].compactMap({ $0 }).filter({ !$0.isEmpty }) {
+            all += Entities.detect(text)
+            guard let f = folder, f.hasPrefix("/") || (remote && f.hasPrefix("~")) else { continue }
+            let rel = TerminalText.relativePaths(in: text, cwd: f) { remote ? TerminalText.looksLikeFile($0) : fileExists($0) }
+            all += rel.map { Entity(.path, $0) }
+        }
+        if let recent = terminalRecent, !recent.isEmpty {
+            // recent output: files only (not folders such as the prompt's own, nor /dev/null)
+            all += TerminalText.recentPaths(recent, cwd: folder, home: home, remote: remote,
+                                            fileExists: { fileExists($0) && !isFolder($0) && !$0.hasPrefix("/dev/") })
+                .filter { !$0.hasPrefix("/dev/") && !$0.hasPrefix("/proc/") && $0 != folder }
+                .map { Entity(.path, $0) }
         }
         var seen = Set<Entity>()
         entities = all.filter { seen.insert($0).inserted }
-    }
-
-    /// Resolves relative file tokens (e.g. `ACTIONS.md`, `docs/ACTIONS.md`, `./foo.txt`) against `cwd` when they exist locally.
-    static func relativePaths(in text: String, cwd: String, fileExists: (String) -> Bool) -> [String] {
-        let base = cwd.hasSuffix("/") ? String(cwd.dropLast()) : cwd
-        var out: [String] = []
-        let tokens = text.split(whereSeparator: { $0.isWhitespace || "\"'`<>()[]{},;:".contains($0) })
-        for raw in tokens {
-            var tok = String(raw)
-            while let last = tok.last, ".,;:!?".contains(last) { tok.removeLast() }
-            guard !tok.isEmpty, !tok.hasPrefix("/"), !tok.hasPrefix("~"), !tok.contains("://"),
-                  tok.contains(".") || tok.contains("/") else { continue }
-            if tok.hasPrefix("./") { tok = String(tok.dropFirst(2)) }
-            guard !tok.isEmpty, tok != ".", tok != ".." else { continue }
-            let full = base + "/" + tok
-            if fileExists(full) { out.append(full) }
-        }
-        return out
     }
 
     /// Diagnostic one-liner for `Lens probe` CLI.
