@@ -14,8 +14,8 @@ enum AskPass {
     }
 
     /// Answers one ssh prompt and exits: stdout + exit 0 = answer/yes, exit 1 = cancelled/no.
-    /// A non-activating panel: it takes the keyboard without Lens having to become the active app (macOS won't let a
-    /// background process steal focus), so you can type the passphrase straight away.
+    /// The panel comes up in front with the keyboard (Lens activates for it), so you can type the passphrase straight
+    /// away; it cancels itself after `timeout`.
     static func run(prompt rawPrompt: String) -> Never {
         let prompt = rawPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
         let mode = ProcessInfo.processInfo.environment["SSH_ASKPASS_PROMPT"] ?? ""
@@ -27,7 +27,7 @@ enum AskPass {
         let confirm = mode == "confirm"
         let secret = prompt.range(of: #"passphrase|password|PIN"#, options: [.regularExpression, .caseInsensitive]) != nil
         let panel = KeyPanel(contentRect: NSRect(x: 0, y: 0, width: 420, height: confirm ? 120 : 150),
-                             styleMask: [.titled, .nonactivatingPanel, .fullSizeContentView], backing: .buffered, defer: false)
+                             styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
         panel.title = "Lens · ssh"
         panel.level = .modalPanel
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
@@ -53,17 +53,42 @@ enum AskPass {
         v.addSubview(ok)
         v.addSubview(cancel)
         Answer.shared.field = field
+        signal(SIGTERM) { _ in exit(1) }   // AppKit ignores SIGTERM; ssh and Lens's cleanup must be able to close the panel
         panel.center()
+        // A key panel alone is not enough: while another app is active (the terminal) the keystrokes still go there.
+        // Activating this process moves the keyboard here; when it exits macOS returns to the app you were in.
+        NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
-        panel.orderFrontRegardless()
         if let field { panel.makeFirstResponder(field) }
+        // the line tests wait for before typing: the panel is key and Lens is the active app
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { (NSApp.keyWindow as? KeyPanel)?.tellIfReady() }
+        }
+        // never wait forever: an unanswered prompt cancels, so ssh exits instead of hanging in the background
+        DispatchQueue.main.asyncAfter(deadline: .now() + timeout) {
+            Log.error("askpass", "no answer in \(Int(timeout)) s, cancelled")
+            exit(1)
+        }
         app.run()
         exit(1)
     }
 
-    /// A panel that takes the keyboard while another app stays active.
+    /// how long a prompt waits for you before it cancels
+    static let timeout: TimeInterval = 120
+
+    /// The prompt panel; logs once it is key in the active app (tests type only then).
     final class KeyPanel: NSPanel {
         override var canBecomeKey: Bool { true }
+        private var told = false
+        override func becomeKey() {
+            super.becomeKey()
+            tellIfReady()
+        }
+        func tellIfReady() {
+            guard !told, isKeyWindow, NSApp.isActive else { return }
+            told = true
+            Log.info("askpass", "panel has the keyboard")
+        }
     }
 
     /// The panel's buttons: print the answer and exit.

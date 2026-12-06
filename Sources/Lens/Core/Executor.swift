@@ -450,13 +450,14 @@ enum Executor {
         }
         let err = cache.appendingPathComponent("cm-\(UUID().uuidString.prefix(8)).err").path
         defer { try? FileManager.default.removeItem(atPath: err) }
-        // the master detaches after login; its output goes to files so Runner isn't left waiting on its pipes
-        let r = await Runner.run("ssh\(path) -o ControlMaster=yes -o ControlPersist=10m -o ConnectTimeout=10 -fN \(q) </dev/null >/dev/null 2>\(Template.quote(err))",
-                                 env: env, timeout: 300)
+        // the master detaches after login; its output goes to files so Runner isn't left waiting on its pipes.
+        // Bounded: the passphrase panel cancels itself after AskPass.timeout, Runner kills ssh soon after.
+        let master = "ssh\(path) -o ControlMaster=yes -o ControlPersist=10m -o ConnectTimeout=10 -fN \(q)"
+        let r = await Runner.run("\(master) </dev/null >/dev/null 2>\(Template.quote(err))", env: env, timeout: AskPass.timeout + 30)
         if r.cancelled || Task.isCancelled { return (base, "cancelled") }
         guard r.status == 0 else {
             let msg = ((try? String(contentsOfFile: err, encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            Log.error("scp", "could not open a connection to \(host): \(AppContext.short(msg, 300))")
+            Log.error("scp", "could not open a connection to \(host) (\(r.timedOut ? "no login in \(Int(AskPass.timeout + 30)) s, killed" : "exit \(r.status)")): \(AppContext.short(msg, 300)); to try it in a terminal: \(master)")
             return (base, "Couldn't connect to \(host).\n\(scpErrorHint(msg: msg, timedOut: r.timedOut))\(msg.isEmpty ? "" : "\n\(msg)")")
         }
         Log.info("scp", "opened a shared connection to \(host) (10 min)")
@@ -658,7 +659,13 @@ enum Runner {
                     var attr: posix_spawnattr_t?
                     posix_spawnattr_init(&attr)
                     defer { posix_spawnattr_destroy(&attr) }
-                    posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT))
+                    // AppKit ignores SIGTERM and children inherit that: reset every signal so Cancel / kill reach them
+                    var all = sigset_t(), none = sigset_t()
+                    sigfillset(&all)
+                    sigemptyset(&none)
+                    posix_spawnattr_setsigdefault(&attr, &all)
+                    posix_spawnattr_setsigmask(&attr, &none)
+                    posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK))
                     posix_spawnattr_setpgroup(&attr, 0)
 
                     let args: [String] = ["/bin/bash", "-c", command]

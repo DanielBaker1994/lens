@@ -225,7 +225,13 @@ tested. "Copy" = the Outlook Web copy in `Tests/fixtures/` (real Outlook Web mar
 #### Send <path> via scp…
 - **Offered:** a local path selected or under the mouse in the terminal.
 - **You:** pick the server → type the folder (default `~`).
-- **Lens:** `scp -r -o ConnectTimeout=10` (no BatchMode, so YubiKey PIN/touch keys work), 90 s limit, Esc kills it.
+- **Lens:** first opens one shared ssh connection to the server (`ssh -fN`, kept 10 min), then
+  `scp -r -o ConnectTimeout=10` over it. A key passphrase / PIN is asked in Lens's own panel: it comes up in front
+  with the keyboard (just type, ⏎ = OK, Esc = Cancel) and cancels itself after 2 min unanswered; a touch prompt shows
+  a notice. Later transfers to that server within 10 min ask nothing. No time cap on the copy; it runs in the
+  background (menu bar shows it, Cancel there, a notification when done).
+- **If the connection can't be opened** (cancelled, wrong passphrase, no login within 2.5 min) ssh is stopped and the
+  error says why; the log line has the exact `ssh … -fN` command to try in a terminal.
 - **Result:** "Sent to server:folder" or a clear error (can't connect, auth, path).
 - **Servers offered:** your Lens servers (menu bar → Servers…, stored in `~/external/lens/ssh_config`) first, then
   the hosts in `~/.ssh/config` and its Includes.
