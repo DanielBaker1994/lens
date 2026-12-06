@@ -32,13 +32,15 @@ final class ChangeToast {
             },
             onClose: { [weak self] in self?.hide() }
         )
-        let width: CGFloat = 296
+        let width: CGFloat = 316
         let listHeight: CGFloat = changes.isEmpty ? (subtitle != nil ? 26 : 0) : min(CGFloat(changes.count) * 26 + 8, 168)
-        let height: CGFloat = 46 + listHeight + (changes.isEmpty ? 6 : 10)
+        let height: CGFloat = 66 + listHeight + (changes.isEmpty ? 6 : 10)
 
         let p = ToastPanel(contentRect: NSRect(x: 0, y: 0, width: width, height: height))
         p.onEscape = { [weak self] in self?.hide(restoreFocus: true) }
         let host = ToastHost(rootView: view)
+        host.wantsLayer = true
+        host.layer?.backgroundColor = NSColor.clear.cgColor
         host.onHover = { [weak self] isHovering in
             MainActor.assumeIsolated {
                 self?.hovering = isHovering
@@ -244,11 +246,11 @@ private struct ChangeToastView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(.ultraThinMaterial.opacity(0.82), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
         .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 13))
         .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Color.white.opacity(0.35), lineWidth: 0.75))
-        .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(Color.black.opacity(0.22), lineWidth: 0.5))
-        .shadow(color: .black.opacity(0.22), radius: 10, y: 4)
-        .padding(4)
+        .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(Color.black.opacity(0.20), lineWidth: 0.5))
+        .shadow(color: .black.opacity(0.18), radius: 7, y: 3)
+        .padding(14)
+        .background(Color.clear)
     }
 }

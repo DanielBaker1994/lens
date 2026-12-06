@@ -36,6 +36,12 @@ final class History {
 
     func rewriteSuggestions() -> [String] { store.rewriteInstructions }
     func dirSuggestions(for host: String) -> [String] { store.dirs(for: host) }
+    func recentHosts() -> [String] { store.sshHosts }
+
+    func clear() {
+        store = HistoryStore()
+        save()
+    }
 
     /// All non-wildcard SSH hosts from `~/.ssh/config` (and its Includes), ordered by preferred → MRU → config order.
     func sshHosts(preferred: String? = nil) -> [String] {

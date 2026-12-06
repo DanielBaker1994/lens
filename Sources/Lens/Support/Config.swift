@@ -15,10 +15,19 @@ struct Config: Sendable {
     var errors: [String]
 
     var hotkey: String { settings["hotkey"]?.string ?? "hyper+space" }
-    /// Proactive live checking + status indicator in email/Webex compose fields (on by default).
-    var grammarBadge: Bool { settings["grammar_badge"]?.bool ?? true }
-    /// Use Apple's on-device Foundation Models for fast offline grammar fixes when available (on by default).
-    var appleAI: Bool { settings["apple_ai"]?.bool ?? true }
+    /// Proactive live checking + status indicator in email/Webex compose fields (on by default; toggleable from menu bar).
+    var grammarBadge: Bool {
+        if let v = UserDefaults.standard.object(forKey: "pref.liveChecking") as? Bool { return v }
+        return settings["grammar_badge"]?.bool ?? true
+    }
+    /// Use Apple's on-device Foundation Models for fast offline grammar fixes when available (on by default; toggleable from menu bar).
+    var appleAI: Bool {
+        if let v = UserDefaults.standard.object(forKey: "pref.appleAI") as? Bool { return v }
+        return settings["apple_ai"]?.bool ?? true
+    }
+
+    static func setLiveChecking(_ on: Bool) { UserDefaults.standard.set(on, forKey: "pref.liveChecking") }
+    static func setAppleAI(_ on: Bool) { UserDefaults.standard.set(on, forKey: "pref.appleAI") }
 
     /// Every top-level string setting as LENS_<KEY> for action commands (jira_url → $LENS_JIRA_URL).
     var environment: [String: String] {

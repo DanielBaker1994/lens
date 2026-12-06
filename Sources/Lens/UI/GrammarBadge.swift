@@ -41,7 +41,7 @@ final class BadgePanel: NSPanel {
     private var currentCompact = true
 
     init() {
-        super.init(contentRect: NSRect(x: 0, y: 0, width: 34, height: 34),
+        super.init(contentRect: NSRect(x: 0, y: 0, width: 54, height: 48),
                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         level = .statusBar
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
@@ -49,6 +49,8 @@ final class BadgePanel: NSPanel {
         backgroundColor = .clear
         hasShadow = false
         hidesOnDeactivate = false
+        host.wantsLayer = true
+        host.layer?.backgroundColor = NSColor.clear.cgColor
         contentView = host
         host.onHover = { [weak self] hovering in
             MainActor.assumeIsolated { self?.render(hovering: hovering) }
@@ -91,10 +93,11 @@ final class BadgePanel: NSPanel {
     }
 
     static func size(for state: WidgetVisualState, compact: Bool) -> NSSize {
+        // Extra transparent padding (10 pt per side) guarantees the capsule's soft shadow fades to 0 alpha well inside the panel (zero visible bounding rectangle).
         switch state {
-        case .issues: return NSSize(width: 60, height: 34)
-        case .clean: return NSSize(width: 48, height: 34)
-        case .dormant, .paused: return compact ? NSSize(width: 34, height: 34) : NSSize(width: 36, height: 34)
+        case .issues: return NSSize(width: 78, height: 48)
+        case .clean: return NSSize(width: 66, height: 48)
+        case .dormant, .paused: return compact ? NSSize(width: 48, height: 48) : NSSize(width: 50, height: 48)
         }
     }
 
@@ -175,15 +178,15 @@ struct WidgetPillView: View {
         .padding(.horizontal, hasAccessory ? 7 : 0)
         .frame(minWidth: 28, minHeight: 28)
         .frame(height: 28)
-        .background(.ultraThinMaterial.opacity(0.65), in: Capsule())
         .glassEffect(.regular.interactive(), in: .capsule)
         .overlay(Capsule().strokeBorder(Color.white.opacity(hovering ? 0.45 : 0.28), lineWidth: 0.75))
-        .overlay(Capsule().stroke(Color.black.opacity(0.22), lineWidth: 0.5))
-        .shadow(color: .black.opacity(0.22), radius: 5, y: 2)
+        .overlay(Capsule().stroke(Color.black.opacity(0.20), lineWidth: 0.5))
+        .shadow(color: .black.opacity(0.18), radius: 4, y: 1.5)
         .opacity(hovering ? 1.0 : restOpacity)
         .scaleEffect(hovering ? 1.04 : 1.0)
         .animation(.easeOut(duration: 0.16), value: hovering)
-        .padding(3)
+        .padding(10)
+        .background(Color.clear)
     }
 
     private var hasAccessory: Bool {

@@ -7,7 +7,7 @@ relaunch; serve; owa reply; focusbody
 fails=0
 check() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; fails=$((fails+1)); fi; }
 win() { ~/lens/bin/wins "Google Chrome" | awk -F'\t' '$3==0 && $6>300 {print $4,$5,$6,$7; exit}'; }    # x y w h, top-left coords
-lens() { ~/lens/bin/wins Lens | awk -F'\t' -v big=$1 '(big && $6>=300) || (!big && $6>=30 && $6<=90 && $7>=28 && $7<=44) {print $4,$5,$6,$7; exit}'; }
+lens() { ~/lens/bin/wins Lens | awk -F'\t' -v big=$1 '(big && $6>=300) || (!big && $6>=30 && $6<=100 && $7>=28 && $7<=56) {print $4,$5,$6,$7; exit}'; }
 
 read wx wy ww wh <<< "$(win)"
 ~/lens/bin/mouse 600 700; sleep 1.5

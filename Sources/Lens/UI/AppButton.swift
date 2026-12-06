@@ -31,8 +31,21 @@ final class AppButton {
     private let panel = BadgePanel()
     private let lines = UnderlinePanel()
 
-    /// Current screen frame of the floating Lens pill (Cocoa coordinates), for anchoring compact change toasts beside it.
-    var currentFrame: NSRect? { panel.isVisible ? panel.frame : nil }
+    /// Current visual screen frame of the floating Lens pill (excluding transparent shadow margin, Cocoa coordinates).
+    var currentFrame: NSRect? { panel.isVisible ? panel.frame.insetBy(dx: 10, dy: 10) : nil }
+    var isCheckingPaused: Bool { pausedUntil.map { $0 > Date() } ?? false }
+
+    func pauseChecking(minutes: Int = 60) {
+        pausedUntil = Date().addingTimeInterval(TimeInterval(minutes * 60))
+        lines.orderOut(nil)
+        Log.info("button", "live checking paused for \(minutes) min")
+    }
+
+    func resumeChecking() {
+        pausedUntil = nil
+        lastText = ""
+        Log.info("button", "live checking resumed")
+    }
     private var timer: Timer?
     private var webEnabled: pid_t?
     private var onWebmail = false
@@ -154,16 +167,18 @@ final class AppButton {
         let screen = NSScreen.screens.first { $0.frame.intersects(wf) }?.visibleFrame ?? wf
         let compact = !isWritingApp
         let sz = BadgePanel.size(for: state, compact: compact)
+        let visualW = sz.width - 20
+        let visualH = sz.height - 20
         let cx: CGFloat
         let cy: CGFloat
         if inComposeEmail, let ff = activeFieldFrame, ff.width > 120 {
             let cf = GrammarBadge.cocoa(ff)
-            let desiredX = min(cf.maxX - sz.width / 2 - 14, cf.minX + 520)
-            cx = max(screen.minX + sz.width / 2 + 8, min(max(cf.minX + sz.width / 2 + 12, desiredX), screen.maxX - sz.width / 2 - 8))
-            cy = max(screen.minY + sz.height / 2 + 8, min(cf.maxY + 2, screen.maxY - sz.height / 2 - 8))
+            let desiredX = min(cf.maxX - visualW / 2 - 14, cf.minX + 520)
+            cx = max(screen.minX + visualW / 2 + 8, min(max(cf.minX + visualW / 2 + 12, desiredX), screen.maxX - visualW / 2 - 8))
+            cy = max(screen.minY + visualH / 2 + 8, min(cf.maxY + 2, screen.maxY - visualH / 2 - 8))
         } else {
-            cx = wf.maxX + sz.width / 2 <= screen.maxX ? wf.maxX : wf.maxX - sz.width / 2 - 8
-            cy = max(screen.minY + sz.height / 2 + 8, min(wf.maxY - wf.height * 0.38, screen.maxY - sz.height / 2 - 8))
+            cx = wf.maxX + visualW / 2 <= screen.maxX ? wf.maxX : wf.maxX - visualW / 2 - 8
+            cy = max(screen.minY + visualH / 2 + 8, min(wf.maxY - wf.height * 0.38, screen.maxY - visualH / 2 - 8))
         }
         panel.showWidget(
             at: NSPoint(x: cx, y: cy),
@@ -215,16 +230,8 @@ final class AppButton {
     @objc private func ctxOpen() { onClick?() }
     @objc private func ctxFixGrammar() { onFixGrammar?() }
     @objc private func ctxStripFormatting() { onStripFormatting?() }
-    @objc private func ctxPauseChecking() {
-        pausedUntil = Date().addingTimeInterval(3600)
-        lines.orderOut(nil)
-        Log.info("button", "live checking paused for 1 hour")
-    }
-    @objc private func ctxResumeChecking() {
-        pausedUntil = nil
-        lastText = ""
-        Log.info("button", "live checking resumed")
-    }
+    @objc private func ctxPauseChecking() { pauseChecking(minutes: 60) }
+    @objc private func ctxResumeChecking() { resumeChecking() }
     @objc private func ctxHideInApp() {
         guard !currentBundleID.isEmpty else { return }
         Self.set(currentBundleID, false)
