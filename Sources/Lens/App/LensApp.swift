@@ -430,7 +430,7 @@ final class LensApp: NSObject, NSApplicationDelegate {
 
             // 2b. Pasting over a selection: put that exact selection back first (activating apps can drop it)
             if r.range == nil, !r.selectAll {
-                guard let sr = r.selectionRange, ContextCapture.select(sr, pid: pid) else {
+                guard ContextCapture.restoreSelection(r.selectionRange, expect: r.original, pid: pid) else {
                     Log.error("paste", "selection in \(app) could not be restored (range \(r.selectionRange.map { "\($0)" } ?? "unknown")); result left on the clipboard")
                     abortPasteToClipboard(text: text, html: html,
                                           reason: "Not replaced: \(appName) lost your selection, so Lens left your text alone. The fixed text is on the clipboard: select the text and press ⌘V.")

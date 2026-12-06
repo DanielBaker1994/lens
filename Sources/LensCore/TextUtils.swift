@@ -201,3 +201,11 @@ public enum UniquePath {
         }
     }
 }
+
+/// Lines from a web editor ("Hi Sarah,\nThanks…", one "\n" per typed line) as Markdown paragraphs, so a rewrite keeps
+/// them; text that already has blank lines is left alone. Usage: `EmailText.paragraphs("Hi\nThanks")` → "Hi\n\nThanks"
+public enum EmailText {
+    public static func paragraphs(_ s: String) -> String {
+        s.contains("\n\n") ? s : s.replacingOccurrences(of: "\n", with: "\n\n")
+    }
+}

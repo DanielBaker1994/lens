@@ -163,9 +163,20 @@ enum Executor {
                 allowReplace = false
                 safetyNote = "Your selection included quoted reply lines, so automatic replace is disabled to protect the quoted thread. Press ⌘C to copy the rewrite of your part."
                 Log.info("run", "\(a.id) partial selection crossed reply boundary: replace disabled")
+            } else if let full = fieldSnapshot {
+                // the selection alone looks clean: it must still lie inside your part of the whole field
+                let fp = EmailSplit.split(full)
+                let squash = { (t: String) in t.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+                if !fp.rest.isEmpty && !squash(fp.mine).contains(squash(text)) {
+                    allowReplace = false
+                    safetyNote = "Your selection reaches into the quoted thread, so automatic replace is disabled to protect it. Press ⌘C to copy."
+                    Log.info("run", "\(a.id) selection not inside your part of the field: replace disabled")
+                }
             }
             Log.info("run", "\(a.id) your message: \(parts.mineLength) chars; quoted thread left untouched: \(untouched) chars; uncertain=\(parts.uncertain)")
         }
+        // web editors report each typed line as one "\n": make them paragraphs so the agent and Markdown keep them
+        if a.output == .replace && (a.mineOnly || a.replyContext) { text = EmailText.paragraphs(text) }
         Log.info("run", "\(a.id) input: \(a.input.rawValue), \(text.count) chars\(threadContext.map { " + \($0.count) chars thread context" } ?? "")\(selectAll ? " (whole field)" : "")\(files.isEmpty ? "" : ", \(files.count) files")")
         if a.input != .none && text.isEmpty { return .failed("Nothing to work on: no selection or text found in \(ctx.appName).") }
         if a.run.hasPrefix("lens:") {

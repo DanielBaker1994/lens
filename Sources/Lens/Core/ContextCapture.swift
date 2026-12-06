@@ -65,7 +65,9 @@ enum ContextCapture {
                     ctx.selectionRange = NSRange(location: cr.location, length: cr.length)
                 }
             }
+            lastWebSelection = ctx.selection != nil ? AX.copy(f, "AXSelectedTextMarkerRange") : nil
             if ctx.selection == nil, let web = AX.webSelection(f) {
+                lastWebSelection = AX.copy(f, "AXSelectedTextMarkerRange")
                 ctx.selectionReliable = true
                 ctx.selection = web.isEmpty ? nil : web
             }
@@ -158,10 +160,35 @@ enum ContextCapture {
         return (role, editable, AX.string(f, kAXValueAttribute))
     }
 
+    /// Chrome's own marker for the selection seen when the popup opened (web fields: offsets don't round-trip).
+    nonisolated(unsafe) static var lastWebSelection: CFTypeRef?
+
+    /// Put back the selection seen at capture: the web marker first, else the character range; confirm the text.
+    static func restoreSelection(_ range: NSRange?, expect: String, pid: pid_t) -> Bool {
+        guard let f = AX.element(AX.app(pid), kAXFocusedUIElementAttribute) else { return false }
+        let squash = { (t: String) in t.filter { !$0.isWhitespace } }   // page text drops line breaks between blocks
+        if let m = lastWebSelection, AXUIElementSetAttributeValue(f, "AXSelectedTextMarkerRange" as CFString, m) == .success {
+            for _ in 0..<10 {
+                RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+                if let sel = AX.string(f, kAXSelectedTextAttribute) ?? AX.webSelection(f), squash(sel) == squash(expect) { return true }
+            }
+        }
+        if let range, selectByRange(range, in: f), let sel = AX.string(f, kAXSelectedTextAttribute), squash(sel) == squash(expect) { return true }
+        return false
+    }
+
     /// Select `range` (UTF-16) in the focused field of `pid`; true when the app reports it took effect.
     static func select(_ range: NSRange, pid: pid_t) -> Bool {
         let app = AX.app(pid)
         guard let f = AX.element(app, kAXFocusedUIElementAttribute) else { return false }
+        if selectByRange(range, in: f) { return true }
+        let ok = selectWeb(range, in: f)
+        Log.info("select", "character range refused; web text markers \(ok ? "selected" : "failed too")")
+        return ok
+    }
+
+    /// Plain text fields: AXSelectedTextRange, read back to confirm.
+    private static func selectByRange(_ range: NSRange, in f: AXUIElement) -> Bool {
         var cf = CFRange(location: range.location, length: range.length)
         guard let v = AXValueCreate(.cfRange, &cf),
               AXUIElementSetAttributeValue(f, kAXSelectedTextRangeAttribute as CFString, v) == .success else { return false }
@@ -174,6 +201,62 @@ enum ContextCapture {
                let out, CFGetTypeID(out) == AXValueGetTypeID(),
                AXValueGetValue(out as! AXValue, .cfRange, &got), got.location == range.location, got.length == range.length { return true }
         }
+        return false
+    }
+
+    /// Web editors (Outlook Web's contenteditable body): Chrome only takes page-wide text markers, so find where the
+    /// field's text starts in the page text, select from there, and confirm the selection is exactly that text.
+    private static func selectWeb(_ range: NSRange, in f: AXUIElement) -> Bool {
+        func param(_ n: String, _ arg: CFTypeRef) -> CFTypeRef? {
+            var v: CFTypeRef?
+            return AXUIElementCopyParameterizedAttributeValue(f, n as CFString, arg, &v) == .success ? v : nil
+        }
+        guard let value = AX.string(f, kAXValueAttribute), NSMaxRange(range) <= (value as NSString).length,
+              let s0 = AX.copy(f, "AXStartTextMarker"), let e0 = AX.copy(f, "AXEndTextMarker"),
+              let all = param("AXTextMarkerRangeForUnorderedTextMarkers", [s0, e0] as CFArray),
+              let doc = param("AXStringForTextMarkerRange", all) as? String else { return false }
+        let fieldStart = (value as NSString).substring(to: min(80, (value as NSString).length))
+        let ns = doc as NSString
+        let first = ns.range(of: fieldStart)
+        guard first.location != NSNotFound, !fieldStart.isEmpty,
+              ns.range(of: fieldStart, range: NSRange(location: first.location + 1, length: ns.length - first.location - 1)).location == NSNotFound
+        else { Log.info("select", "web: field text not found once in page"); return false }   // never guess
+        // page text counts line breaks differently from AXValue, so find both ends of the wanted text by content
+        let want = (value as NSString).substring(with: range)
+        // match the first/last few words with any whitespace between them (line breaks differ between the two texts)
+        let words = want.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard words.count >= 1 else { return false }
+        func find(_ ws: ArraySlice<String>, from: Int) -> NSRange? {
+            let pat = ws.map { NSRegularExpression.escapedPattern(for: $0) }.joined(separator: "\\s*")
+            guard let re = try? NSRegularExpression(pattern: pat) else { return nil }
+            return re.firstMatch(in: doc, range: NSRange(location: from, length: ns.length - from))?.range
+        }
+        guard let startHit = find(words.prefix(5), from: first.location),
+              let endHit = find(words.suffix(5), from: startHit.location) else { Log.info("select", "web: words not found"); return false }
+        // Chrome's marker index and the page string count some characters differently: correct until they agree
+        func marker(atTextOffset target: Int) -> CFTypeRef? {
+            var i = target
+            for _ in 0..<6 {
+                guard let m = param("AXTextMarkerForIndex", NSNumber(value: i)),
+                      let r = param("AXTextMarkerRangeForUnorderedTextMarkers", [s0, m] as CFArray),
+                      let upTo = param("AXStringForTextMarkerRange", r) as? String else { return nil }
+                let d = target - (upTo as NSString).length
+                if d == 0 { return m }
+                i += d
+            }
+            return nil
+        }
+        guard let sm = marker(atTextOffset: startHit.location),
+              let em = marker(atTextOffset: NSMaxRange(endHit)),
+              let rng = param("AXTextMarkerRangeForUnorderedTextMarkers", [sm, em] as CFArray),
+              AXUIElementSetAttributeValue(f, "AXSelectedTextMarkerRange" as CFString, rng) == .success else { Log.info("select", "web: marker set refused"); return false }
+        let squash = { (t: String) in t.filter { !$0.isWhitespace } }   // page text drops line breaks between blocks
+        for _ in 0..<10 {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+            if let sel = AX.string(f, kAXSelectedTextAttribute) ?? AX.webSelection(f), squash(sel) == squash(want) { return true }
+        }
+        let sel = AX.string(f, kAXSelectedTextAttribute) ?? AX.webSelection(f) ?? ""
+        Log.info("select", "web: selected \(sel.count) chars, wanted \(want.count): [\(sel.prefix(30))…\(sel.suffix(30))] vs [\(want.prefix(30))…\(want.suffix(30))]")
         return false
     }
 

@@ -633,3 +633,11 @@ struct ReplyPromptTests {
         #expect(ReplyPrompt.cleanOutput(emptyAfterStrip) == "")
     }
 }
+
+@Suite struct EmailTextTests {
+    @Test func webEditorLinesBecomeParagraphs() {
+        #expect(EmailText.paragraphs("Hi Sarah,\nThanks.\nBest,\nDaniel") == "Hi Sarah,\n\nThanks.\n\nBest,\n\nDaniel")
+        #expect(EmailText.paragraphs("Hi\n\nalready paragraphs\nkept") == "Hi\n\nalready paragraphs\nkept")
+        #expect(EmailText.paragraphs("one line") == "one line")
+    }
+}
