@@ -117,7 +117,18 @@ final class PaletteModel {
     var query = "" { didSet { selected = 0; onLayout?() } }
     var selected = 0
     var showDiff = true
-    var mode: Mode = .list { didSet { onLayout?() } }
+    var mode: Mode = .list {
+        didSet {
+            if case .result(let text, _, _, let original?, _, _) = mode, !original.isEmpty {
+                hunks = DiffHunks.build(original: original, revised: text)
+            } else {
+                hunks = []
+            }
+            onLayout?()
+        }
+    }
+    /// Line/paragraph hunks of the result being previewed; each changed one can be kept or rejected.
+    var hunks: [DiffHunk] = []
     /// called when the popup should change size (mode, query, or context changed)
     @ObservationIgnored var onLayout: (() -> Void)?
     /// bumped on every show: puts the cursor back in the search field
@@ -135,6 +146,26 @@ final class PaletteModel {
     var pickOptions: [PickOption] {
         guard case .pick(_, let all, _, _) = mode else { return [] }
         return PickOption.filter(all, query: query)
+    }
+
+    var changedHunkCount: Int { hunks.reduce(0) { $0 + ($1.isChanged ? 1 : 0) } }
+    var keptHunkCount: Int { hunks.reduce(0) { $0 + ($1.isChanged && $1.accepted ? 1 : 0) } }
+    /// Checkboxes only show (and only matter) with two or more changed blocks.
+    var showsHunkPicker: Bool { changedHunkCount >= 2 }
+
+    /// The text that Replace / Copy use: the result merged with only the kept hunks.
+    func effectiveResultText(default text: String) -> String {
+        guard !hunks.isEmpty, showsHunkPicker || hunks.contains(where: { $0.isChanged && !$0.accepted }) else { return text }
+        return DiffHunks.assemble(hunks)
+    }
+
+    func toggleHunk(_ id: Int) {
+        guard let i = hunks.firstIndex(where: { $0.id == id }), hunks[i].isChanged else { return }
+        hunks[i].accepted.toggle()
+    }
+
+    func setAllHunks(_ accepted: Bool) {
+        for i in hunks.indices where hunks[i].isChanged { hunks[i].accepted = accepted }
     }
 
     func move(_ d: Int) {
@@ -307,6 +338,9 @@ struct PaletteView: View {
                             .background(Color.blue.opacity(0.12), in: Capsule())
                     }
                     Spacer()
+                    if original != nil && model.showsHunkPicker {
+                        hunkCounter
+                    }
                     if original != nil {
                         Picker("", selection: $model.showDiff) {
                             Text("Diff").tag(true)
@@ -319,12 +353,17 @@ struct PaletteView: View {
                 }
                 ScrollView {
                     if let original, model.showDiff {
-                        Text(diffAttributed(original: original, revised: text))
-                            .font(.system(size: 13))
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if model.showsHunkPicker {
+                            hunkList
+                        } else {
+                            Text(diffAttributed(original: original, revised: text))
+                                .font(.system(size: 13))
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
                     } else {
-                        Text(text).font(.system(size: 13, design: (replace || original != nil) ? .default : .monospaced))
+                        Text(model.effectiveResultText(default: text))
+                            .font(.system(size: 13, design: (replace || original != nil) ? .default : .monospaced))
                             .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
@@ -378,6 +417,110 @@ struct PaletteView: View {
         }
         let app = model.ctx.appName.isEmpty ? "this app" : model.ctx.appName
         return ("No actions for \(app) here", "Lens shows actions tailored to Outlook, Gmail, Webex, Finder, and terminals.")
+    }
+
+    /// "2 of 3 edits kept" + All / None, shown above a multi-hunk diff.
+    private var hunkCounter: some View {
+        let kept = model.keptHunkCount, total = model.changedHunkCount
+        return HStack(spacing: 6) {
+            Text("\(kept) of \(total) edits kept")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+            HStack(spacing: 0) {
+                hunkBulkButton("All", active: kept == total) { model.setAllHunks(true) }
+                hunkBulkButton("None", active: kept == 0) { model.setAllHunks(false) }
+            }
+            .background(Color.primary.opacity(0.06), in: Capsule())
+        }
+    }
+
+    private func hunkBulkButton(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(active ? .primary : .secondary)
+                .padding(.horizontal, 8).padding(.vertical, 2)
+                .background(active ? Color.primary.opacity(0.10) : .clear, in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .focusEffectDisabled()
+    }
+
+    /// Unchanged paragraphs as calm text; each changed block in a card with a keep/reject checkbox.
+    private var hunkList: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(model.hunks) { hunk in
+                if hunk.isChanged {
+                    hunkCard(hunk)
+                } else if !hunk.original.allSatisfy(\.isWhitespace) {
+                    Text(Self.trimmedNewlines(hunk.original))
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 10)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func hunkCard(_ hunk: DiffHunk) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Button { model.toggleHunk(hunk.id) } label: {
+                Image(systemName: hunk.accepted ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 15))
+                    .foregroundStyle(hunk.accepted ? Color.accentColor : Color.secondary)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .focusEffectDisabled()
+            .help(hunk.accepted ? "Keep this edit (click to reject)" : "Rejected: your original stays (click to keep)")
+            let before = Self.trimmedNewlines(hunk.original), after = Self.trimmedNewlines(hunk.revised)
+            let blankOnly = before.allSatisfy(\.isWhitespace) && after.allSatisfy(\.isWhitespace)
+            Text(blankOnly ? AttributedString("Line break change") : hunkAttributed(original: before, revised: after, rejected: !hunk.accepted))
+                .font(.system(size: 13))
+                .italic(blankOnly)
+                .textSelection(.enabled)
+                .opacity(hunk.accepted ? 1 : 0.55)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 7)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(hunk.accepted ? Color.accentColor.opacity(0.06) : Color.primary.opacity(0.03))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(hunk.accepted ? Color.accentColor.opacity(0.22) : Color.primary.opacity(0.08), lineWidth: 0.8)
+        )
+        .animation(.easeOut(duration: 0.12), value: hunk.accepted)
+    }
+
+    private static func trimmedNewlines(_ s: String) -> String {
+        var t = Substring(s)
+        while let last = t.last, last.isNewline { t = t.dropLast() }
+        return String(t)
+    }
+
+    /// Word diff; `rejected` shows what stays (removed words as plain text) with the proposed words struck through.
+    private func hunkAttributed(original: String, revised: String, rejected: Bool) -> AttributedString {
+        guard rejected else { return diffAttributed(original: original, revised: revised) }
+        var out = AttributedString()
+        for seg in TextDiff.diff(original: original, revised: revised) {
+            switch seg {
+            case .same(let s), .removed(let s):
+                out.append(AttributedString(s))
+            case .added(let s):
+                var part = AttributedString(s)
+                part.foregroundColor = .secondary
+                part.strikethroughStyle = .single
+                out.append(part)
+            }
+        }
+        return out
     }
 
     private func diffAttributed(original: String, revised: String) -> AttributedString {

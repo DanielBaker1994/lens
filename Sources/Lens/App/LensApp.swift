@@ -106,6 +106,14 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         reviewDrawer.onAddToDictionary = { [weak self] issue in self?.addIssueWordToDictionary(issue) }
         reviewDrawer.onSwitchToActions = { [weak self] in self?.openPaletteFromDrawer() }
         reviewDrawer.onOpenDictionary = { PersonalDictionary.shared.openFile() }
+        reviewDrawer.onRunRewritePreset = { [weak self] instruction in
+            self?.leaveDrawer { anchor in self?.runRewritePreset(instruction: instruction, anchor: anchor) }
+        }
+        reviewDrawer.onStripFormatting = { [weak self] in
+            self?.leaveDrawer { anchor in
+                self?.runActionDirectly(ids: ["strip-formatting"], fallbackTitle: "Strip formatting", anchor: anchor)
+            }
+        }
         reviewDrawer.onClose = { [weak self] in
             self?.reviewTarget = nil
             if self?.panel.isVisible == false { self?.button.forceRecheck() }
@@ -427,8 +435,14 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    /// Rewrite tab preset: run the email/Webex rewrite with `instruction` ("" = polish) straight to the diff preview.
+    private func runRewritePreset(instruction: String, anchor: NSRect? = nil) {
+        runActionDirectly(ids: ["rewrite-email", "webex-rewrite"], fallbackTitle: "Polish or rewrite…", input: instruction, anchor: anchor)
+    }
+
     /// Menu / context menu shortcut: open popup and run a matching action directly (or show a helpful notice if it doesn't fit here).
-    private func runActionDirectly(ids: [String], fallbackTitle: String) {
+    /// `input` answers the action's ask step (skipping it); `anchor` places the popup there instead of at the pill.
+    private func runActionDirectly(ids: [String], fallbackTitle: String, input: String? = nil, anchor: NSRect? = nil) {
         changeToast.hide()
         if panel.isVisible { hide(restoreFocus: false) }
         model.ctx = ContextCapture.capture(mouse: false, config: model.config)
@@ -438,21 +452,25 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             model.query = ""
             model.selected = 0
             model.mode = .message("\"\(fallbackTitle)\" isn't available in \(model.ctx.appName.isEmpty ? "this app" : model.ctx.appName) right now.\nClick into an email or message body first.", error: false)
-            panel.place(window: model.ctx.windowFrame, pill: button.currentFrame, size: LensPanel.size(for: model, window: model.ctx.windowFrame))
+            panel.place(window: model.ctx.windowFrame, pill: anchor ?? button.currentFrame, size: LensPanel.size(for: model, window: model.ctx.windowFrame))
             NSApp.activate()
             panel.makeKeyAndOrderFront(nil)
             installKeyMonitor()
             return
         }
-        Log.info("widget", "direct run \(item.action.id) in \(model.ctx.bundleID)")
+        Log.info("widget", "direct run \(item.action.id) in \(model.ctx.bundleID)\(input.map { " input=\($0.isEmpty ? "(polish)" : "\"\($0)\"")" } ?? "")")
         navStack.removeAll()
         model.query = ""
         model.selected = 0
-        panel.place(window: model.ctx.windowFrame, pill: button.currentFrame, size: LensPanel.size(for: model, window: model.ctx.windowFrame))
+        panel.place(window: model.ctx.windowFrame, pill: anchor ?? button.currentFrame, size: LensPanel.size(for: model, window: model.ctx.windowFrame))
         NSApp.activate()
         panel.makeKeyAndOrderFront(nil)
         installKeyMonitor()
-        run(item)
+        if let input {
+            proceed(item, pick: nil, pick2: nil, input: input)
+        } else {
+            run(item)
+        }
     }
 
     private func proceed(_ item: PaletteItem, pick: PickOption?, pick2: PickOption?, input: String?) {
@@ -507,9 +525,30 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return r.hasPrefix("open ") || r.contains("; open ")
     }
 
+    /// The result with only the kept hunks, plus a Replace/HTML that match it: when some hunks were rejected the full
+    /// result's HTML is stale (never paste it over a rejected hunk) and the in-place word edits are recomputed.
+    private func effectiveResult(text: String, html: String?, replace r: Executor.Replace?) -> (text: String, html: String?, replace: Executor.Replace?) {
+        let effective = model.effectiveResultText(default: text)
+        guard effective != text else { return (text, html, r) }
+        var r = r
+        r?.html = nil
+        if let rr = r, rr.edits != nil {
+            r?.edits = InPlaceEdits.edits(original: rr.original, revised: effective)
+        }
+        Log.info("paste", "kept \(model.keptHunkCount) of \(model.changedHunkCount) edits: \(effective.count) chars, plain text\(r?.edits != nil ? ", \(r?.edits?.count ?? 0) word edits" : "")")
+        return (effective, nil, r)
+    }
+
     private func accept() {
-        guard case .result(let text, _, _, _, let resultHTML, let r?) = model.mode else { return }
-        let html = resultHTML ?? r.html
+        guard case .result(let fullText, _, _, _, let resultHTML, let fullReplace?) = model.mode else { return }
+        let (text, effHTML, rOpt) = effectiveResult(text: fullText, html: resultHTML ?? fullReplace.html, replace: fullReplace)
+        guard let r = rOpt else { return }
+        if !r.original.isEmpty && text == r.original {
+            Log.info("paste", "every edit rejected: nothing to replace in \(model.ctx.bundleID)")
+            hide()
+            return
+        }
+        let html = effHTML
         let pid = model.ctx.pid
         let app = model.ctx.bundleID
         let appName = model.ctx.appName
@@ -642,6 +681,12 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func openPaletteFromDrawer() {
+        leaveDrawer { [weak self] anchor in self?.toggle(anchorOverride: anchor) }
+    }
+
+    /// Close the drawer, hand focus back to the app it was over, wait until that app is in front (so context capture
+    /// reads its field), then run `next` with the drawer's anchor.
+    private func leaveDrawer(then next: @escaping @MainActor (NSRect?) -> Void) {
         let pid = reviewTarget?.pid ?? button.activeTarget?.pid ?? 0
         let savedAnchor = reviewDrawer.lastAnchorPill ?? button.currentFrame
         reviewDrawer.hide(restoreFocus: true)
@@ -653,7 +698,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     try? await Task.sleep(for: .milliseconds(30))
                 }
             }
-            self.toggle(anchorOverride: savedAnchor)
+            next(savedAnchor)
         }
     }
 
@@ -946,10 +991,11 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func copyResult() {
-        guard case .result(let text, _, _, _, let html, let r) = model.mode else { return }
+        guard case .result(let fullText, _, _, _, let fullHTML, let r) = model.mode else { return }
+        let (text, html, _) = effectiveResult(text: fullText, html: fullHTML ?? r?.html, replace: r)
         let pb = NSPasteboard.general
         pb.clearContents()
-        if let html = html ?? r?.html { pb.setString(html, forType: .html) }
+        if let html { pb.setString(html, forType: .html) }
         pb.setString(text, forType: .string)
         runID &+= 1
         let myRunID = runID
