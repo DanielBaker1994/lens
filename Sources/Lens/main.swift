@@ -2,7 +2,7 @@ import AppKit
 import LensCore
 
 // Lens: app-aware popup. No arguments = the menu bar app.
-//   Lens probe [--delay N] [--no-mouse] [--json]               what Lens sees in the app in front
+//   Lens probe [--delay N] [--no-mouse] [--at X,Y] [--app ID] [--json]  what Lens sees in the app in front
 //   Lens items [--delay N]                                     the palette rows it would show there
 //   Lens run ID [--entity V] [--pick V] [--input V] [--delay N] [--apply]   run one action there; --apply pastes back
 //   Lens show                                                  toggle the popup of the running app
@@ -11,7 +11,7 @@ import LensCore
 
 let usage = """
 Lens: app-aware popup (~/external/lens/settings.toml). No arguments = the menu bar app.
-  Lens probe [--delay N] [--no-mouse] [--json]
+  Lens probe [--delay N] [--no-mouse] [--at X,Y] [--app BUNDLE_ID] [--json]
   Lens items [--delay N]
   Lens run ID [--entity V] [--pick V] [--input V] [--delay N] [--apply]
   Lens show
@@ -43,9 +43,17 @@ func option(_ name: String) -> String? {
 @MainActor
 func captureForCLI(mouse: Bool, config: Config? = nil) async -> AppContext {
     if let d = option("--delay").flatMap(Double.init) { try? await Task.sleep(for: .seconds(d)) }
+    if let id = option("--app") {
+        guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: id).first else { print("\(id) is not running"); exit(1) }
+        ContextCapture.probeApp = app
+    }
+    if let at = option("--at") {
+        let xy = at.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+        if xy.count == 2 { ContextCapture.probePoint = CGPoint(x: xy[0], y: xy[1]) }
+    }
     let cfg = config ?? Config.load()
     var ctx = ContextCapture.capture(mouse: mouse, config: cfg)
-    if mouse { let p = ContextCapture.mousePoint(); ctx.notes.append("mouse at \(Int(p.x)),\(Int(p.y))") }
+    if mouse { let p = ContextCapture.probePoint ?? ContextCapture.mousePoint(); ctx.notes.append("mouse at \(Int(p.x)),\(Int(p.y))") }
     if DefaultActions.terminalIDs.contains(ctx.bundleID) {
         ctx = await ContextCapture.enrichTerminal(ctx, env: cfg.environment)
     }
@@ -74,6 +82,9 @@ case "probe":
         print("  mouse     [\(ctx.underMouseSource ?? "-")] \(ctx.underMouse.map { AppContext.short($0.replacingOccurrences(of: "\n", with: "⏎"), 70) } ?? "-")")
         if ctx.terminalCwd != nil || ctx.terminalSSHHost != nil {
             print("  terminal  cwd=\(ctx.terminalCwd ?? "-") ssh=\(ctx.terminalSSHHost ?? "-")")
+        }
+        if ctx.bundleID == "com.apple.finder" {
+            print("  files     \(ctx.selectedFiles.isEmpty ? "-" : ctx.selectedFiles.joined(separator: "  ")) (reliable=\(ctx.selectedFilesReliable))")
         }
         print("  entities  \(ctx.entities.map { "\($0.kind.rawValue):\($0.value)" }.joined(separator: "  "))")
         for n in ctx.notes { print("  note      \(n)") }
@@ -113,6 +124,12 @@ case "run":
     }
     let p1 = await resolve(item.action.pick, pickArg, first: nil)
     let p2 = await resolve(item.action.pick2, pick2Arg, first: p1)
+    // upload destination: without --input, print the folders the popup offers for that host
+    if item.action.run == "lens:scp-up", inputArg == nil, let host = p1?.value {
+        print("\(id) needs a destination folder on \(host) (--input PATH); the popup offers:")
+        for d in History.shared.dirSuggestions(for: host) { print("  \(d)") }
+        exit(2)
+    }
     let out = await Executor.perform(item, ctx: ctx, config: config, pick: p1, pick2: p2, input: inputArg ?? (item.action.ask != nil ? item.action.askDefault : nil))
     switch out {
     case .done(let msg, _): print(msg ?? "done")

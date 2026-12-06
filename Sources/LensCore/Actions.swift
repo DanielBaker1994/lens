@@ -229,8 +229,8 @@ public enum ActionMatcher {
                 for e in ctx.entities where e.kind == kind {
                     if kind == .path, let scope = a.pathScope {
                         switch scope {
-                        case .local: if e.isUNC || !fileExists(e.target) { continue }
-                        case .remote: if e.isUNC || fileExists(e.target) { continue }
+                        case .local: if e.isUNC || ctx.inRemoteShell || !fileExists(e.target) { continue }
+                        case .remote: if e.isUNC || (!ctx.inRemoteShell && fileExists(e.target)) { continue }
                         case .openable: if !e.isUNC && !fileExists(e.target) { continue }
                         }
                     }

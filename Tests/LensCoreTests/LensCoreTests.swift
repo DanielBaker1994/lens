@@ -1004,8 +1004,9 @@ struct ReplyPromptTests {
 
         h.recordSSH(host: "pve", remoteDir: "/opt/stack")
         h.recordSSH(host: "pihole", remoteDir: "/etc/pihole")
-        #expect(h.orderedHosts(["box", "pve", "pihole"], preferred: "media-stack") == ["media-stack", "pihole", "pve", "box"])
-        #expect(h.dirs(for: "pve") == ["/opt/stack", "~"])
+        #expect(SSHChoices.hosts(active: "media-stack", configured: [], recent: h.sshHosts, sshConfig: ["box", "pve", "pihole"])
+                == ["media-stack", "pihole", "pve", "box"])
+        #expect(SSHChoices.dirs(recent: h.remoteDirs["pve"] ?? [], configured: []) == ["/opt/stack", "~"])
     }
 
     @Test func outlookWebURLHelperMatchesExpectedHosts() {

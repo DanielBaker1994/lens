@@ -1,11 +1,12 @@
 import Foundation
 import LensCore
 
-/// Where a pick step's rows come from: built-in lists (SSH hosts from ~/.ssh/config + MRU, recent files) or a command's lines.
+/// Where a pick step's rows come from: built-in lists (SSH hosts from ssh.ini + ~/.ssh/config + MRU, recent files) or a command's lines.
 /// Usage: `try await PickSources.options("lens:ssh-hosts", config: c, ctx: ctx, pick: nil)`
 @MainActor
 enum PickSources {
     static let editSSHConfig = PickOption(title: "Edit ~/.ssh/config…", value: "lens:edit-ssh-config")
+    static let editServersINI = PickOption(title: "Edit common servers & folders (~/external/lens/ssh.ini)…", value: "lens:edit-ssh-ini")
     nonisolated static let errorMarker = "lens:error"
 
     static func options(_ spec: String, config: Config, ctx: AppContext, pick: PickOption?) async throws -> [PickOption] {
@@ -14,7 +15,7 @@ enum PickSources {
         switch name {
         case "lens:ssh-hosts":
             let hosts = History.shared.sshHosts(preferred: ctx.terminalSSHHost)
-            return hosts.map { PickOption(title: $0) } + [editSSHConfig]
+            return hosts.map { PickOption(title: $0) } + [editServersINI, editSSHConfig]
         case "lens:recent-files":
             let files = await Task.detached { recentFiles() }.value   // up to 12,000 entries: never on the main thread
             return files.map { PickOption(title: "\($0.lastPathComponent)  ·  \($0.deletingLastPathComponent().lastPathComponent)", value: $0.path) }
@@ -27,7 +28,7 @@ enum PickSources {
     static func emptyMessage(for spec: String?) -> String {
         switch spec?.split(separator: " ").first.map(String.init) {
         case "lens:recent-files": return "No recent files found in Downloads, Desktop, or Documents (last 14 days)."
-        case "lens:ssh-hosts": return "No SSH hosts found in ~/.ssh/config."
+        case "lens:ssh-hosts": return "No SSH hosts found in ~/external/lens/ssh.ini or ~/.ssh/config."
         default: return "No options available."
         }
     }

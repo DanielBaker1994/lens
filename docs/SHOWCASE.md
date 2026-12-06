@@ -22,7 +22,7 @@
 | **Email** *(Replies)* | Typing above a quoted thread | **Draft reply from notes** (reads thread as read-only context) | Word-level diff preview before applying; never auto-sends |
 | **Email** *(Outlook + Markdown clipboard)* | Clipboard contains Markdown | **Paste Markdown as formatted email** *(auto-ranked #1)* | Local `mdgen email` HTML conversion (no AI) |
 | **Webex** *(100% token-free)* | Typing in chat / any chat | **Fix spelling & grammar** · **Polish or rewrite…** · **Attach recent file to this chat…** | Keeps valid Webex Markdown; 14-day recent file picker; never auto-sends |
-| **Terminal** *(Ghostty, Terminal, iTerm2)* | Local or remote path selected, hovered, or cwd-resolved | **Upload `{file}` to server…** · **Download `{path}` from server…** | Reads `~/.ssh/config` + MRU hosts & folders; `ControlMaster` passphrase reuse; never overwrites downloads |
+| **Terminal** *(Ghostty, Terminal, iTerm2)* | Local or remote path selected, hovered, or cwd-resolved | **Upload `{file}` to server…** · **Download `{path}` from server…** | Hosts from active `ssh` + `~/external/lens/ssh.ini` + MRU + `~/.ssh/config`; per-host folders from `ssh.ini` + MRU; `ControlMaster` passphrase reuse; never overwrites downloads |
 | **Finder** | One or more files selected | **Upload selected files to server…** · **Open Markdown as Outlook draft** *(for `.md`)* | Background `scp` upload; local `mdgen email --open` `.eml` draft |
 | **Anywhere** | Jira key (`PROJ-123`) selected or hovered | **Open Jira `{key}`** *(when `jira_url` is configured)* | Opens directly in default browser |
 
@@ -143,7 +143,7 @@ Lens supports **Cisco Webex** without requiring any API tokens or bots:
 
 Select one or more files in Finder and press `⌃⌥⇧⌘Space` (or click the right-edge Lens orb):
 
-- **Upload selected files to server…** — Pick an SSH host (MRU + `~/.ssh/config`) and remote folder to upload in the background via `scp`.
+- **Upload selected files to server…** — Pick an SSH host (`ssh.ini` + MRU + `~/.ssh/config`) and a remote folder (that host's `ssh.ini` folders + recent ones, or type any path) to upload in the background via `scp`. Works whichever Finder pane has focus (sidebar included) and on macOS 26's file-reference URLs.
 - **Open Markdown as Outlook draft** *(appears automatically when only `.md` / `.markdown` files are selected)* — Renders Markdown via `mdgen email --open` straight into a formatted Outlook `.eml` draft ready to review and send.
 
 ![Finder Actions for Selected Markdown File](images/07-finder-actions.png)
@@ -152,14 +152,36 @@ Select one or more files in Finder and press `⌃⌥⇧⌘Space` (or click the r
 
 ## 5. Terminal File Transfers over SSH (`Ghostty`, `Terminal`, `iTerm2`)
 
-Hover your mouse over (or select) any file path in a terminal window — Lens reads the line via Accessibility (and resolves relative filenames using `herdr`'s tracked working directory):
+Select a path, hover it, or just have it on screen in the focused pane. Lens looks in this order:
 
-- **Local path detected** → **Upload `{path}` to server…**
+1. **Selection** in the terminal.
+2. **Under the mouse**: the row and column under the pointer (Ghostty has no position queries, so Lens works it out from
+   the text area's frame), cut to the split pane under it (herdr/tmux borders), and the word there.
+3. **The focused pane's recent output** (`herdr pane read`, else the visible screen): the newest file paths first.
+
+Relative names (`CLAUDE.md`, `docs/a.md`) resolve against the folder of the prompt above them (`me@host:~/src$`,
+`~/src ❯`, starship's `~/src  main` line), else `herdr`'s cwd: `~/src/lens` + `CLAUDE.md` →
+`/Users/you/src/lens/CLAUDE.md`, offered only when it exists on this Mac. In a pane running `ssh` (herdr reports the
+foreground process), paths are on the server: they resolve against the remote prompt's folder and only **Download** is offered.
+
+- **Local file detected** → **Upload `{path}` to server…**
 - **Remote path detected** → **Download `{path}` from server…** (lands safely in `~/Downloads`, auto-numbering if a file already exists so nothing is ever overwritten).
 
 ![Terminal Path Detection and Upload Action](images/08-terminal-scp.png)
 
-Pressing **`⏎`** opens the **SSH Host Picker**, populated directly from `~/.ssh/config` (including `Include` globs) with your active `ssh` session host and MRU hosts ranked first, followed by per-host remote folder memory:
+Pressing **`⏎`** opens the **SSH Host Picker**: the pane's active `ssh` host, then the hosts in `~/external/lens/ssh.ini`, then recently used ones, then every host in `~/.ssh/config` (including `Include` globs), each once. Uploads then ask for the destination folder with that host's `ssh.ini` folders and recent folders as choices (type any other path):
+
+```ini
+# ~/external/lens/ssh.ini (template written on first use; menu bar → Edit common servers & folders…)
+[hosts]
+mediaserver
+pve-226
+
+[mediaserver]
+/srv/media
+/root/scripts
+```
+
 
 - **Shared `ControlMaster` connections:** Passphrase-protected SSH keys prompt once via Lens's native panel and reuse the open control socket for subsequent transfers.
 - **Non-blocking background transfers:** Active transfers show an animated up/down badge in the top macOS menu bar.
@@ -210,9 +232,11 @@ prompt = "Summarize this message into 3 concise bullet points."
 
 ```bash
 Lens probe --delay 2          # Inspect exactly what app, field, selection, and entities Lens sees
+Lens probe --app com.apple.finder --no-mouse   # Read Finder's selection without bringing it forward
+Lens probe --at 1036,300      # Read "under the mouse" at a screen point (mouse not moved)
 Lens check-ai                 # Transparently report Apple Foundation Models availability & engine tier
 make install                  # Build, sign, and install to /Applications
-make test                     # Run all 82 Swift Testing unit tests
+make test                     # Run all Swift Testing unit tests
 Tests/vm/lens-vm run popup    # Run headless macOS VM GUI verification suite
 ```
 
@@ -232,7 +256,7 @@ This roadmap tracks what is **already shipped** versus the remaining milestones 
 | **Post-Apply Floating Diff Toast** | **Done** | Compact `before → after` card below the orb with one-click Undo, `×` / `Esc` dismiss, and reopen from menu bar |
 | **Instant Strip Formatting** | **Done** | `lens:strip-formatting` (`⌥⇧⌘V` Paste & Match Style) clears bold/underlines/shadows/fonts back to email defaults while protecting signatures & quoted threads |
 | **Signature & Thread Safety** | **Done** | `EmailSplit` isolates signatures and quoted threads; pre-paste verification + clipboard preservation; never auto-sends |
-| **Finder, Terminal SCP & Jira** | **Done** | Direct `~/.ssh/config` + MRU host/folder picker, `ControlMaster` reuse, `herdr` cwd resolution, Finder `.md` → Outlook `.eml`, cross-app Jira quick-open |
+| **Finder, Terminal SCP & Jira** | **Done** | `ssh.ini` + `~/.ssh/config` + MRU host/folder picker, `ControlMaster` reuse, Ghostty split-pane/prompt/`herdr` path detection, Finder `.md` → Outlook `.eml`, cross-app Jira quick-open |
 
 ---
 
