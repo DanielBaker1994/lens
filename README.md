@@ -15,9 +15,9 @@ Every action belongs to the app in front, or to what is selected / under the mou
 
 | Where you are | What you get |
 |---|---|
-| Outlook Web / Gmail compose, Outlook, Mail | Polish this email (diff preview), Fix spelling and grammar (diff preview), Draft reply from my notes (when replying, diff preview vs notes), Polish into an Outlook draft (.eml). Matches `outlook.live.com`, `outlook.office.com`, `outlook.office365.com`, `outlook.office365.us`, `outlook.cloud.microsoft`, and `mail.google.com`. Only your message changes; the quoted thread is never touched; aborts to clipboard if the field changes while running; pasted with Outlook formatting (`mdgen email`) |
+| Outlook Web / Gmail compose, Outlook, Mail | Polish this email (diff preview), Fix spelling and grammar (diff preview), Rewrite as… (asks how it should change, diff preview), Draft reply from my notes (when replying, diff preview vs notes), Paste Markdown as Outlook formatting (Outlook Web / Outlook / Mail when the clipboard holds Markdown: `mdgen email` HTML pasted at the cursor without preview, clipboard restored), Polish into an Outlook draft (.eml). Matches `outlook.live.com`, `outlook.office.com`, `outlook.office365.com`, `outlook.office365.us`, `outlook.cloud.microsoft`, and `mail.google.com`. Only your message changes; the quoted thread is never touched; aborts to clipboard if the field changes while running; pasted with Outlook formatting (`mdgen email`) |
 | Chrome | Switch to a tab or bookmark… (multi-word fuzzy match; bookmarks show their Chrome profile and reuse an open tab if already open; shows a warning row if Chrome Automation fails) |
-| Webex | Polish this message (Webex markdown kept correct, diff preview), Files in a chat… (concurrent metadata fetch, download straight to `~/Downloads/Webex/<chat>` without overwrites; photos open in Lens's viewer), Attach a recent file to a chat…. Attach verifies Webex is in front with its message box focused before pasting file URLs (otherwise leaves them on the clipboard); **it never sends**, you press Enter. First time (or after 401 expiry): Connect Webex (includes Disconnect) |
+| Webex | Polish this message (Webex markdown kept correct, diff preview), Rewrite as… (asks how it should change, Webex markdown kept correct, diff preview), Files in a chat… (concurrent metadata fetch, download straight to `~/Downloads/Webex/<chat>` without overwrites; photos open in Lens's viewer), Attach a recent file to a chat…. Attach verifies Webex is in front with its message box focused before pasting file URLs (otherwise leaves them on the clipboard); **it never sends**, you press Enter. First time (or after 401 expiry): Connect Webex (includes Disconnect) |
 | Hovering or selecting a path (also in the terminal) | Local files: Open, Reveal in Finder, Attach to Outlook (in terminals: Outlook desktop frontmost/new draft via AppleScript, or Outlook Web in Chrome via verified ⌘V; never sends), Attach to Webex…, Send via scp…. Remote paths: Download via scp…. UNC paths (`\\server\share`): Open |
 | Hovering a link, ticket key, address | Open Jira (when `jira_url` is set) |
 | Finder with files selected | Send selected files via scp…, Attach selected files to Webex…, Attach selected files to Outlook (desktop AppleScript or Outlook Web verified ⌘V; never sends), Make Outlook draft from Markdown (only when `.md` files are selected) |
@@ -46,11 +46,18 @@ title = "Worktree for {entity}"
 entity = "jira"                       # path | url | jira | email: one row per match
 run = "~/.dotfiles/bash/worktree.sh {entity}"
 output = "show"                       # replace | clipboard | show | none
+
+[[action]]
+id = "status-update"
+title = "Turn into a status update"
+apps = ["com.microsoft.Outlook", "com.apple.mail"]
+prompt = "turn this into a status update"   # expands to mdgen polish replace + preview (mine_only + Outlook HTML for email apps)
 ```
 
 `input`: `selection`, `field`, `selection-or-field`, `clipboard`, `under-mouse`, `files` (Finder), `none`.
 `apps`: bundle ids. `pick`: a second step listing choices (`lens:ssh-hosts`, or a command printing lines) → `{pick}`.
-`ask` / `ask_default`: a third step where you type a value → `{input}`. `preview = false`: replace instantly.
+`ask` / `ask_default` / `ask_placeholder`: a step where you type a value → `{input}`. `preview = false`: replace instantly.
+`prompt`: shorthand instead of `run` that turns an instruction into the `mdgen polish` replace flow with diff preview (`mine_only` and Outlook HTML automatically enabled when `apps`/`url` target email).
 `url`: regex on the browser URL. `run`: `bash -c`, placeholders `{file}` (the input as a `.md` file, read back
 as the result) `{text}` `{entity}` `{target}` `{url}` `{app}`, shell-quoted. `ok_exit = [0, 4]` for mdgen.
 

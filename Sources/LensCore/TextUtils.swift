@@ -275,6 +275,137 @@ public enum OutlookWeb {
     }
 }
 
+/// Detects whether plain text looks like Markdown (headings, **bold**, lists, links, or fenced code).
+/// Usage: `MarkdownDetect.isMarkdown(clipboardString)`
+public enum MarkdownDetect {
+    private static let heading = try! NSRegularExpression(
+        pattern: #"^[ \t]{0,3}#{1,6}[ \t]+\S"#,
+        options: [.anchorsMatchLines]
+    )
+    private static let bold = try! NSRegularExpression(
+        pattern: #"(?<!\*)\*\*[^\s*](?:[^*\n]{0,200}?[^\s*])?\*\*(?!\*)"#
+    )
+    private static let bulletItem = try! NSRegularExpression(
+        pattern: #"^[ \t]*[-*+][ \t]+\S"#,
+        options: [.anchorsMatchLines]
+    )
+    private static let orderedItem = try! NSRegularExpression(
+        pattern: #"^[ \t]*\d{1,3}\.[ \t]+\S"#,
+        options: [.anchorsMatchLines]
+    )
+    private static let taskItem = try! NSRegularExpression(
+        pattern: #"^[ \t]*[-*+][ \t]+\[[ xX]\][ \t]+\S"#,
+        options: [.anchorsMatchLines]
+    )
+    private static let link = try! NSRegularExpression(
+        pattern: #"\[[^\]\n]+\]\((?:https?://|mailto:)[^\s)\n]+\)"#
+    )
+    private static let codeFenceLine = try! NSRegularExpression(
+        pattern: #"^[ \t]{0,3}(`{3,}|~{3,})([^\n]*)$"#,
+        options: [.anchorsMatchLines]
+    )
+
+    public static func isMarkdown(_ text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        let sample = trimmed.count > 65_536 ? String(trimmed.prefix(65_536)) : trimmed
+        let ns = sample as NSString
+        let all = NSRange(location: 0, length: ns.length)
+
+        if heading.firstMatch(in: sample, range: all) != nil { return true }
+        if bold.firstMatch(in: sample, range: all) != nil { return true }
+        if link.firstMatch(in: sample, range: all) != nil { return true }
+        if taskItem.firstMatch(in: sample, range: all) != nil { return true }
+        if hasCodeFence(sample, ns: ns, range: all) { return true }
+        if bulletItem.numberOfMatches(in: sample, range: all) >= 2 { return true }
+        if orderedItem.numberOfMatches(in: sample, range: all) >= 2 { return true }
+        return false
+    }
+
+    private static func hasCodeFence(_ sample: String, ns: NSString, range: NSRange) -> Bool {
+        let matches = codeFenceLine.matches(in: sample, range: range)
+        guard matches.count >= 2 else { return false }
+        var openChar: Character?
+        var openCount = 0
+        for m in matches {
+            let marker = ns.substring(with: m.range(at: 1))
+            let tail = ns.substring(with: m.range(at: 2)).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let ch = marker.first else { continue }
+            if let open = openChar {
+                if ch == open && marker.count >= openCount && tail.isEmpty { return true }
+            } else {
+                openChar = ch
+                openCount = marker.count
+            }
+        }
+        return false
+    }
+}
+
+/// Expands a user's `prompt = "..."` action into the `mdgen polish` replace flow (mine_only + Outlook HTML for email apps).
+/// Usage: `let spec = PromptAction.expand(prompt: "turn this into a status update", apps: a.apps, url: a.url)`
+public enum PromptAction {
+    public struct Expanded: Sendable, Equatable {
+        public var run: String
+        public var input: Action.Input
+        public var output: Action.Output
+        public var okExit: [Int32]
+        public var mineOnly: Bool
+        public var role: String?
+        public var htmlRun: String?
+    }
+
+    private static let emailAppNames: Set<String> = Set(DefaultActions.mailAppIDs + ["Microsoft Outlook", "Mail"])
+    private static let webexAppNames: Set<String> = ["Cisco-Systems.Spark", "Webex"]
+    private static let emailSampleURLs = [
+        "https://outlook.live.com/mail/0/",
+        "https://outlook.office.com/mail/0/",
+        "https://outlook.office365.com/mail/0/",
+        "https://outlook.office365.us/mail/0/",
+        "https://outlook.cloud.microsoft/mail/0/",
+        "https://outlook.cloud.com/mail/0/",
+        "https://mail.google.com/mail/u/0/",
+    ]
+    private static let nonEmailSampleURL = "https://example.com/"
+
+    /// True when the action's `apps` or `url` targets Outlook, Mail, Outlook Web, or Gmail.
+    public static func targetsEmail(apps: [String], url: String?) -> Bool {
+        if apps.contains(where: { emailAppNames.contains($0) }) { return true }
+        guard let url, !url.isEmpty else { return false }
+        if nonEmailSampleURL.range(of: url, options: .regularExpression) != nil { return false }
+        return emailSampleURLs.contains { $0.range(of: url, options: .regularExpression) != nil }
+    }
+
+    /// True when the action targets Webex (and not an email app).
+    public static func targetsWebex(apps: [String], url: String?) -> Bool {
+        !targetsEmail(apps: apps, url: url) && apps.contains(where: { webexAppNames.contains($0) })
+    }
+
+    /// Builds a safely shell-quoted `mdgen polish {file} --note ...` command (supporting `{input}` if present).
+    public static func polishCommand(instruction: String, webex: Bool = false) -> String {
+        let suffix = webex
+            ? "; a Webex chat message, not an email: keep the markdown valid in Webex (lists, **bold**, `code`, ```blocks```, links); no greeting or sign-off added; body only, no front matter or subject"
+            : "; goes back into an email/message box: body only, no front matter or subject"
+        let full = instruction + suffix
+        let quoted = full.components(separatedBy: "{input}").map(Template.quote).joined(separator: "{input}")
+        return "mdgen polish {file} --note \(quoted)"
+    }
+
+    public static func expand(prompt: String, apps: [String], url: String?) -> Expanded {
+        let isEmail = targetsEmail(apps: apps, url: url)
+        let isWebex = targetsWebex(apps: apps, url: url)
+        return Expanded(
+            run: polishCommand(instruction: prompt, webex: isWebex),
+            input: .selectionOrField,
+            output: .replace,
+            okExit: [0, 4],
+            mineOnly: isEmail,
+            role: isEmail ? "AXTextArea" : nil,
+            htmlRun: isEmail ? DefaultActions.emailHTMLRun : nil
+        )
+    }
+}
+
 /// AppleScript that attaches POSIX paths (argv) to Outlook desktop's frontmost draft or a new draft; never sends.
 public enum OutlookAppleScript {
     public static let attachSource = """

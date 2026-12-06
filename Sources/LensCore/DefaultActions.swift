@@ -10,10 +10,15 @@ public enum DefaultActions {
 
     static let browsers = "[" + browserIDs.map { "\"\($0)\"" }.joined(separator: ", ") + "]"
     static let mailApps = "[" + mailAppIDs.map { "\"\($0)\"" }.joined(separator: ", ") + "]"
+    static let outlookWebURLTOML = outlookWebURLPattern.replacingOccurrences(of: "\\", with: "\\\\")
     static let webmailURLTOML = webmailURLPattern.replacingOccurrences(of: "\\", with: "\\\\")
     static let terminals = #"["com.mitchellh.ghostty", "com.apple.Terminal", "com.googlecode.iterm2"]"#
+    public static let emailHTMLRun = "mdgen email {file} {base} --no-clipboard"
     static let polish = #"mdgen polish {file} --note 'goes back into an email/message box: body only, no front matter or subject'"#
     static let grammar = #"mdgen polish {file} --note 'fix spelling, grammar and punctuation only; keep the wording, tone and length; body only, no front matter or subject'"#
+    static let rewriteEmail = #"mdgen polish {file} --note 'rewrite: '{input}'; goes back into an email/message box: body only, no front matter or subject'"#
+    static let rewriteWebex = #"mdgen polish {file} --note 'rewrite: '{input}'; a Webex chat message, not an email: keep the markdown valid in Webex (lists, **bold**, `code`, ```blocks```, links); no greeting or sign-off added; body only, no front matter or subject'"#
+    static let rewritePlaceholder = "shorter, more direct, decline politely, push back on the date"
     static let draftReply = #"mdgen polish {file} --note 'the file has # MY NOTES and # THREAD (context, do not rewrite); write the full reply in my voice from MY NOTES using THREAD only for names and facts; replace the entire file with ONLY the reply body (no MY NOTES or THREAD sections, no quoted thread, no front matter or subject)'"#
 
     /// True when the URL's host is an Outlook Web host.
@@ -111,6 +116,18 @@ public enum DefaultActions {
     ok_exit = [0, 4]
 
     [[action]]
+    id = "webex-rewrite"
+    title = "Rewrite as…"
+    keywords = ["rewrite", "tone", "shorter", "decline", "markdown", "webex"]
+    apps = ["Cisco-Systems.Spark"]
+    input = "selection-or-field"
+    ask = "How should it change?"
+    ask_placeholder = "\(rewritePlaceholder)"
+    run = "\(rewriteWebex)"
+    output = "replace"
+    ok_exit = [0, 4]
+
+    [[action]]
     id = "webex-connect"
     title = "Connect Webex"
     keywords = ["webex", "token", "chats", "files"]
@@ -142,7 +159,38 @@ public enum DefaultActions {
     run = "\(grammar)"
     output = "replace"
     mine_only = true
-    html_run = "mdgen email {file} {base} --no-clipboard"
+    html_run = "\(emailHTMLRun)"
+    ok_exit = [0, 4]
+
+    [[action]]
+    id = "rewrite-email"
+    title = "Rewrite as…"
+    keywords = ["rewrite", "tone", "shorter", "decline", "outlook", "agent", "preview"]
+    apps = \(browsers)
+    url = "\(webmailURLTOML)"
+    input = "selection-or-field"
+    role = "AXTextArea"
+    ask = "How should it change?"
+    ask_placeholder = "\(rewritePlaceholder)"
+    run = "\(rewriteEmail)"
+    output = "replace"
+    mine_only = true
+    html_run = "\(emailHTMLRun)"
+    ok_exit = [0, 4]
+
+    [[action]]
+    id = "rewrite-email-desktop"
+    title = "Rewrite as…"
+    keywords = ["rewrite", "tone", "shorter", "decline", "outlook", "agent", "preview"]
+    apps = \(mailApps)
+    input = "selection-or-field"
+    role = "AXTextArea"
+    ask = "How should it change?"
+    ask_placeholder = "\(rewritePlaceholder)"
+    run = "\(rewriteEmail)"
+    output = "replace"
+    mine_only = true
+    html_run = "\(emailHTMLRun)"
     ok_exit = [0, 4]
 
     [[action]]
@@ -157,7 +205,7 @@ public enum DefaultActions {
     output = "replace"
     mine_only = true
     reply_context = true
-    html_run = "mdgen email {file} {base} --no-clipboard"
+    html_run = "\(emailHTMLRun)"
     ok_exit = [0, 4]
 
     [[action]]
@@ -171,8 +219,35 @@ public enum DefaultActions {
     output = "replace"
     mine_only = true
     reply_context = true
-    html_run = "mdgen email {file} {base} --no-clipboard"
+    html_run = "\(emailHTMLRun)"
     ok_exit = [0, 4]
+
+    [[action]]
+    id = "paste-md-outlook"
+    title = "Paste Markdown as Outlook formatting"
+    keywords = ["paste", "markdown", "md", "html", "format", "outlook"]
+    apps = \(browsers)
+    url = "\(outlookWebURLTOML)"
+    input = "clipboard"
+    role = "AXTextArea"
+    clipboard_markdown = true
+    run = "lens:paste-md-outlook"
+    output = "replace"
+    preview = false
+    html_run = "\(emailHTMLRun)"
+
+    [[action]]
+    id = "paste-md-outlook-desktop"
+    title = "Paste Markdown as Outlook formatting"
+    keywords = ["paste", "markdown", "md", "html", "format", "outlook"]
+    apps = \(mailApps)
+    input = "clipboard"
+    role = "AXTextArea"
+    clipboard_markdown = true
+    run = "lens:paste-md-outlook"
+    output = "replace"
+    preview = false
+    html_run = "\(emailHTMLRun)"
 
     # ---- paths (selected, or under the mouse) ----
     [[action]]

@@ -14,6 +14,8 @@ public struct AppContext: Sendable, Codable, Equatable {
     public var fieldLength: Int?
     /// True when EmailSplit found a quoted reply/forward thread in the focused field.
     public var hasQuotedThread = false
+    /// True when the clipboard holds plain text detected as Markdown (headings, **bold**, lists, links, code fences).
+    public var clipboardHasMarkdown = false
     public var selection: String?
     /// UTF-16 range of `selection` in the focused field (restored before pasting over it).
     public var selectionRange: NSRange?

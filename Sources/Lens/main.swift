@@ -73,7 +73,7 @@ case "probe":
         print("  app       \(ctx.bundleID) pid \(ctx.pid)  ax=\(ctx.axTrusted) web=\(ctx.webAX ?? "-")")
         print("  window    \(ctx.windowTitle ?? "-")")
         print("  url       \(ctx.url ?? "-")")
-        print("  focused   \(ctx.focusedRole ?? "-") editable=\(ctx.focusedEditable) chars=\(ctx.fieldLength.map(String.init) ?? "-")\(ctx.hasQuotedThread ? " reply" : "")")
+        print("  focused   \(ctx.focusedRole ?? "-") editable=\(ctx.focusedEditable) chars=\(ctx.fieldLength.map(String.init) ?? "-")\(ctx.hasQuotedThread ? " reply" : "")\(ctx.clipboardHasMarkdown ? " clipboard=markdown" : "")")
         print("  selection \(ctx.selection.map { AppContext.short($0.replacingOccurrences(of: "\n", with: "⏎"), 70) } ?? "-") (reliable=\(ctx.selectionReliable))")
         print("  mouse     [\(ctx.underMouseSource ?? "-")] \(ctx.underMouse.map { AppContext.short($0.replacingOccurrences(of: "\n", with: "⏎"), 70) } ?? "-")")
         print("  entities  \(ctx.entities.map { "\($0.kind.rawValue):\($0.value)" }.joined(separator: "  "))")
@@ -141,9 +141,14 @@ case "servers":
     for h in Servers.all() { print(mine.contains(h) ? "\(h)  (Lens)" : h) }
     if !Servers.includeInstalled { print("! ~/.ssh/config does not Include ~/external/lens/ssh_config") }
 case "dev-run":   // test hook: the running app (launched with LENS_DEV=1) runs a row itself, so its keystrokes land
-    guard let id = args.dropFirst().first else { print("Lens dev-run ID [--accept]"); exit(2) }
+    args.removeFirst()
+    let accept = flag("--accept")
+    let input = option("--input")
+    guard let id = args.first else { print("Lens dev-run ID [--input V] [--accept]"); exit(2) }
+    var info: [String: String] = ["id": id, "accept": accept ? "1" : "0"]
+    if let input { info["input"] = input }
     DistributedNotificationCenter.default().postNotificationName(LensApp.devRunNotification, object: nil,
-        userInfo: ["id": id, "accept": args.contains("--accept") ? "1" : "0"], deliverImmediately: true)
+        userInfo: info, deliverImmediately: true)
 case "show":
     DistributedNotificationCenter.default().postNotificationName(LensApp.showNotification, object: nil, userInfo: nil, deliverImmediately: true)
 case "help", "-h", "--help":

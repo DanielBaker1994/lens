@@ -33,6 +33,8 @@ public struct Action: Sendable, Equatable, Identifiable {
     public var entity: EntityKind?
     /// Shell command (bash -c) with {file} {text} {entity} {target} {url} {app}, or a built-in `lens:NAME`.
     public var run: String
+    /// Optional user-supplied rewrite instruction (expanded into an `mdgen polish` replace flow when `run` is omitted).
+    public var prompt: String?
     public var output: Output = .none
     public var okExit: [Int32] = [0]
     public var keywords: [String] = []
@@ -41,9 +43,10 @@ public struct Action: Sendable, Equatable, Identifiable {
     public var pick: String?
     /// a further pick that can use the first ({pick} inside it): its choice is {pick2}
     public var pick2: String?
-    /// third step: type a value ({input}), prefilled with `askDefault`
+    /// third step: type a value ({input}), prefilled with `askDefault`, with optional hint text in `askPlaceholder`
     public var ask: String?
     public var askDefault = ""
+    public var askPlaceholder: String?
     /// replace without the preview (instant fixes)
     public var preview = true
     /// field inputs: the focused field's role must match (e.g. "AXTextArea" = message bodies, not search boxes)
@@ -52,6 +55,8 @@ public struct Action: Sendable, Equatable, Identifiable {
     public var mineOnly = false
     /// email reply: only offer when EmailSplit finds a quoted thread, and pass the thread as read-only context
     public var replyContext = false
+    /// clipboard: only offer when the clipboard holds Markdown (headings, **bold**, lists, links, code fences)
+    public var clipboardMarkdown = false
     /// after the text is produced: a command that turns {file} (markdown) into Outlook HTML at {base}.email.html
     public var htmlRun: String?
     /// shown only when the capability is there ("webex", "jira_url"), or only when it is missing ("!webex")
@@ -115,12 +120,39 @@ public enum ActionConfig {
             guard let id = t["id"]?.string, let title = t["title"]?.string else {
                 errors.append("action #\(n + 1): needs id and title"); continue
             }
-            var a = Action(id: id, title: title, run: t["run"]?.string ?? "")
+            var a = Action(id: id, title: title, run: "")
             a.enabled = t["enabled"]?.bool ?? true
-            if a.run.isEmpty && a.enabled { errors.append("action \(id): needs run"); continue }
             a.apps = t["apps"]?.strings ?? []
             a.url = t["url"]?.string
             a.keywords = t["keywords"]?.strings ?? []
+            if let re = a.url, (try? NSRegularExpression(pattern: re)) == nil {
+                errors.append("action \(id): bad url regex"); continue
+            }
+            let rawRun = t["run"]?.string
+            let rawPrompt = t["prompt"]?.string
+            if let r = rawRun, !r.isEmpty, let p = rawPrompt, !p.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                errors.append("action \(id): set either run or prompt, not both"); continue
+            }
+            if let rawPrompt {
+                let trimmed = rawPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+                if trimmed.isEmpty {
+                    if a.enabled { errors.append("action \(id): prompt cannot be empty"); continue }
+                } else {
+                    a.prompt = trimmed
+                    let expanded = PromptAction.expand(prompt: trimmed, apps: a.apps, url: a.url)
+                    a.run = expanded.run
+                    a.input = expanded.input
+                    a.output = expanded.output
+                    a.okExit = expanded.okExit
+                    a.mineOnly = expanded.mineOnly
+                    a.role = expanded.role
+                    a.htmlRun = expanded.htmlRun
+                }
+            } else if let rawRun, !rawRun.isEmpty {
+                a.run = rawRun
+            } else if a.enabled {
+                errors.append("action \(id): needs run or prompt"); continue
+            }
             if let v = t["input"]?.string {
                 guard let i = Action.Input(rawValue: v) else { errors.append("action \(id): unknown input '\(v)'"); continue }
                 a.input = i
@@ -138,11 +170,13 @@ public enum ActionConfig {
             a.pick2 = t["pick2"]?.string
             a.ask = t["ask"]?.string
             a.askDefault = t["ask_default"]?.string ?? ""
-            a.preview = t["preview"]?.bool ?? true
-            a.role = t["role"]?.string
-            a.mineOnly = t["mine_only"]?.bool ?? false
-            a.replyContext = t["reply_context"]?.bool ?? false
-            a.htmlRun = t["html_run"]?.string
+            a.askPlaceholder = t["ask_placeholder"]?.string
+            if let v = t["preview"]?.bool { a.preview = v }
+            if let v = t["role"]?.string { a.role = v }
+            if let v = t["mine_only"]?.bool { a.mineOnly = v }
+            if let v = t["reply_context"]?.bool { a.replyContext = v }
+            if let v = t["clipboard_markdown"]?.bool { a.clipboardMarkdown = v }
+            if let v = t["html_run"]?.string { a.htmlRun = v }
             a.needs = t["needs"]?.string
             if let v = t["path_scope"]?.string {
                 guard let ps = Action.PathScope(rawValue: v) else { errors.append("action \(id): unknown path_scope '\(v)'"); continue }
@@ -150,9 +184,6 @@ public enum ActionConfig {
             }
             a.fileExtensions = (t["file_ext"]?.strings ?? []).map { $0.lowercased() }
             if let codes = t["ok_exit"]?.ints, !codes.isEmpty { a.okExit = codes.map { Int32($0) } }
-            if let re = a.url, (try? NSRegularExpression(pattern: re)) == nil {
-                errors.append("action \(id): bad url regex"); continue
-            }
             out.append(a)
         }
         return out
@@ -174,6 +205,7 @@ public enum ActionMatcher {
                 if n.hasPrefix("!") ? has : !has { continue }
             }
             if a.replyContext && !ctx.hasQuotedThread { continue }
+            if a.clipboardMarkdown && !ctx.clipboardHasMarkdown { continue }
             var score = 0
             if !a.apps.isEmpty { score += 4 }
             if a.url != nil { score += 4 }
@@ -209,7 +241,12 @@ public enum ActionMatcher {
                           ctx.selectedFiles.allSatisfy({ a.fileExtensions.contains(URL(fileURLWithPath: $0).pathExtension.lowercased()) })
                     else { continue }
                 }
-            case .clipboard, .none:
+            case .clipboard:
+                if a.role != nil {
+                    guard roleFits(a, ctx) else { continue }
+                    if ctx.focusedEditable { score += 2 } else if ctx.selectionReliable { continue }
+                }
+            case .none:
                 break
             }
             out.append(PaletteItem(action: a, entity: nil, score: score))

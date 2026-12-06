@@ -53,7 +53,8 @@ final class LensApp: NSObject, NSApplicationDelegate {
         if ProcessInfo.processInfo.environment["LENS_DEV"] == "1" {
             DistributedNotificationCenter.default().addObserver(forName: Self.devRunNotification, object: nil, queue: .main) { [weak self] n in
                 let id = n.userInfo?["id"] as? String ?? "", accept = (n.userInfo?["accept"] as? String) == "1"
-                MainActor.assumeIsolated { self?.devRun(id, accept: accept) }
+                let input = n.userInfo?["input"] as? String
+                MainActor.assumeIsolated { self?.devRun(id, accept: accept, input: input) }
             }
             Log.info("dev", "dev-run hook on (LENS_DEV=1)")
         }
@@ -103,15 +104,19 @@ final class LensApp: NSObject, NSApplicationDelegate {
     }
 
     /// Test hook: open the popup over the app in front, run row `id`, and with `accept` press Replace when the result is in.
-    private func devRun(_ id: String, accept auto: Bool) {
+    private func devRun(_ id: String, accept auto: Bool, input: String? = nil) {
         if !panel.isVisible { toggle() }
         guard let item = model.items.first(where: { $0.action.id == id }) else {
             Log.error("dev", "dev-run \(id): not offered here (\(model.items.map(\.action.id).joined(separator: " ")))")
             return hide()
         }
-        Log.info("dev", "dev-run \(id) accept=\(auto)")
-        run(item)
-        guard auto else { return }
+        Log.info("dev", "dev-run \(id) accept=\(auto)\(input.map { " input=\($0)" } ?? "")")
+        if let input {
+            proceed(item, pick: nil, pick2: nil, input: input)
+        } else {
+            run(item)
+        }
+        guard auto, item.action.preview else { return }   // no-preview rows paste by themselves
         Task { @MainActor in
             for _ in 0..<240 {   // up to 60 s for the agent
                 try? await Task.sleep(for: .milliseconds(250))
@@ -242,8 +247,10 @@ final class LensApp: NSObject, NSApplicationDelegate {
         case .ask(let item, let pick, let pick2, _):
             if code == 53 { stepBack(); return true }
             if code == 36 || code == 76 {
+                let entered = model.query.trimmingCharacters(in: .whitespacesAndNewlines)
+                if entered.isEmpty && item.action.askDefault.isEmpty { return true }
                 navStack.append((model.mode, model.query))
-                proceed(item, pick: pick, pick2: pick2, input: model.query.trimmingCharacters(in: .whitespaces))
+                proceed(item, pick: pick, pick2: pick2, input: entered)
                 return true
             }
             return false
@@ -255,11 +262,19 @@ final class LensApp: NSObject, NSApplicationDelegate {
 
     // MARK: actions
 
-    /// First step: an action with `pick` shows its choices; otherwise straight on.
+    /// First step: pick if set, else ask if set, otherwise straight on.
     private func run(_ item: PaletteItem) {
-        guard let spec = item.action.pick else { return proceed(item, pick: nil, pick2: nil, input: nil) }
-        navStack.append((model.mode, model.query))
-        loadPick(item, spec: spec, first: nil)
+        if let spec = item.action.pick {
+            navStack.append((model.mode, model.query))
+            loadPick(item, spec: spec, first: nil)
+        } else if let prompt = item.action.ask {
+            navStack.append((model.mode, model.query))
+            model.mode = .ask(item, nil, nil, prompt)
+            model.query = item.action.askDefault
+            model.focusTick += 1
+        } else {
+            proceed(item, pick: nil, pick2: nil, input: nil)
+        }
     }
 
     private func loadPick(_ item: PaletteItem, spec: String, first: PickOption?) {
@@ -410,7 +425,10 @@ final class LensApp: NSObject, NSApplicationDelegate {
         let pid = model.ctx.pid
         let app = model.ctx.bundleID
         let appName = model.ctx.appName
-        Log.info("paste", "\(text.count) chars into \(app): \(r.range.map { "your message only (first \($0.length) chars), \(r.untouched) quoted chars untouched" } ?? (r.selectAll ? "whole field" : "selection"))\(html != nil ? ", Outlook HTML" : "")")
+        let target = r.insertAtCursor
+            ? "at cursor"
+            : (r.range.map { "your message only (first \($0.length) chars), \(r.untouched) quoted chars untouched" } ?? (r.selectAll ? "whole field" : "selection"))
+        Log.info("paste", "\(text.count) chars into \(app): \(target)\(html != nil ? ", Outlook HTML" : "")")
         hide()
         Task {
             NSRunningApplication(processIdentifier: pid)?.activate()
@@ -433,7 +451,7 @@ final class LensApp: NSObject, NSApplicationDelegate {
             }
 
             // 2b. Pasting over a selection: put that exact selection back first (activating apps can drop it)
-            if r.range == nil, !r.selectAll {
+            if !r.insertAtCursor, r.range == nil, !r.selectAll {
                 guard ContextCapture.restoreSelection(r.selectionRange, expect: r.original, pid: pid) else {
                     Log.error("paste", "selection in \(app) could not be restored (range \(r.selectionRange.map { "\($0)" } ?? "unknown")); result left on the clipboard")
                     abortPasteToClipboard(text: text, html: html,

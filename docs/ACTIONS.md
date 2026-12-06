@@ -15,7 +15,9 @@ No row may repeat a native gesture (right-click, ⌘C, a click). Status: **have*
 |---|---|---|---|---|
 | Typing in a message | Fix spelling and grammar | your part only (never the quoted thread), wording kept | replaced in place, Outlook formatting | have |
 | Typing in a message | Polish | rewrites your part: clear, professional, same meaning | preview, ⏎ replaces | have |
-| Typing a reply | Draft reply from my notes | reads the thread + your rough notes ("yes, friday, ask for budget") → full reply in your voice | preview, ⏎ replaces your notes | have |
+| Typing in a message | Rewrite as… | asks how to change it (shorter, more direct, decline politely, push back on the date) → rewrites your part only | preview, ⏎ replaces, Outlook formatting | have |
+| Typing in a reply | Draft reply from my notes | reads the thread + your rough notes ("yes, friday, ask for budget") → full reply in your voice | preview, ⏎ replaces your notes | have |
+| Typing (clipboard holds Markdown) | Paste Markdown as Outlook formatting | converts clipboard Markdown via `mdgen email` (no agent) and pastes Outlook HTML at the cursor; clipboard restored | pasted in place, no preview | have |
 | Typing (desktop) | Polish into an Outlook draft | polish → new .eml draft opened in Outlook | Outlook draft window | have |
 
 ## Webex
@@ -23,6 +25,7 @@ No row may repeat a native gesture (right-click, ⌘C, a click). Status: **have*
 | When | Row | Does | Output | Status |
 |---|---|---|---|---|
 | Typing a message | Polish this message | grammar + tone, Webex markdown kept valid | preview, ⏎ replaces | have |
+| Typing a message | Rewrite as… | asks how to change it → rewrites keeping Webex markdown valid | preview, ⏎ replaces | have |
 | In a chat | Files in this chat… | pick a file → ~/Downloads/Webex/<chat>/, no Webex pop-ups; images open in Lens | file saved / viewer | have |
 
 ## Chrome

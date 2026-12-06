@@ -30,6 +30,9 @@ enum ContextCapture {
             ctx.notes.append("Accessibility not granted: only the app is known")
             return ctx
         }
+        if let clip = NSPasteboard.general.string(forType: .string) {
+            ctx.clipboardHasMarkdown = MarkdownDetect.isMarkdown(clip)
+        }
         let app = AX.app(front.processIdentifier)
         ctx.webAX = AX.enableWeb(app, bundleID: ctx.bundleID)
 

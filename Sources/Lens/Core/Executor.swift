@@ -24,6 +24,8 @@ enum Executor {
         var focusedRole: String?
         /// the selection replaced (selection mode): re-selected before ⌘V, since focus moves can drop it
         var selectionRange: NSRange?
+        /// paste at the current cursor without select-all or selection restoration (e.g. Paste Markdown as Outlook formatting)
+        var insertAtCursor = false
     }
 
     enum Outcome: Sendable {
@@ -77,6 +79,9 @@ enum Executor {
         let a = item.action
         let started = Date()
         Log.info("run", "\(a.id) in \(ctx.bundleID)\(item.entity.map { " on \($0.kind.rawValue) \(AppContext.short($0.value, 60))" } ?? "")\(pick.map { " pick=\($0.title)" } ?? "")\(pick2.map { " pick2=\($0.title)" } ?? "")\(input.map { " input=\($0)" } ?? "")")
+        if a.ask != nil && a.askDefault.isEmpty && (input ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return .failed("\(a.ask ?? "Input") cannot be empty.")
+        }
 
         var fieldSnapshot = ContextCapture.focusedValue(pid: ctx.pid)
             ?? (ContextCapture.lastFieldSnapshot?.pid == ctx.pid ? ContextCapture.lastFieldSnapshot?.value : nil)
@@ -180,7 +185,8 @@ enum Executor {
         Log.info("run", "\(a.id) input: \(a.input.rawValue), \(text.count) chars\(threadContext.map { " + \($0.count) chars thread context" } ?? "")\(selectAll ? " (whole field)" : "")\(files.isEmpty ? "" : ", \(files.count) files")")
         if a.input != .none && text.isEmpty { return .failed("Nothing to work on: no selection or text found in \(ctx.appName).") }
         if a.run.hasPrefix("lens:") {
-            return await builtin(String(a.run.dropFirst(5)), item: item, ctx: ctx, text: text, files: files, pick: pick, pick2: pick2, input: input, config: config)
+            return await builtin(String(a.run.dropFirst(5)), item: item, ctx: ctx, text: text, files: files,
+                                 pick: pick, pick2: pick2, input: input, fieldSnapshot: fieldSnapshot, config: config)
         }
 
         if let depError = missingDependency(for: a.run, htmlRun: a.htmlRun) {
@@ -284,6 +290,7 @@ enum Executor {
         let dir = cache.appendingPathComponent("html", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let md = dir.appendingPathComponent("\(id).md"), base = dir.appendingPathComponent(id).path
+        try? FileManager.default.removeItem(atPath: base + ".email.html")
         guard (try? markdown.write(to: md, atomically: true, encoding: .utf8)) != nil else { return nil }
         let cmd = Template.expand(run, ["file": md.path, "base": base])
         let started = Date()
@@ -317,8 +324,27 @@ enum Executor {
     }
 
     private static func builtin(_ name: String, item: PaletteItem, ctx: AppContext, text: String, files: [String],
-                                pick: PickOption?, pick2: PickOption?, input: String?, config: Config) async -> Outcome {
+                                pick: PickOption?, pick2: PickOption?, input: String?, fieldSnapshot: String?, config: Config) async -> Outcome {
         switch name {
+        case "paste-md-outlook":
+            guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return .failed("Clipboard is empty.") }
+            guard findExecutable("mdgen") != nil else {
+                let err = "mdgen is not installed (expected in ~/.local/bin or PATH). Install it via ~/.dotfiles or run setup.sh check."
+                Log.error("run", "\(item.action.id) \(err)")
+                return .failed(err)
+            }
+            let htmlRun = item.action.htmlRun ?? DefaultActions.emailHTMLRun
+            guard let html = await outlookHTML(text, run: htmlRun, id: item.action.id, env: config.environment) else {
+                if Task.isCancelled { return .done(nil) }
+                return .failed("mdgen email failed to convert Markdown to Outlook HTML (see ~/Library/Logs/lens/lens.log).")
+            }
+            guard !html.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                return .failed("mdgen email produced empty HTML.")
+            }
+            let replace = Replace(selectAll: false, range: nil, html: html, untouched: 0, original: "",
+                                  fieldSnapshot: fieldSnapshot, focusedRole: ctx.focusedRole,
+                                  selectionRange: nil, insertAtCursor: true)
+            return .result(text: text, note: "Outlook HTML ready (mdgen email).", original: nil, html: html, replace: replace)
         case "webex-download":
             guard let room = pick, let file = pick2 else { return .failed("No file chosen.") }
             do {

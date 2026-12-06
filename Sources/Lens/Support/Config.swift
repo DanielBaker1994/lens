@@ -54,7 +54,14 @@ ocr = true                 # read text under the mouse with OCR when Accessibili
 # grammar_badge = true     # badge + underlines on the email you are typing; click = fix now (off by default)
 # jira_url = "https://yourco.atlassian.net"   # actions see it as $LENS_JIRA_URL
 
-# Your own action (same fields as the built-ins):
+# Your own writing prompt (expands to mdgen polish + preview; mine_only and Outlook HTML are added for email apps):
+# [[action]]
+# id = "status-update"
+# title = "Turn into a status update"
+# apps = ["com.microsoft.Outlook", "com.apple.mail"]
+# prompt = "turn this into a status update"
+
+# Your own shell action (same fields as the built-ins):
 # [[action]]
 # id = "my-action"
 # title = "What it does"

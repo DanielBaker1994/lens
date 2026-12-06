@@ -327,7 +327,7 @@ struct PaletteView: View {
     private var placeholder: String {
         switch model.mode {
         case .pick: "Filter…"
-        case .ask(_, _, _, let prompt): prompt
+        case .ask(let item, _, _, let prompt): item.action.askPlaceholder ?? prompt
         default: "Search actions…"
         }
     }
@@ -344,6 +344,7 @@ struct PaletteView: View {
         case .email: return "envelope"
         case nil: break
         }
+        if item.action.run == "lens:paste-md-outlook" { return "doc.on.clipboard" }
         if item.action.output == .replace { return "wand.and.stars" }
         if item.action.run.hasPrefix("lens:") { return "viewfinder" }
         return "terminal"

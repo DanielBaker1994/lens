@@ -70,10 +70,43 @@ struct TOMLTests {
             #expect(!a.title.contains("("), "Parenthetical instruction in title: \(a.id) -> \(a.title)")
             #expect(!a.title.lowercased().contains("sending"), "Misleading 'sending' copy: \(a.id) -> \(a.title)")
         }
-        for id in ["fix-grammar-email", "fix-grammar-email-desktop", "polish-email", "polish-email-desktop", "draft-reply", "draft-reply-desktop"] {
+        for id in ["fix-grammar-email", "fix-grammar-email-desktop", "polish-email", "polish-email-desktop", "rewrite-email", "rewrite-email-desktop", "webex-rewrite", "draft-reply", "draft-reply-desktop"] {
             let a = actions.first { $0.id == id }
             #expect(a?.preview == true, "\(id) must require preview")
         }
+        for id in ["rewrite-email", "rewrite-email-desktop"] {
+            let a = actions.first { $0.id == id }
+            #expect(a?.title == "Rewrite as…")
+            #expect(a?.ask == "How should it change?")
+            #expect(a?.askPlaceholder?.contains("shorter") == true)
+            #expect(a?.askPlaceholder?.contains("decline politely") == true)
+            #expect(a?.mineOnly == true, "\(id) must set mine_only")
+            #expect(a?.role == "AXTextArea", "\(id) must gate on AXTextArea")
+            #expect(a?.htmlRun == DefaultActions.emailHTMLRun, "\(id) must produce Outlook HTML")
+            #expect(a?.okExit == [0, 4])
+            #expect(a?.run.contains("mdgen polish {file}") == true)
+            #expect(a?.run.contains("'{input}'") == true, "\(id) must keep {input} outside single quotes for safe shell expansion")
+        }
+        let webexRewrite = actions.first { $0.id == "webex-rewrite" }
+        #expect(webexRewrite?.title == "Rewrite as…")
+        #expect(webexRewrite?.ask == "How should it change?")
+        #expect(webexRewrite?.askPlaceholder?.contains("push back on the date") == true)
+        #expect(webexRewrite?.mineOnly == false)
+        #expect(webexRewrite?.htmlRun == nil)
+        #expect(webexRewrite?.okExit == [0, 4])
+        #expect(webexRewrite?.run.contains("Webex") == true)
+        #expect(webexRewrite?.run.contains("'{input}'") == true)
+
+        for id in ["paste-md-outlook", "paste-md-outlook-desktop"] {
+            let a = actions.first { $0.id == id }
+            #expect(a?.input == .clipboard)
+            #expect(a?.role == "AXTextArea")
+            #expect(a?.clipboardMarkdown == true)
+            #expect(a?.run == "lens:paste-md-outlook")
+            #expect(a?.preview == false, "\(id) must not show preview")
+            #expect(a?.htmlRun == DefaultActions.emailHTMLRun)
+        }
+        #expect(actions.allSatisfy { $0.prompt == nil }, "No default rows for user-defined prompts")
         for id in ["draft-reply", "draft-reply-desktop"] {
             let a = actions.first { $0.id == id }
             #expect(a?.mineOnly == true, "\(id) must set mine_only")
@@ -148,7 +181,7 @@ struct MatcherTests {
         ] {
             let c = ctx { $0.bundleID = "com.google.Chrome"; $0.url = url; $0.focusedEditable = true; $0.focusedRole = "AXTextArea"; $0.selectionReliable = true }
             let items = ActionMatcher.items(actions, for: c)
-            #expect(items.map(\.action.id) == ["polish-email", "fix-grammar-email", "chrome-tabs"], "URL failed: \(url)")
+            #expect(items.map(\.action.id) == ["polish-email", "fix-grammar-email", "rewrite-email", "chrome-tabs"], "URL failed: \(url)")
         }
     }
 
@@ -180,12 +213,12 @@ struct MatcherTests {
 
     @Test func webexNotConnected() {
         let c = ctx { $0.bundleID = "Cisco-Systems.Spark" }
-        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["webex-polish", "webex-connect"])
+        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["webex-polish", "webex-rewrite", "webex-connect"])
     }
 
     @Test func webexConnected() {
         let c = ctx { $0.bundleID = "Cisco-Systems.Spark"; $0.capabilities = ["webex"] }
-        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["webex-files", "webex-attach", "webex-polish"])
+        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["webex-files", "webex-attach", "webex-polish", "webex-rewrite"])
     }
 
     @Test func localPathOffersLocalActionsNotScpDown() {
@@ -296,7 +329,7 @@ struct MatcherTests {
         for gone in ["path-copy", "url-open", "url-download", "url-copy", "jira-copy", "email-new", "email-copy", "ssh"] {
             #expect(!ids.contains(gone))
         }
-        #expect(ids.isSuperset(of: ["polish-draft-eml", "finder-eml", "finder-outlook", "path-outlook", "terminal-webex-code", "polish-email", "fix-grammar-email", "draft-reply", "draft-reply-desktop", "webex-files"]))
+        #expect(ids.isSuperset(of: ["polish-draft-eml", "finder-eml", "finder-outlook", "path-outlook", "terminal-webex-code", "polish-email", "fix-grammar-email", "rewrite-email", "rewrite-email-desktop", "webex-rewrite", "paste-md-outlook", "paste-md-outlook-desktop", "draft-reply", "draft-reply-desktop", "webex-files"]))
     }
 
     @Test func sshHostsFollowIncludes() {
@@ -308,7 +341,7 @@ struct MatcherTests {
 
     @Test func nothingGenericInAnEmail() {
         let c = ctx { $0.bundleID = "com.google.Chrome"; $0.url = "https://outlook.live.com/mail/0/"; $0.focusedEditable = true; $0.focusedRole = "AXTextArea"; $0.selectionReliable = true }
-        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["polish-email", "fix-grammar-email", "chrome-tabs"])
+        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["polish-email", "fix-grammar-email", "rewrite-email", "chrome-tabs"])
     }
 
     @Test func searchBoxIsNotWriting() {
@@ -364,7 +397,7 @@ struct MatcherTests {
                 $0.selectionReliable = true
                 $0.hasQuotedThread = EmailSplit.hasQuotedThread(replyBody)
             }
-            #expect(ActionMatcher.items(actions, for: replyCtx).map(\.action.id) == ["polish-email", "fix-grammar-email", "draft-reply", "chrome-tabs"], "Reply URL failed: \(url)")
+            #expect(ActionMatcher.items(actions, for: replyCtx).map(\.action.id) == ["polish-email", "fix-grammar-email", "rewrite-email", "draft-reply", "chrome-tabs"], "Reply URL failed: \(url)")
 
             let newCtx = ctx {
                 $0.bundleID = "com.google.Chrome"
@@ -374,7 +407,7 @@ struct MatcherTests {
                 $0.selectionReliable = true
                 $0.hasQuotedThread = EmailSplit.hasQuotedThread(newBody)
             }
-            #expect(ActionMatcher.items(actions, for: newCtx).map(\.action.id) == ["polish-email", "fix-grammar-email", "chrome-tabs"], "New URL failed: \(url)")
+            #expect(ActionMatcher.items(actions, for: newCtx).map(\.action.id) == ["polish-email", "fix-grammar-email", "rewrite-email", "chrome-tabs"], "New URL failed: \(url)")
         }
 
         // Outlook desktop & Apple Mail: reply offers draft-reply-desktop; new message hides it
@@ -386,7 +419,7 @@ struct MatcherTests {
                 $0.selectionReliable = true
                 $0.hasQuotedThread = true
             }
-            #expect(ActionMatcher.items(actions, for: replyCtx).map(\.action.id) == ["polish-email-desktop", "polish-draft-eml", "fix-grammar-email-desktop", "draft-reply-desktop"])
+            #expect(ActionMatcher.items(actions, for: replyCtx).map(\.action.id) == ["polish-email-desktop", "polish-draft-eml", "fix-grammar-email-desktop", "rewrite-email-desktop", "draft-reply-desktop"])
 
             let newCtx = ctx {
                 $0.bundleID = app
@@ -395,7 +428,7 @@ struct MatcherTests {
                 $0.selectionReliable = true
                 $0.hasQuotedThread = false
             }
-            #expect(ActionMatcher.items(actions, for: newCtx).map(\.action.id) == ["polish-email-desktop", "polish-draft-eml", "fix-grammar-email-desktop"])
+            #expect(ActionMatcher.items(actions, for: newCtx).map(\.action.id) == ["polish-email-desktop", "polish-draft-eml", "fix-grammar-email-desktop", "rewrite-email-desktop"])
         }
 
         // Subject / search box (AXTextField) or non-webmail page hides draft-reply even if hasQuotedThread is true
@@ -418,6 +451,144 @@ struct MatcherTests {
             $0.hasQuotedThread = true
         }
         #expect(!ActionMatcher.items(actions, for: otherSite).map(\.action.id).contains("draft-reply"))
+    }
+
+    @Test func rewriteGatedLikePolish() {
+        let subjectBox = ctx {
+            $0.bundleID = "com.google.Chrome"
+            $0.url = "https://outlook.cloud.microsoft/mail/0/"
+            $0.focusedEditable = true
+            $0.focusedRole = "AXTextField"
+            $0.selectionReliable = true
+        }
+        #expect(!ActionMatcher.items(actions, for: subjectBox).map(\.action.id).contains("rewrite-email"))
+
+        let otherSite = ctx {
+            $0.bundleID = "com.google.Chrome"
+            $0.url = "https://github.com/org/repo/issues/1"
+            $0.focusedEditable = true
+            $0.focusedRole = "AXTextArea"
+            $0.selectionReliable = true
+        }
+        #expect(!ActionMatcher.items(actions, for: otherSite).map(\.action.id).contains("rewrite-email"))
+
+        let ghostty = ctx {
+            $0.bundleID = "com.mitchellh.ghostty"
+            $0.focusedEditable = true
+            $0.focusedRole = "AXTextArea"
+            $0.selectionReliable = true
+        }
+        let ghosttyIDs = ActionMatcher.items(actions, for: ghostty).map(\.action.id)
+        #expect(!ghosttyIDs.contains("rewrite-email"))
+        #expect(!ghosttyIDs.contains("rewrite-email-desktop"))
+        #expect(!ghosttyIDs.contains("webex-rewrite"))
+    }
+
+    @Test func pasteMarkdownOutlookGatedToOutlookComposeAndMarkdownClipboard() {
+        for url in [
+            "https://outlook.live.com/mail/0/",
+            "https://outlook.office.com/mail/0/",
+            "https://outlook.office365.com/mail/0/",
+            "https://outlook.office365.us/mail/0/",
+            "https://outlook.cloud.microsoft/mail/0/",
+        ] {
+            let withMD = ctx {
+                $0.bundleID = "com.google.Chrome"
+                $0.url = url
+                $0.focusedEditable = true
+                $0.focusedRole = "AXTextArea"
+                $0.selectionReliable = true
+                $0.clipboardHasMarkdown = true
+            }
+            #expect(ActionMatcher.items(actions, for: withMD).map(\.action.id).contains("paste-md-outlook"), "Expected paste-md-outlook on \(url)")
+
+            let withoutMD = ctx {
+                $0.bundleID = "com.google.Chrome"
+                $0.url = url
+                $0.focusedEditable = true
+                $0.focusedRole = "AXTextArea"
+                $0.selectionReliable = true
+                $0.clipboardHasMarkdown = false
+            }
+            #expect(!ActionMatcher.items(actions, for: withoutMD).map(\.action.id).contains("paste-md-outlook"), "Should hide paste-md-outlook without Markdown on \(url)")
+        }
+
+        // Gmail and non-Outlook sites do not offer paste-md-outlook
+        for url in ["https://mail.google.com/mail/u/0/", "https://github.com/org/repo"] {
+            let c = ctx {
+                $0.bundleID = "com.google.Chrome"
+                $0.url = url
+                $0.focusedEditable = true
+                $0.focusedRole = "AXTextArea"
+                $0.selectionReliable = true
+                $0.clipboardHasMarkdown = true
+            }
+            #expect(!ActionMatcher.items(actions, for: c).map(\.action.id).contains("paste-md-outlook"), "Leaked to \(url)")
+        }
+
+        // Subject / search box or non-editable reading pane hides paste-md-outlook
+        let subjectBox = ctx {
+            $0.bundleID = "com.google.Chrome"
+            $0.url = "https://outlook.cloud.microsoft/mail/0/"
+            $0.focusedEditable = true
+            $0.focusedRole = "AXTextField"
+            $0.selectionReliable = true
+            $0.clipboardHasMarkdown = true
+        }
+        #expect(!ActionMatcher.items(actions, for: subjectBox).map(\.action.id).contains("paste-md-outlook"))
+
+        let readingPane = ctx {
+            $0.bundleID = "com.google.Chrome"
+            $0.url = "https://outlook.cloud.microsoft/mail/0/"
+            $0.focusedEditable = false
+            $0.focusedRole = "AXWebArea"
+            $0.selectionReliable = true
+            $0.clipboardHasMarkdown = true
+        }
+        #expect(!ActionMatcher.items(actions, for: readingPane).map(\.action.id).contains("paste-md-outlook"))
+
+        // Outlook desktop & Apple Mail: offered only with Markdown clipboard in AXTextArea
+        for app in ["com.microsoft.Outlook", "com.apple.mail"] {
+            let ok = ctx {
+                $0.bundleID = app
+                $0.focusedEditable = true
+                $0.focusedRole = "AXTextArea"
+                $0.selectionReliable = true
+                $0.clipboardHasMarkdown = true
+            }
+            #expect(ActionMatcher.items(actions, for: ok).map(\.action.id).contains("paste-md-outlook-desktop"))
+
+            let noMD = ctx {
+                $0.bundleID = app
+                $0.focusedEditable = true
+                $0.focusedRole = "AXTextArea"
+                $0.selectionReliable = true
+                $0.clipboardHasMarkdown = false
+            }
+            #expect(!ActionMatcher.items(actions, for: noMD).map(\.action.id).contains("paste-md-outlook-desktop"))
+
+            let notBody = ctx {
+                $0.bundleID = app
+                $0.focusedEditable = true
+                $0.focusedRole = "AXTextField"
+                $0.selectionReliable = true
+                $0.clipboardHasMarkdown = true
+            }
+            #expect(!ActionMatcher.items(actions, for: notBody).map(\.action.id).contains("paste-md-outlook-desktop"))
+        }
+
+        // Non-mail apps never offer paste-md-outlook*
+        for app in ["Cisco-Systems.Spark", "com.mitchellh.ghostty", "com.apple.finder"] {
+            let c = ctx {
+                $0.bundleID = app
+                $0.focusedEditable = true
+                $0.focusedRole = "AXTextArea"
+                $0.selectionReliable = true
+                $0.clipboardHasMarkdown = true
+            }
+            let ids = ActionMatcher.items(actions, for: c).map(\.action.id)
+            #expect(!ids.contains("paste-md-outlook") && !ids.contains("paste-md-outlook-desktop"), "Leaked to \(app)")
+        }
     }
 }
 
@@ -774,5 +945,193 @@ struct ReplyPromptTests {
         #expect(s.contains("make new attachment at msg with properties {file:"))
         #expect(s.contains("POSIX file"))
         #expect(s.range(of: #"\bsend\b"#, options: [.regularExpression, .caseInsensitive]) == nil)
+    }
+}
+
+@Suite struct MarkdownDetectTests {
+    @Test func detectsHeadingsBoldListsLinksAndCodeFences() {
+        #expect(MarkdownDetect.isMarkdown("# Q3 Update\n\nAll green."))
+        #expect(MarkdownDetect.isMarkdown("## Next steps"))
+        #expect(MarkdownDetect.isMarkdown("  ### Indented heading"))
+        #expect(MarkdownDetect.isMarkdown("Please review **before Friday**."))
+        #expect(MarkdownDetect.isMarkdown("**a**"))
+        #expect(MarkdownDetect.isMarkdown("- First item\n- Second item"))
+        #expect(MarkdownDetect.isMarkdown("* Alpha\n  * Beta"))
+        #expect(MarkdownDetect.isMarkdown("+ One\n+ Two"))
+        #expect(MarkdownDetect.isMarkdown("1. First step\n2. Second step"))
+        #expect(MarkdownDetect.isMarkdown("- [ ] Follow up with Sarah"))
+        #expect(MarkdownDetect.isMarkdown("- [x] Shipped v2"))
+        #expect(MarkdownDetect.isMarkdown("See [Q3 plan](https://corp.example/q3) for details."))
+        #expect(MarkdownDetect.isMarkdown("Email [Sam](mailto:sam@corp.com) directly."))
+        #expect(MarkdownDetect.isMarkdown("```swift\nlet x = 1\n```"))
+        #expect(MarkdownDetect.isMarkdown("~~~\nplain fence\n~~~"))
+        #expect(MarkdownDetect.isMarkdown("````md\n```bash\necho hi\n```\n````"))
+    }
+
+    @Test func rejectsPlainTextAndCommonNonMarkdownPatterns() {
+        #expect(!MarkdownDetect.isMarkdown(""))
+        #expect(!MarkdownDetect.isMarkdown("   \n\t  "))
+        #expect(!MarkdownDetect.isMarkdown("Hi Sarah,\n\nCan we move Friday's meeting to 3pm?\n\nThanks,\nDaniel"))
+        #expect(!MarkdownDetect.isMarkdown("https://outlook.cloud.microsoft/mail/0/"))
+        #expect(!MarkdownDetect.isMarkdown("/Users/danielbaker/src/lens/README.md"))
+        #expect(!MarkdownDetect.isMarkdown("Ticket #1234 and #hashtag"))
+        #expect(!MarkdownDetect.isMarkdown("#!/bin/bash\necho hello"))
+        #expect(!MarkdownDetect.isMarkdown("####### not a heading"))
+        #expect(!MarkdownDetect.isMarkdown("2 ** 3 ** 4"))
+        #expect(!MarkdownDetect.isMarkdown("** not bold **"))
+        #expect(!MarkdownDetect.isMarkdown("****"))
+        #expect(!MarkdownDetect.isMarkdown("__init__ and __main__"))
+        #expect(!MarkdownDetect.isMarkdown("\"Ship fast\"\n- Daniel"))
+        #expect(!MarkdownDetect.isMarkdown("-42"))
+        #expect(!MarkdownDetect.isMarkdown("2026-12-05 - meeting notes"))
+        #expect(!MarkdownDetect.isMarkdown("1. Only a single numbered line"))
+        #expect(!MarkdownDetect.isMarkdown("arr[0](arg) and [1](see note)"))
+        #expect(!MarkdownDetect.isMarkdown("```unclosed fence only"))
+    }
+}
+
+@Suite struct PromptActionTests {
+    @Test func expandsEmailDesktopPromptWithMineOnlyAndOutlookHTML() throws {
+        let loaded = ActionConfig.load(user: """
+        [[action]]
+        id = "status-update"
+        title = "Turn into a status update"
+        apps = ["com.microsoft.Outlook", "com.apple.mail"]
+        prompt = "turn this into a status update"
+        """)
+        #expect(loaded.errors.isEmpty)
+        let a = try #require(loaded.actions.first { $0.id == "status-update" })
+        #expect(a.prompt == "turn this into a status update")
+        #expect(a.input == .selectionOrField)
+        #expect(a.output == .replace)
+        #expect(a.preview == true)
+        #expect(a.mineOnly == true)
+        #expect(a.role == "AXTextArea")
+        #expect(a.htmlRun == DefaultActions.emailHTMLRun)
+        #expect(a.okExit == [0, 4])
+        #expect(a.run == "mdgen polish {file} --note 'turn this into a status update; goes back into an email/message box: body only, no front matter or subject'")
+    }
+
+    @Test func expandsWebmailPromptAndGatesByAppsAndURL() throws {
+        let loaded = ActionConfig.load(user: #"""
+        [[action]]
+        id = "exec-summary"
+        title = "Executive bullets"
+        apps = ["com.google.Chrome"]
+        url = "outlook\\.cloud\\.microsoft"
+        prompt = "rewrite as 3 executive bullets"
+        """#)
+        #expect(loaded.errors.isEmpty)
+        let a = try #require(loaded.actions.first { $0.id == "exec-summary" })
+        #expect(a.mineOnly == true)
+        #expect(a.role == "AXTextArea")
+        #expect(a.htmlRun == DefaultActions.emailHTMLRun)
+
+        var outlookCtx = AppContext()
+        outlookCtx.bundleID = "com.google.Chrome"
+        outlookCtx.url = "https://outlook.cloud.microsoft/mail/0/"
+        outlookCtx.focusedEditable = true
+        outlookCtx.focusedRole = "AXTextArea"
+        outlookCtx.selectionReliable = true
+        #expect(ActionMatcher.items(loaded.actions, for: outlookCtx).map(\.action.id).contains("exec-summary"))
+
+        var otherSite = outlookCtx
+        otherSite.url = "https://github.com/org/repo"
+        #expect(!ActionMatcher.items(loaded.actions, for: otherSite).map(\.action.id).contains("exec-summary"))
+
+        var subjectBox = outlookCtx
+        subjectBox.focusedRole = "AXTextField"
+        #expect(!ActionMatcher.items(loaded.actions, for: subjectBox).map(\.action.id).contains("exec-summary"))
+    }
+
+    @Test func expandsWebexAndGenericAppPromptsWithoutMineOnly() throws {
+        let loaded = ActionConfig.load(user: """
+        [[action]]
+        id = "webex-tldr"
+        title = "Tighten for Webex"
+        apps = ["Cisco-Systems.Spark"]
+        prompt = "shorten to two crisp sentences"
+
+        [[action]]
+        id = "notes-clean"
+        title = "Clean up note"
+        apps = ["com.apple.Notes"]
+        prompt = "don't drop facts; tighten wording"
+        """)
+        #expect(loaded.errors.isEmpty)
+
+        let webex = try #require(loaded.actions.first { $0.id == "webex-tldr" })
+        #expect(webex.mineOnly == false)
+        #expect(webex.role == nil)
+        #expect(webex.htmlRun == nil)
+        #expect(webex.preview == true)
+        #expect(webex.output == .replace)
+        #expect(webex.run.contains("Webex"))
+
+        let notes = try #require(loaded.actions.first { $0.id == "notes-clean" })
+        #expect(notes.mineOnly == false)
+        #expect(notes.role == nil)
+        #expect(notes.htmlRun == nil)
+        #expect(notes.run.contains("'don'\\''t drop facts; tighten wording; "))
+
+        // Gated strictly to configured app
+        var webexCtx = AppContext()
+        webexCtx.bundleID = "Cisco-Systems.Spark"
+        webexCtx.focusedEditable = true
+        webexCtx.selectionReliable = true
+        let webexIDs = ActionMatcher.items(loaded.actions, for: webexCtx).map(\.action.id)
+        #expect(webexIDs.contains("webex-tldr"))
+        #expect(!webexIDs.contains("notes-clean"))
+    }
+
+    @Test func rewriteAndPromptShellQuotingHandlesQuotesAndMetacharacters() {
+        let cmd = Template.expand(
+            DefaultActions.rewriteEmail,
+            ["file": "/tmp/a.md", "input": "don't agree; $(whoami) & \"shorter\""]
+        )
+        #expect(cmd == #"mdgen polish '/tmp/a.md' --note 'rewrite: ''don'\''t agree; $(whoami) & "shorter"''; goes back into an email/message box: body only, no front matter or subject'"#)
+
+        let withInputPrompt = PromptAction.polishCommand(instruction: "tone: {input}")
+        let expanded = Template.expand(withInputPrompt, ["file": "/tmp/b.md", "input": "warm & brief"])
+        #expect(expanded == #"mdgen polish '/tmp/b.md' --note 'tone: ''warm & brief''; goes back into an email/message box: body only, no front matter or subject'"#)
+    }
+
+    @Test func respectsExplicitOverridesAndValidatesErrors() throws {
+        let ok = ActionConfig.load(user: """
+        [[action]]
+        id = "custom-override"
+        title = "Custom"
+        apps = ["com.microsoft.Outlook"]
+        prompt = "make it brief"
+        mine_only = false
+        input = "selection"
+        preview = false
+        """)
+        #expect(ok.errors.isEmpty)
+        let a = try #require(ok.actions.first { $0.id == "custom-override" })
+        #expect(a.mineOnly == false)
+        #expect(a.input == .selection)
+        #expect(a.preview == false)
+
+        let bad = ActionConfig.load(user: """
+        [[action]]
+        id = "both"
+        title = "Both"
+        run = "echo hi"
+        prompt = "shorten"
+
+        [[action]]
+        id = "empty-prompt"
+        title = "Empty"
+        prompt = "   "
+
+        [[action]]
+        id = "neither"
+        title = "Neither"
+        """)
+        #expect(bad.errors.count == 3)
+        #expect(bad.errors.contains { $0.contains("both") && $0.contains("not both") })
+        #expect(bad.errors.contains { $0.contains("empty-prompt") && $0.contains("empty") })
+        #expect(bad.errors.contains { $0.contains("neither") && $0.contains("needs run or prompt") })
     }
 }
