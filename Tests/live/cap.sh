@@ -1,6 +1,6 @@
 # cap.sh: live-test helpers. Usage: . Tests/live/cap.sh; build; relaunch; nav reply; focusbody; shot g1; waitlog "paste: done"
 LIVE=~/src/lens/Tests/live; BIN=${TMPDIR:-/tmp}/lens-live; L=~/Library/Caches/LensBuild/Lens.app/Contents/MacOS/Lens
-build() { mkdir -p $BIN; for f in click axfocus wins keytap typetext; do swiftc -O -o $BIN/$f $LIVE/$f.swift 2>&1 | grep error; done; }
+build() { mkdir -p $BIN; for f in click axfocus wins keytap typetext mouse axcount; do swiftc -O -o $BIN/$f $LIVE/$f.swift 2>&1 | grep error; done; }
 relaunch() { pkill -x Lens; sleep 0.8; open --env LENS_CONFIG=${1:-$LIVE/demo.toml} --env LENS_DEV=1 --env LENS_WEBEX_TOKEN=test-token ~/Library/Caches/LensBuild/Lens.app; sleep 2; }
 dlg() { osascript -e 'tell application "System Events" to tell process "UserNotificationCenter" to click button "Allow" of window 1' >/dev/null 2>&1; }
 nav() { open -na "Google Chrome" --args --app="http://127.0.0.1:8733/outlook-web-compose.html?u=outlook.office.com&r=$RANDOM#$1"; sleep 3.5; }

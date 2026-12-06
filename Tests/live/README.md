@@ -7,5 +7,8 @@ python3 Tests/live/webexmock/mock.py &              # mock Webex API on 127.0.0.
 ```
 
 - `click X Y`: a real click (with click count; plain CGEvent clicks are ignored by AppKit buttons). `axfocus PID LABEL`:
-  focus a web text area by its label (when clicks are swallowed). `wins`: on-screen floating windows with owner and frame.
-- `keytap`/`typetext`: synthetic keys; macOS drops keystrokes from terminal processes into other apps, so use `dev-run`.
+  focus a web text area by its label (when clicks are swallowed). `wins [OWNER]`: on-screen windows, one tab-separated
+  line each (owner pid layer x y w h name); floating ones, or all of OWNER. `mouse X Y [click]`: move the pointer (hover).
+  `axcount PID ROLE`: how many AXTextField (etc.) an app's windows hold.
+- `keytap`/`typetext`: synthetic keys into the active app (keytap waits ~30 ms so the event is delivered before it
+  exits). Pastes into another app still need `dev-run`: Lens.app must post those keystrokes itself.

@@ -46,9 +46,13 @@ final class LensPanel: NSPanel {
         resize(to: size)
     }
 
-    /// New size, same top-left corner, kept on the screen.
+    /// New size, same top-left corner, moved only as far as needed to stay inside the window, then on the screen.
     func resize(to size: NSSize) {
         var f = NSRect(x: anchor.x, y: anchor.y - size.height, width: size.width, height: size.height)
+        if let w = window?.insetBy(dx: 8, dy: 8), w.width >= f.width, w.height >= f.height {
+            f.origin.x = max(w.minX, min(f.origin.x, w.maxX - f.width))
+            f.origin.y = max(w.minY, min(f.origin.y, w.maxY - f.height))
+        }
         let screen = NSScreen.screens.first { $0.frame.contains(NSPoint(x: anchor.x + 1, y: anchor.y - 1)) } ?? NSScreen.main
         if let v = screen?.visibleFrame {
             f.origin.x = max(v.minX + 8, min(f.origin.x, v.maxX - f.width - 8))
@@ -59,19 +63,20 @@ final class LensPanel: NSPanel {
 
     /// The size each mode wants: the list fits its rows; the preview takes most of the window so a whole reply fits.
     @MainActor static func size(for model: PaletteModel, window axFrame: CGRect?) -> NSSize {
-        let w: CGFloat = 600, chrome: CGFloat = 78 + 34 + 16
+        // header with search 66 + list padding 16 + footer 31 + dividers; rows 33 apart (measured in the VM, no scroller)
+        let w: CGFloat = 600, chrome: CGFloat = 120, row: CGFloat = 33
         switch model.mode {
         case .list:
             let n = model.items.count
-            return NSSize(width: w, height: n == 0 ? 250 : chrome + CGFloat(min(n, 10)) * 38)
+            return NSSize(width: w, height: n == 0 ? 250 : chrome + CGFloat(min(n, 10)) * row)
         case .pick:
-            return NSSize(width: w, height: chrome + 26 + CGFloat(max(1, min(model.pickOptions.count, 10))) * 38)
+            return NSSize(width: w, height: chrome + 20 + CGFloat(max(1, min(model.pickOptions.count, 10))) * row)
         case .ask: return NSSize(width: w, height: 210)
         case .running: return NSSize(width: w, height: 170)
         case .message: return NSSize(width: w, height: 220)
         case .result:
             guard let f = axFrame else { return NSSize(width: 780, height: 580) }
-            return NSSize(width: min(1000, max(660, f.width * 0.6)), height: min(900, max(440, f.height * 0.75)))
+            return NSSize(width: min(1100, max(660, f.width * 0.85)), height: min(900, max(440, f.height * 0.85)))
         }
     }
 }

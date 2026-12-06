@@ -39,9 +39,9 @@ Screenshots of these flows: the "Lens in action" artifact. Spec of the rows: `do
 
 ### 1.3 The popup
 
-- Opens over the app you're in, beside the Lens button, sized to what it shows: the list fits its rows, the preview of
-  a rewrite takes most of the window so the whole reply and its diff fit. The search field shows only where typing does
-  something (list, pickers, ask steps).
+- Opens over the app you're in, beside the Lens button, sized to what it shows: the list fits its rows (no scrolling up
+  to 10), the preview of a rewrite takes most of the window (85 % of it, kept inside it) so the whole reply and its diff
+  fit. The search field shows only where typing does something (list, pickers, ask steps).
 
 - **Header line:** the app and what Lens sees there, e.g. `Google Chrome · outlook.office.com · field, 1415 chars`,
   `· 54 chars selected`, `· path …/report.pdf`, `· jira PAY-1234`.
@@ -361,8 +361,8 @@ clipboard history, window management, Confluence.
 | Draft reply | preview tested; paste re-test pending after the short-notes fix |
 | Real Outlook Web (signed in), Outlook desktop | untested |
 | Webex rows | mock API only; refusal path on the real (signed-out) app |
-| scp | tested against the UTM VM |
-| Lens button | tested over Outlook Web copy and Finder: click, ×, comes back |
+| scp | tested against the UTM VM; passphrase panel + shared connection: `Tests/vm/cases/scp-reuse.sh` (3 runs in a row) |
+| Lens button, popup size / place | `Tests/vm/cases/popup.sh` over the Outlook Web copy: edge, 42 % down, × on hover, list beside it, preview; Finder: click, ×, comes back |
 | Work Mac (fresh install from the release) | untested |
 
 ## 12. Known issues
