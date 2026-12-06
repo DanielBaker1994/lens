@@ -342,6 +342,23 @@ enum Executor {
                 Log.info("run", "\(item.action.id) left \(paths.count) file(s) on clipboard (\(reason))")
                 return .done("Files are on the clipboard (\(reason)). Click the message box in \(chatName(room)) and press ⌘V.")
             }
+        case "webex-code":
+            guard let room = pick else { return .failed("No Webex chat chosen.") }
+            let wrapped = CodeBlock.wrap(text)
+            guard !wrapped.isEmpty else { return .failed("Nothing to share: selection is empty.") }
+            let res = await TextIO.pasteText(wrapped, inChat: room.value)
+            if Task.isCancelled { return .done(nil) }
+            switch res {
+            case .pasted:
+                Log.info("run", "\(item.action.id) pasted \(wrapped.count) chars as code in \(chatName(room)) (not sent)")
+                return .done("Code block ready in \(chatName(room)): review it and press Enter to send.")
+            case .clipboardOnly(let reason):
+                Log.info("run", "\(item.action.id) left \(wrapped.count) chars on clipboard (\(reason))")
+                return .done("Code block is on the clipboard (\(reason)). Click the message box in \(chatName(room)) and press ⌘V.")
+            }
+        case "outlook-attach":
+            let paths = !files.isEmpty ? files : item.entity.map { [$0.target] } ?? []
+            return await Outlook.attach(paths, config: config)
         case "chrome-open":
             guard let p = pick else { return .failed("Nothing chosen.") }
             return await Chrome.open(p.value) ? .done(nil) : .failed("Chrome didn't switch (see ~/Library/Logs/lens/lens.log).")

@@ -345,7 +345,7 @@ final class LensApp: NSObject, NSApplicationDelegate {
             switch out {
             case .done(let msg):
                 let switchesApp = Self.switchesApp(a)
-                if let msg, !msg.isEmpty, a.output != .none || a.run == "lens:webex-attach" {
+                if let msg, !msg.isEmpty, a.output != .none || Self.showsDoneMessage(a) {
                     model.mode = .message(msg, error: false)
                     if !panel.isVisible {
                         if switchesApp { panel.orderFrontRegardless() } else { panel.makeKeyAndOrderFront(nil) }
@@ -379,9 +379,13 @@ final class LensApp: NSObject, NSApplicationDelegate {
         }
     }
 
+    private static func showsDoneMessage(_ action: Action) -> Bool {
+        ["lens:webex-attach", "lens:webex-code", "lens:outlook-attach"].contains(action.run)
+    }
+
     private static func switchesApp(_ action: Action) -> Bool {
         let r = action.run
-        if ["lens:webex-attach", "lens:chrome-open", "lens:webex-download", "lens:webex-connect"].contains(r) {
+        if ["lens:webex-attach", "lens:webex-code", "lens:outlook-attach", "lens:chrome-open", "lens:webex-download", "lens:webex-connect"].contains(r) {
             return true
         }
         return r.hasPrefix("open ") || r.contains("; open ")

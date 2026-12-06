@@ -209,3 +209,112 @@ public enum EmailText {
         s.contains("\n\n") ? s : s.replacingOccurrences(of: "\n", with: "\n\n")
     }
 }
+
+/// Wraps text in a Markdown fenced code block, widening the fence when the text contains ```.
+/// Usage: `CodeBlock.wrap("echo hi\n")` → "```\necho hi\n```"
+public enum CodeBlock {
+    public static func wrap(_ text: String) -> String {
+        guard !text.isEmpty else { return "" }
+        var body = text.replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+        while body.hasSuffix("\n") { body.removeLast() }
+        guard !body.isEmpty else { return "" }
+        var maxRun = 0
+        var run = 0
+        for ch in body {
+            if ch == "`" {
+                run += 1
+                if run > maxRun { maxRun = run }
+            } else {
+                run = 0
+            }
+        }
+        let fence = String(repeating: "`", count: max(3, maxRun + 1))
+        return "\(fence)\n\(body)\n\(fence)"
+    }
+}
+
+/// Outlook Web URL matching and compose deeplink resolution (pure helpers shared by Chrome/TextIO).
+/// Usage: `OutlookWeb.composeURL(customURL: nil, bookmarkURLs: urls)`
+public enum OutlookWeb {
+    public static let defaultComposeURL = "https://outlook.cloud.microsoft/mail/deeplink/compose"
+
+    /// True when `url` is an Outlook Web page (or matches a configured `customURL` host/path prefix).
+    public static func matchesURL(_ url: String, customURL: String? = nil) -> Bool {
+        if DefaultActions.isOutlookWebURL(url) { return true }
+        guard let custom = customURL?.trimmingCharacters(in: .whitespacesAndNewlines), !custom.isEmpty,
+              let target = URL(string: url), let expected = URL(string: custom),
+              let tHost = target.host?.lowercased(), let eHost = expected.host?.lowercased(),
+              tHost == eHost, target.port == expected.port else { return false }
+        let ePath = expected.path
+        if ePath.isEmpty || ePath == "/" { return true }
+        return target.path == ePath || target.path.hasPrefix(ePath + "/")
+    }
+
+    /// True when a URL points directly to an Outlook Web compose view.
+    public static func isComposeURL(_ url: String) -> Bool {
+        url.lowercased().contains("/compose")
+    }
+
+    /// Picks the Outlook Web compose URL to open when no Outlook Web tab is already open in Chrome.
+    public static func composeURL(customURL: String? = nil, bookmarkURLs: [String] = []) -> String {
+        if let custom = customURL?.trimmingCharacters(in: .whitespacesAndNewlines), !custom.isEmpty {
+            if DefaultActions.isOutlookWebURL(custom), let u = URL(string: custom), let host = u.host {
+                let p = u.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
+                if p.isEmpty || p == "mail" || p == "mail/0" {
+                    return "https://\(host)/mail/deeplink/compose"
+                }
+            }
+            return custom
+        }
+        if let bm = bookmarkURLs.first(where: { DefaultActions.isOutlookWebURL($0) }),
+           let host = URL(string: bm)?.host {
+            return "https://\(host)/mail/deeplink/compose"
+        }
+        return defaultComposeURL
+    }
+}
+
+/// AppleScript that attaches POSIX paths (argv) to Outlook desktop's frontmost draft or a new draft; never sends.
+public enum OutlookAppleScript {
+    public static let attachSource = """
+    on run argv
+        set fileList to {}
+        repeat with p in argv
+            set end of fileList to POSIX file (p as text)
+        end repeat
+        tell application id "com.microsoft.Outlook"
+            set msg to missing value
+            set draftWin to missing value
+            repeat with w in windows
+                try
+                    if class of w is draft window then
+                        set msg to object of w
+                        set draftWin to w
+                        exit repeat
+                    end if
+                end try
+            end repeat
+            if msg is missing value then
+                set msg to make new outgoing message
+            end if
+            repeat with f in fileList
+                make new attachment at msg with properties {file:(contents of f)}
+            end repeat
+            if draftWin is missing value then
+                open msg
+            else
+                try
+                    set index of draftWin to 1
+                end try
+            end if
+            activate
+            if draftWin is missing value then
+                return "new"
+            else
+                return "draft"
+            end if
+        end tell
+    end run
+    """
+}

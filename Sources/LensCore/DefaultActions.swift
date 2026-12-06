@@ -5,7 +5,8 @@ import Foundation
 public enum DefaultActions {
     public static let browserIDs = ["com.google.Chrome", "com.microsoft.edgemac", "com.apple.Safari", "com.brave.Browser"]
     public static let mailAppIDs = ["com.microsoft.Outlook", "com.apple.mail"]
-    public static let webmailURLPattern = #"outlook\.(?:live|office|office365|cloud)\.com|outlook\.office365\.us|outlook\.cloud\.microsoft|mail\.google\.com"#
+    public static let outlookWebURLPattern = #"outlook\.(?:live|office|office365|cloud)\.com|outlook\.office365\.us|outlook\.cloud\.microsoft"#
+    public static let webmailURLPattern = outlookWebURLPattern + #"|mail\.google\.com"#
 
     static let browsers = "[" + browserIDs.map { "\"\($0)\"" }.joined(separator: ", ") + "]"
     static let mailApps = "[" + mailAppIDs.map { "\"\($0)\"" }.joined(separator: ", ") + "]"
@@ -14,6 +15,12 @@ public enum DefaultActions {
     static let polish = #"mdgen polish {file} --note 'goes back into an email/message box: body only, no front matter or subject'"#
     static let grammar = #"mdgen polish {file} --note 'fix spelling, grammar and punctuation only; keep the wording, tone and length; body only, no front matter or subject'"#
     static let draftReply = #"mdgen polish {file} --note 'the file has # MY NOTES and # THREAD (context, do not rewrite); write the full reply in my voice from MY NOTES using THREAD only for names and facts; replace the entire file with ONLY the reply body (no MY NOTES or THREAD sections, no quoted thread, no front matter or subject)'"#
+
+    /// True when the URL's host is an Outlook Web host.
+    public static func isOutlookWebURL(_ url: String) -> Bool {
+        guard let host = URL(string: url)?.host?.lowercased() else { return false }
+        return host.range(of: #"^(?:"# + outlookWebURLPattern + #")$"#, options: .regularExpression) != nil
+    }
 
     /// True when the frontmost app + URL is an email context (Outlook/Mail desktop or Outlook Web/Gmail).
     public static func isEmailContext(bundleID: String, url: String?) -> Bool {
@@ -183,6 +190,15 @@ public enum DefaultActions {
     run = "open -R {target}"
 
     [[action]]
+    id = "path-outlook"
+    title = "Attach {entity} to Outlook"
+    keywords = ["outlook", "email", "mail", "attach", "draft"]
+    apps = \(terminals)
+    entity = "path"
+    path_scope = "local"
+    run = "lens:outlook-attach"
+
+    [[action]]
     id = "path-webex"
     title = "Attach {entity} to Webex…"
     keywords = ["webex", "attach", "share"]
@@ -245,6 +261,14 @@ public enum DefaultActions {
     run = "lens:webex-attach"
 
     [[action]]
+    id = "finder-outlook"
+    title = "Attach selected files to Outlook"
+    keywords = ["outlook", "email", "mail", "attach", "draft"]
+    apps = ["com.apple.finder"]
+    input = "files"
+    run = "lens:outlook-attach"
+
+    [[action]]
     id = "finder-eml"
     title = "Make Outlook draft from Markdown"
     keywords = ["email", "mdgen", "outlook", "draft", "eml"]
@@ -253,6 +277,16 @@ public enum DefaultActions {
     file_ext = ["md", "markdown"]
     run = "for f in {files}; do case \\"$f\\" in *.md|*.markdown) b=\\"${f%.*}\\"; mdgen email \\"$f\\" \\"$b\\" --open --no-clipboard && echo \\"draft: $b.eml\\";; *) echo \\"skipped (not Markdown): $f\\";; esac; done; [ -d '/Applications/Microsoft Outlook.app' ] || open -R \\"$b.eml\\""
     output = "show"
+
+    [[action]]
+    id = "terminal-webex-code"
+    title = "Share to Webex as code…"
+    keywords = ["webex", "code", "share", "snippet", "paste"]
+    apps = \(terminals)
+    needs = "webex"
+    input = "selection"
+    pick = "lens:webex-rooms"
+    run = "lens:webex-code"
 
     [[action]]
     id = "scp-down"

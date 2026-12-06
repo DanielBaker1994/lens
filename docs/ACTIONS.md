@@ -36,7 +36,9 @@ No row may repeat a native gesture (right-click, ⌘C, a click). Status: **have*
 | When | Row | Does | Output | Status |
 |---|---|---|---|---|
 | Path selected / under mouse | Attach to a Webex chat… | file waits in the chat's message box, never sent | Webex | have |
+| Path selected / under mouse | Attach to Outlook | local file attached to frontmost/new Outlook draft (desktop AppleScript or Outlook Web verified ⌘V), never sent | Outlook | have |
 | Path selected / under mouse | Send to server (scp)… / Download from server (scp)… | server picker (~/.ssh/config + Lens servers) | file moved | have |
+| Text selected | Share to Webex as code… | selection waits in the chat's message box as a fenced code block (```), never sent | Webex | have |
 | Anywhere | Download a file from a server (scp)… | server → path → ~/Downloads, never overwrites | file saved | have |
 
 ## Finder (files selected)
@@ -44,6 +46,7 @@ No row may repeat a native gesture (right-click, ⌘C, a click). Status: **have*
 | Row | Does | Status |
 |---|---|---|
 | Attach to a Webex chat… | files wait in the chat's message box, never sent | have |
+| Attach to Outlook | files attached to frontmost/new Outlook draft (desktop AppleScript or Outlook Web verified ⌘V), never sent | have |
 | Send to server (scp)… | server picker → folder | have |
 | Make Outlook draft from Markdown | .md → .eml draft opened in Outlook | have |
 

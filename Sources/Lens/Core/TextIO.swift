@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import LensCore
 
 /// Gets text out of, and puts text back into, the app in front: ⌘A/⌘C/⌘V with the clipboard restored afterwards.
 /// Posting keys needs Accessibility. Usage: `let t = await TextIO.copy(selectAll: true); await TextIO.paste(t, selectAll: true)`
@@ -105,67 +106,152 @@ enum TextIO {
         case clipboardOnly(reason: String)
     }
 
-    /// Webex: open the chat, verify via Accessibility that Webex is frontmost with its compose field focused,
-    /// and only then paste file URLs (restoring the previous clipboard). Never posts Enter; if verification fails,
-    /// leaves the file URLs on the clipboard so the user can paste manually.
+    private enum PastePayload {
+        case files([String])
+        case text(String)
+
+        func write(to pb: NSPasteboard) {
+            pb.clearContents()
+            switch self {
+            case .files(let paths):
+                // File URLs only (never plain-text paths, which would paste raw "/Users/..." text if the app prefers strings)
+                pb.writeObjects(paths.map { URL(fileURLWithPath: $0) as NSURL })
+            case .text(let s):
+                pb.setString(s, forType: .string)
+            }
+        }
+
+        var summary: String {
+            switch self {
+            case .files(let paths): "\(paths.count) file(s)"
+            case .text(let s): "\(s.count) chars"
+            }
+        }
+    }
+
+    /// Webex: open the chat, verify the compose box via Accessibility, paste file URLs (never sends).
     static func attach(_ paths: [String], inChat room: String) async -> AttachResult {
+        await pasteInWebex(payload: .files(paths), room: room, logPrefix: "webex-attach")
+    }
+
+    /// Webex: open the chat, verify the compose box via Accessibility, paste text (e.g. fenced code; never sends).
+    static func pasteText(_ text: String, inChat room: String) async -> AttachResult {
+        await pasteInWebex(payload: .text(text), room: room, logPrefix: "webex-code")
+    }
+
+    /// Outlook Web in Chrome: focus/open the compose tab, verify the compose body via Accessibility, paste file URLs (never sends).
+    static func attachToOutlookWeb(_ paths: [String], composeURL: String, customURL: String?) async -> AttachResult {
+        var tabResult: Chrome.OutlookTabResult = .front
+        return await pasteIntoVerifiedCompose(
+            payload: .files(paths),
+            targetBundleID: "com.google.Chrome",
+            appLabel: "Chrome",
+            logPrefix: "outlook-web-attach",
+            attempts: {
+                switch tabResult {
+                case .front, .switched: 10
+                case .opened: 16
+                case .failed: 0
+                }
+            },
+            activate: { tabResult = await Chrome.focusOutlookWebTab(composeURL: composeURL, customURL: customURL) },
+            verifyFocus: { pid in
+                guard let url = ContextCapture.focusedWebURL(pid: pid), OutlookWeb.matchesURL(url, customURL: customURL) else {
+                    return (false, "Active Chrome tab is not Outlook Web")
+                }
+                let state = ContextCapture.focusedState(pid: pid)
+                if state.editable && state.role == "AXTextArea" { return (true, "") }
+                return (false, "Outlook Web compose body is not focused (role=\(state.role ?? "none"))")
+            }
+        )
+    }
+
+    private static func pasteInWebex(payload: PastePayload, room: String, logPrefix: String) async -> AttachResult {
+        await pasteIntoVerifiedCompose(
+            payload: payload,
+            targetBundleID: "Cisco-Systems.Spark",
+            appLabel: "Webex",
+            logPrefix: logPrefix,
+            attempts: { 10 },
+            activate: { Webex.open(room: room) },
+            verifyFocus: { pid in
+                let state = ContextCapture.focusedState(pid: pid)
+                if state.editable && state.role == "AXTextArea" { return (true, "") }
+                return (false, "Webex message box is not focused (role=\(state.role ?? "none"))")
+            }
+        )
+    }
+
+    /// Shared attach/paste flow: put `payload` on pasteboard, activate target app, verify compose focus via AX, ⌘V and restore.
+    private static func pasteIntoVerifiedCompose(
+        payload: PastePayload,
+        targetBundleID: String,
+        appLabel: String,
+        logPrefix: String,
+        attempts: () -> Int,
+        activate: () async -> Void,
+        verifyFocus: (pid_t) -> (ok: Bool, reason: String)
+    ) async -> AttachResult {
         guard !Task.isCancelled else { return .clipboardOnly(reason: "Cancelled") }
         let pb = NSPasteboard.general
         let saved = save(pb)
-        pb.clearContents()
-        // File URLs only (never plain-text paths, which would paste raw "/Users/..." text if Webex prefers strings)
-        pb.writeObjects(paths.map { URL(fileURLWithPath: $0) as NSURL })
-        Webex.open(room: room)
+        payload.write(to: pb)
+        await activate()
 
+        guard !Task.isCancelled else {
+            restore(saved, pb)
+            Log.info("textio", "\(logPrefix) cancelled during activation; clipboard restored")
+            return .clipboardOnly(reason: "Cancelled")
+        }
         guard AXIsProcessTrusted() else {
-            Log.error("textio", "webex-attach skipped ⌘V: Accessibility not granted; files left on clipboard")
+            Log.error("textio", "\(logPrefix) skipped ⌘V: Accessibility not granted; \(payload.summary) left on clipboard")
             return .clipboardOnly(reason: "Accessibility is off")
         }
 
-        // Wait up to 2.5 s for Webex to come to front with an editable message box (AXTextArea) focused
+        let maxAttempts = attempts()
         var verifiedPID: pid_t?
         var enabledWebAX = false
-        var lastReason = "Webex did not come to the front"
-        for attempt in 0..<10 {
+        var lastReason = maxAttempts == 0 ? "Could not open \(appLabel)" : "\(appLabel) did not come to the front"
+        for attempt in 0..<maxAttempts {
             do { try await Task.sleep(for: .milliseconds(250)) } catch {
                 restore(saved, pb)
-                Log.info("textio", "webex-attach cancelled while waiting for Webex; clipboard restored")
+                Log.info("textio", "\(logPrefix) cancelled while waiting for \(appLabel); clipboard restored")
                 return .clipboardOnly(reason: "Cancelled")
             }
-            if attempt == 2, let app = NSRunningApplication.runningApplications(withBundleIdentifier: "Cisco-Systems.Spark").first {
+            if attempt == 2, let app = NSRunningApplication.runningApplications(withBundleIdentifier: targetBundleID).first {
                 app.activate()
             }
             guard let front = NSWorkspace.shared.frontmostApplication,
-                  front.bundleIdentifier == "Cisco-Systems.Spark" else {
-                lastReason = "Webex is not in front"
+                  front.bundleIdentifier == targetBundleID else {
+                lastReason = "\(appLabel) is not in front"
                 continue
             }
             if !enabledWebAX {
-                _ = AX.enableWeb(AX.app(front.processIdentifier), bundleID: "Cisco-Systems.Spark")
+                _ = AX.enableWeb(AX.app(front.processIdentifier), bundleID: targetBundleID)
                 enabledWebAX = true
             }
-            let state = ContextCapture.focusedState(pid: front.processIdentifier)
-            if state.editable && state.role == "AXTextArea" {
+            let check = verifyFocus(front.processIdentifier)
+            if check.ok {
                 verifiedPID = front.processIdentifier
-                Log.info("textio", "webex-attach verified compose focus (role=\(state.role ?? "?")) after \((attempt + 1) * 250)ms")
+                Log.info("textio", "\(logPrefix) verified compose focus after \((attempt + 1) * 250)ms")
                 break
             }
-            lastReason = "Webex message box is not focused (role=\(state.role ?? "none"))"
+            lastReason = check.reason
         }
 
         guard !Task.isCancelled else {
             restore(saved, pb)
-            Log.info("textio", "webex-attach cancelled before ⌘V; clipboard restored")
+            Log.info("textio", "\(logPrefix) cancelled before ⌘V; clipboard restored")
             return .clipboardOnly(reason: "Cancelled")
         }
-        guard let pid = verifiedPID, verifyFrontmost(pid, action: "webex-attach-cmd-v") else {
-            Log.error("textio", "webex-attach aborted ⌘V (\(lastReason)); \(paths.count) file(s) left on clipboard")
+        guard let pid = verifiedPID, verifyFrontmost(pid, action: "\(logPrefix)-cmd-v") else {
+            Log.error("textio", "\(logPrefix) aborted ⌘V (\(lastReason)); \(payload.summary) left on clipboard")
             return .clipboardOnly(reason: lastReason)
         }
-        key(9, .maskCommand)   // ⌘V: attaches; no Enter is ever sent
+        key(9, .maskCommand)   // ⌘V: attaches/pastes; no Enter is ever sent
         await uncancellableSleep(500)
         restore(saved, pb)
-        Log.info("textio", "webex-attach pasted \(paths.count) file(s) into Webex (not sent) and restored clipboard")
+        Log.info("textio", "\(logPrefix) pasted \(payload.summary) into \(appLabel) (not sent) and restored clipboard")
         return .pasted
     }
 
@@ -177,6 +263,13 @@ enum TextIO {
     static func setClipboard(_ text: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
+    }
+
+    /// Places file URLs on the general pasteboard so the user can press ⌘V in a draft.
+    static func setFilesClipboard(_ paths: [String]) {
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.writeObjects(paths.map { URL(fileURLWithPath: $0) as NSURL })
     }
 
     private static func key(_ code: CGKeyCode, _ flags: CGEventFlags) {
