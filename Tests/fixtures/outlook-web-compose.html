@@ -1,0 +1,809 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Re: Q3 launch timeline &amp; vendor sign-off - Mail - Outlook</title>
+  <style>
+    :root {
+      --owa-brand: #0f6cbd;
+      --owa-brand-hover: #115ea3;
+      --owa-brand-active: #0c3b5e;
+      --owa-bg: #f5f5f5;
+      --owa-surface: #ffffff;
+      --owa-rail: #f0f0f0;
+      --owa-border: #e1dfdd;
+      --owa-border-strong: #d1d1d1;
+      --owa-text: #242424;
+      --owa-text-muted: #616161;
+      --owa-pill-bg: #ebf3fc;
+      --owa-pill-text: #0f6cbd;
+      --owa-shadow: 0 1.6px 3.6px rgba(0, 0, 0, 0.13), 0 0.3px 0.9px rgba(0, 0, 0, 0.11);
+      --owa-font: "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+      --owa-body-font: Aptos, Calibri, -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      font-family: var(--owa-font);
+      font-size: 14px;
+      color: var(--owa-text);
+      background: var(--owa-bg);
+    }
+
+    /* Top Outlook / Microsoft 365 header bar */
+    .owa-suite-bar {
+      height: 48px;
+      background: var(--owa-brand);
+      color: #ffffff;
+      display: flex;
+      align-items: center;
+      padding: 0 12px;
+      gap: 12px;
+      user-select: none;
+    }
+
+    .owa-waffle {
+      width: 36px;
+      height: 36px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border: none;
+      background: transparent;
+      color: #ffffff;
+      border-radius: 4px;
+      cursor: default;
+    }
+
+    .owa-brand-title {
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      margin-right: 16px;
+    }
+
+    .owa-search-box {
+      flex: 0 1 360px;
+      height: 32px;
+      background: rgba(255, 255, 255, 0.92);
+      border-radius: 4px;
+      display: flex;
+      align-items: center;
+      padding: 0 10px;
+      gap: 8px;
+      color: var(--owa-text-muted);
+      font-size: 13px;
+    }
+
+    .owa-search-box input {
+      border: none;
+      background: transparent;
+      outline: none;
+      width: 100%;
+      font: inherit;
+      color: var(--owa-text);
+    }
+
+    .owa-fixture-nav {
+      margin-left: auto;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+    }
+
+    .owa-fixture-label {
+      opacity: 0.85;
+      margin-right: 4px;
+    }
+
+    .owa-fixture-nav a {
+      color: #ffffff;
+      text-decoration: none;
+      padding: 4px 10px;
+      border-radius: 4px;
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      background: rgba(255, 255, 255, 0.08);
+      font-weight: 500;
+    }
+
+    .owa-fixture-nav a.is-active {
+      background: #ffffff;
+      color: var(--owa-brand);
+      border-color: #ffffff;
+      font-weight: 600;
+    }
+
+    /* Main workspace layout */
+    .owa-shell {
+      display: flex;
+      height: calc(100vh - 48px);
+      min-height: 600px;
+    }
+
+    .owa-app-rail {
+      width: 48px;
+      background: var(--owa-rail);
+      border-right: 1px solid var(--owa-border);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding-top: 10px;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .owa-rail-item {
+      width: 36px;
+      height: 36px;
+      border-radius: 4px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--owa-text-muted);
+    }
+
+    .owa-rail-item.is-selected {
+      background: #ffffff;
+      color: var(--owa-brand);
+      box-shadow: inset 3px 0 0 var(--owa-brand);
+    }
+
+    .owa-folder-pane {
+      width: 204px;
+      background: #fafafa;
+      border-right: 1px solid var(--owa-border);
+      padding: 12px 8px;
+      flex-shrink: 0;
+      user-select: none;
+    }
+
+    .owa-folder-heading {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--owa-text-muted);
+      padding: 6px 10px;
+      text-transform: none;
+    }
+
+    .owa-folder-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 10px;
+      border-radius: 4px;
+      font-size: 13px;
+      color: var(--owa-text);
+    }
+
+    .owa-folder-item.is-selected {
+      background: #cfe4fa;
+      font-weight: 600;
+      color: #0c3b5e;
+    }
+
+    .owa-folder-count {
+      font-size: 12px;
+      color: var(--owa-brand);
+      font-weight: 600;
+    }
+
+    /* Compose reading/editor surface */
+    .owa-main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      overflow: auto;
+      padding: 14px 20px 24px;
+    }
+
+    .owa-compose-variant[hidden] {
+      display: none !important;
+    }
+
+    .owa-compose-variant {
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      max-width: 960px;
+      width: 100%;
+      margin: 0 auto;
+      gap: 10px;
+    }
+
+    /* Ribbon / formatting toolbar */
+    .owa-ribbon {
+      background: var(--owa-surface);
+      border: 1px solid var(--owa-border);
+      border-radius: 6px;
+      box-shadow: var(--owa-shadow);
+      padding: 6px 12px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .owa-toolbar-sep {
+      width: 1px;
+      height: 20px;
+      background: var(--owa-border);
+      margin: 0 4px;
+    }
+
+    .owa-tool-btn {
+      border: none;
+      background: transparent;
+      color: var(--owa-text);
+      font-family: var(--owa-font);
+      font-size: 13px;
+      height: 28px;
+      min-width: 28px;
+      padding: 0 7px;
+      border-radius: 4px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+    }
+
+    .owa-tool-btn:hover {
+      background: #f0f0f0;
+    }
+
+    /* Compose card */
+    .owa-compose-card {
+      background: var(--owa-surface);
+      border: 1px solid var(--owa-border);
+      border-radius: 6px;
+      box-shadow: var(--owa-shadow);
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      min-height: 540px;
+    }
+
+    .owa-compose-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 16px 8px;
+      gap: 12px;
+    }
+
+    .owa-send-group {
+      display: inline-flex;
+      align-items: stretch;
+      border-radius: 4px;
+      overflow: hidden;
+    }
+
+    .owa-btn-send {
+      background: var(--owa-brand);
+      color: #ffffff;
+      border: none;
+      font-family: var(--owa-font);
+      font-size: 14px;
+      font-weight: 600;
+      height: 32px;
+      padding: 0 14px;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      cursor: pointer;
+    }
+
+    .owa-btn-send:hover {
+      background: var(--owa-brand-hover);
+    }
+
+    .owa-btn-send:active {
+      background: var(--owa-brand-active);
+    }
+
+    .owa-btn-send-caret {
+      background: var(--owa-brand);
+      color: #ffffff;
+      border: none;
+      border-left: 1px solid rgba(255, 255, 255, 0.25);
+      width: 24px;
+      height: 32px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
+    .owa-btn-send-caret:hover {
+      background: var(--owa-brand-hover);
+    }
+
+    .owa-draft-meta {
+      font-size: 12px;
+      color: var(--owa-text-muted);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    /* To / Cc / Subject header */
+    .owa-headers {
+      padding: 0 16px;
+    }
+
+    .owa-header-row {
+      display: flex;
+      align-items: center;
+      min-height: 40px;
+      border-bottom: 1px solid var(--owa-border);
+      gap: 8px;
+      padding: 4px 0;
+    }
+
+    .owa-addr-btn {
+      border: 1px solid var(--owa-border-strong);
+      background: #ffffff;
+      color: var(--owa-text);
+      font-family: var(--owa-font);
+      font-size: 13px;
+      border-radius: 4px;
+      padding: 3px 10px;
+      min-width: 44px;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .owa-addr-btn:hover {
+      background: #f5f5f5;
+    }
+
+    .owa-recipient-well {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .owa-recipient-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--owa-pill-bg);
+      color: var(--owa-text);
+      border-radius: 14px;
+      padding: 2px 10px 2px 3px;
+      font-size: 13px;
+      max-width: 100%;
+    }
+
+    .owa-avatar {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: #0f6cbd;
+      color: #ffffff;
+      font-size: 10px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .owa-avatar--alt {
+      background: #4f6bed;
+    }
+
+    .owa-addr-input {
+      border: none;
+      outline: none;
+      flex: 1;
+      min-width: 120px;
+      font-family: var(--owa-font);
+      font-size: 13px;
+      color: var(--owa-text);
+      padding: 4px 2px;
+    }
+
+    .owa-cc-toggles {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+
+    .owa-link-btn {
+      border: none;
+      background: transparent;
+      color: var(--owa-text-muted);
+      font-family: var(--owa-font);
+      font-size: 13px;
+      padding: 4px 6px;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+
+    .owa-link-btn:hover {
+      background: #f0f0f0;
+      color: var(--owa-text);
+    }
+
+    .owa-subject-input {
+      border: none;
+      outline: none;
+      width: 100%;
+      font-family: var(--owa-font);
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--owa-text);
+      padding: 6px 2px;
+    }
+
+    .owa-subject-input::placeholder {
+      font-weight: 400;
+      color: var(--owa-text-muted);
+    }
+
+    /* RoosterJS-style contenteditable message body */
+    .owa-editor-wrapper {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      padding: 14px 18px 24px;
+    }
+
+    .owa-editor-body {
+      flex: 1;
+      min-height: 360px;
+      outline: none;
+      font-family: var(--owa-body-font);
+      font-size: 15px;
+      line-height: 1.48;
+      color: #000000;
+      overflow-wrap: break-word;
+      word-break: break-word;
+    }
+
+    .owa-editor-body:focus {
+      box-shadow: inset 2px 0 0 rgba(15, 108, 189, 0.25);
+      padding-left: 8px;
+      margin-left: -8px;
+    }
+
+    .owa-editor-body p {
+      margin: 0 0 11px 0;
+    }
+
+    .owa-editor-body ul {
+      margin: 8px 0 12px 24px;
+      padding: 0;
+    }
+
+    .owa-editor-body li {
+      margin-bottom: 5px;
+    }
+
+    .owa-editor-body hr {
+      border: none;
+      border-top: 1px solid #d1d1d1;
+      margin: 14px 0 10px;
+    }
+
+    #divRplyFwdMsg {
+      color: #000000;
+      line-height: 1.45;
+    }
+
+    .BodyFragment {
+      color: #242424;
+    }
+
+    @media (max-width: 780px) {
+      .owa-folder-pane {
+        display: none;
+      }
+      .owa-search-box {
+        display: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="owa-suite-bar" role="banner">
+    <button type="button" class="owa-waffle" aria-label="App launcher" tabindex="-1">
+      <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+        <rect x="1" y="1" width="3" height="3"/><rect x="6.5" y="1" width="3" height="3"/><rect x="12" y="1" width="3" height="3"/>
+        <rect x="1" y="6.5" width="3" height="3"/><rect x="6.5" y="6.5" width="3" height="3"/><rect x="12" y="6.5" width="3" height="3"/>
+        <rect x="1" y="12" width="3" height="3"/><rect x="6.5" y="12" width="3" height="3"/><rect x="12" y="12" width="3" height="3"/>
+      </svg>
+    </button>
+    <span class="owa-brand-title">Outlook</span>
+    <div class="owa-search-box" role="search">
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+        <circle cx="7" cy="7" r="4.8"/><line x1="10.8" y1="10.8" x2="14.5" y2="14.5"/>
+      </svg>
+      <input type="text" aria-label="Search" placeholder="Search" readonly tabindex="-1">
+    </div>
+    <nav class="owa-fixture-nav" aria-label="Fixture variant">
+      <span class="owa-fixture-label">Fixture:</span>
+      <a href="#reply" id="nav-reply" class="is-active">Reply</a>
+      <a href="#new" id="nav-new">New (#new)</a>
+    </nav>
+  </header>
+
+  <div class="owa-shell">
+    <aside class="owa-app-rail" aria-hidden="true">
+      <div class="owa-rail-item is-selected" title="Mail">
+        <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5">
+          <rect x="2.5" y="4.5" width="15" height="11" rx="1.5"/>
+          <path d="M3 5.5l7 5.2 7-5.2"/>
+        </svg>
+      </div>
+      <div class="owa-rail-item" title="Calendar">
+        <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5">
+          <rect x="3" y="4.5" width="14" height="12.5" rx="1.5"/>
+          <line x1="3" y1="8.5" x2="17" y2="8.5"/>
+          <line x1="7" y1="2.8" x2="7" y2="6"/>
+          <line x1="13" y1="2.8" x2="13" y2="6"/>
+        </svg>
+      </div>
+    </aside>
+
+    <aside class="owa-folder-pane" aria-label="Folders">
+      <div class="owa-folder-heading">Favorites</div>
+      <div class="owa-folder-item"><span>Inbox</span><span class="owa-folder-count">4</span></div>
+      <div class="owa-folder-item is-selected"><span>Drafts</span><span class="owa-folder-count">2</span></div>
+      <div class="owa-folder-item"><span>Sent Items</span></div>
+      <div class="owa-folder-item"><span>Deleted Items</span></div>
+    </aside>
+
+    <main class="owa-main">
+      <!-- =================================================================
+           VARIANT 1 (default / #reply): Reply pane with quoted Outlook thread
+           ================================================================= -->
+      <section id="variant-reply" class="owa-compose-variant" data-variant="reply" aria-label="Reply compose pane">
+        <div class="owa-ribbon" role="toolbar" aria-label="Formatting options">
+          <button type="button" class="owa-tool-btn" aria-label="Undo" tabindex="-1">&#8630;</button>
+          <button type="button" class="owa-tool-btn" aria-label="Redo" tabindex="-1">&#8631;</button>
+          <span class="owa-toolbar-sep" aria-hidden="true"></span>
+          <button type="button" class="owa-tool-btn" aria-label="Font family" tabindex="-1">Aptos &#9662;</button>
+          <button type="button" class="owa-tool-btn" aria-label="Font size" tabindex="-1">12 &#9662;</button>
+          <span class="owa-toolbar-sep" aria-hidden="true"></span>
+          <button type="button" class="owa-tool-btn" aria-label="Bold" tabindex="-1"><strong>B</strong></button>
+          <button type="button" class="owa-tool-btn" aria-label="Italic" tabindex="-1"><em>I</em></button>
+          <button type="button" class="owa-tool-btn" aria-label="Underline" tabindex="-1"><u>U</u></button>
+          <span class="owa-toolbar-sep" aria-hidden="true"></span>
+          <button type="button" class="owa-tool-btn" aria-label="Bulleted list" tabindex="-1">&#8226; List</button>
+          <button type="button" class="owa-tool-btn" aria-label="Attach" tabindex="-1">Attach</button>
+        </div>
+
+        <div class="owa-compose-card" data-testid="ComposeContainer">
+          <div class="owa-compose-actions">
+            <div class="owa-send-group">
+              <button type="button" class="owa-btn-send" data-testid="SendButton" aria-label="Send" title="Send (no-op in local test fixture)">
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                  <path d="M1.5 2.2l13 5.8-13 5.8 2.4-5.8-2.4-5.8zm3.4 5.8l-1.3 3.2 7.2-3.2-7.2-3.2 1.3 3.2z"/>
+                </svg>
+                Send
+              </button>
+              <button type="button" class="owa-btn-send-caret" aria-label="More send options" tabindex="-1">&#9662;</button>
+            </div>
+            <div class="owa-draft-meta">
+              <span>Draft saved (local fixture)</span>
+              <button type="button" class="owa-tool-btn" aria-label="Discard" tabindex="-1">Discard</button>
+            </div>
+          </div>
+
+          <div class="owa-headers">
+            <div class="owa-header-row">
+              <button type="button" class="owa-addr-btn" tabindex="-1">To</button>
+              <div class="owa-recipient-well">
+                <span class="owa-recipient-pill" title="sarah.chen@contoso.com">
+                  <span class="owa-avatar" aria-hidden="true">SC</span>
+                  <span>Sarah Chen</span>
+                </span>
+                <input type="text" class="owa-addr-input" aria-label="To" value="" autocomplete="off">
+              </div>
+              <div class="owa-cc-toggles">
+                <button type="button" class="owa-link-btn" tabindex="-1">Cc</button>
+                <button type="button" class="owa-link-btn" tabindex="-1">Bcc</button>
+              </div>
+            </div>
+
+            <div class="owa-header-row">
+              <button type="button" class="owa-addr-btn" tabindex="-1">Cc</button>
+              <div class="owa-recipient-well">
+                <span class="owa-recipient-pill" title="marcus.reed@contoso.com">
+                  <span class="owa-avatar owa-avatar--alt" aria-hidden="true">MR</span>
+                  <span>Marcus Reed</span>
+                </span>
+                <input type="text" class="owa-addr-input" aria-label="Cc" value="" autocomplete="off">
+              </div>
+            </div>
+
+            <div class="owa-header-row">
+              <input
+                type="text"
+                class="owa-subject-input"
+                aria-label="Add a subject"
+                placeholder="Add a subject"
+                value="Re: Q3 launch timeline &amp; vendor sign-off"
+                autocomplete="off"
+              >
+            </div>
+          </div>
+
+          <div class="owa-editor-wrapper" data-testid="ComposeEditor">
+            <div
+              id="editor-reply"
+              class="owa-editor-body"
+              role="textbox"
+              aria-multiline="true"
+              aria-label="Message body"
+              contenteditable="true"
+              spellcheck="true"
+              tabindex="0"
+              data-testid="rooster-editor"
+              dir="ltr"
+            >
+              <div class="elementToProof" style="font-family: Aptos, Calibri, Helvetica, sans-serif; font-size: 12pt; color: rgb(0, 0, 0);">Hi Sarah,</div>
+              <div class="elementToProof" style="font-family: Aptos, Calibri, Helvetica, sans-serif; font-size: 12pt; color: rgb(0, 0, 0);"><br></div>
+              <p class="elementToProof" style="font-family: Aptos, Calibri, Helvetica, sans-serif; font-size: 12pt; color: rgb(0, 0, 0);">Thanks for sending over the updated scheduel. I recieved the vendor packet yesterday and we was hoping to finalize the remaining details before tommorrow afternoon.</p>
+              <p class="elementToProof" style="font-family: Aptos, Calibri, Helvetica, sans-serif; font-size: 12pt; color: rgb(0, 0, 0);">There is two seperate clauses we definately need legal to review so they can accomodate our rollout window. Let me know if your calender has an open slot around 2:30 PM to walk through them.</p>
+              <div class="elementToProof" style="font-family: Aptos, Calibri, Helvetica, sans-serif; font-size: 12pt; color: rgb(0, 0, 0);">Best,</div>
+              <div class="elementToProof" style="font-family: Aptos, Calibri, Helvetica, sans-serif; font-size: 12pt; color: rgb(0, 0, 0);">Daniel</div>
+              <div class="elementToProof" style="font-family: Aptos, Calibri, Helvetica, sans-serif; font-size: 12pt; color: rgb(0, 0, 0);"><br></div>
+              <div id="appendonsend"></div>
+              <hr style="display:inline-block;width:98%" tabindex="-1">
+              <div id="divRplyFwdMsg" dir="ltr"><font face="Calibri, sans-serif" style="font-size:11pt" color="#000000"><b>From:</b> Sarah Chen &lt;sarah.chen@contoso.com&gt;<br><b>Sent:</b> Thursday, December 3, 2026 4:18 PM<br><b>To:</b> Daniel Baker &lt;daniel.baker@contoso.com&gt;<br><b>Cc:</b> Marcus Reed &lt;marcus.reed@contoso.com&gt;<br><b>Subject:</b> Q3 launch timeline &amp; vendor sign-off</font><div>&nbsp;</div></div>
+              <div class="BodyFragment" style="font-family: Aptos, Calibri, Helvetica, sans-serif; font-size: 11pt; color: rgb(36, 36, 36);">
+                <p>Hi Daniel,</p>
+                <p>Following up on our planning sync earlier this week. The hardware vendor confirmed that the <strong>final pre-production batch</strong> cleared QA and is ready for staging once we complete our internal sign-off.</p>
+                <p>To hold our <b>December 18 launch target</b>, we need to close out three items before end of day Friday:</p>
+                <ul>
+                  <li><strong>Security questionnaire:</strong> confirm data-retention language with InfoSec and attach the signed addendum.</li>
+                  <li><strong>Billing schedule:</strong> verify the revised milestone split (40% on delivery, 60% after acceptance testing).</li>
+                  <li><strong>Support SLA:</strong> sign off on the 4-hour response window for Severity 1 incidents during the first 30 days.</li>
+                </ul>
+                <p>Please let me know if anything looks off in the packet or if you want Marcus and me to jump on a quick call before sending this back to procurement.</p>
+                <p>Thanks,<br><b>Sarah Chen</b><br>Program Manager, Platform Operations</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =================================================================
+           VARIANT 2 (#new): Fresh new message compose pane, no quoted thread
+           ================================================================= -->
+      <section id="variant-new" class="owa-compose-variant" data-variant="new" aria-label="New message compose pane" hidden>
+        <div class="owa-ribbon" role="toolbar" aria-label="Formatting options">
+          <button type="button" class="owa-tool-btn" aria-label="Undo" tabindex="-1">&#8630;</button>
+          <button type="button" class="owa-tool-btn" aria-label="Redo" tabindex="-1">&#8631;</button>
+          <span class="owa-toolbar-sep" aria-hidden="true"></span>
+          <button type="button" class="owa-tool-btn" aria-label="Font family" tabindex="-1">Aptos &#9662;</button>
+          <button type="button" class="owa-tool-btn" aria-label="Font size" tabindex="-1">12 &#9662;</button>
+          <span class="owa-toolbar-sep" aria-hidden="true"></span>
+          <button type="button" class="owa-tool-btn" aria-label="Bold" tabindex="-1"><strong>B</strong></button>
+          <button type="button" class="owa-tool-btn" aria-label="Italic" tabindex="-1"><em>I</em></button>
+          <button type="button" class="owa-tool-btn" aria-label="Underline" tabindex="-1"><u>U</u></button>
+          <span class="owa-toolbar-sep" aria-hidden="true"></span>
+          <button type="button" class="owa-tool-btn" aria-label="Bulleted list" tabindex="-1">&#8226; List</button>
+          <button type="button" class="owa-tool-btn" aria-label="Attach" tabindex="-1">Attach</button>
+        </div>
+
+        <div class="owa-compose-card" data-testid="ComposeContainer">
+          <div class="owa-compose-actions">
+            <div class="owa-send-group">
+              <button type="button" class="owa-btn-send" data-testid="SendButton" aria-label="Send" title="Send (no-op in local test fixture)">
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                  <path d="M1.5 2.2l13 5.8-13 5.8 2.4-5.8-2.4-5.8zm3.4 5.8l-1.3 3.2 7.2-3.2-7.2-3.2 1.3 3.2z"/>
+                </svg>
+                Send
+              </button>
+              <button type="button" class="owa-btn-send-caret" aria-label="More send options" tabindex="-1">&#9662;</button>
+            </div>
+            <div class="owa-draft-meta">
+              <span>New message (local fixture)</span>
+              <button type="button" class="owa-tool-btn" aria-label="Discard" tabindex="-1">Discard</button>
+            </div>
+          </div>
+
+          <div class="owa-headers">
+            <div class="owa-header-row">
+              <button type="button" class="owa-addr-btn" tabindex="-1">To</button>
+              <div class="owa-recipient-well">
+                <span class="owa-recipient-pill" title="team-platform@contoso.com">
+                  <span class="owa-avatar" aria-hidden="true">PT</span>
+                  <span>Platform Team</span>
+                </span>
+                <input type="text" class="owa-addr-input" aria-label="To" value="" autocomplete="off">
+              </div>
+              <div class="owa-cc-toggles">
+                <button type="button" class="owa-link-btn" tabindex="-1">Cc</button>
+                <button type="button" class="owa-link-btn" tabindex="-1">Bcc</button>
+              </div>
+            </div>
+
+            <div class="owa-header-row">
+              <input
+                type="text"
+                class="owa-subject-input"
+                aria-label="Add a subject"
+                placeholder="Add a subject"
+                value="Weekly status update - Q3 rollout"
+                autocomplete="off"
+              >
+            </div>
+          </div>
+
+          <div class="owa-editor-wrapper" data-testid="ComposeEditor">
+            <div
+              id="editor-new"
+              class="owa-editor-body"
+              role="textbox"
+              aria-multiline="true"
+              aria-label="Message body"
+              contenteditable="true"
+              spellcheck="true"
+              tabindex="0"
+              data-testid="rooster-editor"
+              dir="ltr"
+            >
+              <div class="elementToProof" style="font-family: Aptos, Calibri, Helvetica, sans-serif; font-size: 12pt; color: rgb(0, 0, 0);">Hi everyone,</div>
+              <div class="elementToProof" style="font-family: Aptos, Calibri, Helvetica, sans-serif; font-size: 12pt; color: rgb(0, 0, 0);"><br></div>
+              <p class="elementToProof" style="font-family: Aptos, Calibri, Helvetica, sans-serif; font-size: 12pt; color: rgb(0, 0, 0);">Quick update on the staging environment. A minor regression occured during yesterdays deploy, but the fix have already been verified and should recieve final approval this afternoon.</p>
+              <p class="elementToProof" style="font-family: Aptos, Calibri, Helvetica, sans-serif; font-size: 12pt; color: rgb(0, 0, 0);">Please send over any seperate notes you want included in Fridays summary so we can definately publish it before noon.</p>
+              <div class="elementToProof" style="font-family: Aptos, Calibri, Helvetica, sans-serif; font-size: 12pt; color: rgb(0, 0, 0);">Thanks,</div>
+              <div class="elementToProof" style="font-family: Aptos, Calibri, Helvetica, sans-serif; font-size: 12pt; color: rgb(0, 0, 0);">Daniel</div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      var replySection = document.getElementById("variant-reply");
+      var newSection = document.getElementById("variant-new");
+      var navReply = document.getElementById("nav-reply");
+      var navNew = document.getElementById("nav-new");
+
+      function syncVariant() {
+        var isNew = window.location.hash.toLowerCase() === "#new";
+        replySection.hidden = isNew;
+        newSection.hidden = !isNew;
+        navReply.classList.toggle("is-active", !isNew);
+        navNew.classList.toggle("is-active", isNew);
+        document.title = isNew
+          ? "New message - Mail - Outlook"
+          : "Re: Q3 launch timeline & vendor sign-off - Mail - Outlook";
+      }
+
+      // Send buttons are intentionally no-ops and never submit or transmit anything.
+      var sendButtons = document.querySelectorAll(".owa-btn-send, .owa-btn-send-caret");
+      for (var i = 0; i < sendButtons.length; i++) {
+        sendButtons[i].addEventListener("click", function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+        });
+      }
+
+      window.addEventListener("hashchange", syncVariant);
+      syncVariant();
+    })();
+  </script>
+</body>
+</html>
