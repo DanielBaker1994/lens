@@ -98,7 +98,6 @@ Run from a terminal, the CLI uses the terminal's Accessibility/Screen Recording 
 | Settings + your actions | `~/external/lens/settings.toml` (moved there from `~/external/lens.toml` on first launch) |
 | Your servers | `~/external/lens/ssh_config` (Servers window); `~/.ssh/config` gets `Include ~/external/lens/ssh_config` as its first line (backup `~/.ssh/config.bak-lens`) |
 | Webex token | macOS Keychain generic password item `lens-webex` (account `webex`) |
-| Chrome bookmarks & profiles (read) | `~/Library/Application Support/Google/Chrome/Local State`, `.../Default/Bookmarks`, `.../Profile */Bookmarks` |
 | Recent files picker (read) | `~/Downloads`, `~/Desktop`, `~/Documents` |
 | Webex downloads | `~/Downloads/Webex/<chat>/` |
 | scp downloads | `~/Downloads/` |

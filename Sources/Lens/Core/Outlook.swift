@@ -42,7 +42,7 @@ enum Outlook {
     /// Focuses/opens Outlook Web in Chrome, verifies compose body via Accessibility, pastes file URLs (else leaves on clipboard).
     private static func attachWeb(_ paths: [String], config: Config) async -> Executor.Outcome {
         let customURL = config.settings["outlook_url"]?.string
-        let composeURL = OutlookWeb.composeURL(customURL: customURL, bookmarkURLs: Chrome.bookmarks().map(\.url))
+        let composeURL = OutlookWeb.composeURL(customURL: customURL, bookmarkURLs: [])   // reading Chrome's files trips macOS's app-data block
         let res = await TextIO.attachToOutlookWeb(paths, composeURL: composeURL, customURL: customURL)
         if Task.isCancelled { return .done(nil) }
         switch res {

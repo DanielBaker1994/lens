@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 import LensCore
 
-/// Chrome helpers for Outlook Web: bring the compose tab front, find its URL among bookmarks.
+/// Chrome helpers for Outlook Web: bring the compose tab to the front (or open one).
 /// Usage: `await Chrome.focusOutlookWebTab(composeURL:)`
 enum Chrome {
     enum OutlookTabResult: String, Sendable { case front, switched, opened, failed }
@@ -56,46 +56,6 @@ enum Chrome {
 
     static func host(_ url: String) -> String { URL(string: url)?.host ?? "url" }
 
-    private static func normalize(_ url: String) -> String {
-        url.hasSuffix("/") ? String(url.dropLast()) : url
-    }
 
-    /// Bookmarks of every Chrome profile (Default, Profile 1…), labelled with the profile display name.
-    static func bookmarks() -> [(title: String, url: String, profile: String)] {
-        let base = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Google/Chrome")
-        let profileNames = profileDisplayNames(in: base)
-        let dirs = ((try? FileManager.default.contentsOfDirectory(atPath: base.path)) ?? [])
-            .filter { $0 == "Default" || $0.hasPrefix("Profile ") }
-            .sorted()
-        var out: [(String, String, String)] = []
-        var seen = Set<String>()
-        for d in dirs {
-            let label = profileNames[d] ?? d
-            func walk(_ node: [String: Any]) {
-                if node["type"] as? String == "url", let u = node["url"] as? String, let n = node["name"] as? String {
-                    if seen.insert(normalize(u)).inserted { out.append((n, u, label)) }
-                }
-                for c in node["children"] as? [[String: Any]] ?? [] { walk(c) }
-            }
-            guard let data = try? Data(contentsOf: base.appendingPathComponent("\(d)/Bookmarks")),
-                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let roots = json["roots"] as? [String: Any] else { continue }
-            for case let r as [String: Any] in roots.values { walk(r) }
-        }
-        return out
-    }
 
-    private static func profileDisplayNames(in base: URL) -> [String: String] {
-        guard let data = try? Data(contentsOf: base.appendingPathComponent("Local State")),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let profile = json["profile"] as? [String: Any],
-              let info = profile["info_cache"] as? [String: Any] else { return [:] }
-        var names: [String: String] = [:]
-        for (dir, raw) in info {
-            if let dict = raw as? [String: Any], let name = dict["name"] as? String, !name.isEmpty {
-                names[dir] = name
-            }
-        }
-        return names
-    }
 }
