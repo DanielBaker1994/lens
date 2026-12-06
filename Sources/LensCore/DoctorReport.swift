@@ -1,0 +1,88 @@
+import Foundation
+
+/// Plain data + text formatting for `Lens doctor` (the live checks are in the app's Doctor.swift).
+/// Usage: `print(DoctorReport.formatText(report))`
+public struct DoctorReport: Encodable, Sendable, Equatable {
+    public struct Benchmark: Encodable, Sendable, Equatable {
+        public var seconds: Double
+        public var passed: Bool
+        public var detail: String
+        public init(seconds: Double, passed: Bool, detail: String) {
+            self.seconds = seconds; self.passed = passed; self.detail = detail
+        }
+    }
+    public struct AI: Encodable, Sendable, Equatable {
+        public var usable: Bool
+        public var status: String
+        public var benchmark: Benchmark?
+        public init(usable: Bool, status: String, benchmark: Benchmark? = nil) {
+            self.usable = usable; self.status = status; self.benchmark = benchmark
+        }
+    }
+    public struct Settings: Encodable, Sendable, Equatable {
+        public var exists: Bool
+        public var actionCount: Int
+        public var errors: [String]
+        public init(exists: Bool, actionCount: Int, errors: [String] = []) {
+            self.exists = exists; self.actionCount = actionCount; self.errors = errors
+        }
+    }
+    public struct SSH: Encodable, Sendable, Equatable {
+        public var iniExists: Bool
+        public var iniHosts: Int
+        public var iniFolders: Int
+        public var sshConfigHosts: Int
+        public init(iniExists: Bool, iniHosts: Int, iniFolders: Int, sshConfigHosts: Int) {
+            self.iniExists = iniExists; self.iniHosts = iniHosts; self.iniFolders = iniFolders; self.sshConfigHosts = sshConfigHosts
+        }
+    }
+
+    public var accessibility: Bool
+    public var ai: AI
+    public var mdgenPath: String?
+    public var herdrPath: String?
+    public var settings: Settings
+    public var dictionaryWords: Int
+    public var ssh: SSH
+    public var hotkey: String
+
+    public init(accessibility: Bool, ai: AI, mdgenPath: String?, herdrPath: String?, settings: Settings,
+                dictionaryWords: Int, ssh: SSH, hotkey: String) {
+        self.accessibility = accessibility; self.ai = ai; self.mdgenPath = mdgenPath; self.herdrPath = herdrPath
+        self.settings = settings; self.dictionaryWords = dictionaryWords; self.ssh = ssh; self.hotkey = hotkey
+    }
+
+    public var sonnetReady: Bool { mdgenPath != nil && herdrPath != nil }
+
+    /// One line per check: `ok`/`!!`/`--` marker, label, detail.
+    public static func formatText(_ r: DoctorReport) -> String {
+        var out: [String] = []
+        func line(_ mark: String, _ label: String, _ detail: String) { out.append("\(mark) \(label.padding(toLength: 14, withPad: " ", startingAt: 0)) \(detail)") }
+        line(r.accessibility ? "ok" : "!!", "Accessibility", r.accessibility ? "granted" : "not granted (run: Lens permissions)")
+        line(r.ai.usable ? "ok" : "--", "Apple AI", r.ai.status)
+        if let b = r.ai.benchmark {
+            line(b.passed ? "ok" : "!!", "AI benchmark", String(format: "%.2fs, %@: %@", b.seconds, b.passed ? "pass" : "FAIL", b.detail))
+        }
+        if r.sonnetReady {
+            line("ok", "Sonnet", "mdgen \(r.mdgenPath ?? "") + herdr \(r.herdrPath ?? "")")
+        } else {
+            var missing: [String] = []
+            if r.mdgenPath == nil { missing.append("mdgen") }
+            if r.herdrPath == nil { missing.append("herdr") }
+            line("--", "Sonnet", "Sonnet writing actions need \(missing.joined(separator: " + ")) on PATH (not found)")
+        }
+        let s = r.settings
+        if !s.exists {
+            line("--", "Settings", "no settings.toml yet (built-in actions only)")
+        } else if s.errors.isEmpty {
+            line("ok", "Settings", "\(s.actionCount) actions")
+        } else {
+            line("!!", "Settings", "\(s.actionCount) actions, \(s.errors.count) error(s)")
+            for e in s.errors { out.append("     \(e)") }
+        }
+        line("ok", "Dictionary", "\(r.dictionaryWords) word\(r.dictionaryWords == 1 ? "" : "s")")
+        line("ok", "SSH", "\(r.ssh.iniHosts) ssh.ini host(s), \(r.ssh.iniFolders) folder(s), \(r.ssh.sshConfigHosts) in ~/.ssh/config" + (r.ssh.iniExists ? "" : " (no ssh.ini yet)"))
+        line("ok", "Hotkey", r.hotkey)
+        return out.joined(separator: "\n")
+    }
+}

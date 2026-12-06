@@ -1,0 +1,59 @@
+import Foundation
+import LensCore
+
+/// `Lens doctor`: what works on this Mac and what does not, as data (`Report`) plus text.
+/// Usage: `let r = await Doctor.run(config: .load(), benchmarkAI: true); print(Doctor.formatText(r))`
+@MainActor
+enum Doctor {
+    typealias Report = DoctorReport
+
+    static func run(config: Config, benchmarkAI: Bool = false) async -> Report {
+        let status = LocalAI.status(config: config)
+        var benchmark: Report.Benchmark?
+        if benchmarkAI {
+            benchmark = status.isUsable ? await benchmarkWarm(config: config)
+                : Report.Benchmark(seconds: 0, passed: false, detail: status.summary)
+        }
+
+        let fm = FileManager.default
+        let settingsExists = fm.fileExists(atPath: Config.url.path)
+        let ini = fm.fileExists(atPath: History.serversINI.path)
+            ? SSHServersINI.parse((try? String(contentsOf: History.serversINI, encoding: .utf8)) ?? "")
+            : SSHServersINI()
+        let cfgText = (try? String(contentsOf: History.sshConfig, encoding: .utf8)) ?? ""
+        let sshHosts = SSHHosts.list(configText: cfgText, read: { try? String(contentsOfFile: $0, encoding: .utf8) })
+            .filter { $0 != "github.com" }
+        let dict = DictionaryFile.parse((try? String(contentsOf: PersonalDictionary.fileURL, encoding: .utf8)) ?? "")
+
+        return Report(
+            accessibility: Permissions.accessibility,
+            ai: .init(usable: status.isUsable, status: status.summary, benchmark: benchmark),
+            mdgenPath: Executor.findExecutable("mdgen"),
+            herdrPath: Executor.findExecutable("herdr"),
+            settings: .init(exists: settingsExists, actionCount: config.actions.count, errors: config.errors),
+            dictionaryWords: dict.words.count,
+            ssh: .init(iniExists: fm.fileExists(atPath: History.serversINI.path), iniHosts: ini.hosts.count,
+                       iniFolders: ini.paths.values.reduce(0) { $0 + $1.count }, sshConfigHosts: sshHosts.count),
+            hotkey: HotkeyFormat.display(config.hotkey)
+        )
+    }
+
+    static func formatText(_ report: Report) -> String { DoctorReport.formatText(report) }
+
+    /// Times the retained prewarmed session on a short sentence (a second call would be warm too; one is enough).
+    private static func benchmarkWarm(config: Config) async -> Report.Benchmark {
+        LocalAI.prewarmIfAvailable(config: config)
+        try? await Task.sleep(for: .milliseconds(500))
+        let input = "Ths is a shrot test sentense with a few mistakes."
+        let start = Date()
+        let result = await LocalAI.fixGrammar(input, webex: false, config: config)
+        let secs = Date().timeIntervalSince(start)
+        switch result {
+        case .success(let fixed):
+            let changed = fixed != input
+            return .init(seconds: secs, passed: changed, detail: changed ? "fixed: \(fixed)" : "output unchanged")
+        case .failure(let err):
+            return .init(seconds: secs, passed: false, detail: "\(err)")
+        }
+    }
+}

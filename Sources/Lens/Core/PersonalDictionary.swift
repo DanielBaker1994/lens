@@ -24,14 +24,9 @@ final class PersonalDictionary {
             words = []
             return
         }
-        var loaded: Set<String> = []
-        for raw in content.split(whereSeparator: \.isNewline) {
-            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty, !trimmed.hasPrefix("#") else { continue }
-            loaded.insert(trimmed.lowercased())
-            NSSpellChecker.shared.learnWord(trimmed)
-        }
-        words = loaded
+        let file = DictionaryFile.parse(content)
+        for w in file.words { NSSpellChecker.shared.learnWord(w) }
+        words = file.keys
     }
 
     func contains(_ word: String) -> Bool {
@@ -39,14 +34,24 @@ final class PersonalDictionary {
     }
 
     func add(_ word: String) {
+        var file = currentFile()
+        guard file.add(word) else { return }
         let clean = word.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !clean.isEmpty else { return }
-        let key = clean.lowercased()
-        guard !words.contains(key) else { return }
-        words.insert(key)
+        guard write(file) else { return }
+        words = file.keys
         NSSpellChecker.shared.learnWord(clean)
-        persist(appending: clean)
         Log.info("dict", "added '\(clean)' to \(Self.fileURL.path)")
+    }
+
+    /// Removes a word from the file (case-insensitive) and from the spell checker.
+    func remove(_ word: String) {
+        var file = currentFile()
+        let clean = word.trimmingCharacters(in: .whitespacesAndNewlines)
+        let stored = file.words.first { $0.lowercased() == clean.lowercased() }
+        guard file.remove(clean), write(file) else { return }
+        words = file.keys
+        NSSpellChecker.shared.unlearnWord(stored ?? clean)
+        Log.info("dict", "removed '\(clean)' from \(Self.fileURL.path)")
     }
 
     func dismissForSession(_ issue: WritingIssue) {
@@ -69,20 +74,26 @@ final class PersonalDictionary {
         let url = Self.fileURL
         if !fm.fileExists(atPath: url.path) {
             try? fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            let header = "# Lens personal dictionary — one word per line (lines starting with # are ignored)\n"
+            let header = DictionaryFile.defaultHeader + "\n"
             try? header.write(to: url, atomically: true, encoding: .utf8)
         }
         NSWorkspace.shared.open(url)
     }
 
-    private func persist(appending word: String) {
-        let fm = FileManager.default
+    private func currentFile() -> DictionaryFile {
+        DictionaryFile.parse((try? String(contentsOf: Self.fileURL, encoding: .utf8)) ?? "")
+    }
+
+    /// Atomic write; logs the file and the failure instead of losing the word silently.
+    private func write(_ file: DictionaryFile) -> Bool {
         let url = Self.fileURL
-        try? fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        var existing = (try? String(contentsOf: url, encoding: .utf8))
-            ?? "# Lens personal dictionary — one word per line (lines starting with # are ignored)\n"
-        if !existing.isEmpty && !existing.hasSuffix("\n") { existing += "\n" }
-        existing += word + "\n"
-        try? existing.write(to: url, atomically: true, encoding: .utf8)
+        do {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try file.serialized().write(to: url, atomically: true, encoding: .utf8)
+            return true
+        } catch {
+            Log.error("dict", "could not write \(url.path): \(error.localizedDescription)")
+            return false
+        }
     }
 }

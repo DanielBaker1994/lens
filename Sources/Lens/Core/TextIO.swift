@@ -56,8 +56,8 @@ enum TextIO {
         guard !Task.isCancelled, verifyFrontmost(expectedPID, action: "paste") else { return false }
         let pb = NSPasteboard.general
         let saved = save(pb)
-        pb.clearContents()
-        if let html, !matchStyle { pb.setString(html, forType: .html) }   // Outlook / browsers take the rich version
+        pb.clearContents()   // also drops any transient HTML left by an earlier paste
+        if let html, !matchStyle, !html.isEmpty { pb.setString(html, forType: .html) }   // Outlook / browsers take the rich version
         pb.setString(text, forType: .string)
         if selectAll {
             key(0, .maskCommand)
@@ -71,12 +71,16 @@ enum TextIO {
             key(51, [])   // Delete: drops enclosing bold/underline/shadow/font spans before pasting clean text
             do { try await Task.sleep(for: .milliseconds(40)) } catch { restore(saved, pb); return false }
             guard !Task.isCancelled, verifyFrontmost(expectedPID, action: "paste-after-clear") else {
+                Log.error("textio", "paste aborted after Delete: focus moved (matchStyle=\(matchStyle)); selection was cleared, clipboard restored")
                 restore(saved, pb)
                 return false
             }
         }
         do { try await Task.sleep(for: .milliseconds(40)) } catch { restore(saved, pb); return false }
         guard !Task.isCancelled, verifyFrontmost(expectedPID, action: "paste-cmd-v") else {
+            if matchStyle || clearFirst {
+                Log.error("textio", "paste aborted before ⌘V: focus moved (matchStyle=\(matchStyle), clearFirst=\(clearFirst)); clipboard restored")
+            }
             restore(saved, pb)
             return false
         }
@@ -102,6 +106,8 @@ enum TextIO {
             if (0xD800...0xDBFF).contains(chunk.last ?? 0), i + chunk.count < units.count { chunk.removeLast() }   // keep surrogate pairs together
             guard let down = CGEvent(keyboardEventSource: src, virtualKey: 0, keyDown: true),
                   let up = CGEvent(keyboardEventSource: src, virtualKey: 0, keyDown: false) else { return false }
+            down.flags = []   // never inherit a held modifier: typed text must stay plain
+            up.flags = []
             down.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: chunk)
             up.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: chunk)
             down.post(tap: .cghidEventTap)
@@ -286,6 +292,7 @@ enum TextIO {
         }
     }
 
+    /// Puts the saved items back; an empty original clipboard stays empty (no empty writeObjects).
     private static func restore(_ saved: Saved, _ pb: NSPasteboard) {
         pb.clearContents()
         guard !saved.isEmpty else { return }

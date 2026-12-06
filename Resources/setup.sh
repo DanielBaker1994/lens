@@ -72,8 +72,12 @@ check() {
             *)          warn "Apple on-device grammar: ${ai_status:-unavailable}" ;;
         esac
     fi
-    if PATH="$check_path" command -v mdgen >/dev/null 2>&1; then ok "mdgen found"; else warn "mdgen not found (needed for AI rewrites, Draft reply, and Markdown email formatting)"; fi
-    if PATH="$check_path" command -v herdr >/dev/null 2>&1; then ok "herdr found"; else warn "herdr not found (optional: needed for mdgen polish and terminal cwd/ssh inference)"; fi
+    if PATH="$check_path" command -v mdgen >/dev/null 2>&1; then ok "mdgen found (Sonnet writing actions)"; else warn "mdgen not found: Sonnet writing actions (AI rewrites, Draft reply, Markdown email) are off"; fi
+    if PATH="$check_path" command -v herdr >/dev/null 2>&1; then ok "herdr found (Sonnet writing actions, terminal cwd/ssh)"; else warn "herdr not found: Sonnet writing actions (mdgen polish) and terminal cwd/ssh inference are off"; fi
+    local dir="$HOME/external/lens" f
+    for f in settings.toml ssh.ini dictionary.txt; do
+        if [ -f "$dir/$f" ]; then ok "~/external/lens/$f"; else warn "~/external/lens/$f not created yet (optional; Lens writes it when first used)"; fi
+    done
     return "$rc"
 }
 
