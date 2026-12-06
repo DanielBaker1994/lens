@@ -113,9 +113,13 @@ final class GrammarBadge {
 }
 
 /// The round badge in the field's bottom-right corner. Clickable, never takes focus.
+/// The small floating badge: the grammar count/✓ on a field, or the Lens button (blue, with ×) on a window corner.
+/// Never takes focus; takes the first click. Usage: `badge.show(issues:fieldFrame:)` / `badge.showLens(at:)`
 final class BadgePanel: NSPanel {
     var onClick: (() -> Void)?
-    private let host = NSHostingView(rootView: BadgeView(issues: 0))
+    var onDismiss: (() -> Void)?
+    private let host = BadgeHost(rootView: BadgeView(issues: 0))
+    private var lens = false
 
     init() {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 26, height: 26), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -129,10 +133,15 @@ final class BadgePanel: NSPanel {
     }
 
     override var canBecomeKey: Bool { false }
-    override func mouseDown(with event: NSEvent) { onClick?() }
+    override func mouseDown(with event: NSEvent) {
+        let p = event.locationInWindow   // the Lens button's × is its top-right corner
+        if lens && p.x > frame.width - 16 && p.y > frame.height - 16 { onDismiss?() } else { onClick?() }
+    }
 
     @MainActor func show(issues: Int, fieldFrame: CGRect) {
+        lens = false
         host.rootView = BadgeView(issues: issues)
+        setContentSize(NSSize(width: 26, height: 26))
         let f = GrammarBadge.cocoa(fieldFrame)
         var origin = NSPoint(x: f.maxX - 32, y: f.minY + 6)
         if let screen = NSScreen.screens.first(where: { $0.frame.intersects(f) }) {
@@ -145,25 +154,50 @@ final class BadgePanel: NSPanel {
         toolTip = issues == 0 ? "Lens: no spelling or grammar issues" : "Lens: \(issues) issue\(issues == 1 ? "" : "s"), click to preview fixes"
     }
 
+    /// The Lens button at `origin` (Cocoa coordinates): click = popup, × = hide.
+    @MainActor func showLens(at origin: NSPoint) {
+        if !lens { lens = true; host.rootView = BadgeView(issues: 0, lens: true); setContentSize(NSSize(width: 40, height: 40)) }
+        setFrameOrigin(origin)
+        if !isVisible { orderFrontRegardless() }
+        toolTip = "Lens (or hyper+space) · × hides it until you come back to this app"
+    }
+
     private var toolTip: String? {
         get { contentView?.toolTip }
         set { contentView?.toolTip = newValue }
     }
 }
 
+/// Lets the badge take the first click while another app is active.
+final class BadgeHost: NSHostingView<BadgeView> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
 struct BadgeView: View {
     let issues: Int
+    var lens = false
     var body: some View {
-        ZStack {
-            Circle().fill(issues == 0 ? Color.green.opacity(0.9) : Color.red.opacity(0.92))
-            if issues == 0 {
-                Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
-            } else {
-                Text(issues > 99 ? "99+" : "\(issues)").font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
+        if lens {
+            ZStack(alignment: .topTrailing) {
+                Circle().fill(Color(red: 0.07, green: 0.25, blue: 0.88).opacity(0.92))
+                    .overlay(Image(systemName: "sparkle.magnifyingglass").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white))
+                    .frame(width: 34, height: 34).padding([.leading, .top], 6).frame(width: 40, height: 40, alignment: .bottomLeading)
+                Circle().fill(Color(white: 0.15).opacity(0.9)).frame(width: 14, height: 14)
+                    .overlay(Image(systemName: "xmark").font(.system(size: 7, weight: .bold)).foregroundStyle(.white))
             }
+            .frame(width: 40, height: 40)
+        } else {
+            ZStack {
+                Circle().fill(issues == 0 ? Color.green.opacity(0.9) : Color.red.opacity(0.92))
+                if issues == 0 {
+                    Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
+                } else {
+                    Text(issues > 99 ? "99+" : "\(issues)").font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
+                }
+            }
+            .frame(width: 22, height: 22)
+            .padding(2)
         }
-        .frame(width: 22, height: 22)
-        .padding(2)
     }
 }
 
