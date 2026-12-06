@@ -207,6 +207,7 @@ struct PaletteView: View {
     var copy: () -> Void
     var requestPermissions: () -> Void
     @FocusState private var searchFocused: Bool
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         VStack(spacing: 0) {
@@ -553,15 +554,16 @@ struct PaletteView: View {
             case .same(let s):
                 out.append(AttributedString(s))
             case .removed(let s):
+                // Dark Mode: pastel ink (system red/green on dark frosted glass fell under 2:1 contrast)
                 var part = AttributedString(s)
-                part.foregroundColor = .red
+                part.foregroundColor = colorScheme == .dark ? DiffInk.removed(.dark) : .red
                 part.strikethroughStyle = .single
-                part.backgroundColor = Color.red.opacity(0.14)
+                part.backgroundColor = DiffInk.removedFill(colorScheme)
                 out.append(part)
             case .added(let s):
                 var part = AttributedString(s)
-                part.foregroundColor = .green
-                part.backgroundColor = Color.green.opacity(0.16)
+                part.foregroundColor = colorScheme == .dark ? DiffInk.added(.dark) : .green
+                part.backgroundColor = DiffInk.addedFill(colorScheme)
                 out.append(part)
             }
         }

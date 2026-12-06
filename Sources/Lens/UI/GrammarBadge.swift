@@ -56,6 +56,9 @@ final class BadgePanel: NSPanel {
         hidesOnDeactivate = false
         host.wantsLayer = true
         host.layer?.backgroundColor = NSColor.clear.cgColor
+        // The panel keeps the size `size(for:)` gives it (SwiftUI must not shrink it): placement and drag math
+        // both use the panel's center as the capsule's center.
+        host.sizingOptions = []
         contentView = host
         host.onHover = { [weak self] hovering in
             MainActor.assumeIsolated { self?.render(hovering: hovering) }
@@ -64,9 +67,34 @@ final class BadgePanel: NSPanel {
 
     override var canBecomeKey: Bool { false }
 
+    /// Drag start (hide hover UI) and drop (visible capsule's center, Cocoa screen coordinates).
+    var onDragBegan: (() -> Void)?
+    var onDragEnded: ((NSPoint) -> Void)?
+    /// True while the user drags the orb: placement ticks leave its position alone.
+    private(set) var isDragging = false
+
+    /// Press → release under `OrbLayout.dragThreshold` pt of travel is a click; more drags the orb live with the pointer.
     override func mouseDown(with event: NSEvent) {
         if event.modifierFlags.contains(.control) {
             showMenu(with: event)
+            return
+        }
+        let start = NSEvent.mouseLocation
+        let startOrigin = frame.origin
+        var dragged = false
+        while let e = nextEvent(matching: [.leftMouseDragged, .leftMouseUp], until: .distantFuture, inMode: .eventTracking, dequeue: true),
+              e.type == .leftMouseDragged {
+            let now = NSEvent.mouseLocation
+            if !dragged, OrbLayout.isDrag(from: start, to: now) {
+                dragged = true
+                isDragging = true
+                onDragBegan?()
+            }
+            if dragged { setFrameOrigin(NSPoint(x: startOrigin.x + now.x - start.x, y: startOrigin.y + now.y - start.y)) }
+        }
+        isDragging = false
+        if dragged {
+            onDragEnded?(NSPoint(x: frame.midX, y: frame.midY))
         } else {
             DispatchQueue.main.async { [weak self] in self?.onClick?() }
         }
@@ -81,14 +109,16 @@ final class BadgePanel: NSPanel {
         NSMenu.popUpContextMenu(menu, with: event, for: view)
     }
 
+    /// Shows the orb with its visible capsule centered on `rightEdgeCenter` (Cocoa screen coordinates).
     @MainActor func showWidget(at rightEdgeCenter: NSPoint, state: WidgetVisualState, compact: Bool, hotkey: String, appName: String) {
         currentState = state
         currentCompact = compact
         let sz = Self.size(for: state, compact: compact)
         if frame.size != sz { setContentSize(sz) }
         render(hovering: host.hovering)
-        let origin = NSPoint(x: rightEdgeCenter.x - sz.width / 2, y: rightEdgeCenter.y - sz.height / 2)
-        setFrameOrigin(origin)
+        if !isDragging {
+            setFrameOrigin(NSPoint(x: rightEdgeCenter.x - sz.width / 2, y: rightEdgeCenter.y - sz.height / 2))
+        }
         if !isVisible { orderFrontRegardless() }
         toolTip = Self.tooltip(for: state, hotkey: hotkey, appName: appName)
     }
@@ -116,7 +146,7 @@ final class BadgePanel: NSPanel {
         case .paused:
             return "Lens (\(hotkey)): live checking paused · Right-click to resume"
         case .dormant:
-            return "Lens (\(hotkey)) in \(appName) · Right-click to hide"
+            return "Lens (\(hotkey)) in \(appName) · Drag to move, right-click to hide"
         }
     }
 

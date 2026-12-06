@@ -164,7 +164,26 @@ private final class ToastHost: NSHostingView<ChangeToastView> {
     override func mouseExited(with event: NSEvent) { onHover?(false) }
 }
 
+/// Red/green ink for removed/added words that stays legible on light glass and on dark frosted glass
+/// (dark glass over a page is mid-grey, where the light-mode reds/greens fall under 2:1 contrast).
+/// Usage: `.foregroundStyle(DiffInk.removed(colorScheme))`
+enum DiffInk {
+    static func removed(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 1.00, green: 0.66, blue: 0.64) : Color(red: 0.85, green: 0.24, blue: 0.22)
+    }
+    static func added(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 0.52, green: 0.96, blue: 0.66) : Color(red: 0.10, green: 0.60, blue: 0.36)
+    }
+    static func removedFill(_ scheme: ColorScheme) -> Color { Color.red.opacity(scheme == .dark ? 0.18 : 0.14) }
+    static func addedFill(_ scheme: ColorScheme) -> Color { Color.green.opacity(scheme == .dark ? 0.15 : 0.16) }
+    /// Dark glass gets a light smoky tint so coloured text has a calmer, darker base than the page behind it.
+    static func glass(_ scheme: ColorScheme) -> Glass {
+        scheme == .dark ? .regular.tint(.black.opacity(0.30)).interactive() : .regular.interactive()
+    }
+}
+
 private struct ChangeToastView: View {
+    @Environment(\.colorScheme) private var colorScheme
     let title: String
     let subtitle: String?
     let changes: [ChangeDiff.Pair]
@@ -218,7 +237,7 @@ private struct ChangeToastView: View {
                                     Text(pair.before)
                                         .font(.system(size: 12))
                                         .strikethrough()
-                                        .foregroundStyle(Color(red: 0.85, green: 0.24, blue: 0.22))
+                                        .foregroundStyle(DiffInk.removed(colorScheme))
                                         .lineLimit(1)
                                 }
                                 Image(systemName: "arrow.right")
@@ -226,8 +245,8 @@ private struct ChangeToastView: View {
                                     .foregroundStyle(.tertiary)
                                 if !pair.after.isEmpty {
                                     Text(pair.after)
-                                        .font(.system(size: 12, weight: .medium))
-                                        .foregroundStyle(Color(red: 0.10, green: 0.60, blue: 0.36))
+                                        .font(.system(size: 12, weight: colorScheme == .dark ? .semibold : .medium))
+                                        .foregroundStyle(DiffInk.added(colorScheme))
                                         .lineLimit(1)
                                 } else {
                                     Text("removed")
@@ -246,8 +265,8 @@ private struct ChangeToastView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 13))
-        .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Color.white.opacity(0.35), lineWidth: 0.75))
+        .glassEffect(DiffInk.glass(colorScheme), in: .rect(cornerRadius: 13))
+        .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.18 : 0.35), lineWidth: 0.75))
         .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(Color.black.opacity(0.20), lineWidth: 0.5))
         .shadow(color: .black.opacity(0.18), radius: 7, y: 3)
         .padding(14)

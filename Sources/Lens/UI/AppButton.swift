@@ -46,6 +46,22 @@ final class AppButton {
     static func isOn(_ id: String) -> Bool { UserDefaults.standard.object(forKey: "button." + id) as? Bool ?? true }
     static func set(_ id: String, _ on: Bool) { UserDefaults.standard.set(on, forKey: "button." + id) }
 
+    /// The user's drag offset from the default anchor for one app (`orb.offsetX/Y.<bundleID>`), zero when never dragged.
+    static func orbOffset(_ id: String) -> CGVector {
+        let k = OrbLayout.defaultsKeys(bundleID: id), d = UserDefaults.standard
+        return CGVector(dx: d.double(forKey: k.x), dy: d.double(forKey: k.y))
+    }
+    static func setOrbOffset(_ id: String, _ v: CGVector) {
+        let k = OrbLayout.defaultsKeys(bundleID: id), d = UserDefaults.standard
+        if OrbLayout.isZero(v) {
+            d.removeObject(forKey: k.x)
+            d.removeObject(forKey: k.y)
+        } else {
+            d.set(Double(v.dx), forKey: k.x)
+            d.set(Double(v.dy), forKey: k.y)
+        }
+    }
+
     private let panel = BadgePanel()
     private let lines = UnderlinePanel()
     private let popover = IssuePopover()
@@ -124,6 +140,8 @@ final class AppButton {
     private var lastBoundsText = ""
     private var cachedBounds: [(issue: WritingIssue, axRect: CGRect)] = []
     private let spellTag = NSSpellChecker.uniqueSpellDocumentTag()
+    /// Last placement before the user's offset (default anchor, its screen, visible capsule size): a drop is measured against it.
+    private var lastOrbAnchor: (center: NSPoint, screen: NSRect, visual: NSSize)?
 
     func start() {
         panel.onClick = { [weak self] in
@@ -138,6 +156,12 @@ final class AppButton {
             }
         }
         panel.onContextMenu = { [weak self] in self?.buildContextMenu() ?? NSMenu() }
+        panel.onDragBegan = { [weak self] in
+            guard let self else { return }
+            self.pendingHoverIssueID = nil
+            self.popover.hide()
+        }
+        panel.onDragEnded = { [weak self] dropped in self?.saveOrbDrop(at: dropped) }
         popover.onFix = { [weak self] issue, replacement in
             guard let self, let snap = self.activeTarget else { return }
             self.onApplySingleIssue?(issue, replacement, snap)
@@ -431,13 +455,27 @@ final class AppButton {
             cx = wf.maxX + visualW / 2 <= screen.maxX ? wf.maxX : wf.maxX - visualW / 2 - 8
             cy = max(screen.minY + visualH / 2 + 8, min(wf.maxY - wf.height * 0.38, screen.maxY - visualH / 2 - 8))
         }
+        // The user's dragged offset for this app, clamped so the orb is always fully on the window's screen.
+        let visual = NSSize(width: visualW, height: visualH)
+        let anchor = NSPoint(x: cx, y: cy)
+        lastOrbAnchor = (anchor, screen, visual)
+        let center = OrbLayout.place(anchor: anchor, offset: Self.orbOffset(id), visualSize: visual, in: screen)
         panel.showWidget(
-            at: NSPoint(x: cx, y: cy),
+            at: center,
             state: state,
             compact: compact,
             hotkey: HotkeyFormat.display(cfg.hotkey),
             appName: currentAppName
         )
+    }
+
+    /// Saves a drop as this app's offset from the default anchor (clamped on screen) and re-places the orb.
+    private func saveOrbDrop(at dropped: NSPoint) {
+        guard !currentBundleID.isEmpty, let a = lastOrbAnchor else { return }
+        let off = OrbLayout.offset(dropped: dropped, anchor: a.center, visualSize: a.visual, in: a.screen)
+        Self.setOrbOffset(currentBundleID, off)
+        Log.info("button", "orb dragged: offset \(Int(off.dx)),\(Int(off.dy)) saved for \(currentBundleID)")
+        requestTick()
     }
 
     private func measureBounds(_ field: AXUIElement, fieldFrame: CGRect, isWeb: Bool) {
@@ -534,6 +572,9 @@ final class AppButton {
             add("Pause live checking for 1 hour", #selector(ctxPauseChecking))
         }
         add("Personal Dictionary…", #selector(ctxOpenDictionary))
+        if !currentBundleID.isEmpty, !OrbLayout.isZero(Self.orbOffset(currentBundleID)) {
+            add("Reset orb position", #selector(ctxResetOrbPosition))
+        }
         if !currentBundleID.isEmpty {
             add("Hide Lens button in \(currentAppName)", #selector(ctxHideInApp))
         }
@@ -554,6 +595,12 @@ final class AppButton {
         hideAll()
         onVisibilityChanged?()
         Log.info("button", "hidden in \(currentBundleID)")
+    }
+    @objc private func ctxResetOrbPosition() {
+        guard !currentBundleID.isEmpty else { return }
+        Self.setOrbOffset(currentBundleID, .zero)
+        Log.info("button", "orb position reset for \(currentBundleID)")
+        requestTick()
     }
     @objc private func ctxSettings() { onOpenSettings?() }
 }
