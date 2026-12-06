@@ -117,6 +117,16 @@ public enum TerminalText {
             && name.range(of: #"^(?:e\.g|i\.e|etc|v?\d+(?:\.\d+)+)$"#, options: [.regularExpression, .caseInsensitive]) == nil
     }
 
+    /// Secrets that are never *suggested* from recent output (still offered when you select or point at them):
+    /// ~/.ssh, ~/.gnupg, ~/.aws, keys and certificates, .env files, .netrc.
+    public static func isSensitive(_ path: String) -> Bool {
+        let p = path.lowercased()
+        let name = (p as NSString).lastPathComponent
+        if p.contains("/.ssh/") || p.contains("/.gnupg/") || p.contains("/.aws/") || p.contains("/.kube/") { return true }
+        if name == ".netrc" || name == ".env" || name.hasPrefix(".env.") || name.hasPrefix("id_") { return true }
+        return [".pem", ".key", ".p12", ".pfx", ".keychain", ".keychain-db"].contains { name.hasSuffix($0) }
+    }
+
     /// File paths in a pane's recent output, newest first: absolute and `~` paths, plus relative names resolved
     /// against the folder of the prompt above them (else `cwd`). Local panes keep only paths that exist;
     /// `remote` panes keep only absolute/`~` paths (nothing there can be checked from this Mac).
@@ -144,6 +154,6 @@ public enum TerminalText {
             found += here.sorted { $0.at < $1.at }.map(\.path)   // left to right: reversed below, rightmost is newest
         }
         var seen = Set<String>()
-        return Array(found.reversed().filter { seen.insert($0).inserted }.prefix(limit))
+        return Array(found.reversed().filter { !isSensitive($0) && seen.insert($0).inserted }.prefix(limit))
     }
 }

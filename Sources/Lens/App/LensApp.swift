@@ -13,6 +13,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Test hook: `Lens dev-choose TEXT` picks the option containing TEXT, or answers the ask step with TEXT.
     static let devChooseNotification = Notification.Name("dev.danielbaker.lens.dev-choose")
     static let permissionsNotification = Notification.Name("dev.danielbaker.lens.permissions")
+    /// `Lens activity`: open the Activity panel.
+    static let showActivityNotification = Notification.Name("dev.danielbaker.lens.activity")
 
     private let panel = LensPanel()
     private let model = PaletteModel()
@@ -45,6 +47,12 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let reviewDrawer = ReviewDrawer()
     /// Snapshot of target captured right when opening the Review Drawer.
     private var reviewTarget: WritingTargetSnapshot?
+    /// Background jobs: the Activity panel, the orb's activity segment, the job the popup is running now, and the
+    /// ready job whose preview the popup is showing.
+    private let activity = ActivityPanel()
+    private let pip = ActivityPip()
+    private var runJobID: UUID?
+    private var readyJobID: UUID?
 
     func applicationDidFinishLaunching(_ note: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -56,7 +64,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             submitAsk: { [weak self] in self?.submitAsk($0) },
             accept: { [weak self] in self?.accept() },
             copy: { [weak self] in self?.copyResult() },
-            requestPermissions: { [weak self] in self?.requestPermissionsFromUI() }
+            requestPermissions: { [weak self] in self?.requestPermissionsFromUI() },
+            openActivity: { [weak self] in self?.showActivity(nil) }
         ))
         panel.contentView = host
         model.onLayout = { [weak self] in
@@ -71,13 +80,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         reload()
         setupStatusItem()
         Executor.backgroundTransfers = true
-        Transfers.shared.onChange = { [weak self] in
-            guard let self else { return }
-            let busy = !Transfers.shared.running.isEmpty
-            self.status?.button?.image = busy
-                ? NSImage(systemSymbolName: "arrow.up.arrow.down.circle", accessibilityDescription: "Lens transfer running")
-                : Self.lensMenuBarIcon()
-        }
+        setupJobs()
         button.isSuppressed = { [weak self] in (self?.panel.isVisible ?? false) || (self?.reviewDrawer.isVisible ?? false) }
         button.configProvider = { [weak self] in self?.model.config ?? Config.load() }
         button.onClick = { [weak self] in self?.toggle() }
@@ -93,6 +96,10 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         button.onOpenSettings = { [weak self] in self?.menuEdit() }
         button.onVisibilityChanged = { [weak self] in self?.status?.menu = self?.menu() }
         button.start()
+        pip.orbFrame = { [weak self] in self?.button.currentFrame }
+        pip.suppressed = { [weak self] in (self?.panel.isVisible ?? false) || (self?.reviewDrawer.isVisible ?? false) }
+        pip.onClick = { [weak self] in self?.showActivity(nil) }
+        pip.start()
 
         reviewDrawer.onFixSingle = { [weak self] issue, rep in
             guard let self, let target = self.reviewTarget ?? self.button.activeTarget else { return }
@@ -138,10 +145,110 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             Log.info("dev", "dev-run hook on (LENS_DEV=1)")
         }
+        DistributedNotificationCenter.default().addObserver(forName: Self.showActivityNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.showActivity(nil) }
+        }
         DistributedNotificationCenter.default().addObserver(forName: Self.permissionsNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { Permissions.request(openPane: true); self?.status?.menu = self?.menu() }
         }
         if !Permissions.accessibility { Permissions.request(openPane: false) }
+    }
+
+    // MARK: background jobs
+
+    private func setupJobs() {
+        let jobs = JobCenter.shared
+        jobs.observe { [weak self] in self?.updateStatusIcon() }
+        jobs.openReady = { [weak self] id, ready in self?.openReady(id, ready) }
+        jobs.undoLatestEdit = { [weak self] in self?.activity.hide(); self?.performUndo() }
+        jobs.retrySpec = { [weak self] spec, from in Executor.retry(spec, config: self?.model.config ?? Config.load(), appName: from.appName, bundleID: from.bundleID) }
+        jobs.showActivity = { [weak self] id in self?.showActivity(id) }
+        jobs.activityVisible = { [weak self] in self?.activity.isVisible ?? false }
+        updateStatusIcon()
+    }
+
+    /// Activity beside the orb when it is on screen, else under the menu bar.
+    private func showActivity(_ id: UUID?) {
+        if panel.isVisible { hide() }
+        activity.show(selecting: id, near: button.currentFrame)
+    }
+
+    /// The menu bar icon mirrors the orb segment: busy while jobs run, tinted by an outcome you haven't seen.
+    private func updateStatusIcon() {
+        guard let b = status?.button else { return }
+        switch JobCenter.shared.indicator {
+        case .idle:
+            b.image = Self.lensMenuBarIcon()
+            b.toolTip = "Lens"
+        case .running(let count, let fraction):
+            let img = NSImage(systemSymbolName: "arrow.triangle.2.circlepath.circle", accessibilityDescription: "Lens: \(count) running")
+            img?.isTemplate = true
+            b.image = img
+            b.toolTip = "Lens: \(count) running\(fraction.map { " · \(Int($0 * 100))%" } ?? "")"
+        case .finished(let state):
+            let (name, color): (String, NSColor) = switch state {
+            case .ready: ("eye.circle.fill", .systemOrange)
+            case .failed, .interrupted: ("exclamationmark.circle.fill", .systemRed)
+            default: ("checkmark.circle.fill", .systemGreen)
+            }
+            let cfg = NSImage.SymbolConfiguration(paletteColors: [color])
+            b.image = NSImage(systemSymbolName: name, accessibilityDescription: "Lens: \(state.label)")?.withSymbolConfiguration(cfg)
+            b.toolTip = "Lens: \(state.label) — click for Activity"
+        }
+    }
+
+    /// A ready result from a background job: the popup shows its preview as if it had just finished. Replace still
+    /// checks that the app, field and text are as they were; otherwise the result goes to the clipboard.
+    private func openReady(_ id: UUID, _ ready: ReadyResult) {
+        guard case .result(let text, let note, let warn, let original, let html, let replace) = ready.outcome else { return }
+        activity.hide(restoreFocus: false)
+        if panel.isVisible { hide(restoreFocus: false) }
+        changeToast.hide()
+        model.ctx = ready.ctx
+        model.query = ""
+        model.selected = 0
+        model.showDiff = true
+        navStack.removeAll()
+        readyJobID = id
+        model.mode = .result(text: text, note: note, safetyWarning: warn, original: original, html: html, replace: replace)
+        panel.place(window: ready.ctx.windowFrame, pill: button.currentFrame, size: LensPanel.size(for: model, window: ready.ctx.windowFrame))
+        NSApp.activate()
+        panel.makeKeyAndOrderFront(nil)
+        installKeyMonitor()
+        Log.info("jobs", "opened ready result of \(ready.item.action.id) for \(ready.ctx.appName)")
+    }
+
+    /// The ready result on screen was applied / copied: the job is done.
+    private func resolveReady(_ id: UUID?, _ message: String) {
+        guard let id else { return }
+        if readyJobID == id { readyJobID = nil }
+        JobCenter.shared.resolveReady(id, message: message)
+    }
+
+    /// Esc (or the hotkey) while an action runs: it goes on as a background job and the popup closes.
+    private func sendToBackground() {
+        guard let id = runJobID, runTask != nil, JobCenter.shared.isForeground(id) else { stepBack(); return }   // loading choices: back
+        JobCenter.shared.detach(id)
+        runTask = nil      // keeps running: not cancelled by hide()
+        runJobID = nil
+        hide()
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let running = JobCenter.shared.backgroundActive
+        if !running.isEmpty {
+            let alert = NSAlert()
+            alert.messageText = running.count == 1 ? "\(running[0].title) is still running" : "\(running.count) jobs are still running"
+            alert.informativeText = "Quitting Lens cancels \(running.count == 1 ? "it" : "them"). Activity will list \(running.count == 1 ? "it" : "them") as interrupted, with Retry."
+            alert.addButton(withTitle: "Keep Running")
+            alert.addButton(withTitle: "Quit Anyway")
+            NSApp.activate()
+            guard alert.runModal() == .alertSecondButtonReturn else { return .terminateCancel }
+        }
+        guard JobCenter.shared.cancelAllForQuit() else { JobCenter.shared.save(); return .terminateNow }
+        // give the cancelled process groups a moment to be signalled before Lens exits
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { JobCenter.shared.save(); NSApp.reply(toApplicationShouldTerminate: true) }
+        return .terminateLater
     }
 
     private func reload() {
@@ -239,9 +346,16 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func hide(restoreFocus: Bool = true) {
+        // closing the popup on a running action never throws its work away: it goes on in the background
+        if case .running = model.mode, let id = runJobID, runTask != nil, JobCenter.shared.isForeground(id) {
+            JobCenter.shared.detach(id)
+            runTask = nil
+            runJobID = nil
+        }
         runID &+= 1
         runTask?.cancel()
         runTask = nil
+        readyJobID = nil   // a ready result not applied stays ready in Activity
         navStack.removeAll()
         let wasVisible = panel.isVisible
         panel.orderOut(nil)
@@ -249,6 +363,12 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if restoreFocus, wasVisible, NSApp.isActive {
             NSRunningApplication(processIdentifier: model.ctx.pid)?.activate()
         }
+    }
+
+    /// ⌘. while an action runs: stop it (its process group is killed) and go back a step.
+    private func cancelRunning() {
+        if let id = runJobID { Log.info("run", "cancelled in the popup: \(JobCenter.shared.store.record(id)?.title ?? "?")") }
+        stepBack()
     }
 
     private func stepBack() {
@@ -294,6 +414,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func handle(code: UInt16, cmd: Bool, chars: String) -> Bool {
         switch model.mode {
         case .list:
+            if cmd && chars.lowercased() == "y" { showActivity(nil); return true }   // ⌘Y: Activity
             switch code {
             case 53: hide(); return true                                   // esc
             case 125: model.move(1); return true                           // down
@@ -305,7 +426,10 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             default: return false
             }
         case .result(_, _, let safetyWarning, let original, _, let replace):
-            if code == 53 { stepBack(); return true }
+            if code == 53 {
+                if readyJobID != nil { readyJobID = nil; hide() } else { stepBack() }   // a ready result stays in Activity
+                return true
+            }
             if code == 36 || code == 76 {
                 if replace != nil { accept() }
                 else if safetyWarning != nil { copyResult() }
@@ -316,10 +440,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if cmd && chars.lowercased() == "d" && original != nil { model.showDiff.toggle(); return true }
             return false
         case .running:
-            if code == 53 {
-                stepBack()
-                return true
-            }
+            if code == 53 { sendToBackground(); return true }                       // esc: keep going in the background
+            if cmd && chars == "." { cancelRunning(); return true }                  // ⌘.: cancel
             return true
         case .pick:
             switch code {
@@ -473,18 +595,48 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    /// What a job record says about running `item` here.
+    private func jobRecord(_ item: PaletteItem, ctx: AppContext) -> JobRecord {
+        var r = JobRecord(actionID: item.action.id, title: item.title, kind: .command, appName: ctx.appName, bundleID: ctx.bundleID)
+        r.subject = item.entity?.target
+        return r
+    }
+
     private func proceed(_ item: PaletteItem, pick: PickOption?, pick2: PickOption?, input: String?) {
         runTask?.cancel()
         runID &+= 1
         let myRunID = runID
         let ctx = model.ctx
         let a = item.action
+        let config = model.config
+        if a.background {
+            // `background = true`: a job from the start (no keystroke copy: it works on what was captured)
+            let (id, started) = JobCenter.shared.start(jobRecord(item, ctx: ctx)) {
+                await Executor.perform(item, ctx: ctx, config: config, pick: pick, pick2: pick2, input: input)
+            }
+            Log.info("run", "\(a.id) \(started ? "started" : "already running") in the background")
+            hide()
+            if !started { showActivity(id) }
+            return
+        }
         model.mode = .running(item.title)
+        let jobID = JobCenter.shared.beginForeground(jobRecord(item, ctx: ctx))
+        runJobID = jobID
+        defer { JobCenter.shared.attach(jobID, task: runTask) }   // Cancel in Activity reaches it once it is in the background
         runTask = Task {
-            let out = await Executor.perform(
-                item, ctx: ctx, config: model.config, pick: pick, pick2: pick2, input: input,
-                withTargetFocused: { body in await self.withTargetFocused(body) }
-            )
+            let out = await JobOutput.$sink.withValue(JobCenter.shared.sink(jobID)) {
+                await Executor.perform(
+                    item, ctx: ctx, config: config, pick: pick, pick2: pick2, input: input,
+                    withTargetFocused: { body in await self.withTargetFocused(body) }
+                )
+            }
+            // sent to the background while it ran (Esc / popup closed): the outcome goes to Activity
+            guard JobCenter.shared.isForeground(jobID) else {
+                JobCenter.shared.complete(jobID, outcome: out, ready: ReadyResult(ctx: ctx, item: item, outcome: out))
+                return
+            }
+            JobCenter.shared.dropForeground(jobID)
+            if self.runJobID == jobID { self.runJobID = nil }
             guard !Task.isCancelled, self.runID == myRunID else { return }
             switch out {
             case .done(let msg, let persistent):
@@ -541,6 +693,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func accept() {
         guard case .result(let fullText, _, _, _, let resultHTML, let fullReplace?) = model.mode else { return }
+        let readyID = readyJobID   // hide() below forgets it; the paste resolves it
         let (text, effHTML, rOpt) = effectiveResult(text: fullText, html: resultHTML ?? fullReplace.html, replace: fullReplace)
         guard let r = rOpt else { return }
         if !r.original.isEmpty && text == r.original {
@@ -565,7 +718,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
             // 1. Verify target app, editability, focused role, and field snapshot
             if let reason = Executor.prePasteCheck(pid: pid, replace: r, app: app, appName: appName) {
-                abortPasteToClipboard(text: text, html: html, reason: reason)
+                abortPasteToClipboard(text: text, html: html, ready: readyID, reason: reason)
                 return
             }
 
@@ -587,13 +740,14 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
                 if done == edits.count {
                     Log.info("paste", "done in \(app): \(done) word edits in place")
+                    resolveReady(readyID, "Applied in \(appName)")
                     button.forceRecheck()
                     if !changes.isEmpty {
                         showAppliedToast(changes: changes, stripped: false, windowFrame: winFrame, pid: pid, canUndo: !r.original.isEmpty)
                     }
                 } else {
                     Log.error("paste", "\(done) of \(edits.count) word edits applied in \(app); full fix left on the clipboard")
-                    abortPasteToClipboard(text: text, html: nil,
+                    abortPasteToClipboard(text: text, html: nil, ready: readyID,
                                           reason: "Fixed \(done) of \(edits.count) in \(appName); Lens couldn't select the rest, so it stopped. The fully fixed text is on the clipboard (⌘V).")
                 }
                 return
@@ -603,7 +757,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if let range = r.range {
                 guard ContextCapture.select(range, pid: pid) else {
                     Log.error("paste", "could not select only your message in \(app); result left on the clipboard")
-                    abortPasteToClipboard(text: text, html: html,
+                    abortPasteToClipboard(text: text, html: html, ready: readyID,
                                           reason: "\(appName) didn't let Lens select just your message, so nothing was pasted. The fixed text is on the clipboard: select your part and press ⌘V.")
                     return
                 }
@@ -613,7 +767,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if !r.insertAtCursor, r.range == nil, !r.selectAll {
                 guard ContextCapture.restoreSelection(r.selectionRange, expect: r.original, pid: pid) else {
                     Log.error("paste", "selection in \(app) could not be restored (range \(r.selectionRange.map { "\($0)" } ?? "unknown")); result left on the clipboard")
-                    abortPasteToClipboard(text: text, html: html,
+                    abortPasteToClipboard(text: text, html: html, ready: readyID,
                                           reason: "Not replaced: \(appName) lost your selection, so Lens left your text alone. The fixed text is on the clipboard: select the text and press ⌘V.")
                     return
                 }
@@ -635,11 +789,12 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 matchStyle: r.matchStyle, clearFirst: r.clearFirst, expectedPID: pid
             )
             guard pasted else {
-                abortPasteToClipboard(text: text, html: html,
+                abortPasteToClipboard(text: text, html: html, ready: readyID,
                                       reason: "\(appName) lost focus right before pasting, so nothing was pasted. The result is on the clipboard (⌘V).")
                 return
             }
             Log.info("paste", "done in \(app)")
+            resolveReady(readyID, "Applied in \(appName)")
             button.forceRecheck()
             if !changes.isEmpty || r.matchStyle {
                 showAppliedToast(changes: changes, stripped: r.matchStyle, windowFrame: winFrame, pid: pid, canUndo: !r.original.isEmpty)
@@ -653,6 +808,11 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             : "\(changes.count) fix\(changes.count == 1 ? "" : "es") applied"
         let subtitle = stripped && changes.isEmpty ? "Reset to plain text · Undo restores original" : nil
         lastToastInfo = (title, subtitle, changes, windowFrame, pid, canUndo)
+        var where_ = AppContext()
+        let app = NSRunningApplication(processIdentifier: pid)
+        where_.appName = app?.localizedName ?? ""
+        where_.bundleID = app?.bundleIdentifier ?? ""
+        JobCenter.shared.recordEdit(title: "\(title)\(where_.appName.isEmpty ? "" : " in \(where_.appName)")", ctx: where_, canUndo: canUndo)
         changeToast.show(
             title: title, subtitle: subtitle, changes: changes,
             anchorPill: button.currentFrame, windowFrame: windowFrame, targetPID: pid, canUndo: canUndo
@@ -951,6 +1111,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func finishInPlaceUndo(_ snap: UndoSnapshot, count: Int) {
         lastUndoSnapshot = nil
+        JobCenter.shared.edited(undone: true)
         status?.menu = menu()
         Log.info("undo", "restored pre-edit text in-place in \(snap.bundleID)\(count > 0 ? " (\(count) word edit(s))" : "")")
         button.forceRecheck()
@@ -979,7 +1140,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         )
     }
 
-    private func abortPasteToClipboard(text: String, html: String?, reason: String) {
+    private func abortPasteToClipboard(text: String, html: String?, ready: UUID? = nil, reason: String) {
+        resolveReady(ready, "Not pasted (the app or text changed): result copied to the clipboard")
         let pb = NSPasteboard.general
         pb.clearContents()
         if let html { pb.setString(html, forType: .html) }
@@ -997,6 +1159,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         pb.clearContents()
         if let html { pb.setString(html, forType: .html) }
         pb.setString(text, forType: .string)
+        resolveReady(readyJobID, "Copied to the clipboard")
         runID &+= 1
         let myRunID = runID
         model.mode = .message("Copied to the clipboard.", error: false)
@@ -1224,17 +1387,18 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
 
-        // Background transfers
-        let t = Transfers.shared
-        if !t.running.isEmpty || !t.finished.isEmpty {
-            m.addItem(.separator())
-            for r in t.running {
-                add("\(r.title)  (\(t.elapsed(r)))  · Cancel", #selector(menuCancelTransfer(_:)), object: r.id)
-            }
-            for f in t.finished {
-                add("\(f.ok ? "✓" : "✗") \(f.title)", f.reveal != nil ? #selector(menuReveal(_:)) : nil, object: f.reveal)
-                m.items.last?.toolTip = f.message
-            }
+        // Activity: what runs in the background, and the latest outcomes
+        let jobs = JobCenter.shared
+        m.addItem(.separator())
+        let running = jobs.backgroundActive
+        add(running.isEmpty ? "Activity…" : "Activity (\(running.count) running)…", #selector(menuActivity), symbol: "clock.arrow.circlepath")
+        for r in running.prefix(5) {
+            let p = r.progress?.summary ?? ""
+            add("    \(r.title)\(p.isEmpty ? "" : "  ·  \(p)")  ·  Cancel", #selector(menuCancelJob(_:)), object: r.id)
+        }
+        for r in jobs.store.records.filter({ $0.state.isFinished && !$0.seen && $0.kind != .edit && !$0.foreground }).prefix(3) {
+            add("    \(r.state == .done ? "✓" : r.state == .ready ? "●" : "✗") \(r.title)", #selector(menuShowJob(_:)), object: r.id)
+            m.items.last?.toolTip = r.message
         }
 
         if ProcessInfo.processInfo.environment["LENS_DEV"] == "1" {
@@ -1292,12 +1456,11 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         "Accessibility: \(Permissions.accessibility ? "✓" : "✗")"
     }
 
-    @objc private func menuCancelTransfer(_ sender: NSMenuItem) {
-        if let id = sender.representedObject as? UUID { Transfers.shared.cancel(id) }
+    @objc private func menuActivity() { showActivity(nil) }
+    @objc private func menuCancelJob(_ sender: NSMenuItem) {
+        if let id = sender.representedObject as? UUID { JobCenter.shared.cancel(id) }
     }
-    @objc private func menuReveal(_ sender: NSMenuItem) {
-        if let p = sender.representedObject as? String { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: p)]) }
-    }
+    @objc private func menuShowJob(_ sender: NSMenuItem) { showActivity(sender.representedObject as? UUID) }
     @objc private func menuShow() { toggle() }
     @objc private func menuShowDelayed() {
         Task { try? await Task.sleep(for: .seconds(3)); toggle() }

@@ -1,0 +1,340 @@
+import AppKit
+import LensCore
+import SwiftUI
+
+/// Activity: what Lens is doing in the background and what it did (transfers, background commands, previews waiting
+/// for review, edits applied in place). Running jobs show progress, live output and Cancel; finished ones Reveal,
+/// Open result, Retry, Undo, Copy output. Opened from the orb's activity segment, the menu bar, or ⌘Y in the popup.
+/// Usage: `activity.show(selecting: id, near: orbFrame)`
+@MainActor
+final class ActivityPanel {
+    private let panel = Panel()
+    private let state = ActivityViewState()
+    var isVisible: Bool { panel.isVisible }
+    /// called after the panel closed (focus goes back to the app that was in front)
+    var onHide: (() -> Void)?
+    private var previousApp: NSRunningApplication?
+
+    init() {
+        panel.contentView = NSHostingView(rootView: ActivityView(center: JobCenter.shared, state: state, close: { [weak self] in self?.hide() }))
+        panel.onCancel = { [weak self] in self?.hide() }
+        panel.onResign = { [weak self] in self?.hide(restoreFocus: false) }
+    }
+
+    /// Shows the panel beside `near` (the orb) or under the menu bar, with `id` (else the most relevant job) selected.
+    func show(selecting id: UUID? = nil, near: NSRect? = nil) {
+        let c = JobCenter.shared
+        state.selected = id ?? c.store.active.first(where: { !$0.foreground })?.id
+            ?? c.store.records.first(where: { !$0.seen && $0.state.isFinished && !$0.foreground })?.id
+            ?? c.store.records.first(where: { !$0.foreground })?.id
+        let size = NSSize(width: 760, height: 460)
+        let screen = (near.flatMap { n in NSScreen.screens.first { $0.frame.intersects(n) } } ?? NSScreen.main)?.visibleFrame ?? .zero
+        var origin: NSPoint
+        if let n = near {
+            origin = NSPoint(x: n.minX - size.width - 12, y: n.midY - size.height / 2)
+        } else {
+            origin = NSPoint(x: screen.maxX - size.width - 12, y: screen.maxY - size.height - 8)
+        }
+        origin.x = max(screen.minX + 8, min(origin.x, screen.maxX - size.width - 8))
+        origin.y = max(screen.minY + 8, min(origin.y, screen.maxY - size.height - 8))
+        panel.setFrame(NSRect(origin: origin, size: size), display: true)
+        if !panel.isVisible {
+            let front = NSWorkspace.shared.frontmostApplication
+            previousApp = front?.processIdentifier == getpid() ? previousApp : front
+        }
+        NSApp.activate()
+        panel.makeKeyAndOrderFront(nil)
+        c.markAllSeen()
+        Log.info("activity", "shown: \(c.store.records.count) jobs, \(c.store.active.count) active")
+    }
+
+    func hide(restoreFocus: Bool = true) {
+        guard panel.isVisible else { return }
+        panel.orderOut(nil)
+        if restoreFocus, NSApp.isActive { previousApp?.activate() }
+        onHide?()
+    }
+
+    private final class Panel: NSPanel {
+        var onCancel: (() -> Void)?
+        init() {
+            super.init(contentRect: NSRect(x: 0, y: 0, width: 760, height: 460),
+                       styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            isFloatingPanel = true
+            level = .statusBar
+            collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
+            hidesOnDeactivate = false
+            isOpaque = false
+            backgroundColor = .clear
+            hasShadow = true
+            isMovableByWindowBackground = true
+        }
+        override var canBecomeKey: Bool { true }
+        override var canBecomeMain: Bool { false }
+        override func cancelOperation(_ sender: Any?) { onCancel?() }
+        /// clicking anywhere else closes it (it is a glance, not a window to manage)
+        var onResign: (() -> Void)?
+        override func resignKey() { super.resignKey(); onResign?() }
+    }
+}
+
+@MainActor
+@Observable
+final class ActivityViewState {
+    var selected: UUID?
+}
+
+struct ActivityView: View {
+    let center: JobCenter
+    @Bindable var state: ActivityViewState
+    var close: () -> Void
+
+    private var records: [JobRecord] { center.store.records.filter { !$0.foreground } }
+    private var selectedRecord: JobRecord? { state.selected.flatMap { id in records.first { $0.id == id } } }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: "clock.arrow.circlepath").foregroundStyle(.secondary)
+                Text("Activity").font(.system(size: 13, weight: .semibold))
+                let n = records.filter { $0.state.isActive }.count
+                if n > 0 { Text("\(n) running").font(.system(size: 11)).foregroundStyle(.secondary) }
+                Spacer()
+                if records.contains(where: { $0.state.isFinished }) {
+                    Button("Clear finished") {
+                        center.clearFinished()
+                        if selectedRecord == nil { state.selected = records.first?.id }
+                    }
+                    .buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(.secondary)
+                }
+                Button(action: close) { Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)) }
+                    .buttonStyle(.plain).foregroundStyle(.secondary).help("Close (Esc)")
+            }
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            Divider().opacity(0.4)
+            if records.isEmpty {
+                VStack(spacing: 8) {
+                    Image(systemName: "tray").font(.system(size: 26)).foregroundStyle(.tertiary)
+                    Text("Nothing yet").font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
+                    Text("Uploads, downloads, background commands and fixes you apply show up here.")
+                        .font(.system(size: 12)).foregroundStyle(.tertiary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                HStack(spacing: 0) {
+                    ScrollView {
+                        LazyVStack(spacing: 2) {
+                            ForEach(records) { r in
+                                JobRow(record: r, selected: r.id == state.selected)
+                                    .onTapGesture { state.selected = r.id }
+                            }
+                        }
+                        .padding(6)
+                    }
+                    .frame(width: 300)
+                    Divider().opacity(0.4)
+                    Group {
+                        if let r = selectedRecord {
+                            JobDetail(center: center, record: r)
+                        } else {
+                            Text("Select a job").foregroundStyle(.tertiary).frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.white.opacity(0.12)))
+    }
+}
+
+/// Colour and symbol per state (the orb segment uses the same).
+enum JobLook {
+    static func color(_ s: JobState) -> Color {
+        switch s {
+        case .queued, .running: .accentColor
+        case .ready: .orange
+        case .done: .green
+        case .failed, .interrupted: .red
+        case .cancelled: .secondary
+        }
+    }
+
+    static func symbol(_ r: JobRecord) -> String {
+        if r.kind == .edit { return r.message == "Undone" ? "arrow.uturn.backward.circle" : "text.badge.checkmark" }
+        switch r.state {
+        case .queued: return "hourglass"
+        case .running: return r.kind == .transfer ? (r.actionID == "path-scp-down" ? "arrow.down.circle" : "arrow.up.circle") : "gearshape.2"
+        case .ready: return "eye.circle.fill"
+        case .done: return "checkmark.circle.fill"
+        case .failed: return "xmark.octagon.fill"
+        case .cancelled: return "slash.circle"
+        case .interrupted: return "exclamationmark.triangle.fill"
+        }
+    }
+}
+
+struct JobRow: View {
+    let record: JobRecord
+    let selected: Bool
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { ctx in
+            HStack(alignment: .top, spacing: 9) {
+                Image(systemName: JobLook.symbol(record))
+                    .foregroundStyle(record.kind == .edit ? .secondary : JobLook.color(record.state))
+                    .font(.system(size: 14)).frame(width: 18).padding(.top, 1)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(record.title).font(.system(size: 12.5, weight: .medium)).lineLimit(1).truncationMode(.middle)
+                    Text(subtitle(now: ctx.date)).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+                    if record.state == .running {
+                        if let f = record.progress?.fraction {
+                            ProgressView(value: f).controlSize(.small)
+                        } else {
+                            ProgressView().progressViewStyle(.linear).controlSize(.small)
+                        }
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 8).padding(.vertical, 7)
+            .background(selected ? Color.accentColor.opacity(0.18) : (!record.seen && record.state.isFinished ? Color.primary.opacity(0.05) : .clear),
+                        in: RoundedRectangle(cornerRadius: 7))
+            .contentShape(Rectangle())
+        }
+    }
+
+    private func subtitle(now: Date) -> String {
+        var parts: [String] = []
+        if !record.appName.isEmpty { parts.append(record.appName) }
+        switch record.state {
+        case .running:
+            parts.append(JobRecord.elapsed(record.duration(now: now)))
+            if let p = record.progress, !p.summary.isEmpty { parts.append(p.summary) } else if let l = record.lastLine { parts.append(l) }
+        case .queued:
+            parts.append("waiting for a free slot on \(record.host ?? "the server")")
+        default:
+            parts.append(record.state.label)
+            parts.append(Self.relative(record.ended ?? record.started, now: now))
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    static func relative(_ d: Date, now: Date) -> String {
+        let s = Int(now.timeIntervalSince(d))
+        if s < 60 { return "just now" }
+        if s < 3600 { return "\(s / 60) min ago" }
+        if s < 86400 { return "\(s / 3600) h ago" }
+        return d.formatted(date: .abbreviated, time: .shortened)
+    }
+}
+
+struct JobDetail: View {
+    let center: JobCenter
+    let record: JobRecord
+    @State private var savedOutput = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: JobLook.symbol(record)).foregroundStyle(JobLook.color(record.state)).font(.system(size: 16))
+                Text(record.title).font(.system(size: 14, weight: .semibold)).lineLimit(2).truncationMode(.middle)
+            }
+            TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                Text(meta(now: ctx.date)).font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+            if record.state == .running {
+                VStack(alignment: .leading, spacing: 4) {
+                    if let f = record.progress?.fraction { ProgressView(value: f) } else { ProgressView().progressViewStyle(.linear) }
+                    if let p = record.progress, !p.summary.isEmpty {
+                        Text(p.summary).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            if let m = record.message, !m.isEmpty, record.state.isFinished {
+                Text(m).font(.system(size: 12))
+                    .foregroundStyle(record.state == .failed || record.state == .interrupted ? .red : .primary)
+                    .textSelection(.enabled).lineLimit(5).fixedSize(horizontal: false, vertical: true)
+            }
+            actions
+            if record.kind != .edit {
+                Text("Output").font(.system(size: 11, weight: .medium)).foregroundStyle(.tertiary)
+                output
+            } else {
+                Spacer()
+            }
+        }
+        .padding(14)
+        .onAppear { reload() }
+        .onChange(of: record.id) { reload() }
+        .onChange(of: record.state) { reload() }
+    }
+
+    private func reload() { savedOutput = record.state.isActive ? "" : center.output(record.id) }
+
+    private func meta(now: Date) -> String {
+        var parts = [record.state.label]
+        if !record.appName.isEmpty { parts.append("from \(record.appName)") }
+        parts.append("started \(record.started.formatted(date: .omitted, time: .shortened))")
+        parts.append(JobRecord.elapsed(record.duration(now: now)))
+        return parts.joined(separator: " · ")
+    }
+
+    @ViewBuilder private var actions: some View {
+        HStack(spacing: 8) {
+            if record.state.isActive {
+                Button("Cancel") { center.cancel(record.id) }.keyboardShortcut(".", modifiers: .command)
+            }
+            if record.state == .ready, center.readyResult(record.id) != nil {
+                Button("Open result") { center.open(record.id) }.keyboardShortcut(.defaultAction)
+            }
+            if record.state == .done, let p = record.reveal, FileManager.default.fileExists(atPath: p) {
+                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: p)]) }
+            }
+            if record.kind == .edit, record.canUndo {
+                Button("Undo") { center.undoLatestEdit?() }
+            }
+            if center.canRetry(record.id) {
+                Button("Retry") { center.retry(record.id) }
+            }
+            if record.kind != .edit {
+                Button("Copy output") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(record.state.isActive ? liveText : center.output(record.id), forType: .string)
+                }
+            }
+            Spacer()
+            if record.state.isFinished {
+                Button { center.remove(record.id) } label: { Image(systemName: "trash") }
+                    .buttonStyle(.borderless).help("Remove from history")
+            }
+        }
+        .controlSize(.small)
+    }
+
+    private var liveText: String {
+        (center.tails[record.id] ?? []).map { $0.hasPrefix(JobCenter.livePrefix) ? String($0.dropFirst()) : $0 }.joined(separator: "\n")
+    }
+
+    private var output: some View {
+        let text = record.state.isActive ? liveText : savedOutput
+        return ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(text.isEmpty ? (record.state.isActive ? "Waiting for output…" : "(no output)") : text)
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(text.isEmpty ? .tertiary : .primary)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Color.clear.frame(height: 1).id("end")
+                }
+                .padding(8)
+            }
+            .background(Color.black.opacity(0.18), in: RoundedRectangle(cornerRadius: 8))
+            .onChange(of: text) { proxy.scrollTo("end", anchor: .bottom) }
+            .onAppear { proxy.scrollTo("end", anchor: .bottom) }
+        }
+    }
+}

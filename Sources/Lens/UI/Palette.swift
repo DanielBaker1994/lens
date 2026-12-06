@@ -188,6 +188,7 @@ struct PaletteView: View {
     var accept: () -> Void
     var copy: () -> Void
     var requestPermissions: () -> Void
+    var openActivity: () -> Void = {}
     @FocusState private var searchFocused: Bool
 
     var body: some View {
@@ -211,6 +212,20 @@ struct PaletteView: View {
                 if let icon = appIcon { Image(nsImage: icon).resizable().frame(width: 18, height: 18) }
                 Text(model.ctx.headerSummary).font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary).lineLimit(1)
                 Spacer()
+                let running = JobCenter.shared.backgroundActive.count
+                if running > 0 {
+                    Button(action: openActivity) {
+                        HStack(spacing: 4) {
+                            ProgressView().controlSize(.mini).scaleEffect(0.6).frame(width: 10, height: 10)
+                            Text("\(running) running").font(.system(size: 11, weight: .medium))
+                        }
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 7).padding(.vertical, 2)
+                        .background(Color.primary.opacity(0.07), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Activity (⌘Y)")
+                }
                 if !model.ctx.axTrusted {
                     Button(action: requestPermissions) {
                         HStack(spacing: 4) {
@@ -311,7 +326,7 @@ struct PaletteView: View {
             VStack(spacing: 12) {
                 ProgressView()
                 Text(title).foregroundStyle(.secondary)
-                Text("Press Esc to cancel").font(.system(size: 11)).foregroundStyle(.tertiary)
+                Text("Esc keeps it going in the background (Activity)  ·  ⌘. cancels").font(.system(size: 11)).foregroundStyle(.tertiary)
             }
         case .result(let text, let note, let safetyWarning, let original, let html, let replaceInfo):
             let replace = replaceInfo != nil
@@ -585,6 +600,14 @@ struct PaletteView: View {
     }
 
     private func rowBadge(_ item: PaletteItem) -> String? {
+        // the same action on the same file already running in the background: say how far it is
+        if let subject = item.entity?.target,
+           let job = JobCenter.shared.backgroundActive.first(where: { $0.subject == subject && $0.actionID == item.action.id }) {
+            if job.state == .queued { return "Waiting…" }
+            let verb = job.kind == .transfer ? (job.actionID == "path-scp-down" ? "Downloading" : "Uploading") : "Running"
+            return job.progress?.fraction.map { "\(verb) \(Int($0 * 100))%" } ?? "\(verb)…"
+        }
+        if item.action.background { return "Background" }
         if item.action.instantUnlessReply {
             return model.ctx.hasQuotedThread ? "Preview" : "Instant"
         }
@@ -603,11 +626,11 @@ struct PaletteView: View {
 
     private var footerText: String {
         switch model.mode {
-        case .list: "⏎ Run   ↑↓ Select   Esc Close"
+        case .list: "⏎ Run   ↑↓ Select   ⌘Y Activity   Esc Close"
         case .pick: "Type to filter   ⏎ Choose   Esc Back"
         case .ask(let item, _, _, _, _):
             item.action.askOptional ? "⏎ Polish (or run instruction)   Esc Back" : "⏎ Run   Esc Back"
-        case .running: "Esc Cancel"
+        case .running: "Esc Background   ⌘. Cancel"
         case .result(_, _, _, let original, _, _):
             original != nil ? "⌘D Toggle diff   Esc Back" : "Esc Back"
         case .message: "Esc Close"

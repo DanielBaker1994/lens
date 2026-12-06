@@ -6,6 +6,8 @@ import LensCore
 //   Lens items [--delay N]                                     the palette rows it would show there
 //   Lens run ID [--entity V] [--pick V] [--input V] [--delay N] [--apply]   run one action there; --apply pastes back
 //   Lens show                                                  toggle the popup of the running app
+//   Lens jobs [--json]                                         background jobs and recent activity (history)
+//   Lens activity                                              open the running app's Activity panel
 //   Lens servers                                               hosts from ~/.ssh/config (MRU first)
 //   Lens permissions                                           the running app asks for Accessibility
 
@@ -15,6 +17,8 @@ Lens: app-aware popup (~/external/lens/settings.toml). No arguments = the menu b
   Lens items [--delay N]
   Lens run ID [--entity V] [--pick V] [--input V] [--delay N] [--apply]
   Lens show
+  Lens jobs [--json]                                     (background jobs + recent activity)
+  Lens activity                                          (open the Activity panel of the running app)
   Lens servers                                           (hosts from ~/.ssh/config, MRU first)
   Lens check-ai                                          (report Apple on-device Foundation Models status)
   Lens permissions                                       (the running app asks for Accessibility)
@@ -89,6 +93,26 @@ case "probe":
         print("  entities  \(ctx.entities.map { "\($0.kind.rawValue):\($0.value)" }.joined(separator: "  "))")
         for n in ctx.notes { print("  note      \(n)") }
     }
+case "jobs":
+    args.removeFirst()
+    let store = JobCenter.savedStore()
+    if flag("--json") {
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        enc.dateEncodingStrategy = .iso8601
+        if let d = try? enc.encode(store.records) { print(String(decoding: d, as: UTF8.self)) }
+    } else if store.records.isEmpty {
+        print("no activity yet (\(JobCenter.file.path))")
+    } else {
+        for r in store.records {
+            let p = r.progress.map { "  \($0.summary)" } ?? ""
+            let when = r.started.formatted(date: .abbreviated, time: .shortened)
+            print("\(r.state.rawValue.padding(toLength: 11, withPad: " ", startingAt: 0)) \(when)  \(JobRecord.elapsed(r.duration()).padding(toLength: 10, withPad: " ", startingAt: 0)) \(r.title)\(p)")
+            if let m = r.message, !m.isEmpty, r.state != .running { print("            \(m.replacingOccurrences(of: "\n", with: " · "))") }
+        }
+    }
+case "activity":
+    DistributedNotificationCenter.default().postNotificationName(LensApp.showActivityNotification, object: nil, userInfo: nil, deliverImmediately: true)
 case "items":
     args.removeFirst()
     let ctx = await captureForCLI(mouse: true)
