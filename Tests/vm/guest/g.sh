@@ -8,3 +8,10 @@ owa() { osascript -e 'tell application "Google Chrome" to quit' 2>/dev/null; sle
 focusbody() { osascript -e 'tell application "Google Chrome" to activate'; sleep 0.5; ~/lens/bin/axfocus "$(pgrep -x 'Google Chrome' | head -1)" "Message body" >/dev/null; sleep 0.4; }
 waitlog() { for i in $(seq 1 ${2:-40}); do sleep 1; tail -4 $LOG | grep -qE "$1" && return 0; done; echo "waitlog: no '$1'"; return 1; }
 shot() { screencapture -x ~/lens/shots/$1.png; }
+# answer Lens's ssh passphrase dialog (AskPass) like a person: its field has focus, so type the passphrase + Return.
+# (The dialog doesn't answer Accessibility queries while it is modal.) Usage: answer_askpass PASS [seconds]
+answer_askpass() { for i in $(seq 1 ${2:-20}); do sleep 1; pgrep -qf "MacOS/Lens Enter passphrase" && { sleep 0.8; ~/lens/bin/typetext "$1"; ~/lens/bin/keytap 36; echo "askpass answered after ${i}s"; return 0; }; done; echo "askpass: no dialog"; return 1; }
+# kill whatever an earlier case left running (stuck transfers, dialogs, consent prompts); keeps the menu bar Lens
+cleanup() { pkill -f "Lens run" 2>/dev/null; pkill -x scp 2>/dev/null; pkill -f "MacOS/Lens Enter" 2>/dev/null; pkill -f answer_askpass 2>/dev/null; pkill -x UserNotificationCenter 2>/dev/null; pkill osascript 2>/dev/null; true; }
+# run a Lens CLI command with a limit (no timeout(1) in the VM): lrun SECONDS ARGS
+lrun() { local t=$1; shift; perl -e 'alarm shift; exec @ARGV' $t ~/lens/Lens.app/Contents/MacOS/Lens "$@" 2>&1 | grep -v IOService; }

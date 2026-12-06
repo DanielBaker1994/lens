@@ -3,6 +3,7 @@
 #   Tests/vm/lens-vm up | down | status | ip      boot (headless) / stop the VM
 #   Tests/vm/lens-vm sync                         make app on the host, copy Lens.app + fixtures + stubs in
 #   Tests/vm/lens-vm ssh [CMD…]                   shell or one command in the VM (Lens at ~/lens)
+#   Tests/vm/lens-vm run CASE [SECONDS]           run Tests/vm/cases/CASE.sh in the VM under a watchdog (default 120 s)
 #   Tests/vm/lens-vm pull GUEST HOST              copy a file out (screenshots, logs)
 # The VM (lens-test) is an APFS clone of bansho's ks-test (macOS 26, login admin/admin, sshd has
 # Accessibility + Screen Recording). scp tests use the UTM VM (utm-ubuntu), never real hosts.
@@ -43,14 +44,16 @@ up() {
 sync_in() {
     up >/dev/null
     say "make app …"
-    ( cd "$ROOT" && make app >"$STATE/make.log" 2>&1 ) || { tail -20 "$STATE/make.log"; die "make app failed"; }
+    # own build folder, ad-hoc signed: the host's Lens.app and keychain are never touched
+    ( cd "$ROOT" && make app STAGE="$STATE/stage" SIGN_ID=- >"$STATE/make.log" 2>&1 ) || { tail -20 "$STATE/make.log"; die "make app failed"; }
     gssh "mkdir -p $G/bin $G/fixtures $G/shots"
-    grsync --delete "$HOME/Library/Caches/LensBuild/Lens.app/" ":$G/Lens.app/"
+    grsync --delete "$STATE/stage/Lens.app/" ":$G/Lens.app/"
     grsync "$ROOT/Tests/fixtures/" ":$G/fixtures/"
     grsync "$ROOT/Tests/vm/guest/" ":$G/bin/"
     grsync "$ROOT/Tests/vm/test.toml" ":$G/test.toml"
+    grsync --delete "$ROOT/Tests/vm/cases/" ":$G/cases/"
     mkdir -p "$STATE/bin"   # the VM has no swiftc: build the live-test helpers here
-    for t in axfocus click wins; do
+    for t in axfocus click wins axanswer typetext keytap; do
         [ "$STATE/bin/$t" -nt "$ROOT/Tests/live/$t.swift" ] || swiftc -O -o "$STATE/bin/$t" "$ROOT/Tests/live/$t.swift"
     done
     grsync "$STATE/bin/" ":$G/bin/"
@@ -65,6 +68,10 @@ case "${1:-}" in
     ip) ip ;;
     sync) sync_in ;;
     ssh) shift; gssh "$@" ;;
+    run) [ $# -ge 2 ] || die "usage: lens-vm run CASE [SECONDS]"
+         grsync --delete "$ROOT/Tests/vm/cases/" ":$G/cases/" && grsync "$ROOT/Tests/vm/guest/" ":$G/bin/"
+         # perl's alarm is the watchdog (the VM has no timeout(1)); stdin closed so nothing holds the session open
+         gssh "mkdir -p $G/runs; . $G/bin/g.sh; cleanup; perl -e 'alarm shift; exec @ARGV' ${3:-120} zsh $G/cases/$2.sh >$G/runs/$2.log 2>&1 </dev/null; rc=\$?; [ \$rc = 142 ] && echo 'WATCHDOG: killed after ${3:-120} s' >>$G/runs/$2.log; cleanup; cat $G/runs/$2.log; exit \$rc" </dev/null ;;
     pull) [ $# -eq 3 ] || die "usage: lens-vm pull GUEST HOST"; grsync ":$2" "$3" ;;
     *) die "usage: lens-vm up|down|status|ip|sync|ssh [cmd]|pull GUEST HOST" ;;
 esac

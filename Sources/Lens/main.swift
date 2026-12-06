@@ -19,6 +19,9 @@ Lens: app-aware popup (~/external/lens/settings.toml). No arguments = the menu b
   Lens permissions                                       (the running app asks for what is missing)
 """
 
+// ssh runs Lens as its SSH_ASKPASS (passphrase / PIN / touch prompts for scp started from Lens)
+if AskPass.isAskPass { AskPass.run(prompt: CommandLine.arguments.dropFirst().joined(separator: " ")) }
+
 var args = Array(CommandLine.arguments.dropFirst())
 
 @MainActor

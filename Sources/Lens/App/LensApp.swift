@@ -52,6 +52,13 @@ final class LensApp: NSObject, NSApplicationDelegate {
         grammar.isSuppressed = { [weak self] in self?.panel.isVisible ?? false }
         grammar.onFix = { [weak self] in self?.fixGrammarNow() }
         if model.config.grammarBadge { grammar.start() }
+        Executor.backgroundTransfers = true
+        Transfers.shared.onChange = { [weak self] in
+            guard let self else { return }
+            self.status?.menu = self.menu()
+            let busy = !Transfers.shared.running.isEmpty
+            self.status?.button?.image = NSImage(systemSymbolName: busy ? "arrow.up.arrow.down.circle" : "viewfinder", accessibilityDescription: "Lens")
+        }
         button.isSuppressed = { [weak self] in self?.panel.isVisible ?? false }
         button.onClick = { [weak self] in self?.toggle() }
         button.start()
@@ -605,6 +612,24 @@ final class LensApp: NSObject, NSApplicationDelegate {
         let b = NSMenuItem(title: "Lens button in", action: nil, keyEquivalent: "")
         b.submenu = sub
         m.addItem(b)
+        let t = Transfers.shared
+        if !t.running.isEmpty || !t.finished.isEmpty {
+            m.addItem(.separator())
+            for r in t.running {
+                let i = NSMenuItem(title: "\(r.title)  (\(t.elapsed(r)))  · Cancel", action: #selector(menuCancelTransfer(_:)), keyEquivalent: "")
+                i.target = self
+                i.representedObject = r.id
+                m.addItem(i)
+            }
+            for f in t.finished {
+                let i = NSMenuItem(title: "\(f.ok ? "✓" : "✗") \(f.title)", action: f.reveal != nil ? #selector(menuReveal(_:)) : nil, keyEquivalent: "")
+                i.target = self
+                i.representedObject = f.reveal
+                i.toolTip = f.message
+                i.isEnabled = f.reveal != nil
+                m.addItem(i)
+            }
+        }
         m.addItem(.separator())
         add("Servers…", #selector(menuServers))
         add(Webex.connected ? "Webex (connected)…" : "Connect Webex…", #selector(menuWebex))
@@ -628,6 +653,12 @@ final class LensApp: NSObject, NSApplicationDelegate {
         "Permissions: Accessibility \(Permissions.accessibility ? "✓" : "✗"), Screen Recording \(Permissions.screenRecording ? "✓" : "✗")"
     }
 
+    @objc private func menuCancelTransfer(_ sender: NSMenuItem) {
+        if let id = sender.representedObject as? UUID { Transfers.shared.cancel(id) }
+    }
+    @objc private func menuReveal(_ sender: NSMenuItem) {
+        if let p = sender.representedObject as? String { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: p)]) }
+    }
     @objc private func menuShow() { toggle() }
     @objc private func menuShowDelayed() {
         Task { try? await Task.sleep(for: .seconds(3)); toggle() }

@@ -417,48 +417,97 @@ enum Executor {
         }
     }
 
+    /// Set by the app: transfers run in the background (menu bar + notification). The CLI waits for them.
+    static var backgroundTransfers = false
+
+    /// scp options, after making sure a shared ssh connection to `host` is open. scp itself never opens one (it passes
+    /// ControlMaster=no), so Lens starts it with `ssh -fN`: one passphrase / PIN / touch, then every transfer for 10 min
+    /// reuses it. Uses the host's own ControlPath when your ssh config sets one, else Lens's. nil error = ready.
+    private static func prepareConnection(host: String, env: [String: String]) async -> (options: String, error: String?) {
+        let q = Template.quote(host)
+        let g = await Runner.run("ssh -G \(q)", env: env, timeout: 5)
+        let configured = g.stdout.split(separator: "\n").first { $0.hasPrefix("controlpath ") }.map { String($0.dropFirst(12)) }
+        var path = ""
+        if configured == nil || configured == "none" {
+            let dir = cache.appendingPathComponent("cm").path
+            try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            path = " -o ControlPath=\(Template.quote(dir + "/%C"))"
+        }
+        let base = "-r -o ConnectTimeout=10\(path)"
+        if await Runner.run("ssh\(path) -O check \(q)", env: env, timeout: 5).status == 0 {
+            Log.info("scp", "reusing the open connection to \(host)")
+            return (base, nil)
+        }
+        let err = cache.appendingPathComponent("cm-\(UUID().uuidString.prefix(8)).err").path
+        defer { try? FileManager.default.removeItem(atPath: err) }
+        // the master detaches after login; its output goes to files so Runner isn't left waiting on its pipes
+        let r = await Runner.run("ssh\(path) -o ControlMaster=yes -o ControlPersist=10m -o ConnectTimeout=10 -fN \(q) </dev/null >/dev/null 2>\(Template.quote(err))",
+                                 env: env, timeout: 300)
+        if r.cancelled || Task.isCancelled { return (base, "cancelled") }
+        guard r.status == 0 else {
+            let msg = ((try? String(contentsOfFile: err, encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            Log.error("scp", "could not open a connection to \(host): \(AppContext.short(msg, 300))")
+            return (base, "Couldn't connect to \(host).\n\(scpErrorHint(msg: msg, timedOut: r.timedOut))\(msg.isEmpty ? "" : "\n\(msg)")")
+        }
+        Log.info("scp", "opened a shared connection to \(host) (10 min)")
+        return (base, nil)
+    }
+
+    /// The environment for ssh/scp: Lens answers passphrase, PIN and touch prompts in a native dialog (no terminal).
+    @MainActor private static func sshEnv(_ env: [String: String]) -> [String: String] {
+        env.merging(AskPass.environment()) { _, new in new }
+    }
+
+    /// Runs one scp command (no time cap: big files take long; ConnectTimeout catches dead hosts) and words the result.
+    private static func runSCP(_ cmd: String, env: [String: String], what: String, ok: String) async -> Outcome {
+        Log.info("scp", "\(what) $ \(cmd)")
+        let started = Date()
+        let r = await Runner.run(cmd, env: env, timeout: 6 * 3600)
+        if r.cancelled || Task.isCancelled { return .done(nil) }
+        let secs = String(format: "%.1f", Date().timeIntervalSince(started))
+        guard r.status == 0 else {
+            let msg = [r.stderr, r.stdout].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.first { !$0.isEmpty } ?? ""
+            let hint = scpErrorHint(msg: msg, timedOut: r.timedOut)
+            Log.error("scp", "\(what) failed (\(r.timedOut ? "timeout" : "exit \(r.status)")) after \(secs)s: \(AppContext.short(msg, 400))")
+            return .failed("scp \(what) failed.\n\(hint)\(msg.isEmpty ? "" : "\n\(msg)")\n\nLog: ~/Library/Logs/lens/lens.log")
+        }
+        Log.info("scp", "\(what) done in \(secs)s: \(ok)")
+        return .result(text: ok, note: "", original: nil, html: nil, replace: nil)
+    }
+
+    /// In the app: hand the transfer to Transfers and close the popup; in the CLI: wait for it.
+    private static func transfer(title: String, reveal: String?, _ work: @escaping @MainActor () async -> Outcome) async -> Outcome {
+        guard backgroundTransfers else { return await work() }
+        Transfers.shared.start(title: title, reveal: reveal, work: work)
+        return .done("\(title): running in the background. The menu bar shows it; you'll get a notification when it's done.")
+    }
+
     /// Downloads a remote file/folder via scp into ~/Downloads without ever overwriting an existing path.
-    /// Does NOT pass BatchMode=yes so YubiKey FIDO2 PIN/touch prompts still work.
     private static func scpDownload(host: String, remotePath: String, env: [String: String]) async -> Outcome {
         let downloads = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads").path
         let baseName = UniquePath.scpDownloadName(for: remotePath)
         let dest = UniquePath.next(in: downloads, name: baseName, exists: FileManager.default.fileExists(atPath:))
-        let remoteSpec = scpRemoteSpec(host: host, path: remotePath)
-        let cmd = "scp -r -o ConnectTimeout=10 -- \(remoteSpec) \(Template.quote(dest))"
-        Log.info("scp", "download $ \(cmd)")
-        let started = Date()
-        let r = await Runner.run(cmd, env: env, timeout: 90)
-        if r.cancelled || Task.isCancelled { return .done(nil) }
-        let secs = String(format: "%.1f", Date().timeIntervalSince(started))
-        guard r.status == 0 else {
-            let msg = [r.stderr, r.stdout].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.first { !$0.isEmpty } ?? ""
-            let hint = scpErrorHint(msg: msg, timedOut: r.timedOut)
-            Log.error("scp", "download failed (\(r.timedOut ? "timeout" : "exit \(r.status)")) after \(secs)s: \(AppContext.short(msg, 400))")
-            return .failed("scp download failed.\n\(hint)\(msg.isEmpty ? "" : "\n\(msg)")\n\nLog: ~/Library/Logs/lens/lens.log")
-        }
-        Log.info("scp", "downloaded to \(dest) in \(secs)s")
+        let e = sshEnv(env)
         let display = dest.replacingOccurrences(of: NSHomeDirectory(), with: "~")
-        return .result(text: "Saved to \(display)", note: "", original: nil, html: nil, replace: nil)
+        let spec = scpRemoteSpec(host: host, path: remotePath)
+        return await transfer(title: "↓ \(host):\(remotePath)", reveal: dest) {
+            let c = await prepareConnection(host: host, env: e)
+            if let err = c.error { return err == "cancelled" ? .done(nil) : .failed(err) }
+            return await runSCP("scp \(c.options) -- \(spec) \(Template.quote(dest))", env: e, what: "download", ok: "Saved to \(display)")
+        }
     }
 
-    /// Uploads local file(s) via scp with fast connect timeout (no BatchMode=yes so YubiKey works).
+    /// Uploads local file(s) via scp.
     private static func scpUpload(host: String, sources: [String], remoteDest: String, env: [String: String]) async -> Outcome {
         let quotedSources = sources.map(Template.quote).joined(separator: " ")
-        let remoteSpec = scpRemoteSpec(host: host, path: remoteDest)
-        let cmd = "scp -r -o ConnectTimeout=10 -- \(quotedSources) \(remoteSpec)"
-        Log.info("scp", "upload $ \(cmd)")
-        let started = Date()
-        let r = await Runner.run(cmd, env: env, timeout: 90)
-        if r.cancelled || Task.isCancelled { return .done(nil) }
-        let secs = String(format: "%.1f", Date().timeIntervalSince(started))
-        guard r.status == 0 else {
-            let msg = [r.stderr, r.stdout].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.first { !$0.isEmpty } ?? ""
-            let hint = scpErrorHint(msg: msg, timedOut: r.timedOut)
-            Log.error("scp", "upload failed (\(r.timedOut ? "timeout" : "exit \(r.status)")) after \(secs)s: \(AppContext.short(msg, 400))")
-            return .failed("scp upload failed.\n\(hint)\(msg.isEmpty ? "" : "\n\(msg)")\n\nLog: ~/Library/Logs/lens/lens.log")
+        let e = sshEnv(env)
+        let names = sources.count == 1 ? URL(fileURLWithPath: sources[0]).lastPathComponent : "\(sources.count) items"
+        let spec = scpRemoteSpec(host: host, path: remoteDest)
+        return await transfer(title: "↑ \(names) → \(host):\(remoteDest)", reveal: nil) {
+            let c = await prepareConnection(host: host, env: e)
+            if let err = c.error { return err == "cancelled" ? .done(nil) : .failed(err) }
+            return await runSCP("scp \(c.options) -- \(quotedSources) \(spec)", env: e, what: "upload", ok: "Sent \(names) to \(host):\(remoteDest)")
         }
-        Log.info("scp", "uploaded \(sources.count) item(s) to \(host):\(remoteDest) in \(secs)s")
-        return .result(text: "Sent \(sources.count) item\(sources.count == 1 ? "" : "s") to \(host):\(remoteDest)", note: "", original: nil, html: nil, replace: nil)
     }
 
     private static func scpRemoteSpec(host: String, path: String) -> String {
@@ -468,8 +517,9 @@ enum Executor {
     }
 
     private static func scpErrorHint(msg: String, timedOut: Bool) -> String {
-        if timedOut { return "Timed out after 90 s (host unreachable or waiting for an interactive prompt — try running ssh/scp in a terminal)." }
+        if timedOut { return "Timed out." }
         let lower = msg.lowercased()
+        if lower.contains("incorrect passphrase") || lower.contains("agent refused") { return "The key's passphrase / PIN was wrong or the dialog was cancelled." }
         if lower.contains("host key verification") { return "SSH host key not trusted yet: connect once via ssh in a terminal to accept the host key." }
         if lower.contains("permission denied") || lower.contains("authentication") { return "SSH authentication failed (check your key / YubiKey / ~/.ssh/config)." }
         if lower.contains("timed out") || lower.contains("could not resolve") || lower.contains("connection refused") { return "Could not connect to server (ConnectTimeout=10 s)." }
