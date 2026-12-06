@@ -59,31 +59,16 @@ enum Servers {
         ((try? String(contentsOf: sshConfig, encoding: .utf8)) ?? "").contains(includeLine)
     }
 
-    /// Prepends `Include ~/external/lens/ssh_config` to ~/.ssh/config (backing up to ~/.ssh/config.bak-lens).
-    @discardableResult
-    static func installInclude() -> Bool {
-        let fm = FileManager.default
-        if !fm.fileExists(atPath: file.path) {
-            try? fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-            fm.createFile(atPath: file.path, contents: nil)
-        }
-        try? fm.createDirectory(at: sshConfig.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let existing = (try? String(contentsOf: sshConfig, encoding: .utf8)) ?? ""
-        if existing.contains(includeLine) { return true }
-        if fm.fileExists(atPath: sshConfig.path) {
-            let bak = sshConfig.appendingPathExtension("bak-lens")
-            try? fm.removeItem(at: bak)
-            try? fm.copyItem(at: sshConfig, to: bak)
-        }
-        let updated = includeLine + "\n" + existing
-        do {
-            try updated.write(to: sshConfig, atomically: true, encoding: .utf8)
-            Log.info("servers", "added '\(includeLine)' to ~/.ssh/config")
-            return true
-        } catch {
-            Log.error("servers", "could not update ~/.ssh/config: \(error)")
+    /// Adds the Include line the way every machine step is done: the app's own `setup.sh install` (idempotent).
+    /// Usage: `await Servers.installInclude()`
+    static func installInclude() async -> Bool {
+        guard let hook = Bundle.main.url(forResource: "setup", withExtension: "sh") else {
+            Log.error("servers", "no setup.sh in the app bundle")
             return false
         }
+        let r = await Runner.run("'\(hook.path)' install", env: [:], timeout: 30)
+        Log.info("servers", "setup.sh install → exit \(r.status): \(r.stdout.suffix(400))\(r.stderr.suffix(400))")
+        return includeInstalled
     }
 
     /// Your Lens servers first, then ~/.ssh/config's hosts (with its Includes), no duplicates.
@@ -163,7 +148,7 @@ struct ServersView: View {
                 HStack(spacing: 8) {
                     Text("~/.ssh/config does not include Lens's servers file yet.")
                         .font(.caption).foregroundStyle(.orange)
-                    Button("Add Include line") { includeInstalled = Servers.installInclude() }
+                    Button("Add Include line") { Task { includeInstalled = await Servers.installInclude() } }
                         .controlSize(.small)
                 }
             }
