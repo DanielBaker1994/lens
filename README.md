@@ -8,7 +8,7 @@ Lens probe                      # inspect what Lens sees in the app in front (--
 
 An app-aware macOS command palette: press `⌃⌥⇧⌘Space` (`hyper+space`) or click the high-contrast right-edge Lens button, and Lens detects **which app** (and browser URL), **what you selected or are typing in**, and **what file path or Jira key is under your mouse** (via Accessibility + `herdr` terminal context — no OCR or Screen Recording permission required).
 
-Every action belongs to the app in front. Nothing generic.
+Every action belongs to the app in front. Nothing generic. See **[docs/SHOWCASE.md](docs/SHOWCASE.md)** for a full visual product walkthrough with screenshots and the current roadmap.
 
 | Where you are | What you get |
 |---|---|
