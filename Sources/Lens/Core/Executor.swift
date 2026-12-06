@@ -381,6 +381,16 @@ enum Executor {
                 Log.info("run", "\(item.action.id) left \(paths.count) file(s) on clipboard (\(reason))")
                 return .done("Files are on the clipboard (\(reason)). Click the message box in \(chatName(room)) and press ⌘V.")
             }
+        case "webex-attach-here":
+            // the chat you're in: no token, no chat picker; the file waits in the message box, never sent
+            guard let path = pick?.value, FileManager.default.fileExists(atPath: path) else { return .failed("No file chosen.") }
+            switch await TextIO.attachHere([path], webexPID: ctx.pid) {
+            case .pasted:
+                Log.info("run", "\(item.action.id) attached \((path as NSString).lastPathComponent) in the open Webex chat (not sent)")
+                return .done("Attached to your message: review it and press Enter to send.")
+            case .clipboardOnly(let reason):
+                return .done("The file is on the clipboard (\(reason)). Click the message box and press ⌘V.")
+            }
         case "webex-code":
             guard let room = pick else { return .failed("No Webex chat chosen.") }
             let wrapped = CodeBlock.wrap(text)

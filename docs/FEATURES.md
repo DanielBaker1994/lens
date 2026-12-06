@@ -181,8 +181,12 @@ tested. "Copy" = the Outlook Web copy in `Tests/fixtures/` (real Outlook Web mar
 - **Fails safe:** an expired token (401) shows Connect Webex again instead of an error.
 - **Tested:** against a mock Webex API only.
 
-#### Attach a recent file to a chat…
-- **Offered:** in Webex, connected.
+#### Attach a file to this chat…
+- **Offered:** in Webex, always (no token needed). **You:** pick a recent file. **Lens:** back to Webex, checks the
+  message box of the chat you're in has focus, pastes the file; you press Enter. No chat picker.
+
+#### (old) Attach a recent file to a chat…
+- **Offered:** replaced by "Attach a file to this chat…" (2026-12-06).
 - **You:** pick a file changed in the last 14 days (Downloads, Desktop, Documents) → pick the chat.
 - **Lens:** opens the chat (`webexteams://`), waits until Webex's message box has focus (checked through
   Accessibility, up to 2.5 s), pastes the file.

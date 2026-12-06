@@ -211,7 +211,7 @@ struct MatcherTests {
 
     @Test func webexNotConnected() {
         let c = ctx { $0.bundleID = "Cisco-Systems.Spark" }
-        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["webex-rewrite", "webex-connect"])
+        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["webex-attach", "webex-rewrite", "webex-connect"])
     }
 
     @Test func webexConnected() {

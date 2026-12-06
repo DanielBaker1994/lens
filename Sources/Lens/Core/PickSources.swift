@@ -55,7 +55,8 @@ enum PickSources {
                 return PickOption(title: [i.name, size, r.from, String(r.created.prefix(10))].filter { !$0.isEmpty }.joined(separator: "  ·  "), value: r.url)
             }
         case "lens:recent-files":
-            return recentFiles().map { PickOption(title: "\($0.lastPathComponent)  ·  \($0.deletingLastPathComponent().lastPathComponent)", value: $0.path) }
+            let files = await Task.detached { recentFiles() }.value   // up to 12,000 entries: never on the main thread
+            return files.map { PickOption(title: "\($0.lastPathComponent)  ·  \($0.deletingLastPathComponent().lastPathComponent)", value: $0.path) }
         default:
             let r = await Runner.run(expanded, env: config.environment, timeout: 15)
             return r.stdout.split(separator: "\n").map { PickOption.parse(String($0)) }
@@ -63,7 +64,7 @@ enum PickSources {
     }
 
     /// Files changed in the last 14 days in Downloads, Desktop, Documents (newest first, 40).
-    static func recentFiles() -> [URL] {
+    nonisolated static func recentFiles() -> [URL] {
         let fm = FileManager.default
         let home = fm.homeDirectoryForCurrentUser
         let cutoff = Date().addingTimeInterval(-14 * 86400)

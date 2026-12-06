@@ -441,12 +441,12 @@ final class LensApp: NSObject, NSApplicationDelegate {
     }
 
     private static func showsDoneMessage(_ action: Action) -> Bool {
-        ["lens:webex-attach", "lens:webex-code", "lens:outlook-attach"].contains(action.run)
+        ["lens:webex-attach", "lens:webex-attach-here", "lens:webex-code", "lens:outlook-attach"].contains(action.run)
     }
 
     private static func switchesApp(_ action: Action) -> Bool {
         let r = action.run
-        if ["lens:webex-attach", "lens:webex-code", "lens:outlook-attach", "lens:webex-download", "lens:webex-connect"].contains(r) {
+        if ["lens:webex-attach", "lens:webex-attach-here", "lens:webex-code", "lens:outlook-attach", "lens:webex-download", "lens:webex-connect"].contains(r) {
             return true
         }
         return r.hasPrefix("open ") || r.contains("; open ")

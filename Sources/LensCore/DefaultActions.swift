@@ -52,13 +52,11 @@ public enum DefaultActions {
 
     [[action]]
     id = "webex-attach"
-    title = "Attach a recent file to a chat…"
-    keywords = ["webex", "attach", "share", "upload"]
+    title = "Attach a file to this chat…"
+    keywords = ["webex", "attach", "share", "upload", "recent", "file"]
     apps = ["Cisco-Systems.Spark"]
-    needs = "webex"
     pick = "lens:recent-files"
-    pick2 = "lens:webex-rooms"
-    run = "lens:webex-attach"
+    run = "lens:webex-attach-here"
 
     [[action]]
     id = "webex-rewrite"

@@ -157,6 +157,20 @@ enum TextIO {
         await pasteInWebex(payload: .files(paths), room: room, logPrefix: "webex-attach")
     }
 
+    /// Webex, the chat that is open: back to Webex, verify its message box via Accessibility, paste the files (never sends).
+    static func attachHere(_ paths: [String], webexPID: pid_t) async -> AttachResult {
+        await pasteIntoVerifiedCompose(
+            payload: .files(paths), targetBundleID: "Cisco-Systems.Spark", appLabel: "Webex", logPrefix: "webex-attach-here",
+            attempts: { 10 },
+            activate: { NSRunningApplication(processIdentifier: webexPID)?.activate() },
+            verifyFocus: { pid in
+                let state = ContextCapture.focusedState(pid: pid)
+                if state.editable && state.role == "AXTextArea" { return (true, "") }
+                return (false, "Webex message box is not focused (role=\(state.role ?? "none"))")
+            }
+        )
+    }
+
     /// Webex: open the chat, verify the compose box via Accessibility, paste text (e.g. fenced code; never sends).
     static func pasteText(_ text: String, inChat room: String) async -> AttachResult {
         await pasteInWebex(payload: .text(text), room: room, logPrefix: "webex-code")
