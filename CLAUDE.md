@@ -16,3 +16,15 @@ Lens probe       # from a terminal: what Lens sees in the app in front
 - Every action must be tied to the app in front or to what is selected / under the mouse. Never add generic rows
   (the user: "when I send an email, do I care what my dotfiles look like? No.").
 - Missing permission: run `Lens permissions` yourself; never tell the user to open System Settings.
+
+## Live testing (no human needed)
+
+```bash
+osascript -e 'tell application "System Events" to tell process "UserNotificationCenter" to click button "Allow" of window 1'   # macOS screen-capture dialog for Lens: click Allow (user-approved)
+open --env LENS_DEV=1 --env LENS_CONFIG=/path/test.toml ~/Library/Caches/LensBuild/Lens.app && Lens dev-run ID --accept    # app runs a row itself
+```
+
+- The dialog ("Lens is requesting to bypass the system private window picker…") blocks every test until dismissed;
+  synthetic mouse clicks on it are ignored, the Accessibility press above works.
+- Keystrokes posted from a terminal process (incl. `Lens run --apply`) are dropped by macOS; only Lens.app's own
+  keystrokes land, so test pastes with `dev-run`. Outlook Web without a login: `Tests/fixtures/` (see its README).
