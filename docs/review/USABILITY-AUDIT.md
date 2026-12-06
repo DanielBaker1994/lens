@@ -1,232 +1,233 @@
-# Lens: Usability, UX & Copy Audit (Handoff for Opus)
+# Lens: Definitive Usability, Product & Handoff Audit (For Opus)
 
 Date: 2026-12-06
-Scope: Read-only audit of all user-facing UI, copy, context detection, and interaction flows on `main` (`c329bb9`). **No code was modified.** Complements [FRICTION-AUDIT.md](FRICTION-AUDIT.md) (which focused on latency, auth, and architecture) by focusing specifically on **usability gaps, confusing behavior, misleading UI chrome, and vague/inconsistent writing**.
+Scope: Complete read-only product, UX, copy, and reliability audit of `main` (`c329bb9`). **No code was modified.** This is the single definitive handoff document for Opus — unifying the UX/copy audit, structural gaps that undermine Lens's objective, hard platform limits, recommended cuts, and an execution plan.
+
+---
+
+## Product Objective (The Yardstick)
+
+Lens is a stripped-down, context-aware macOS command palette that detects the active app, text field, selection, or item under the mouse and offers only the actions relevant right there. Its job is to let the user polish/draft text in place (emails, Webex) and handle tedious app-specific chores without switching apps or repeating copy/paste work — acting purely as "the eyes and the popup" over existing local tools.
+
+**Every feature must pass one test:** *Does this beat doing it natively, reliably, without making the user babysit Lens?*
 
 ---
 
 ## Executive Summary
 
-Lens's underlying safety plumbing (quoted-thread splitting, pre-paste verification, clipboard fallback) is solid, but the user-facing layer reads and behaves like a **developer diagnostic tool**:
+Lens's safety plumbing (quoted-thread splitting, pre-paste verification, clipboard fallback) is solid, but the product currently undermines its own goal in five major ways:
 
-1. **The popup header dumps raw Accessibility telemetry** (`Ghostty · Daniels-MacBook-Air.local: lens · field, 9782 chars · path /src/lens/docs/ACTIONS...`) — wasting the bar on your Mac's hostname and terminal scrollback length while truncating the one thing that matters.
-2. **Terminal path detection silently breaks and hides actions.** Ghostty's scrollback exceeds the 4,000-char AX cap → falls back to Vision OCR → a clipped/misread path like `/src/lens/docs/ACTIONS.md` fails `fileExists()` → all local actions vanish and it gets misclassified as a remote server file, while the popup stays stuck at 1 row tall because `ctx` updates never trigger a layout resize.
-3. **Silent filtering makes the app look broken.** When hidden preconditions fail (no selection, relative filename instead of `/abs/path`, Webex disconnected), actions simply disappear with no hint why.
-4. **Action titles, prompts, and error messages are vague, inconsistent, and full of developer jargon** (`via scp…`, `mdgen email`, `role=AXGroup`, `Bearer token`, `401`, `AppleScript`, raw shell commands dumped into popups, and a `"Rewrite as…"` action that hides `"Polish"` so badly that searching `"polish"` returns zero matches).
+1. **It often loses to native tools** because Lens knows the *app*, not the *task* (asks for chat/host/folder already on screen; has no MRU/history; forces 5–7 steps where native takes 2–4).
+2. **The UI reads like a developer diagnostic tool** — dumping hostname and terminal scrollback counts in the header (`Ghostty · Daniels-MacBook-Air.local: lens · field, 9782 chars · path /src/lens/docs/ACTIONS...`), exposing `AXGroup`, `401`, `mdgen email`, `AppleScript`, and raw bash commands in popups, and hiding actions silently with zero affordance.
+3. **Terminal OCR + async layout are actively broken** — Ghostty's scrollback hits the 4,000-char AX cap → OCR misreads/clips `/Users/<user>` → Lens misclassifies a local file as a *remote* server path and hides all local actions, while the popup never resizes after async OCR finishes.
+4. **The writing engine is slow and fragile for the #1 job** — routing trivial typo fixes through a 7–9 s Claude Code TUI screen-scraping loop (`mdgen polish` → `herdr`) instead of on-device `NSSpellChecker`, while mutating signatures and losing rich formatting on block rewrites.
+5. **Heavy, brittle machinery surrounds a small high-value core** — a 25-key TOML DSL, duplicated web/desktop action blocks, a redundant `Servers` editor, a 12-hour Webex personal token, a custom `Viewer.swift`, and a 0.6 s polling `AppButton` that permanently enables Chrome's slow `AXEnhancedUserInterface`.
 
 ---
 
-## P0 — Broken or Actively Misleading UX (Fix First)
+## Part 1 — Triage: Platform Limits, Recommended Cuts, and Core to Keep
 
-### P0.1 Terminal path detection flips local files into "remote" (and hides local actions)
-- **Where:** `Sources/Lens/Core/ContextCapture.swift:363-364`, `Sources/Lens/Core/OCR.swift:10-50`, `Sources/LensCore/Entities.swift:38`, `Sources/LensCore/Actions.swift:225-231`
-- **What happens:**
-  1. In Ghostty, `AXUIElementCopyElementAtPosition` returns the terminal pane whose `AXValue` is the entire scrollback buffer (e.g. `9782 chars`). `readUnderMouse` skips any attribute `>= 4000` chars, so AX under-mouse finds nothing.
-  2. Lens falls back to Vision OCR (`OCR.linesNear`, 1200×120 pt strip around the mouse). If OCR drops/splits the leading `/Users/<name>` or `~` (or the path wraps across lines), `Entities.detect` extracts a partial path like `/src/lens/docs/ACTIONS.md`.
-  3. `ActionMatcher` checks `FileManager.default.fileExists(atPath: "/src/lens/docs/ACTIONS.md")` → `false`.
-  4. All 3 local actions (`path-outlook`, `path-webex`, `path-scp-up`) are hidden by `path_scope = "local"`, and Lens instead treats the local file as a **remote server path** (`path-scp-down` → `Download /src/lens/docs/ACTIONS.md via scp…`).
-  5. Relative filenames (`ls` output like `ACTIONS.md` or `docs/ACTIONS.md`) **never match** because `Entities.path` requires `~/…` or at least two leading slash segments (`/a/b`).
-- **Fix direction:** Stop using full-buffer AX `AXValue` + OCR for Ghostty. Use Ghostty's `AXRangeForLine` / `AXBoundsForRange` (already noted in `FRICTION-AUDIT.md` A13) + `herdr` pane `foreground_cwd` to resolve both full and relative paths cleanly without OCR misreads. Also, if a detected path matches a suffix of `cwd` or starts with `/src/...` when a local match exists, don't blindly classify it as remote.
+### 1A. Cannot Be Reliably Fixed (Hard Platform / Third-Party App Physics)
 
-### P0.2 Popup window never resizes after async OCR updates `model.ctx`
-- **Where:** `Sources/Lens/UI/Palette.swift:98-102`, `Sources/Lens/App/LensApp.swift:228-235`
+Do not burn time trying to engineer around these — design around or drop the dependent flows instead:
+
+1. **Preserving rich formatting during block rewrites (inline links, bold, lists, inline images, `@mentions`)**
+   - Accessibility (`AXValue`) exposes plain text only, never DOM/HTML. Word-by-word `InPlaceEdits` preserves formatting for typo fixes, but any real rewrite ("shorter", "draft reply") replaces the block and will always strip inline rich formatting unless a browser extension or native app plugin exists.
+2. **New Outlook for Mac AppleScript attachments**
+   - Microsoft removed AppleScript support in New Outlook, and inline replies in the reading pane are not separate draft windows (`TextUtils.swift:416-457`). `OutlookAppleScript` cannot be made reliable there.
+3. **Vision OCR under the mouse + macOS Screen Recording re-prompts**
+   - Cropped OCR around a mouse cursor (`OCR.swift:10-50`) will always occasionally clip/split long paths (e.g. dropping `/Users/danielbaker`), and macOS periodically re-prompts for Screen Recording. **Drop OCR** rather than tuning it; use Ghostty AX line bounds (`AXRangeForLine`) + `herdr` cwd/argv instead.
+4. **Guaranteed cross-chat pasting in Webex**
+   - Webex is an Electron app with a sparse, shifting AX tree and `webexteams://` deep links have no completion callback. Polling until *any* `AXTextArea` is focused (`TextIO.swift:206-220`) always risks pasting into the previous chat before Webex finishes switching rooms.
+5. **100% reliable selection restoration across Electron/web app switches**
+   - Because some apps steal keyboard focus from non-activating panels, `LensApp.toggle()` calls `NSApp.activate()` (`LensApp.swift:124`). Switching focus back frequently drops DOM selections, causing `restoreSelection` (`ContextCapture.swift:179-190`) to fail and abort to clipboard.
+
+### 1B. Worth Dropping Outright (Cut First — Do Not Polish Dead Weight)
+
+| Feature / Component | Files | Why Drop It |
+|---|---|---|
+| **`Download file via scp…` (`scp-down`, blind remote path entry)** | `DefaultActions.swift:306-315` | Typing a remote path from memory in a popup is always slower than `scp` in zsh with Tab completion. Keep `scp` only where Lens infers the file/host, or from Finder. |
+| **`Servers` window + `~/external/lens/ssh_config` + `setup.sh` `Include`** | `Servers.swift`, `Resources/setup.sh:58-64`, `PickSources.swift:8` | Duplicates `~/.ssh/config`, strips advanced SSH options (`ProxyJump`, comments) on save, shows stale data on reopen (`Servers.swift:102-115`), and silently discards unsaved edits. Read `~/.ssh/config` directly + sort by MRU. |
+| **Vision OCR + Screen Recording permission flow** | `OCR.swift`, `LensApp.swift:127-129,218-239`, `Permissions.swift` | Only used by terminals (Webex blocks screen capture), breaks paths by clipping prefixes, and causes recurring macOS Screen Recording permission prompts. Replace with Ghostty AX line bounds + `herdr`. |
+| **Finder / Terminal → `Attach to Outlook`** | `Outlook.swift`, `Chrome.swift`, `DefaultActions.swift:204-211,278-285` | Ties native `⌘C → switch → ⌘V`, triggers Chrome Automation prompts, blindly picks Outlook desktop whenever running (`Outlook.swift:14-17`) even if you're composing in Outlook Web, and breaks on New Outlook AppleScript. |
+| **Webex REST API (`Files in a chat…`, `WebexConnect`, `Viewer.swift`)** *(unless switching to OAuth AND work tenant allows it)* | `Webex.swift`, `WebexConnect.swift`, `Viewer.swift`, `DefaultActions.swift:43-51,74-80` | 12-hour personal tokens break every working day (`401`). Downloading requires picking a room + waiting for up to 40 `HEAD` requests (`PickSources.swift:24-49`). `Viewer.swift` poorly reinvents Quick Look (no close button, no copy confirmation, forced 70%×80% size). Without OAuth, drop the API and keep token-free local Webex actions only. |
+| **25-key custom TOML action DSL + duplicated web/desktop blocks** | `Actions.swift:28-73`, `DefaultActions.swift:82-201` | Built for a generic Raycast clone nobody writes custom TOML actions for; forced duplicating every email action twice. Move built-in matching/behavior into clean Swift and keep `settings.toml` minimal (hotkey + simple `prompt = "..."` user actions). |
+| **Always-on polling `AppButton` (especially Chrome, Finder, Ghostty)** | `AppButton.swift`, `GrammarBadge.swift:158-215` | Polls every 0.6 s, forces Chrome's `AXEnhancedUserInterface = true` permanently whenever Chrome is frontmost (`AppButton.swift:41`, slowing Chrome), shows over Finder/Ghostty even when the popup is empty, hardcodes `hyper+space` in its tooltip (`GrammarBadge.swift:168`), and has a tiny top-right 16×16 accidental-dismiss zone (`GrammarBadge.swift:138`). Rely on the hotkey, or restrict any floating indicator strictly to email compose fields (merged with an on-device typo badge). |
+
+### 1C. Core Worth Keeping & Making Great
+
+1. **Email writing in place (Outlook Web, Outlook Desktop, Gmail):**
+   - `Draft reply from notes` (highest time-saver — minutes, not clicks)
+   - `Polish or rewrite…` (with MRU of recent instructions)
+   - Fast **on-device** typo fix (`NSSpellChecker` < 100 ms, no restyling, no signature rewrite) + optional AI grammar pass
+   - `Paste Markdown as formatted email` (with widened `MarkdownDetect` + boosted ranking)
+2. **Webex compose (token-free):**
+   - `Fix spelling & grammar` + `Polish or rewrite…` (symmetric with Email)
+   - `Attach recent file to this chat…` (zero API/token needed; pastes into open chat)
+3. **Finder → `Open Markdown as Outlook draft`** (clean, deterministic, zero AX fragility).
+4. **Terminal / Finder → server transfers** *only* if paired with `herdr` cwd/ssh inference + per-host folder MRU (otherwise cut terminal `scp` completely).
+
+---
+
+## Part 2 — P0 Bugs & Actively Misleading UX (Fix First)
+
+### P0.1 Terminal path detection flips local files into "remote"
+- **Where:** `ContextCapture.swift:363-364`, `OCR.swift:10-50`, `Entities.swift:38`, `Actions.swift:225-231`
 - **What happens:**
-  - `PaletteModel.query` and `PaletteModel.mode` call `onLayout?()` in `didSet`, resizing `LensPanel`.
-  - **`PaletteModel.ctx` has NO `didSet { onLayout?() }`.**
-  - When opening Lens over Ghostty, `ctx.entities` is initially empty → only 1 row matches (`scp-down`) → panel sizes to **1 row tall** (`153 pt`).
-  - When `ocrUnderMouse()` finishes ~200–1000 ms later and sets `model.ctx = ctx`, entity rows (score +8) are inserted at the top, pushing other rows off the bottom of a 1-row `ScrollView` — **and** silently replacing row `0` under the user's cursor right before they press `⏎`.
-- **Fix direction:** Add `didSet { onLayout?() }` to `ctx` (or explicitly resize on OCR completion), and preserve selection identity (by `PaletteItem.id`) instead of blindly keeping index `0` when async results arrive.
+  1. Ghostty exposes its full scrollback buffer (e.g. `9782 chars`) as one `AXTextArea` `AXValue`. `readUnderMouse` skips any attribute `>= 4000` chars, so AX finds nothing.
+  2. OCR falls back and clips/splits `/Users/danielbaker/src/lens/docs/ACTIONS.md` into `/src/lens/docs/ACTIONS.md`.
+  3. `FileManager.fileExists(atPath: "/src/lens/docs/ACTIONS.md")` returns `false` → all local actions (`Attach`, `Send via scp`) vanish and Lens misclassifies the file as a **remote server path** (`Download /src/lens/docs/ACTIONS.md via scp…`).
+  4. Relative filenames (`ls` output: `ACTIONS.md`, `docs/ACTIONS.md`) never match `Entities.path`, which requires `~/…` or `/a/b`.
+- **Fix:** Drop OCR; use Ghostty AX line bounds (`AXRangeForLine` / `AXBoundsForRange`) + `herdr` `foreground_cwd` to resolve both full and relative paths.
+
+### P0.2 Popup window never resizes when `model.ctx` updates asynchronously
+- **Where:** `Palette.swift:98-102`, `LensApp.swift:228-235`
+- **What happens:** `query` and `mode` call `onLayout?()` in `didSet`, but **`PaletteModel.ctx` does not**. When the popup opens with 1 row (`153 pt` tall) and async enrichment adds rows above it, the window stays stuck at 1 row tall (clipping rows in the `ScrollView`) and silently swaps row `0` under the user's cursor right before `⏎`.
+- **Fix:** Trigger `onLayout?()` on `ctx` updates and preserve selected item identity by `PaletteItem.id` (not index `0`).
 
 ### P0.3 Popup header (`AppContext.summary`) is a developer debug dump
-- **Where:** `Sources/LensCore/Context.swift:62-73`, `Sources/Lens/UI/Palette.swift:159`
-- **Current output (real example):**
-  `Ghostty · Daniels-MacBook-Air.local: lens · field, 9782 chars · path /src/lens/docs/ACTIONS...`
+- **Where:** `Context.swift:62-73`, `Palette.swift:159`
+- **Real observed header:** `Ghostty · Daniels-MacBook-Air.local: lens · field, 9782 chars · path /src/lens/docs/ACTIONS...`
 - **What is wrong:**
-  - **Window title noise:** In terminals, the shell sets the window title to `<hostname>: <dir>`. Knowing your MacBook's hostname adds zero value.
-  - **Nonsensical char counts:** `field, 9782 chars` was designed for email compose fields, but Ghostty reports its whole scrollback buffer as an editable `AXTextArea`. Even in Outlook, "field, 412 chars" is debug telemetry, not user-facing context.
-  - **Truncates the only useful signal:** Because `.lineLimit(1)` tail-truncates the whole concatenated string, the hostname and char count push `entities.first` off the right edge.
-  - **Omits the signals that actually explain which actions appear:** Doesn't show whether you're in a *reply* (`hasQuotedThread`), whether *Markdown is on your clipboard* (`clipboardHasMarkdown`), or how many *Finder files* are selected (`selectedFiles.count`).
-- **Fix direction:** Replace `AppContext.summary` in the UI with a concise, task-aware context line (keep the verbose summary for `Lens probe` CLI only):
-  - **Outlook / Webmail:** `Outlook · Reply draft` / `Outlook · New message` (+ `· Selection` if text selected, `+ · Markdown on clipboard` if true)
-  - **Webex:** `Webex` (+ `· Selection` or `· Message draft`)
-  - **Terminals:** `Ghostty · ACTIONS.md` (basename of detected file, or `Selection (14 lines)`, or just `Ghostty`) — **never** hostname or scrollback char count
-  - **Finder:** `Finder · 3 files selected` (or `Finder · report.md`)
+  - Displays shell hostname from the window title (zero user value).
+  - Displays `field, 9782 chars` in Ghostty (scrollback buffer length masquerading as a compose box).
+  - `.lineLimit(1)` truncates from the right, cutting off the detected entity (the only useful signal) because hostname + char count ate the width.
+  - Omits the signals that actually explain why actions appear (`Replying to thread`, `Markdown on clipboard`, `3 files selected`).
+- **Fix:** Keep verbose `summary` for `Lens probe` CLI only. In the popup UI, show a clean task label:
+  - Email: `Outlook · Reply draft` / `Outlook · New message` (`+ · Selection` / `+ · Markdown on clipboard`)
+  - Webex: `Webex · Message draft` / `Webex`
+  - Terminal: `Ghostty · ACTIONS.md` (basename) or `Ghostty · Selection` or `Ghostty`
+  - Finder: `Finder · 3 files selected` / `Finder · report.md`
 
 ### P0.4 1.2-second auto-dismiss destroys clipboard-fallback instructions
-- **Where:** `Sources/Lens/App/LensApp.swift:407-417`, `Sources/Lens/Core/Executor.swift:380-393,404-407`, `Sources/Lens/Core/Outlook.swift:53-56`
-- **What happens:**
-  - When `webex-attach`, `webex-attach-here`, `webex-code`, or `outlook-attach` fails to focus the compose box and falls back to `.clipboardOnly`, `Executor` returns `.done("Files are on the clipboard (…). Click the message box in … and press ⌘V.")` instead of `.failed(...)`.
-  - `LensApp` shows `.done` messages for **1.2 seconds** (`Task.sleep(for: .milliseconds(1200))`) and then automatically hides the popup.
-  - Nobody can read a two-sentence recovery instruction in 1.2 seconds. The same happens for `"running in the background. The menu bar shows it; you'll get a notification when it's done."`
-- **Fix direction:** Keep actionable fallback/warning messages open until dismissed (or show a clear macOS notification / persistent `.message` banner with an explicit `Done / esc` action). Reserve 1.2 s auto-dismiss strictly for 3-word confirmations like `"Copied"` or `"Attached"`.
+- **Where:** `LensApp.swift:407-417`, `Executor.swift:380-393,404-407`, `Outlook.swift:53-56`
+- **What happens:** `.clipboardOnly` fallbacks return `.done("Files are on the clipboard (…). Click the message box in … and press ⌘V.")`. `LensApp` auto-closes `.done` messages after **1.2 seconds**, making multi-sentence recovery instructions impossible to read. Same for background transfer launch notices.
+- **Fix:** Keep actionable fallback/warning messages open until dismissed (or send a notification). Reserve 1.2 s auto-dismiss strictly for brief confirmations (`"Copied"`, `"Attached"`).
 
-### P0.5 Searching `"polish"` returns ZERO results
-- **Where:** `Sources/LensCore/DefaultActions.swift:65,117,134`
-- **What happens:**
-  - `Rewrite as…` explicitly tells the user `"⏎ alone = polish"` in its placeholder — polishing is literally its default behavior.
-  - Yet `"polish"` is **missing from `keywords`** on all three rewrite actions (`webex-rewrite`, `rewrite-email`, `rewrite-email-desktop`).
-  - Typing `polish` in the popup shows `"No actions match \"polish\""`.
-- **Fix direction:** Either include `"polish"` in the title (e.g. `Polish or rewrite…`) or at minimum add `"polish"` / `"improve"` / `"clean"` to `keywords`. Better yet, make the title itself communicate what it does (see P2).
+### P0.5 Searching `"polish"` returns zero matches
+- **Where:** `DefaultActions.swift:65,117,134`
+- **What happens:** `Rewrite as…` defaults to polish (`⏎ alone = polish`), yet `"polish"` is missing from `keywords` on `webex-rewrite`, `rewrite-email`, and `rewrite-email-desktop`. Typing `polish` returns `"No actions match \"polish\""`.
+- **Fix:** Rename to `Polish or rewrite…` and add `"polish"`, `"improve"`, `"clean"` to `keywords`.
 
 ---
 
-## P1 — High-Impact Usability & Discoverability Gaps
+## Part 3 — P1 Usability, Reliability & Architecture Gaps
 
-### P1.1 Silent filtering + wrong-app empty-state copy
-- **Where:** `Sources/Lens/UI/Palette.swift:282-300`, `Sources/LensCore/Actions.swift:204-267`
-- **What happens:**
-  - In Finder with nothing selected, Lens opens and displays:
-    > **No actions for Finder here**
-    > Lens only shows actions that fit the current app, focused compose field, selection, or item under the mouse.
-    Mentioning *"focused compose field"* inside Finder is jarring and unhelpful.
-  - In a Terminal with no highlighted text and no hovered absolute path, the user only sees `Download file via scp…` with zero hint that selecting text or pointing at a file path unlocks 5 more actions.
-  - In Outlook/Webmail when focus is in the inbox list or Subject line (not `AXTextArea`), every email action disappears silently.
-- **Fix direction:** Provide app-specific empty/hint copy:
-  - **Finder:** `"Select one or more files in Finder to attach, send to a server, or convert Markdown to an Outlook draft."`
-  - **Outlook / Gmail:** `"Click inside an email body (or highlight text) to fix grammar, rewrite, or draft a reply."`
-  - **Terminal:** When no path/selection is detected, show a subtle muted footer/hint (e.g. `"Select text or point at a file path for attach & send actions"`), or fix terminal context capture (P0.1).
-
-### P1.2 Writing workflows are muddled and asymmetric across apps
-- **Where:** `Sources/LensCore/DefaultActions.swift:61-174`, `Sources/Lens/App/LensApp.swift:420`
+### P1.1 Writing engine speed, fidelity, and signature safety
+- **Where:** `DefaultActions.swift:17-22`, `Executor.swift:208-277`, `Context.swift:143-170`
 - **Gaps:**
-  1. **Surprise auto-replace on `Fix spelling and grammar`:** `instant_unless_reply = true` means hitting `⏎` in a new draft mutates the email immediately after a 7–9 s spinner, while hitting `⏎` in a reply opens a diff preview. Nothing in the row title, subtitle, or UI indicates whether an action will preview or apply immediately.
-  2. **Hidden dual mode on `Rewrite as…`:** You cannot tell from the action list that pressing `⏎` on an empty prompt polishes the text. Only after entering the `.ask` screen do you see `⏎ alone = polish`.
-  3. **Webex has no grammar fix:** Email has `Fix spelling and grammar`, `Rewrite as…`, and `Draft reply from my notes`. Webex only has `Rewrite as…`. A user wanting typo-only fixes in Webex has to pick `Rewrite as…` and manually type `"fix grammar"` (which still uses the rewrite prompt rather than the strict wording-preserving grammar prompt).
-  4. **`Draft reply from my notes` shows on finished replies:** Only checks `hasQuotedThread`, so even a completed 3-paragraph reply still offers `"Draft reply from my notes"`.
-  5. **Gmail is half-supported silently:** `Fix spelling and grammar`, `Rewrite as…`, and `Draft reply from my notes` all match `mail.google.com`, while `Paste Markdown as Outlook formatting` only matches Outlook Web hosts — and the floating `AppButton` only appears on Outlook Web, never Gmail (`AppButton.swift:44`).
+  1. **9-second typo fix:** `Fix spelling and grammar` invokes `mdgen polish` → `herdr` Claude Code TUI screen scraping instead of on-device `NSSpellChecker` (< 100 ms).
+  2. **Signature corruption:** `EmailSplit.split` includes your email signature inside `parts.mine`, so the agent rewrites or reformats it.
+  3. **Surprise instant mutation vs preview:** `instant_unless_reply = true` (`LensApp.swift:420`) replaces immediately on a new draft but previews on a reply, with zero visual cue beforehand.
+  4. **Webex missing grammar fix:** Email has `Fix spelling and grammar`; Webex only has `Rewrite as…`.
+  5. **`Draft reply from my notes` shows on finished replies:** Only checks `hasQuotedThread`.
 
-### P1.3 Preview `note` bar clips safety warnings and leaks agent chatter
-- **Where:** `Sources/Lens/UI/Palette.swift:241-244`, `Sources/Lens/Core/Executor.swift:233,260-264`
-- **What happens:**
-  - `note` concatenates up to 4 different things into one string: (1) `mdgen` stdout (often 2–3 lines of chatty agent explanation), (2) stripped frontmatter, (3) quoted-thread/safety warnings, and (4) `"Outlook HTML ready (mdgen email)."`.
-  - `Palette.swift:243` clamps `Text(note)` to `.lineLimit(3)`. If the agent's stdout is 3 lines long, **the safety warning** (*"Whole-field replace is disabled to keep the thread safe — press ⌘C to copy"*) gets silently truncated off the end!
-- **Fix direction:** Separate safety warnings into a dedicated, non-truncated banner (amber/orange), drop the `"Outlook HTML ready (mdgen email)."` debug string (or show a compact `"Formatted"` badge), and collapse verbose agent notes behind a disclosure or omit them.
-
-### P1.4 Keyboard navigation (`Esc`, `⏎`, `⌘C`) is inconsistent in `.message` and `.result`
-- **Where:** `Sources/Lens/App/LensApp.swift:255-306,555-562`
+### P1.2 Silent filtering + wrong-app empty states
+- **Where:** `Palette.swift:282-300`, `Actions.swift:204-267`
 - **Gaps:**
-  1. **Double-Esc to close:** In `.message` mode (after `"No changes."`, an error, or clicking `"Copy ⌘C"`), both `esc` and `⏎` call `stepBack()` instead of `hide()`. You get bounced back to the ask/pick/list screen and have to press `esc` 2–3 times just to get back to your app.
-  2. **`Copy ⌘C` leaves the popup stuck open:** Clicking `"Copy ⌘C"` switches to `.message("Copied to the clipboard.", error: false)` and never auto-closes, unlike `.done` messages.
-  3. **Dead `⏎` in view-only `.result`:** When `replace == nil` (e.g., `finder-eml` output or a safety-blocked rewrite), pressing `⏎` is silently swallowed (`LensApp.swift:270`). It should either copy (when a rewrite was blocked) or close.
-  4. **No visible shortcut hint for `Diff` vs `Final`:** The segmented picker in `.result` is mouse-only; there's no keyboard shortcut to toggle between Diff and Final.
+  - Finder with nothing selected shows *"Lens only shows actions that fit the current app, **focused compose field**, selection, or item under the mouse."*
+  - Outlook/Gmail outside a compose body hides every action silently.
+  - Terminals with no selection/path give no hint about what unlocks actions.
+- **Fix:** App-specific empty states and subtle contextual hints.
 
-### P1.5 Empty pickers lie and say `"No match"`
-- **Where:** `Sources/Lens/UI/Palette.swift:219`
-- **What happens:** When `options.isEmpty` in `.pick` mode, the UI unconditionally displays `"No match"` — even when `model.query` is empty!
-  - If a Webex chat has no files, or `Downloads/Desktop/Documents` has no files modified in the last 14 days, seeing `"No match"` looks like a broken filter instead of an empty source.
-- **Fix direction:** Distinguish empty source (`"No files found in this chat"` / `"No recent files in the last 14 days"`) from empty filter (`"No match for \"\(query)\""`).
-
-### P1.6 Generic icons provide zero visual scannability
-- **Where:** `Sources/Lens/UI/Palette.swift:394-406`
-- **What happens:**
-  - Every `output == .replace` action gets `wand.and.stars` (all 3 email writing rows look identical).
-  - Every `entity == .path` action gets `doc` (Attach to Outlook, Attach to Webex, Send via scp, Download via scp all look identical).
-  - Every other `lens:` action gets `viewfinder` (Webex files, Webex attach, Webex connect, Finder scp, Finder Webex, Finder Outlook, Terminal Webex code, and scp download all share the same icon).
-- **Fix direction:** Assign meaningful per-action SF Symbols (e.g. `checkmark.circle` / `textformat.abc` for grammar, `sparkles` for rewrite, `arrowshape.turn.up.left` for draft reply, `paperclip` for attach, `arrow.up.doc` for upload, `arrow.down.doc` for download, `curlybraces` for code snippet, `envelope` for Outlook).
-
-### P1.7 Clipboard Markdown action is buried at the bottom of the list
-- **Where:** `Sources/LensCore/Actions.swift:218-261`, `Sources/LensCore/DefaultActions.swift:82-201`
-- **What happens:** When the cursor is in an Outlook compose field with no selection, all four email rows score exactly `10`. Order falls back to TOML file order, so `Paste Markdown as Outlook formatting` is always #4 — even though it only appears when you specifically have Markdown on your clipboard.
-- **Fix direction:** Boost `clipboardMarkdown` actions (especially when the field is empty or cursor is on a blank line) so it ranks #1 or #2 when relevant.
-
-### P1.8 Image Viewer (`Viewer.swift`) has no clickable close/navigation controls
-- **Where:** `Sources/Lens/UI/Viewer.swift:113-131`
-- **What happens:**
-  - Borderless floating panel with **no close button (`×`)**, no previous/next buttons, and no click-outside-to-dismiss. A mouse user who downloads a Webex photo has no visible button to close it — only tiny 11pt grey text: `←/→  ⌘C copy  ⌘R reveal  esc close`.
-  - Pressing `⌘C` copies the image with **zero visual confirmation** (no toast/badge).
-  - Always opens at 70% × 80% of the screen regardless of image dimensions, with no zoom or actual-size control.
-
-### P1.9 `Servers` window has stale state, silent data loss, and destructive saves
-- **Where:** `Sources/Lens/Support/Servers.swift:44-62,102-171`
-- **What happens:**
-  1. `ServersWindow.show()` builds `ServersView()` only once (`if window == nil`). If `~/.ssh/config` or `~/external/lens/ssh_config` changes later, reopening `"Servers…"` displays **stale state** until Lens restarts. (By contrast, `WebexConnectWindow.show()` rebuilds its view every time.)
-  2. Closing the window with unsaved edits silently discards them — only a tiny `"Not saved"` caption appears.
-  3. Saving rewrites `~/external/lens/ssh_config` keeping only 5 fields (`Host`, `HostName`, `User`, `Port`, `IdentityFile`), silently deleting comments or other SSH options (`ProxyJump`, `ForwardAgent`, etc.).
-  4. `"Also offered (from ~/.ssh/config, edit there)"` renders all hosts as an unreadable space-separated wall of text with no button to open `~/.ssh/config`.
-
-### P1.10 Floating `AppButton` & `GrammarBadge` inconsistencies
-- **Where:** `Sources/Lens/UI/AppButton.swift:12-46`, `Sources/Lens/UI/GrammarBadge.swift:136-169`, `Sources/Lens/App/LensApp.swift:609-619`
+### P1.3 Fragile web selection & strict Markdown detection
+- **Where:** `ContextCapture.swift:244-247`, `TextUtils.swift:314-329`, `Actions.swift:218-261`
 - **Gaps:**
-  1. **Hardcoded hotkey in tooltip:** `GrammarBadge.swift:168` hardcodes `"Lens (or hyper+space) · × hides it until you come back to this app"` instead of reading `config.hotkey`.
-  2. **Supported-app mismatch:** `DefaultActions` supports Chrome, Edge, Safari, Brave, Ghostty, Terminal, iTerm2, and Gmail — yet `AppButton.apps` only supports Outlook desktop, Chrome (Outlook Web only, not Gmail), Webex, Ghostty, and Finder.
-  3. **Empty promise:** `AppButton` still appears in Finder when nothing is selected and in Outlook when browsing the inbox, so clicking it leads straight to an empty state.
-  4. **Accidental dismiss hitbox:** The `×` dismiss zone is the top-right 16×16 px of a 40×40 px button (`GrammarBadge.swift:138`), making it easy to dismiss the button when aiming to click it.
-  5. **Hidden toggle for `grammar_badge`:** `AppButton` has a menu-bar submenu, while `grammar_badge` is off by default and only discoverable by editing `settings.toml`.
+  1. `selectWeb` aborts if the draft's first 8 words appear more than once on the page — common in Outlook Web when the inbox list previews the opening words of your draft.
+  2. `MarkdownDetect.isMarkdown` misses tables, blockquotes, inline `` `code` ``, and single-bullet lists, hiding `Paste Markdown` on real Markdown.
+  3. Even when `clipboardHasMarkdown` is true, `Paste Markdown` ties at score `10` with the 3 AI email actions and sits dead last at row #4.
 
-### P1.11 "Undo" is hidden and doesn't actually undo
-- **Where:** `Sources/Lens/App/LensApp.swift:606-608,671-675`
-- **What happens:** After an edit (especially an instant grammar fix with no preview), the only recovery mechanism is a menu-bar item `"Copy last pre-edit text (Undo)"` that only copies the old text to the clipboard (and only keeps 1 slot). Nothing tells the user it exists.
+### P1.4 Preview `note` bar clips safety warnings
+- **Where:** `Palette.swift:241-244`, `Executor.swift:233,260-264`
+- **What happens:** `note` concatenates verbose agent stdout + frontmatter + quoted-thread safety warnings + `"Outlook HTML ready (mdgen email)."` into one `.lineLimit(3)` text view. Verbose stdout silently truncates safety warnings off the bottom.
+- **Fix:** Render safety warnings in a dedicated non-truncated banner; hide or collapse raw agent stdout; drop `"Outlook HTML ready (mdgen email)."`.
+
+### P1.5 Keyboard navigation (`Esc`, `⏎`, `⌘C`) & picker empty states
+- **Where:** `LensApp.swift:255-306,555-562`, `Palette.swift:219`
+- **Gaps:**
+  1. In `.message` mode (errors, `"No changes."`, `"Copied to the clipboard."`), `esc` and `⏎` call `stepBack()` instead of `hide()`, forcing 2–3 `esc` presses to close.
+  2. Clicking `"Copy ⌘C"` switches to a stuck `.message("Copied to the clipboard.")` instead of auto-closing.
+  3. In view-only `.result` (`replace == nil`), `⏎` is silently swallowed.
+  4. Empty pickers unconditionally display `"No match"` even when `model.query` is empty (should distinguish `"No files found"` from `"No match for \"…\""`).
+  5. No keyboard shortcut to toggle `Diff` vs `Final`.
+
+### P1.6 Generic icons, hidden Undo, no MRU, and privacy residue
+- **Where:** `Palette.swift:394-406`, `LensApp.swift:606-608`, `Executor.swift:83,211`
+- **Gaps:**
+  1. **Identical icons:** Every replace action uses `wand.and.stars`; every path action uses `doc`; almost every other `lens:` action uses `viewfinder`. Assign distinct SF Symbols per action type.
+  2. **Hidden single-slot Undo:** `"Copy last pre-edit text (Undo)"` only lives in the menu bar dropdown and only copies to clipboard.
+  3. **Zero user memory:** No MRU for rewrite instructions (`"shorter"`, `"decline politely"`), SSH hosts, or remote folders.
+  4. **Plaintext residue on disk:** Every email draft and quoted reply thread stays in `~/Library/Caches/lens/<id>.md` after execution, and typed rewrite instructions are logged verbatim to `~/Library/Logs/lens/lens.log`. Delete temp input files after runs and log instruction length instead of text.
+
+### P1.7 Fallback fixes if optional components are kept instead of cut
+- **`Viewer.swift`:** Add a clickable close button (`×`), copy confirmation toast, and sensible initial sizing based on image aspect/size (or replace with Quick Look).
+- **`Servers.swift`:** Recreate `ServersView` on every `show()` so config isn't stale; warn before discarding unsaved edits; don't overwrite unknown SSH directives.
+- **`AppButton.swift` / `GrammarBadge.swift`:** Use `config.hotkey` in the tooltip instead of hardcoded `hyper+space`; use event-driven `AXObserver` instead of 0.6 s polling; never enable Chrome `AXEnhancedUserInterface` until Lens is actually invoked; widen hit target away from the `×` dismiss zone; align supported apps (`Edge`/`Safari`/`Brave`/`Gmail`/`Terminal`/`iTerm2`).
 
 ---
 
-## P2 — Copy, Naming & Writing Consistency Audit
+## Part 4 — Copy, Naming & Writing Consistency Audit
 
-### P2.1 Action Titles & Prompts (Current vs. Problems vs. Suggested Copy)
+### 4A. Action Titles & Prompts (Current vs. Issues vs. Recommended Copy)
 
-| ID | Current Title / Prompt | What's Vague or Inconsistent | Suggested Copy |
+| ID | Current Title / Prompt | Problem | Recommended Copy |
 |---|---|---|---|
-| `fix-grammar-email` / `-desktop` | `Fix spelling and grammar` | Doesn't distinguish instant (new draft) vs preview (reply); clear otherwise, though "Proofread" / "Fix typos & grammar" is punchier | `Fix spelling & grammar` (with subtle badge/subtitle `Instant` or `Preview`) |
-| `rewrite-email` / `-desktop`, `webex-rewrite` | `Rewrite as…` / Ask: `How should it change?` / Placeholder: `⏎ alone = polish · or: shorter, more direct, decline politely` | Hides "Polish" completely (and `"polish"` isn't even a keyword); `.ask` view appends `: type it above, ⏎ to run` creating **`How should it change?:`** (broken double punctuation) | Title: `Polish or rewrite…` (add `"polish"` keyword); Ask label: `Leave blank to polish, or describe how to rewrite (e.g. shorter, more direct, decline politely)` |
-| `draft-reply` / `-desktop` | `Draft reply from my notes` | Accurate, slightly wordy; shows even when no notes exist or reply is already drafted | `Draft reply from notes` |
-| `paste-md-outlook` / `-desktop` | `Paste Markdown as Outlook formatting` | Clunky grammar ("as Outlook formatting") | `Paste Markdown as formatted email` |
-| `webex-files` | `Files in a chat…` | Ambiguous vs `docs/ACTIONS.md` ("Files in this chat…"); doesn't say it downloads | `Download file from a Webex chat…` or `Browse chat files…` |
-| `webex-attach` | `Attach a file to this chat…` | Good, clear — contrasts nicely once `webex-files` is clearer | `Attach recent file to this chat…` (clarifies it only lists recent files, not a full Finder browser) |
-| `webex-connect` | `Connect Webex` | Missing `…` even though it opens a window (menu bar uses `Connect Webex…`) | `Connect Webex…` |
-| `path-outlook` / `finder-outlook` | `Attach {entity} to Outlook` / `Attach selected files to Outlook` | Inconsistent with `finder-eml` ("Make Outlook draft…") and Webex ("to Webex…") | `Attach {entity} to Outlook draft` / `Attach selected files to Outlook draft` |
-| `path-webex` / `finder-webex` | `Attach {entity} to Webex…` / `Attach selected files to Webex…` | Says "to Webex…" here, "to this chat…" / "in a chat…" inside Webex, and picker labels rooms `"person"` / `"space"` | `Attach {entity} to a Webex chat…` / `Attach selected files to a Webex chat…` (use "chat" or "DM / Space" consistently) |
-| `terminal-webex-code` | `Share to Webex as code…` | Uses "Share" instead of "Paste" or "Send" (and remember it pastes into the box, never sends) | `Paste selection to Webex as code…` |
-| `path-scp-up` / `finder-scp` | `Send {entity} via scp…` / `Send selected files via scp…` | Exposes protocol jargon (`via scp…`) while every prompt/menu says `"server"` / `"Servers…"` | `Upload {entity} to server…` / `Upload selected files to server…` (keep `"scp"` in `keywords`) |
-| `path-scp-down` / `scp-down` | `Download {entity} via scp…` / `Download file via scp…` | Same `via scp…` jargon | `Download {entity} from server…` / `Download file from server…` (keep `"scp"` in `keywords`) |
-| `finder-eml` | `Make Outlook draft from Markdown` | Odd verb (`Make`) compared to all other actions | `Open Markdown as Outlook draft` |
+| `fix-grammar-email` / `-desktop` | `Fix spelling and grammar` | Doesn't clarify instant vs preview; missing in Webex | `Fix spelling & grammar` (+ subtle `Instant` / `Preview` tag) |
+| `rewrite-email` / `-desktop`, `webex-rewrite` | `Rewrite as…` · Ask: `How should it change?` · Placeholder: `⏎ alone = polish · or: shorter, more direct, decline politely` | Hides `"Polish"` (and `"polish"` not in `keywords`); `.ask` view appends `: type it above, ⏎ to run` producing **`How should it change?:`** | Title: `Polish or rewrite…` (add `"polish"` keyword); Ask: `Leave blank to polish, or describe how to change it` |
+| `draft-reply` / `-desktop` | `Draft reply from my notes` | Slightly wordy; fires on finished replies | `Draft reply from notes` |
+| `paste-md-outlook` / `-desktop` | `Paste Markdown as Outlook formatting` | Clunky phrasing; silently absent in Gmail | `Paste Markdown as formatted email` |
+| `webex-files` *(if kept)* | `Files in a chat…` | Ambiguous vs `docs/ACTIONS.md` ("Files in this chat…"); doesn't say it downloads | `Download file from a Webex chat…` |
+| `webex-attach` | `Attach a file to this chat…` | Doesn't signal it only shows recent files | `Attach recent file to this chat…` |
+| `webex-connect` *(if kept)* | `Connect Webex` | Missing `…` (menu bar has `Connect Webex…`) | `Connect Webex…` |
+| `path-webex` / `finder-webex` *(if kept)* | `Attach {entity} to Webex…` / `Attach selected files to Webex…` | Mixes `"to Webex…"`, `"in a chat…"`, `"to this chat…"`, and picker `"person"`/`"space"` | `Attach {entity} to a Webex chat…` (pick one term: `DM` / `Space` or `chat`) |
+| `terminal-webex-code` | `Share to Webex as code…` | Says "Share" instead of "Paste" (never sends) | `Paste selection to Webex as code…` |
+| `path-scp-up` / `finder-scp` *(if kept)* | `Send {entity} via scp…` / `Send selected files via scp…` | Protocol jargon (`via scp…`) while prompts/menus say `"server"` | `Upload {entity} to server…` / `Upload selected files to server…` (keep `"scp"` in `keywords`) |
+| `path-scp-down` *(if kept)* | `Download {entity} via scp…` | Same `via scp…` jargon | `Download {entity} from server…` (keep `"scp"` in `keywords`) |
+| `finder-eml` | `Make Outlook draft from Markdown` | Odd verb (`Make`) vs rest of app | `Open Markdown as Outlook draft` |
 
-### P2.2 Developer Jargon & Telemetry Leaked Into User-Facing Strings
+### 4B. Developer Jargon & Internal Leaks in UI Strings
 
-| Location | Current User-Facing String | Issue |
+| Location | Current String | Fix |
 |---|---|---|
-| `Palette.swift:229` | `"\(prompt): type it above, ⏎ to run"` | Produces `"How should it change?: type it above, ⏎ to run"` (awkward `?:` punctuation) and duplicates the placeholder for `"Folder on the server"` / `"Path on the server"`. |
-| `Palette.swift:365-370` vs `269-270` | Footer: `⏎ replace in app   ⌘C copy   esc back` (lowercase) vs Buttons: `Copy  ⌘C`, `Replace in app  ⏎` (Sentence case) | Mixed capitalization right next to each other; also repeats the exact same shortcuts twice in `.result` mode. |
-| `Palette.swift:386` | `Search actions…` | Always shown even when only 1–3 actions exist; makes a tiny contextual menu look like Spotlight. |
-| `Executor.swift:227` | `"\(a.title) failed (\(why)).\n\(msg)\n\nCommand: \(command)\nLog: ~/Library/Logs/lens/lens.log"` | Dumps a huge shell-escaped command line directly into the popup. Keep the command/log behind a `"Show details"` / `"Open log"` button. |
-| `Executor.swift:264` | `"Outlook HTML ready (mdgen email)."` | Leaks internal CLI tool name into the email preview bar. |
-| `Executor.swift:293,296,345` | `"mdgen is not installed (expected in ~/.local/bin or PATH). Install it via ~/.dotfiles or run setup.sh check."` | Hardcodes personal repo conventions (`~/.dotfiles`, `setup.sh check`) in runtime error messages. |
-| `TextIO.swift:169,201,217` | `"Webex message box is not focused (role=AXGroup)"` / `"(role=none)"` | Leaks macOS Accessibility role names (`AXGroup`, `AXTextArea`, `role=none`) to users. |
-| `Outlook.swift:33` | `"Outlook desktop didn't accept AppleScript (New Outlook or Automation denied)."` | Exposes AppleScript internals; just say `"Couldn't attach directly in Outlook. Files were copied to your clipboard — click your draft and press ⌘V."` |
-| `WebexConnect.swift:32-51` | `"401"`, `"Keychain"`, `"Bearer token"`, `"developer.webex.com"`, `"Webex API"` | Reads like an engineering spec. Plain English: `"Sign in token expired"`, `"Paste your Webex token"`, etc. |
-| `LensApp.swift:600` | `"Show Lens (hyper+space)"` | Raw config syntax `hyper+space` instead of readable shortcut formatting. |
-| `LensApp.swift:605` | `"Show over the app in front in 3 s"` | Developer screenshot/testing helper exposed in the production menu bar. |
-| `LensApp.swift:603-604` | `"Missing: mdgen (needed for email/Webex polish)"`, `"Missing: herdr (needed for mdgen polish)"` | Disabled, unactionable menu items referencing internal tool names. |
-| `LensApp.swift:641` | `"Edit ~/external/lens/settings.toml"` | Raw filesystem path in a menu item. Use `"Open Settings File…"` (or `"Settings…"`). |
-| `Actions.swift:117` | `"lens.toml \(error)"` | Stale filename — config was moved to `~/external/lens/settings.toml`. |
-| `AskPass.swift:31,112` | `"Lens · ssh"` | Uses `·` separator, while other windows use `"Lens: Servers"` and `"Lens: Connect Webex"`. Pick one window-title convention (`Lens — ...` or `Lens: ...`). |
+| `Palette.swift:229` | `"\(prompt): type it above, ⏎ to run"` | Remove hardcoded `: type it above, ⏎ to run` (fixes `How should it change?:` double punctuation and placeholder duplication). |
+| `Palette.swift:365-370` vs `269-270` | Lowercase footer (`⏎ replace in app   ⌘C copy   esc back`) right below Sentence-case buttons (`Copy  ⌘C`, `Replace in app  ⏎`) | Standardize casing and stop duplicating button labels in the `.result` footer. |
+| `Palette.swift:386` | `Search actions…` | Show only when > ~5 actions or after typing (a 2-row contextual menu shouldn't look like Spotlight). |
+| `Executor.swift:227` | `"\(a.title) failed (\(why)).\n\(msg)\n\nCommand: \(command)\nLog: ~/Library/Logs/lens/lens.log"` | Show a short human error + `"Show details"` / `"Open log"` button instead of dumping a 300-char bash command. |
+| `Executor.swift:264` | `"Outlook HTML ready (mdgen email)."` | Remove internal CLI name; show a compact `"Formatted"` pill if needed. |
+| `Executor.swift:293,296,345` | `"mdgen is not installed (expected in ~/.local/bin or PATH). Install it via ~/.dotfiles or run setup.sh check."` | Remove personal `~/.dotfiles` / `setup.sh` assumptions from runtime error copy. |
+| `TextIO.swift:169,201,217` | `"Webex message box is not focused (role=AXGroup)"` / `"(role=none)"` | Drop `(role=...)` Accessibility enums from user-facing messages. |
+| `Outlook.swift:33` | `"Outlook desktop didn't accept AppleScript (New Outlook or Automation denied)."` | Plain English: `"Couldn't attach directly in Outlook. Files were copied to your clipboard — click your draft and press ⌘V."` |
+| `WebexConnect.swift:32-51` | `"401"`, `"Keychain"`, `"Bearer token"`, `"Webex API"` | Plain English: `"Token expired"`, `"Paste your Webex token"`, etc. |
+| `LensApp.swift:600` | `"Show Lens (hyper+space)"` | Format hotkey with standard macOS glyphs or readable label. |
+| `LensApp.swift:605` | `"Show over the app in front in 3 s"` | Gate behind `LENS_DEV=1` — remove from production menu bar. |
+| `LensApp.swift:603-604` | `"Missing: mdgen (needed for email/Webex polish)"`, `"Missing: herdr (needed for mdgen polish)"` | Consolidate into one actionable status item if missing. |
+| `LensApp.swift:641` | `"Edit ~/external/lens/settings.toml"` | Use `"Open Settings…"` (no raw filesystem path). |
+| `Actions.swift:117` | `"lens.toml \(error)"` | Update stale filename to `settings.toml`. |
+| `AskPass.swift:31,112` | `"Lens · ssh"` vs `"Lens: Servers"` / `"Lens: Connect Webex"` | Pick one window-title format across all windows. |
+
+### 4C. Documentation & Codebase Drift (Watch Out When Reading Existing Docs)
+- `docs/ACTIONS.md` is stale vs `DefaultActions.swift`: says `"Files in this chat…"`, omits `webex-attach`, `webex-connect`, `jira-open`, omits Gmail, and uses different titles for terminal/Finder rows.
+- `Config.swift:61` and `TextUtils.swift:364` still reference Apple Mail (`com.apple.mail` / `"Mail"`) even though Apple Mail was removed from `DefaultActions.mailAppIDs`.
+- `Actions.swift:4,117` still reference `lens.toml` instead of `~/external/lens/settings.toml`.
 
 ---
 
-## P3 — Documentation & Codebase Drift (For Opus's Awareness)
+## Part 5 — Definitive Execution Plan for Opus
 
-- **`docs/ACTIONS.md` is out of date vs `Sources/LensCore/DefaultActions.swift`:**
-  - Lists `"Files in this chat…"` (actual title is `"Files in a chat…"` and requires picking a chat).
-  - Omits `"Attach a file to this chat…"` (`webex-attach`), `"Connect Webex"` (`webex-connect`), and `"Open Jira {entity}"` (`jira-open`).
-  - Lists `"Attach to a Webex chat…"` and `"Send to server (scp)…"` (actual titles are `"Attach {entity} to Webex…"` and `"Send {entity} via scp…"`).
-  - Omits Gmail (`mail.google.com`), even though `DefaultActions.webmailURLPattern` includes Gmail for 3 of the 4 email actions.
-- **Leftover Apple Mail references:** Apple Mail was removed from `DefaultActions.mailAppIDs`, yet `Config.swift:61` (`template`) still lists `"com.apple.mail"` and `TextUtils.swift:364` still includes `"Mail"` in `emailAppNames`.
-- **Stale `lens.toml` references:** `Actions.swift:4` and `Actions.swift:117` still refer to `lens.toml` instead of `~/external/lens/settings.toml`.
+Execute in this order so dead weight is removed *before* polishing the remaining UX:
 
----
+1. **Phase 1 — Prune Dead Weight (Cut First)**
+   - Remove `scp-down` (blind remote path), `Servers.swift` + `~/external/lens/ssh_config` + `setup.sh` `Include` wiring (read `~/.ssh/config` directly), `OCR.swift` + Screen Recording permission prompts, and Outlook attach (`Outlook.swift` / `Chrome.swift` if user confirms dropping Finder/Terminal → Outlook).
+   - Decide Webex API fate: either replace personal token with Webex OAuth integration (and swap `Viewer.swift` for Quick Look), **or** drop `Webex.swift` / `WebexConnect.swift` / `Viewer.swift` entirely and keep token-free local Webex actions only.
+   - Remove always-on `AppButton` from Chrome/Finder/Ghostty (stop forcing Chrome's `AXEnhancedUserInterface` on idle) and shrink the 25-key TOML DSL to Swift built-ins + simple user `prompt` actions.
 
-## Suggested Work Breakdown for Opus
+2. **Phase 2 — Popup UX, Header & Copy Overhaul**
+   - Replace `AppContext.summary` in the popup with clean task-aware context labels (keep verbose summary for `Lens probe`).
+   - Add `didSet { onLayout?() }` to `PaletteModel.ctx` and preserve selection by `PaletteItem.id`.
+   - Fix `.done` 1.2 s auto-dismiss on `.clipboardOnly` fallbacks, `.message` `Esc`/`⏎` close behavior, post-copy auto-close, empty-picker `"No match"`, app-specific empty states, and preview `note` safety-warning truncation.
+   - Apply all copy/naming fixes in Part 4 (rename to `Polish or rewrite…`, add `"polish"` keyword, remove `?:`, strip jargon/raw commands/dev menu items, add per-action SF Symbols).
 
-1. **PR 1 — Popup Header, Copy & Naming Cleanup (Low risk, highest perceived polish)**
-   - Replace `AppContext.summary` in `PaletteView` with task-aware context labels (drop hostname and scrollback char counts).
-   - Standardize all action titles, ellipses, ask prompts (fix `?:`), window titles, menu items, and error messages per P2.1/P2.2; add `"polish"` keyword to rewrite actions; remove `"Show over the app in front in 3 s"` from non-dev builds.
-   - Give every action type a distinct SF Symbol (`Palette.swift:394-406`).
-   - Fix `AppButton` tooltip to use `config.hotkey` instead of hardcoded `"hyper+space"`.
-2. **PR 2 — Popup Layout, Navigation & Feedback Fixes**
-   - Add `didSet { onLayout?() }` to `PaletteModel.ctx` and preserve selected item ID across async updates (P0.2).
-   - Stop auto-dismissing `.clipboardOnly` fallback instructions in 1.2 s (P0.4).
-   - Fix `Esc` / `⏎` / post-copy behavior in `.message` and non-replace `.result` (P1.4).
-   - Separate safety warnings from truncated 3-line `note` in `.result` (P1.3).
-   - Distinguish empty picker source from `"No match"` (P1.5), add app-specific empty states (P1.1), boost `Paste Markdown` ranking (P1.7).
-   - Add close button + copy feedback to `Viewer.swift` (P1.8) and fix stale reload/unsaved warning in `ServersWindow` (P1.9).
-3. **PR 3 — Terminal Context & Writing Symmetry**
-   - Replace Ghostty full-buffer AX + OCR path detection with Ghostty AX line bounds + `herdr` cwd/argv resolution (P0.1 + `FRICTION-AUDIT.md` C1).
-   - Add `fix-grammar-webex` (or unify grammar fix across Email & Webex) and surface instant-vs-preview clearly (P1.2).
+3. **Phase 3 — Core Product Upgrades (Where Lens Actually Wins)**
+   - **Email:** On-device instant typo fix (`NSSpellChecker`), signature-aware `EmailSplit`, widened `MarkdownDetect` + boosted `Paste Markdown` ranking, MRU of recent rewrite instructions, fix `selectWeb` duplicate-snippet abort, delete temp `.md` cache files after runs.
+   - **Webex:** Add `Fix spelling & grammar` alongside `Polish or rewrite…`; keep token-free `Attach recent file to this chat…`.
+   - **Terminal (only if keeping terminal transfers):** Replace OCR with Ghostty AX line bounds (`AXRangeForLine`) + `herdr` `foreground_cwd` / `ssh` host inference + per-host folder MRU.
