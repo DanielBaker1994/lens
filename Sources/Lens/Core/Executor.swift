@@ -127,10 +127,22 @@ enum Executor {
         var mineRange: NSRange?
         var allowReplace = true
         var safetyNote = ""
-        if a.mineOnly && !text.isEmpty {
+        var threadContext: String?
+        if (a.mineOnly || a.replyContext) && !text.isEmpty {
             let parts = EmailSplit.split(text, windowTitle: selectAll ? ctx.windowTitle : nil)
             untouched = (parts.rest as NSString).length
-            if selectAll {
+            if a.replyContext {
+                guard untouched > 0 else {
+                    return .failed("No quoted reply thread found in this message.")
+                }
+                guard !parts.mine.isEmpty else {
+                    return .failed("Nothing found above the quoted reply thread — type rough notes at the top first.")
+                }
+                text = parts.mine
+                threadContext = parts.rest
+                mineRange = NSRange(location: 0, length: parts.mineLength)
+                selectAll = false
+            } else if selectAll {
                 if untouched > 0 {
                     guard !parts.mine.isEmpty else {
                         return .failed("Nothing found above the quoted reply thread.")
@@ -154,7 +166,7 @@ enum Executor {
             }
             Log.info("run", "\(a.id) your message: \(parts.mineLength) chars; quoted thread left untouched: \(untouched) chars; uncertain=\(parts.uncertain)")
         }
-        Log.info("run", "\(a.id) input: \(a.input.rawValue), \(text.count) chars\(selectAll ? " (whole field)" : "")\(files.isEmpty ? "" : ", \(files.count) files")")
+        Log.info("run", "\(a.id) input: \(a.input.rawValue), \(text.count) chars\(threadContext.map { " + \($0.count) chars thread context" } ?? "")\(selectAll ? " (whole field)" : "")\(files.isEmpty ? "" : ", \(files.count) files")")
         if a.input != .none && text.isEmpty { return .failed("Nothing to work on: no selection or text found in \(ctx.appName).") }
         if a.run.hasPrefix("lens:") {
             return await builtin(String(a.run.dropFirst(5)), item: item, ctx: ctx, text: text, files: files, pick: pick, pick2: pick2, input: input, config: config)
@@ -174,10 +186,11 @@ enum Executor {
         if let input { values["input"] = input }
         values["files"] = files.map(Template.quote).joined(separator: " ")
         var file: URL?
+        let fileInput = threadContext.map { ReplyPrompt.format(notes: text, thread: $0) } ?? text
         if Template.usesFile(a.run) {
             try? FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
             let f = cache.appendingPathComponent("\(a.id).md")
-            do { try text.write(to: f, atomically: true, encoding: .utf8) } catch { return .failed("Could not write \(f.path): \(error)") }
+            do { try fileInput.write(to: f, atomically: true, encoding: .utf8) } catch { return .failed("Could not write \(f.path): \(error)") }
             values["file"] = f.path
             file = f
         }
@@ -199,10 +212,19 @@ enum Executor {
         // 3. output
         var produced = file.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? r.stdout
         var note = file != nil ? r.stdout.trimmingCharacters(in: .whitespacesAndNewlines) : ""
+        if threadContext != nil && produced == fileInput {
+            return .done(note.isEmpty ? "No changes." : "No changes. \(note)")
+        }
         // front matter the input did not have (mdgen's subject line) never goes into the app
         if a.output == .replace, Frontmatter.split(text).meta == nil, case let (meta?, body) = Frontmatter.split(produced) {
             produced = body
             note = [note, meta.trimmingCharacters(in: .whitespacesAndNewlines)].filter { !$0.isEmpty }.joined(separator: "\n")
+        }
+        if threadContext != nil {
+            produced = ReplyPrompt.cleanOutput(produced)
+            if produced.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return .failed("Agent returned an empty reply.")
+            }
         }
         switch a.output {
         case .replace:

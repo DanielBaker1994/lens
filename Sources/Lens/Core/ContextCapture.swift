@@ -75,6 +75,7 @@ enum ContextCapture {
             ctx.focusedEditable = editable
             if editable, let v = AX.string(f, kAXValueAttribute) {
                 ctx.fieldLength = v.count
+                ctx.hasQuotedThread = EmailSplit.hasQuotedThread(v)
                 lastFieldSnapshot = (ctx.pid, v)
             }
             ctx.url = webURL(from: f)

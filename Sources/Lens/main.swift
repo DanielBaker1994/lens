@@ -73,7 +73,7 @@ case "probe":
         print("  app       \(ctx.bundleID) pid \(ctx.pid)  ax=\(ctx.axTrusted) web=\(ctx.webAX ?? "-")")
         print("  window    \(ctx.windowTitle ?? "-")")
         print("  url       \(ctx.url ?? "-")")
-        print("  focused   \(ctx.focusedRole ?? "-") editable=\(ctx.focusedEditable) chars=\(ctx.fieldLength.map(String.init) ?? "-")")
+        print("  focused   \(ctx.focusedRole ?? "-") editable=\(ctx.focusedEditable) chars=\(ctx.fieldLength.map(String.init) ?? "-")\(ctx.hasQuotedThread ? " reply" : "")")
         print("  selection \(ctx.selection.map { AppContext.short($0.replacingOccurrences(of: "\n", with: "⏎"), 70) } ?? "-") (reliable=\(ctx.selectionReliable))")
         print("  mouse     [\(ctx.underMouseSource ?? "-")] \(ctx.underMouse.map { AppContext.short($0.replacingOccurrences(of: "\n", with: "⏎"), 70) } ?? "-")")
         print("  entities  \(ctx.entities.map { "\($0.kind.rawValue):\($0.value)" }.joined(separator: "  "))")

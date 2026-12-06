@@ -15,7 +15,7 @@ No row may repeat a native gesture (right-click, ⌘C, a click). Status: **have*
 |---|---|---|---|---|
 | Typing in a message | Fix spelling and grammar | your part only (never the quoted thread), wording kept | replaced in place, Outlook formatting | have |
 | Typing in a message | Polish | rewrites your part: clear, professional, same meaning | preview, ⏎ replaces | have |
-| Typing a reply | Draft reply from my notes | reads the thread + your rough notes ("yes, friday, ask for budget") → full reply in your voice | preview, ⏎ replaces your notes | new |
+| Typing a reply | Draft reply from my notes | reads the thread + your rough notes ("yes, friday, ask for budget") → full reply in your voice | preview, ⏎ replaces your notes | have |
 | Typing (desktop) | Polish into an Outlook draft | polish → new .eml draft opened in Outlook | Outlook draft window | have |
 
 ## Webex

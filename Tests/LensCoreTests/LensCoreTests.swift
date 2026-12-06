@@ -70,9 +70,21 @@ struct TOMLTests {
             #expect(!a.title.contains("("), "Parenthetical instruction in title: \(a.id) -> \(a.title)")
             #expect(!a.title.lowercased().contains("sending"), "Misleading 'sending' copy: \(a.id) -> \(a.title)")
         }
-        for id in ["fix-grammar-email", "fix-grammar-email-desktop", "polish-email", "polish-email-desktop"] {
+        for id in ["fix-grammar-email", "fix-grammar-email-desktop", "polish-email", "polish-email-desktop", "draft-reply", "draft-reply-desktop"] {
             let a = actions.first { $0.id == id }
             #expect(a?.preview == true, "\(id) must require preview")
+        }
+        for id in ["draft-reply", "draft-reply-desktop"] {
+            let a = actions.first { $0.id == id }
+            #expect(a?.mineOnly == true, "\(id) must set mine_only")
+            #expect(a?.replyContext == true, "\(id) must set reply_context")
+            #expect(a?.input == .field, "\(id) must read the full field")
+            #expect(a?.output == .replace, "\(id) must replace")
+            #expect(a?.role == "AXTextArea", "\(id) must gate on AXTextArea")
+            #expect(a?.htmlRun == "mdgen email {file} {base} --no-clipboard", "\(id) must produce Outlook HTML")
+            #expect(a?.okExit == [0, 4], "\(id) must accept exit 0 and 4")
+            #expect(a?.run.contains("mdgen polish {file}") == true, "\(id) must invoke mdgen polish")
+            #expect(a?.run.contains("MY NOTES") == true && a?.run.contains("THREAD") == true, "\(id) --note must describe MY NOTES and THREAD sections")
         }
         let webexPolish = actions.first { $0.id == "webex-polish" }
         #expect(webexPolish?.mineOnly == false, "webex-polish must not apply email reply splitting")
@@ -217,7 +229,7 @@ struct MatcherTests {
         for gone in ["path-copy", "url-open", "url-download", "url-copy", "jira-copy", "email-new", "email-copy", "ssh"] {
             #expect(!ids.contains(gone))
         }
-        #expect(ids.isSuperset(of: ["polish-draft-eml", "finder-eml", "polish-email", "fix-grammar-email", "webex-files"]))
+        #expect(ids.isSuperset(of: ["polish-draft-eml", "finder-eml", "polish-email", "fix-grammar-email", "draft-reply", "draft-reply-desktop", "webex-files"]))
     }
 
     @Test func sshHostsFollowIncludes() {
@@ -240,6 +252,105 @@ struct MatcherTests {
     @Test func plainPageShowsOnlyTheTabSwitcher() {
         let c = ctx { $0.bundleID = "com.google.Chrome"; $0.url = "https://news.ycombinator.com"; $0.selectionReliable = true }
         #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["chrome-tabs"])
+    }
+
+    @Test func draftReplyOfferedOnlyOnReplies() {
+        // Matches Tests/fixtures/outlook-web-compose.html (#reply vs #new)
+        let replyBody = """
+        yes friday, ask for budget, cc Sam
+
+        From: Sarah Chen <sarah.chen@contoso.com>
+        Sent: Thursday, December 3, 2026 4:18 PM
+        To: Daniel Baker <daniel.baker@contoso.com>
+        Cc: Marcus Reed <marcus.reed@contoso.com>
+        Subject: Q3 launch timeline & vendor sign-off
+
+        Hi Daniel,
+        To hold our December 18 launch target, we need to close out three items before end of day Friday.
+        """
+        let newBody = """
+        Hi everyone,
+
+        Quick update on the staging environment.
+
+        Thanks,
+        Daniel
+        """
+        #expect(EmailSplit.hasQuotedThread(replyBody) == true)
+        #expect(EmailSplit.hasQuotedThread(newBody) == false)
+        #expect(EmailSplit.hasQuotedThread("Sounds good\n\n> quoted line without header") == false)
+
+        // Outlook Web & Gmail: reply offers draft-reply; new message hides it
+        for url in [
+            "https://outlook.live.com/mail/0/",
+            "https://outlook.office.com/mail/0/",
+            "https://outlook.office365.com/mail/0/",
+            "https://outlook.office365.us/mail/0/",
+            "https://outlook.cloud.microsoft/mail/0/",
+            "https://mail.google.com/mail/u/0/",
+        ] {
+            let replyCtx = ctx {
+                $0.bundleID = "com.google.Chrome"
+                $0.url = url
+                $0.focusedEditable = true
+                $0.focusedRole = "AXTextArea"
+                $0.selectionReliable = true
+                $0.hasQuotedThread = EmailSplit.hasQuotedThread(replyBody)
+            }
+            #expect(ActionMatcher.items(actions, for: replyCtx).map(\.action.id) == ["polish-email", "fix-grammar-email", "draft-reply", "chrome-tabs"], "Reply URL failed: \(url)")
+
+            let newCtx = ctx {
+                $0.bundleID = "com.google.Chrome"
+                $0.url = url
+                $0.focusedEditable = true
+                $0.focusedRole = "AXTextArea"
+                $0.selectionReliable = true
+                $0.hasQuotedThread = EmailSplit.hasQuotedThread(newBody)
+            }
+            #expect(ActionMatcher.items(actions, for: newCtx).map(\.action.id) == ["polish-email", "fix-grammar-email", "chrome-tabs"], "New URL failed: \(url)")
+        }
+
+        // Outlook desktop & Apple Mail: reply offers draft-reply-desktop; new message hides it
+        for app in ["com.microsoft.Outlook", "com.apple.mail"] {
+            let replyCtx = ctx {
+                $0.bundleID = app
+                $0.focusedEditable = true
+                $0.focusedRole = "AXTextArea"
+                $0.selectionReliable = true
+                $0.hasQuotedThread = true
+            }
+            #expect(ActionMatcher.items(actions, for: replyCtx).map(\.action.id) == ["polish-email-desktop", "polish-draft-eml", "fix-grammar-email-desktop", "draft-reply-desktop"])
+
+            let newCtx = ctx {
+                $0.bundleID = app
+                $0.focusedEditable = true
+                $0.focusedRole = "AXTextArea"
+                $0.selectionReliable = true
+                $0.hasQuotedThread = false
+            }
+            #expect(ActionMatcher.items(actions, for: newCtx).map(\.action.id) == ["polish-email-desktop", "polish-draft-eml", "fix-grammar-email-desktop"])
+        }
+
+        // Subject / search box (AXTextField) or non-webmail page hides draft-reply even if hasQuotedThread is true
+        let subjectBox = ctx {
+            $0.bundleID = "com.google.Chrome"
+            $0.url = "https://outlook.cloud.microsoft/mail/0/"
+            $0.focusedEditable = true
+            $0.focusedRole = "AXTextField"
+            $0.selectionReliable = true
+            $0.hasQuotedThread = true
+        }
+        #expect(!ActionMatcher.items(actions, for: subjectBox).map(\.action.id).contains("draft-reply"))
+
+        let otherSite = ctx {
+            $0.bundleID = "com.google.Chrome"
+            $0.url = "https://github.com/org/repo/issues/1"
+            $0.focusedEditable = true
+            $0.focusedRole = "AXTextArea"
+            $0.selectionReliable = true
+            $0.hasQuotedThread = true
+        }
+        #expect(!ActionMatcher.items(actions, for: otherSite).map(\.action.id).contains("draft-reply"))
     }
 }
 
@@ -456,5 +567,69 @@ struct EmailSplitTests {
         #expect(s.mine == "hello there")
         #expect(s.rest == "")
         #expect(s.uncertain == false)
+    }
+}
+
+struct ReplyPromptTests {
+    @Test func separatesNotesAndReadOnlyThread() throws {
+        let body = """
+        yes friday, ask for budget, cc Sam
+
+        From: Sarah Chen <sarah.chen@contoso.com>
+        Sent: Thursday, December 3, 2026 4:18 PM
+        To: Daniel Baker <daniel.baker@contoso.com>
+        Subject: Q3 launch timeline & vendor sign-off
+
+        Hi Daniel,
+        Can we close out the three items before end of day Friday?
+        """
+        let parts = EmailSplit.split(body)
+        #expect(parts.mine == "yes friday, ask for budget, cc Sam")
+        #expect(parts.rest.hasPrefix("From: Sarah Chen"))
+
+        let prompt = ReplyPrompt.format(notes: parts.mine, thread: parts.rest)
+        let notesRange = try #require(prompt.range(of: ReplyPrompt.notesHeading))
+        let notesBodyRange = try #require(prompt.range(of: parts.mine))
+        let threadRange = try #require(prompt.range(of: ReplyPrompt.threadHeading))
+        let threadBodyRange = try #require(prompt.range(of: "From: Sarah Chen <sarah.chen@contoso.com>"))
+
+        #expect(prompt.hasPrefix(ReplyPrompt.notesHeading))
+        #expect(notesRange.upperBound < notesBodyRange.lowerBound)
+        #expect(notesBodyRange.upperBound < threadRange.lowerBound)
+        #expect(threadRange.upperBound < threadBodyRange.lowerBound)
+        // Divider between sections must never be misread as YAML front matter
+        #expect(Frontmatter.split(prompt).meta == nil)
+    }
+
+    @Test func cleanOutputPassesCleanReplyThrough() {
+        let reply = "Hi Sarah,\n\nFriday works for me. Could you share the budget numbers?\n\n---\n\nBest,\nDaniel\n"
+        #expect(ReplyPrompt.cleanOutput(reply) == reply)
+    }
+
+    @Test func cleanOutputStripsLeakedHeadingsAndThread() {
+        let leaked = """
+        # MY NOTES
+
+        Hi Sarah,
+
+        Friday works for me — I'll loop in Sam and follow up on budget.
+
+        ---
+
+        # THREAD (context, do not rewrite)
+
+        From: Sarah Chen <sarah.chen@contoso.com>
+        Sent: Thursday, December 3, 2026 4:18 PM
+        """
+        #expect(ReplyPrompt.cleanOutput(leaked) == "Hi Sarah,\n\nFriday works for me — I'll loop in Sam and follow up on budget.")
+
+        let onlyNotesHeading = "# MY NOTES\n\nHi Sarah,\n\nSounds good."
+        #expect(ReplyPrompt.cleanOutput(onlyNotesHeading) == "Hi Sarah,\n\nSounds good.")
+
+        let onlyThreadLeaked = "Hi Sarah,\n\nSounds good.\n\n# THREAD (context, do not rewrite)\n\nFrom: Sarah"
+        #expect(ReplyPrompt.cleanOutput(onlyThreadLeaked) == "Hi Sarah,\n\nSounds good.")
+
+        let emptyAfterStrip = "# MY NOTES\n\n---\n\n# THREAD (context, do not rewrite)\n\nFrom: Sarah"
+        #expect(ReplyPrompt.cleanOutput(emptyAfterStrip) == "")
     }
 }

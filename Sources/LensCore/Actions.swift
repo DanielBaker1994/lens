@@ -50,6 +50,8 @@ public struct Action: Sendable, Equatable, Identifiable {
     public var role: String?
     /// email: work on your message only (stop at the quoted reply/forward thread) and replace only that
     public var mineOnly = false
+    /// email reply: only offer when EmailSplit finds a quoted thread, and pass the thread as read-only context
+    public var replyContext = false
     /// after the text is produced: a command that turns {file} (markdown) into Outlook HTML at {base}.email.html
     public var htmlRun: String?
     /// shown only when the capability is there ("webex", "jira_url"), or only when it is missing ("!webex")
@@ -139,6 +141,7 @@ public enum ActionConfig {
             a.preview = t["preview"]?.bool ?? true
             a.role = t["role"]?.string
             a.mineOnly = t["mine_only"]?.bool ?? false
+            a.replyContext = t["reply_context"]?.bool ?? false
             a.htmlRun = t["html_run"]?.string
             a.needs = t["needs"]?.string
             if let v = t["path_scope"]?.string {
@@ -170,6 +173,7 @@ public enum ActionMatcher {
                 let has = ctx.capabilities.contains(n.hasPrefix("!") ? String(n.dropFirst()) : n)
                 if n.hasPrefix("!") ? has : !has { continue }
             }
+            if a.replyContext && !ctx.hasQuotedThread { continue }
             var score = 0
             if !a.apps.isEmpty { score += 4 }
             if a.url != nil { score += 4 }

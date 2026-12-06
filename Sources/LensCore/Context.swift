@@ -12,6 +12,8 @@ public struct AppContext: Sendable, Codable, Equatable {
     public var focusedEditable = false
     /// Characters in the focused field, when it exposes its value.
     public var fieldLength: Int?
+    /// True when EmailSplit found a quoted reply/forward thread in the focused field.
+    public var hasQuotedThread = false
     public var selection: String?
     /// UTF-16 range of `selection` in the focused field (restored before pasting over it).
     public var selectionRange: NSRange?
@@ -159,5 +161,66 @@ public enum EmailSplit {
         var mine = ns.substring(to: cut)
         while let last = mine.unicodeScalars.last, CharacterSet.whitespacesAndNewlines.contains(last) { mine.unicodeScalars.removeLast() }
         return Parts(mine: mine, rest: ns.substring(from: cut), mineLength: (mine as NSString).length, uncertain: uncertain)
+    }
+
+    /// True when `body` contains a cleanly located quoted reply/forward thread below the user's part.
+    public static func hasQuotedThread(_ body: String) -> Bool {
+        !split(body).rest.isEmpty
+    }
+}
+
+/// Builds and cleans the temp-file prompt sent to `mdgen polish` for "Draft reply from my notes".
+/// Usage: `let fileText = ReplyPrompt.format(notes: parts.mine, thread: parts.rest)`
+public enum ReplyPrompt {
+    public static let notesHeading = "# MY NOTES"
+    public static let threadHeading = "# THREAD (context, do not rewrite)"
+
+    private static let leakedThread = try! NSRegularExpression(
+        pattern: #"(?:^|\r?\n)[ \t]*#+\s*THREAD\s*\(context,\s*do not rewrite\)[ \t]*(?:\r?\n|$)"#,
+        options: [.caseInsensitive]
+    )
+    private static let leakedNotes = try! NSRegularExpression(
+        pattern: #"^\s*#+\s*MY NOTES[ \t]*(?:\r?\n|$)"#,
+        options: [.caseInsensitive]
+    )
+
+    public static func format(notes: String, thread: String) -> String {
+        let trimmedNotes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedThread = thread.trimmingCharacters(in: .whitespacesAndNewlines)
+        return """
+        \(notesHeading)
+
+        \(trimmedNotes)
+
+        ---
+
+        \(threadHeading)
+
+        \(trimmedThread)
+        """
+    }
+
+    /// Strips leaked prompt headings or thread section if the agent left them in place; clean replies pass through untouched.
+    public static func cleanOutput(_ text: String) -> String {
+        var out = text
+        var stripped = false
+        let ns = out as NSString
+        if let m = leakedThread.firstMatch(in: out, range: NSRange(location: 0, length: ns.length)) {
+            out = ns.substring(to: m.range.location).trimmingCharacters(in: .whitespacesAndNewlines)
+            stripped = true
+            if out.hasSuffix("\n---") {
+                out = String(out.dropLast(4)).trimmingCharacters(in: .whitespacesAndNewlines)
+            } else if out.hasSuffix("\r\n---") {
+                out = String(out.dropLast(5)).trimmingCharacters(in: .whitespacesAndNewlines)
+            } else if out == "---" {
+                out = ""
+            }
+        }
+        let ns2 = out as NSString
+        if let m = leakedNotes.firstMatch(in: out, range: NSRange(location: 0, length: ns2.length)) {
+            out = ns2.substring(from: m.range.location + m.range.length)
+            stripped = true
+        }
+        return stripped ? out.trimmingCharacters(in: .whitespacesAndNewlines) : out
     }
 }

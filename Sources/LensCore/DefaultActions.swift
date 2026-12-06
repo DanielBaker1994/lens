@@ -13,6 +13,7 @@ public enum DefaultActions {
     static let terminals = #"["com.mitchellh.ghostty", "com.apple.Terminal", "com.googlecode.iterm2"]"#
     static let polish = #"mdgen polish {file} --note 'goes back into an email/message box: body only, no front matter or subject'"#
     static let grammar = #"mdgen polish {file} --note 'fix spelling, grammar and punctuation only; keep the wording, tone and length; body only, no front matter or subject'"#
+    static let draftReply = #"mdgen polish {file} --note 'the file has # MY NOTES and # THREAD (context, do not rewrite); write the full reply in my voice from MY NOTES using THREAD only for names and facts; replace the entire file with ONLY the reply body (no MY NOTES or THREAD sections, no quoted thread, no front matter or subject)'"#
 
     /// True when the frontmost app + URL is an email context (Outlook/Mail desktop or Outlook Web/Gmail).
     public static func isEmailContext(bundleID: String, url: String?) -> Bool {
@@ -134,6 +135,35 @@ public enum DefaultActions {
     run = "\(grammar)"
     output = "replace"
     mine_only = true
+    html_run = "mdgen email {file} {base} --no-clipboard"
+    ok_exit = [0, 4]
+
+    [[action]]
+    id = "draft-reply"
+    title = "Draft reply from my notes"
+    keywords = ["reply", "draft", "notes", "email", "outlook", "agent", "preview"]
+    apps = \(browsers)
+    url = "\(webmailURLTOML)"
+    input = "field"
+    role = "AXTextArea"
+    run = "\(draftReply)"
+    output = "replace"
+    mine_only = true
+    reply_context = true
+    html_run = "mdgen email {file} {base} --no-clipboard"
+    ok_exit = [0, 4]
+
+    [[action]]
+    id = "draft-reply-desktop"
+    title = "Draft reply from my notes"
+    keywords = ["reply", "draft", "notes", "email", "outlook", "agent", "preview"]
+    apps = \(mailApps)
+    input = "field"
+    role = "AXTextArea"
+    run = "\(draftReply)"
+    output = "replace"
+    mine_only = true
+    reply_context = true
     html_run = "mdgen email {file} {base} --no-clipboard"
     ok_exit = [0, 4]
 
