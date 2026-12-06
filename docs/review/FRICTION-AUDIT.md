@@ -26,12 +26,14 @@ clipboard, and it logs every step. The **product** problems are elsewhere:
 3. **The terminal scp flows lose to the terminal.** For a terminal user, typing `scp f host:dir` with Tab completion
    beats "hover an absolute path, open Lens, pick a row, type the host, type the folder from memory". Lens only wins
    where it can infer the host and folder. That is not built yet, and there is no folder memory at all.
-4. **scp to the user's real hosts is likely broken.** Lens runs scp with no terminal and no `SSH_ASKPASS`. The
-   Proxmox hosts use passphrase-protected FIDO2 keys that the agent does not hold. Lens has only been tested against
-   the UTM VM, whose key has no passphrase. Transfers are also killed at 90 s.
+4. **scp to the user's real hosts is broken** (**verified** 2026-12-06: `Lens run scp-down --pick pihole` failed in
+   0.4 s with "incorrect passphrase supplied to decrypt private key"). Lens runs scp with no terminal and no
+   `SSH_ASKPASS`, and the Proxmox hosts use passphrase-protected FIDO2 keys that the agent does not hold. The only
+   host it was tested on is the UTM VM, whose key has no passphrase. Transfers are also killed at 90 s.
 5. **Webex runs on a 12-hour personal token.** That means a daily trip to developer.webex.com before the flagship
    Webex rows work. Attaching a file *inside* Webex needs that token too, although pasting into the open chat needs
-   no API at all.
+   no API at all. **Decision (Appendix 3):** the rotation is not a real constraint. A Webex Integration (OAuth)
+   refreshes itself for about 90 days at a time. Drop the personal token.
 6. **Popup and button.** The popup is a fixed 680×440 box centred on the screen: it covers the draft it is fixing
    and is two-thirds empty with three rows. The button sits in the bottom-right corner, with an × that is always
    visible and a 0.6 s polling loop behind it.
@@ -168,9 +170,11 @@ Format per change: **Problem** · **Friction removed** · **Why this way / alter
   `Sources`, **verified**). The Proxmox hosts use passphrase FIDO2 keys picked by `yk-select`
   (`~/src/home_server/ssh/proxmox.conf:6,53-59`), `ssh-add -l` says "The agent has no identities" (**verified**), and
   the user's other tools set `SSH_ASKPASS=~/.ssh/askpass-macos SSH_ASKPASS_REQUIRE=force` for exactly this
-  (`proxmox-ssh/scripts/connect.sh:33`, **verified**). So Lens scp to pve hosts likely works only while a terminal
-  `ssh` ControlMaster socket (10 min) is alive (**hypothesis**, not run against real hosts). Testing used `utm-ubuntu`,
-  whose key has no passphrase.
+  (`proxmox-ssh/scripts/connect.sh:33`, **verified**). **Verified 2026-12-06:** with no ControlMaster socket
+  open, `Lens run scp-down --pick pihole --input /etc/hostname` (same `Runner`: no TTY, stdin `/dev/null`) failed
+  after 0.4 s: `signing failed for ED25519-SK … incorrect passphrase supplied to decrypt private key`. It works only
+  while a terminal `ssh` ControlMaster socket (10 min) to that host is alive. Testing had used `utm-ubuntu`, whose
+  key has no passphrase.
 - **Assumption:** 90 s is enough. Any file that takes longer than 90 s is killed, and the error suggests the host is
   unreachable (`Executor.swift:417,438,458`, **verified**). The popup also stays open in "running" mode for the whole
   transfer (`LensApp.swift:47`), so the user can't do anything else in Lens meanwhile.
@@ -237,7 +241,7 @@ Format per change: **Problem** · **Friction removed** · **Why this way / alter
 | B2 | **Lens asks for things already on screen**: the Webex chat you're in; the ssh host you're on; the remote folder in the title bar; the file in your `ls` output | Webex, Ghostty | verified by code (A8, A10, A13); window title `Daniels-MacBook-Air.local: lens` verified live |
 | B3 | **Ghostty: no path under the mouse without OCR; relative names never detected** | every terminal scp/attach | verified live AX hit-test + `Entities.swift:38` |
 | B4 | **No remote-folder memory**: every send asks for the folder, prefilled `~` | every scp | verified `DefaultActions.swift:243-244`, no MRU anywhere |
-| B5 | **scp auth without a TTY or askpass; 90 s cap; popup blocked during transfer** | real hosts, big files | code verified; real-host failure is hypothesis |
+| B5 | **scp auth without a TTY or askpass; 90 s cap; popup blocked during transfer** | real hosts, big files | verified: pihole auth fails in 0.4 s; 90 s cap in code; still hypothesis |
 | B6 | **Webex 12 h token** gating downloads *and* the attach rows, which don't need it | every Webex day | verified (`needs = "webex"`); token lifetime from `FEATURES.md` |
 | B7 | **Popup covers the work and is the wrong size**: 680×440 fixed, screen-centred, search field in every mode, 3 rows in 440 pt | every use | verified live `list.png`, `preview2.png`; `Palette.swift:11,32-37,102` |
 | B8 | **Button placement**: bottom-right over content, × always visible, empty promise when no rows | mouse users | verified live `button.png`; `AppButton.swift:49` |
@@ -312,8 +316,8 @@ It is one more thing to maintain, and the user already rejected adding rows that
   AX, put the most recently active room first and preselected (the API already sorts by last activity,
   `Webex.swift:118`).
 - **Chat identity check before ⌘V** (A8).
-- **Token:** a Webex *Integration* (OAuth, refresh token valid about 90 days, refreshed on use) instead of a personal
-  token (**hypothesis**: the tenant may forbid integrations; ask IT before building).
+- **Token:** replace the personal token with a Webex *Integration* (OAuth). Sign in once; Lens refreshes silently
+  (Appendix 3).
 
 ### C4. Fast grammar: on-device first, AI second
 - The on-device checker already finds the issues (`GrammarBadge.check`). Spelling results come with guesses
@@ -385,7 +389,7 @@ Cost: S = under a day, M = 1–3 days, L = more than 3 days or blocked on others
 | Rank | Recommendation | Friction removed | Cost | Depends on |
 |---|---|---|---|---|
 | **1** | **Grammar fidelity**: plain or minimal HTML for non-Markdown input; keep line breaks; never rewrite the signature (C4, D8) | every grammar fix stops changing the font, width and signature | S | — |
-| **2** | **scp works on real hosts**: Lens askpass + ControlMaster flags; background transfers with menu-bar progress; no 90 s cap (C2.7–8) | the scp rows probably fail today on pve hosts (hypothesis; verify first with one `Lens run path-scp-up --apply` to `pihole` while no ssh session is open) | S | — |
+| **2** | **scp works on real hosts**: Lens askpass + ControlMaster flags; background transfers with menu-bar progress; no 90 s cap (C2.7–8) | the scp rows fail today on pve hosts (verified: pihole, 0.4 s, passphrase can't be asked); the fix itself still needs one live test with a human at the PIN prompt | S | — |
 | **3** | **Popup placement and size per mode** (C6), button left-middle with × on hover (D4 position part) | stops covering the draft; whole diff visible; no empty box | S–M | — |
 | **4** | **Terminal context from herdr + Ghostty AX line bounds** (C1, A13) | file under the mouse works full-screen; relative names; inferred host and remote cwd; Screen Recording no longer needed | M | herdr (already a dependency) |
 | **5** | **Per-host folder MRU + picker + remote Tab completion; host ordering by session and recency; retire the Servers window** (C2, D1, D2) | scp in 2 actions with no typing for repeat destinations | M | 4 for inference; MRU stands alone |
@@ -394,7 +398,7 @@ Cost: S = under a day, M = 1–3 days, L = more than 3 days or blocked on others
 | 8 | **Liquid-Glass button visuals + AXObserver** (D4, D5) | polish, no lag, Chrome AX not forced on | S–M | 3 |
 | 9 | **Formatted preview + "Format as Outlook email" in place + Paste Markdown ranking** (C5) | see what Outlook gets; format typed Markdown in about 2 s with no agent | S–M | — |
 | 10 | **Faster AI path** (streamed direct call), measured against today's 9.1 s (C4) | 9 s → about 1–2 s first words (hypothesis) | M | backend approval (F1) |
-| 11 | **Webex OAuth integration** (C3) | ends the daily token chore | M–L | tenant policy |
+| 11 | **Webex OAuth integration, replacing the personal token** (C3, Appendix 3) | ends the daily token chore: one sign-in, then silent refresh | M | the work tenant allowing integrations (the default) |
 | 12 | **Privacy hygiene**: delete agent input files after use; log instruction length, not text (A15) | less corporate text on disk | S | — |
 
 Do 1–3 first: each is small, and each fixes something that is visibly wrong or probably broken today. Items 4–5 are
@@ -408,9 +412,9 @@ the real product step for "fast scp in and out".
    takes 9 s to fix 9 typos. It also sends corporate email, and with Draft reply other people's quoted mail, to a
    model. Is that pipeline approved on the work Mac? If not, what can run there: an on-device checker only, a
    company-approved endpoint, or nothing?
-2. **Should Webex file download exist on a 12-hour personal token?** If the tenant won't allow an OAuth integration,
-   is a daily token paste a better deal than Webex's own two-click download for files you can see? Is the honest
-   scope "attach to the current chat" only?
+2. **Should Webex file download exist on a 12-hour personal token?** No (decided 2026-12-06, Appendix 3). The open
+   question is narrower: does the work tenant allow user integrations? It does by default. If it doesn't, Webex
+   support shrinks to "attach to the current chat", which needs no token.
 3. **Where does Lens actually beat the terminal for scp?** For a zsh user with remote Tab completion, Lens only wins
    when it infers the host and folder, or from Finder and mail attachments. Should every scp row that asks you to
    type a host or a path be removed until inference and folder memory exist?
@@ -439,8 +443,10 @@ the real product step for "fast scp in and out".
 | Hosts offered | `Lens servers`, `~/external/lens/ssh_config` | 14 hosts from `~/.ssh/config`; Lens's own file empty |
 | Lens restored | `pkill -x Lens; open ~/Library/Caches/LensBuild/Lens.app` | running with `~/external/lens/settings.toml` |
 
-Not tested here (unchanged from the hand-off): signed-in Outlook Web, Outlook desktop, Webex signed in, real scp
-hosts (not driven, on purpose), the work Mac.
+| scp auth on a real host (2026-12-06) | no ControlMaster socket (`ssh -O check`), no TTY (`ps -o tty` = `??`): `Lens run scp-down --pick pihole --input /etc/hostname` | exit 255 after 0.4 s, "incorrect passphrase supplied to decrypt private key"; nothing written |
+
+Not tested here: signed-in Outlook Web, Outlook desktop, Webex signed in, the work Mac. The askpass fix for scp needs
+a human to answer the PIN dialog.
 
 ## Appendix 2: Antigravity's independent take (checked against the code)
 
@@ -475,3 +481,35 @@ hosts (not driven, on purpose), the work Mac.
   (`Daniels-MacBook-Air.local: lens`, verified). herdr's `foreground_cwd` and the ssh argv are more reliable (C1);
   the title is the fallback for the remote folder.
 - *Replace the image Viewer with Quick Look:* reasonable, low priority.
+
+## Appendix 3: Webex token decision (2026-12-06)
+
+**Decision: drop the 12-hour personal token. It is not a real constraint, just the quickest thing to build.**
+
+- **Why the rotation isn't needed:** a Webex *Integration* (OAuth authorization-code flow) gives an access token that
+  lasts 14 days and a refresh token that lasts 90 days. Refreshing within that window resets both, according to
+  Cisco's developer blog. Some forum posts report the refresh token's countdown resetting only after 1–5 days
+  (anecdotal). Either way, Lens can refresh silently: **one browser sign-in, then nothing, as long as Lens touches
+  Webex at least once every ~90 days.** Sources:
+  [Generating an OAuth token pair using a Webex integration](https://developer.webex.com/blog/generating-an-oauth-token-pair-using-a-webex-integration),
+  [Webex authentication docs](https://developer.webex.com/docs/authentication),
+  [community thread on refresh-token renewal](https://community.cisco.com/t5/webex-for-developers/access-refresh-token-renewal-process/m-p/4924095).
+- **Is it allowed at work?** In Control Hub, user access to integrations is **allowed by default**. Admins can block
+  all integrations, or, with Pro Pack, allow them per integration and per user
+  ([Configure user access to integrations](https://help.webex.com/en-us/article/igy96e)). Whether the employer has
+  changed that default is unknown (**hypothesis**). The first sign-in shows it at once: Webex refuses the
+  authorization if integrations are blocked.
+- **Shape of the build (M):** register one integration at developer.webex.com with scopes `spark:rooms_read` and
+  `spark:messages_read`, and a redirect `http://localhost:<port>/callback`. "Connect Webex" opens the browser; Lens
+  catches the code on a one-shot localhost listener and stores the refresh token in the Keychain (`lens-webex`). It
+  refreshes on a 401 or when the token is older than 7 days. The client secret ships in the app, which is acceptable
+  for a personal, single-user integration (**hypothesis** on corporate policy).
+- **If integrations are blocked:** keep only what needs no API. That is "Attach a file to the current chat" (paste
+  into the focused compose box, C3). Download falls back to Webex's own two-click download, which wins for visible
+  files anyway.
+- **Order:** build the token-free attach first (S, works whatever the tenant decides). Build OAuth download second,
+  after one sign-in attempt on the work Mac shows integrations are allowed.
+- **Value check on download, once OAuth exists:** worth keeping for files buried far back in a chat, for several
+  files at once, and as the first half of **"Webex file → server"** (download from a chat and scp it to a host
+  through C2's host and folder memory, no Finder in between). For one visible file, Webex's own button stays better,
+  so Lens shouldn't push it.
