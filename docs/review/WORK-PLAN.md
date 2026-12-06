@@ -31,12 +31,15 @@ cat docs/review/WORK-PLAN.md      # this file: what I do, what is done, what I n
 |---|---|---|
 | 1 | Empty ⏎ in Rewrite = polish | done, `86127c5` |
 | 2 | Grammar fix edits only the changed words in place (formatting, signature, paragraphs kept; tested in the VM) | done, `86127c5` |
-| 3 | scp: Lens's own passphrase / PIN dialog (takes the keyboard, no click), one shared connection per host (10 min), background transfers with menu-bar progress + notification, no 90 s cap | dialog verified in the VM against utm-ubuntu; shared connection being fixed (scp forces ControlMaster=no, so Lens opens it with `ssh -fN`) |
-| 4 | Popup on the active window, sized per mode; button on the left edge, a little above the middle, × only on hover, Liquid-Glass look | next |
-| 5 | Webex: attach to the chat you're in, no token, no chat picker | after 4 |
-| 6 | Remembered remote folders per host + hosts ordered by the current ssh session and recency (your first ask) | after 5 |
+| 3 | scp: Lens's own passphrase / PIN dialog (takes the keyboard, no click), one shared connection per host (10 min), background transfers with menu-bar progress + notification, no 90 s cap | done `6a09e8a` (dialog verified in the VM; shared connection untested) |
+| 4 | Popup on the active window, sized per mode; button on the left edge, a little above the middle, × only on hover, Liquid-Glass look | done `e4ccc2b` (untested) |
+| 5 | Webex: attach to the chat you're in, no token, no chat picker | done `73772b1` (untested) |
+| 6 | Remembered remote folders per host + hosts ordered by the current ssh session and recency (your first ask) | next: the VM agent (ORCHESTRATOR-HANDOFF.md) |
 
 ## 4. Decisions log
+
+- 2026-12-06: work moves to Claude Code inside the VM (Opus 5.5 high, `--dangerously-skip-permissions`, signed in from
+  the owner's phone via `claude setup-token`); the session on the Mac orchestrates and reviews (ORCHESTRATOR-HANDOFF.md).
 
 - 2026-12-06: Webex personal token dropped in favour of an OAuth integration later (audit Appendix 3).
 - 2026-12-06: VM `lens-test` cloned from bansho's `ks-test` (APFS clone, no disk cost; 18 GB free on the Mac).
