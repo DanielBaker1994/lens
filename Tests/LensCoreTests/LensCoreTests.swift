@@ -70,26 +70,27 @@ struct TOMLTests {
             #expect(!a.title.contains("("), "Parenthetical instruction in title: \(a.id) -> \(a.title)")
             #expect(!a.title.lowercased().contains("sending"), "Misleading 'sending' copy: \(a.id) -> \(a.title)")
         }
-        for id in ["fix-grammar-email", "fix-grammar-email-desktop", "rewrite-email", "rewrite-email-desktop", "webex-rewrite", "draft-reply", "draft-reply-desktop"] {
+        for id in ["fix-grammar-email", "rewrite-email", "webex-fix-grammar", "webex-rewrite", "draft-reply"] {
             let a = actions.first { $0.id == id }
             #expect(a?.preview == true, "\(id) must require preview")
         }
-        for id in ["rewrite-email", "rewrite-email-desktop"] {
-            let a = actions.first { $0.id == id }
-            #expect(a?.title == "Rewrite as…")
-            #expect(a?.ask == "How should it change?")
-            #expect(a?.askPlaceholder?.contains("shorter") == true)
-            #expect(a?.askPlaceholder?.contains("decline politely") == true)
-            #expect(a?.mineOnly == true, "\(id) must set mine_only")
-            #expect(a?.role == "AXTextArea", "\(id) must gate on AXTextArea")
-            #expect(a?.htmlRun == DefaultActions.emailHTMLRun, "\(id) must produce Outlook HTML")
-            #expect(a?.okExit == [0, 4])
-            #expect(a?.run.contains("mdgen polish {file}") == true)
-            #expect(a?.run.contains("'{input}'") == true, "\(id) must keep {input} outside single quotes for safe shell expansion")
-        }
+        let rewriteEmail = actions.first { $0.id == "rewrite-email" }
+        #expect(rewriteEmail?.title == "Polish or rewrite…")
+        #expect(rewriteEmail?.keywords.contains("polish") == true)
+        #expect(rewriteEmail?.ask == DefaultActions.rewriteAsk)
+        #expect(rewriteEmail?.askPlaceholder?.contains("shorter") == true)
+        #expect(rewriteEmail?.askPlaceholder?.contains("decline politely") == true)
+        #expect(rewriteEmail?.mineOnly == true)
+        #expect(rewriteEmail?.role == "AXTextArea")
+        #expect(rewriteEmail?.htmlRun == DefaultActions.emailHTMLRun)
+        #expect(rewriteEmail?.okExit == [0, 4])
+        #expect(rewriteEmail?.run.contains("mdgen polish {file}") == true)
+        #expect(rewriteEmail?.run.contains("'{input}'") == true)
+
         let webexRewrite = actions.first { $0.id == "webex-rewrite" }
-        #expect(webexRewrite?.title == "Rewrite as…")
-        #expect(webexRewrite?.ask == "How should it change?")
+        #expect(webexRewrite?.title == "Polish or rewrite…")
+        #expect(webexRewrite?.keywords.contains("polish") == true)
+        #expect(webexRewrite?.ask == DefaultActions.rewriteAsk)
         #expect(webexRewrite?.askPlaceholder?.contains("decline politely") == true)
         #expect(webexRewrite?.mineOnly == false)
         #expect(webexRewrite?.htmlRun == nil)
@@ -97,46 +98,25 @@ struct TOMLTests {
         #expect(webexRewrite?.run.contains("Webex") == true)
         #expect(webexRewrite?.run.contains("'{input}'") == true)
 
-        for id in ["paste-md-outlook", "paste-md-outlook-desktop"] {
-            let a = actions.first { $0.id == id }
-            #expect(a?.input == .clipboard)
-            #expect(a?.role == "AXTextArea")
-            #expect(a?.clipboardMarkdown == true)
-            #expect(a?.run == "lens:paste-md-outlook")
-            #expect(a?.preview == false, "\(id) must not show preview")
-            #expect(a?.htmlRun == DefaultActions.emailHTMLRun)
-        }
+        let pasteMD = actions.first { $0.id == "paste-md-outlook" }
+        #expect(pasteMD?.input == .clipboard)
+        #expect(pasteMD?.role == "AXTextArea")
+        #expect(pasteMD?.clipboardMarkdown == true)
+        #expect(pasteMD?.run == "lens:paste-md-outlook")
+        #expect(pasteMD?.preview == false)
+        #expect(pasteMD?.htmlRun == DefaultActions.emailHTMLRun)
+
         #expect(actions.allSatisfy { $0.prompt == nil }, "No default rows for user-defined prompts")
-        for id in ["draft-reply", "draft-reply-desktop"] {
-            let a = actions.first { $0.id == id }
-            #expect(a?.mineOnly == true, "\(id) must set mine_only")
-            #expect(a?.replyContext == true, "\(id) must set reply_context")
-            #expect(a?.input == .field, "\(id) must read the full field")
-            #expect(a?.output == .replace, "\(id) must replace")
-            #expect(a?.role == "AXTextArea", "\(id) must gate on AXTextArea")
-            #expect(a?.htmlRun == "mdgen email {file} {base} --no-clipboard", "\(id) must produce Outlook HTML")
-            #expect(a?.okExit == [0, 4], "\(id) must accept exit 0 and 4")
-            #expect(a?.run.contains("mdgen polish {file}") == true, "\(id) must invoke mdgen polish")
-            #expect(a?.run.contains("MY NOTES") == true && a?.run.contains("THREAD") == true, "\(id) --note must describe MY NOTES and THREAD sections")
-        }
-
-        let pathOutlook = actions.first { $0.id == "path-outlook" }
-        #expect(pathOutlook?.entity == .path)
-        #expect(pathOutlook?.pathScope == .local)
-        #expect(pathOutlook?.run == "lens:outlook-attach")
-        #expect(pathOutlook?.apps.contains("com.mitchellh.ghostty") == true)
-
-        let finderOutlook = actions.first { $0.id == "finder-outlook" }
-        #expect(finderOutlook?.apps == ["com.apple.finder"])
-        #expect(finderOutlook?.input == .files)
-        #expect(finderOutlook?.run == "lens:outlook-attach")
-
-        let termWebexCode = actions.first { $0.id == "terminal-webex-code" }
-        #expect(termWebexCode?.apps.contains("com.mitchellh.ghostty") == true)
-        #expect(termWebexCode?.input == .selection)
-        #expect(termWebexCode?.needs == "webex")
-        #expect(termWebexCode?.pick == "lens:webex-rooms")
-        #expect(termWebexCode?.run == "lens:webex-code")
+        let draftReply = actions.first { $0.id == "draft-reply" }
+        #expect(draftReply?.mineOnly == true)
+        #expect(draftReply?.replyContext == true)
+        #expect(draftReply?.input == .field)
+        #expect(draftReply?.output == .replace)
+        #expect(draftReply?.role == "AXTextArea")
+        #expect(draftReply?.htmlRun == "mdgen email {file} {base} --no-clipboard")
+        #expect(draftReply?.okExit == [0, 4])
+        #expect(draftReply?.run.contains("mdgen polish {file}") == true)
+        #expect(draftReply?.run.contains("MY NOTES") == true && draftReply?.run.contains("THREAD") == true)
     }
 
     @Test func userOverridesAndDisables() {
@@ -204,35 +184,45 @@ struct MatcherTests {
         #expect(ActionMatcher.items(actions, for: c).isEmpty)
     }
 
-    @Test func terminalGetsServersOnly() {
+    @Test func terminalWithoutPathShowsNothing() {
         let c = ctx { $0.bundleID = "com.mitchellh.ghostty"; $0.focusedEditable = true; $0.selectionReliable = true }
-        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["scp-down"])
+        #expect(ActionMatcher.items(actions, for: c).isEmpty)
     }
 
-    @Test func webexNotConnected() {
+    @Test func webexTokenFreeActions() {
         let c = ctx { $0.bundleID = "Cisco-Systems.Spark" }
-        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["webex-attach", "webex-rewrite", "webex-connect"])
+        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["webex-fix-grammar", "webex-rewrite", "webex-attach"])
     }
 
-    @Test func webexConnected() {
-        let c = ctx { $0.bundleID = "Cisco-Systems.Spark"; $0.capabilities = ["webex"] }
-        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["webex-files", "webex-attach", "webex-rewrite"])
+    @Test func polishQueryFindsRewrite() {
+        let c = ctx { $0.bundleID = "com.google.Chrome"; $0.url = "https://outlook.office.com/mail/0/"; $0.focusedEditable = true; $0.focusedRole = "AXTextArea"; $0.selectionReliable = true }
+        let items = ActionMatcher.items(actions, for: c)
+        let filtered = ActionMatcher.filter(items, query: "polish")
+        #expect(filtered.map(\.action.id) == ["rewrite-email"])
     }
 
-    @Test func localPathOffersLocalActionsNotScpDown() {
-        let c = ctx { $0.bundleID = "com.mitchellh.ghostty"; $0.capabilities = ["webex"]; $0.selection = "/Users/me/q3.pdf"; $0.selectionReliable = true }
+    @Test func localPathOffersUploadNotDownload() {
+        let c = ctx { $0.bundleID = "com.mitchellh.ghostty"; $0.selection = "/Users/me/q3.pdf"; $0.selectionReliable = true }
         let ids = ActionMatcher.items(actions, for: c, fileExists: { $0 == "/Users/me/q3.pdf" }).map(\.action.id)
-        #expect(ids.contains("path-outlook"))
-        #expect(ids.contains("path-webex"))
-        #expect(ids.contains("path-scp-up"))
-        #expect(!ids.contains("path-scp-down"))
+        #expect(ids == ["path-scp-up"])
     }
 
-    @Test func remotePathOffersCopyAndScpDownOnly() {
-        let c = ctx { $0.bundleID = "com.mitchellh.ghostty"; $0.capabilities = ["webex"]; $0.underMouse = "logs are in /var/log/app/x.log ok" }
+    @Test func remotePathOffersDownloadOnly() {
+        let c = ctx { $0.bundleID = "com.mitchellh.ghostty"; $0.underMouse = "logs are in /var/log/app/x.log ok" }
         let items = ActionMatcher.items(actions, for: c, fileExists: { _ in false })
         let pathIDs = items.filter { $0.action.id.hasPrefix("path-") }.map(\.action.id)
         #expect(pathIDs == ["path-scp-down"])
+    }
+
+    @Test func relativePathResolvedWithTerminalCwd() {
+        var c = AppContext()
+        c.bundleID = "com.mitchellh.ghostty"
+        c.terminalCwd = "/Users/me/proj"
+        c.underMouse = "edited docs/ACTIONS.md just now"
+        c.refreshEntities(fileExists: { $0 == "/Users/me/proj/docs/ACTIONS.md" })
+        let items = ActionMatcher.items(actions, for: c, fileExists: { $0 == "/Users/me/proj/docs/ACTIONS.md" })
+        #expect(items.map(\.action.id) == ["path-scp-up"])
+        #expect(items.first?.entity?.value == "/Users/me/proj/docs/ACTIONS.md")
     }
 
     @Test func pathRowsOnlyInTheTerminal() {
@@ -258,82 +248,46 @@ struct MatcherTests {
 
         let pdf = ctx { $0.bundleID = "com.apple.finder"; $0.selectedFilesReliable = true; $0.selectedFiles = ["/Users/me/a.pdf"] }
         let pdfIDs = ActionMatcher.items(actions, for: pdf).map(\.action.id)
-        #expect(pdfIDs == ["finder-scp", "finder-outlook"])
+        #expect(pdfIDs == ["finder-scp"])
         #expect(!pdfIDs.contains("finder-eml"))
 
         let mixed = ctx { $0.bundleID = "com.apple.finder"; $0.selectedFilesReliable = true; $0.selectedFiles = ["/Users/me/a.md", "/Users/me/b.pdf"] }
         #expect(!ActionMatcher.items(actions, for: mixed).map(\.action.id).contains("finder-eml"))
 
         let md = ctx { $0.bundleID = "com.apple.finder"; $0.selectedFilesReliable = true; $0.selectedFiles = ["/Users/me/note.md"] }
-        #expect(ActionMatcher.items(actions, for: md).map(\.action.id) == ["finder-scp", "finder-outlook", "finder-eml"])
+        #expect(ActionMatcher.items(actions, for: md).map(\.action.id) == ["finder-scp", "finder-eml"])
 
-        // Finder selection unreadable: offer all non-webex Finder actions (the eml command skips non-Markdown files itself)
+        // Finder selection unreadable: offer Finder actions
         let unknown = ctx { $0.bundleID = "com.apple.finder" }
-        #expect(ActionMatcher.items(actions, for: unknown).map(\.action.id) == ["finder-scp", "finder-outlook", "finder-eml"])
+        #expect(ActionMatcher.items(actions, for: unknown).map(\.action.id) == ["finder-scp", "finder-eml"])
     }
 
-    @Test func pathOutlookGatedToTerminalLocalPaths() {
-        let ghosttySelected = ctx { $0.bundleID = "com.mitchellh.ghostty"; $0.selection = "/Users/me/report.pdf"; $0.selectionReliable = true }
-        #expect(ActionMatcher.items(actions, for: ghosttySelected, fileExists: { $0 == "/Users/me/report.pdf" }).map(\.action.id).contains("path-outlook"))
-
-        let ghosttyMouse = ctx { $0.bundleID = "com.mitchellh.ghostty"; $0.underMouse = "saved to /Users/me/report.pdf"; $0.selectionReliable = true }
-        #expect(ActionMatcher.items(actions, for: ghosttyMouse, fileExists: { $0 == "/Users/me/report.pdf" }).map(\.action.id).contains("path-outlook"))
-
-        let remotePath = ctx { $0.bundleID = "com.mitchellh.ghostty"; $0.selection = "/var/log/app/x.log"; $0.selectionReliable = true }
-        #expect(!ActionMatcher.items(actions, for: remotePath, fileExists: { _ in false }).map(\.action.id).contains("path-outlook"))
-
-        let uncPath = ctx { $0.bundleID = "com.mitchellh.ghostty"; $0.underMouse = #"\\fs01\share\plan.xlsx"#; $0.selectionReliable = true }
-        #expect(!ActionMatcher.items(actions, for: uncPath, fileExists: { _ in true }).map(\.action.id).contains("path-outlook"))
-
-        for nonTerminal in ["com.google.Chrome", "Cisco-Systems.Spark", "com.microsoft.Outlook", "com.apple.finder"] {
-            let c = ctx { $0.bundleID = nonTerminal; $0.underMouse = "/Users/me/report.pdf" }
-            #expect(!ActionMatcher.items(actions, for: c, fileExists: { $0 == "/Users/me/report.pdf" }).map(\.action.id).contains("path-outlook"),
-                    "path-outlook leaked into \(nonTerminal)")
-        }
-    }
-
-    @Test func finderOutlookGatedToFinderWithFiles() {
-        let selected = ctx { $0.bundleID = "com.apple.finder"; $0.selectedFilesReliable = true; $0.selectedFiles = ["/Users/me/a.pdf", "/Users/me/b.png"] }
-        #expect(ActionMatcher.items(actions, for: selected).map(\.action.id).contains("finder-outlook"))
-
-        let empty = ctx { $0.bundleID = "com.apple.finder"; $0.selectedFilesReliable = true; $0.selectedFiles = [] }
-        #expect(!ActionMatcher.items(actions, for: empty).map(\.action.id).contains("finder-outlook"))
-
-        let ghostty = ctx { $0.bundleID = "com.mitchellh.ghostty"; $0.selectedFilesReliable = true; $0.selectedFiles = ["/Users/me/a.pdf"] }
-        #expect(!ActionMatcher.items(actions, for: ghostty).map(\.action.id).contains("finder-outlook"))
-    }
-
-    @Test func terminalWebexCodeGatedToTerminalSelectionAndWebex() {
-        let ok = ctx { $0.bundleID = "com.mitchellh.ghostty"; $0.capabilities = ["webex"]; $0.selection = "git status"; $0.selectionReliable = true }
-        #expect(ActionMatcher.items(actions, for: ok).map(\.action.id).contains("terminal-webex-code"))
-
-        let noSelection = ctx { $0.bundleID = "com.mitchellh.ghostty"; $0.capabilities = ["webex"]; $0.selectionReliable = true }
-        #expect(!ActionMatcher.items(actions, for: noSelection).map(\.action.id).contains("terminal-webex-code"))
-
-        let noWebex = ctx { $0.bundleID = "com.mitchellh.ghostty"; $0.selection = "git status"; $0.selectionReliable = true }
-        #expect(!ActionMatcher.items(actions, for: noWebex).map(\.action.id).contains("terminal-webex-code"))
-
-        for nonTerminal in ["com.google.Chrome", "Cisco-Systems.Spark", "com.microsoft.Outlook", "com.apple.finder"] {
-            let c = ctx { $0.bundleID = nonTerminal; $0.capabilities = ["webex"]; $0.selection = "git status"; $0.selectionReliable = true }
-            #expect(!ActionMatcher.items(actions, for: c).map(\.action.id).contains("terminal-webex-code"),
-                    "terminal-webex-code leaked into \(nonTerminal)")
-        }
-    }
-
-    @Test func rejectedRowsStayOut() {   // the user rejected rows that only repeat right-click / ⌘C (2026-12-05)
+    @Test func rejectedRowsStayOut() {
         let ids = Set(actions.map(\.id))
         for gone in ["path-copy", "url-open", "url-download", "url-copy", "jira-copy", "email-new", "email-copy", "ssh",
-                     "polish-email", "polish-email-desktop", "webex-polish", "polish-draft-eml", "chrome-tabs", "path-open", "path-reveal"] {
-            #expect(!ids.contains(gone))
+                     "polish-email", "polish-email-desktop", "webex-polish", "polish-draft-eml", "chrome-tabs", "path-open", "path-reveal",
+                     "scp-down", "path-outlook", "finder-outlook", "webex-files", "webex-connect", "path-webex", "finder-webex", "terminal-webex-code",
+                     "fix-grammar-email-desktop", "rewrite-email-desktop", "draft-reply-desktop", "paste-md-outlook-desktop"] {
+            #expect(!ids.contains(gone), "Pruned action still present: \(gone)")
         }
-        #expect(ids.isSuperset(of: ["finder-eml", "finder-outlook", "path-outlook", "terminal-webex-code", "fix-grammar-email", "rewrite-email", "rewrite-email-desktop", "webex-rewrite", "paste-md-outlook", "paste-md-outlook-desktop", "draft-reply", "draft-reply-desktop", "webex-files"]))
+        #expect(ids == Set(["fix-grammar-email", "rewrite-email", "draft-reply", "paste-md-outlook",
+                            "webex-fix-grammar", "webex-rewrite", "webex-attach",
+                            "path-scp-up", "path-scp-down", "finder-scp", "finder-eml", "jira-open"]))
     }
 
-    @Test func sshHostsFollowIncludes() {
-        let files = ["/h/.ssh/extra": "Host pve pve-226\r\n  HostName 10.0.0.2\r\nHost *.lan\r\n"]
-        let hosts = SSHHosts.list(configText: "Include ~/.ssh/extra\r\nHost github.com\r\nHost box\r\n  Port 22\r\nHost *\r\n",
-                                  home: "/h", read: { files[$0] })
-        #expect(hosts == ["pve", "pve-226", "github.com", "box"])
+    @Test func sshHostsFollowIncludesAndGlobs() {
+        let files = [
+            "/h/.ssh/extra": "Host pve pve-226\r\n  HostName 10.0.0.2\r\nHost *.lan\r\n",
+            "/h/.ssh/conf.d/a.conf": "Host media-stack\n",
+            "/h/.ssh/conf.d/b.conf": "Host pihole\n",
+        ]
+        let hosts = SSHHosts.list(
+            configText: "Include ~/.ssh/extra\r\nInclude conf.d/*.conf\r\nHost github.com\r\nHost box\r\n  Port 22\r\nHost *\r\n",
+            home: "/h",
+            read: { files[$0] },
+            expand: { pat in pat.hasSuffix("*.conf") ? ["/h/.ssh/conf.d/a.conf", "/h/.ssh/conf.d/b.conf"] : [pat] }
+        )
+        #expect(hosts == ["pve", "pve-226", "media-stack", "pihole", "github.com", "box"])
     }
 
     @Test func nothingGenericInAnEmail() {
@@ -407,7 +361,7 @@ struct MatcherTests {
             #expect(ActionMatcher.items(actions, for: newCtx).map(\.action.id) == ["fix-grammar-email", "rewrite-email"], "New URL failed: \(url)")
         }
 
-        // Outlook desktop & Apple Mail: reply offers draft-reply-desktop; new message hides it
+        // Outlook desktop: single unified email rows (no -desktop duplicates)
         for app in ["com.microsoft.Outlook"] {
             let replyCtx = ctx {
                 $0.bundleID = app
@@ -416,7 +370,7 @@ struct MatcherTests {
                 $0.selectionReliable = true
                 $0.hasQuotedThread = true
             }
-            #expect(ActionMatcher.items(actions, for: replyCtx).map(\.action.id) == ["fix-grammar-email-desktop", "rewrite-email-desktop", "draft-reply-desktop"])
+            #expect(ActionMatcher.items(actions, for: replyCtx).map(\.action.id) == ["fix-grammar-email", "rewrite-email", "draft-reply"])
 
             let newCtx = ctx {
                 $0.bundleID = app
@@ -425,7 +379,7 @@ struct MatcherTests {
                 $0.selectionReliable = true
                 $0.hasQuotedThread = false
             }
-            #expect(ActionMatcher.items(actions, for: newCtx).map(\.action.id) == ["fix-grammar-email-desktop", "rewrite-email-desktop"])
+            #expect(ActionMatcher.items(actions, for: newCtx).map(\.action.id) == ["fix-grammar-email", "rewrite-email"])
         }
 
         // Subject / search box (AXTextField) or non-webmail page hides draft-reply even if hasQuotedThread is true
@@ -477,7 +431,6 @@ struct MatcherTests {
         }
         let ghosttyIDs = ActionMatcher.items(actions, for: ghostty).map(\.action.id)
         #expect(!ghosttyIDs.contains("rewrite-email"))
-        #expect(!ghosttyIDs.contains("rewrite-email-desktop"))
         #expect(!ghosttyIDs.contains("webex-rewrite"))
     }
 
@@ -497,7 +450,8 @@ struct MatcherTests {
                 $0.selectionReliable = true
                 $0.clipboardHasMarkdown = true
             }
-            #expect(ActionMatcher.items(actions, for: withMD).map(\.action.id).contains("paste-md-outlook"), "Expected paste-md-outlook on \(url)")
+            let withMDIDs = ActionMatcher.items(actions, for: withMD).map(\.action.id)
+            #expect(withMDIDs.first == "paste-md-outlook", "Expected paste-md-outlook ranked first on \(url), got \(withMDIDs)")
 
             let withoutMD = ctx {
                 $0.bundleID = "com.google.Chrome"
@@ -544,7 +498,7 @@ struct MatcherTests {
         }
         #expect(!ActionMatcher.items(actions, for: readingPane).map(\.action.id).contains("paste-md-outlook"))
 
-        // Outlook desktop & Apple Mail: offered only with Markdown clipboard in AXTextArea
+        // Outlook desktop: single unified paste-md-outlook row
         for app in ["com.microsoft.Outlook"] {
             let ok = ctx {
                 $0.bundleID = app
@@ -553,7 +507,7 @@ struct MatcherTests {
                 $0.selectionReliable = true
                 $0.clipboardHasMarkdown = true
             }
-            #expect(ActionMatcher.items(actions, for: ok).map(\.action.id).contains("paste-md-outlook-desktop"))
+            #expect(ActionMatcher.items(actions, for: ok).map(\.action.id).first == "paste-md-outlook")
 
             let noMD = ctx {
                 $0.bundleID = app
@@ -562,7 +516,7 @@ struct MatcherTests {
                 $0.selectionReliable = true
                 $0.clipboardHasMarkdown = false
             }
-            #expect(!ActionMatcher.items(actions, for: noMD).map(\.action.id).contains("paste-md-outlook-desktop"))
+            #expect(!ActionMatcher.items(actions, for: noMD).map(\.action.id).contains("paste-md-outlook"))
 
             let notBody = ctx {
                 $0.bundleID = app
@@ -571,10 +525,10 @@ struct MatcherTests {
                 $0.selectionReliable = true
                 $0.clipboardHasMarkdown = true
             }
-            #expect(!ActionMatcher.items(actions, for: notBody).map(\.action.id).contains("paste-md-outlook-desktop"))
+            #expect(!ActionMatcher.items(actions, for: notBody).map(\.action.id).contains("paste-md-outlook"))
         }
 
-        // Non-mail apps never offer paste-md-outlook*
+        // Non-mail apps never offer paste-md-outlook
         for app in ["Cisco-Systems.Spark", "com.mitchellh.ghostty", "com.apple.finder"] {
             let c = ctx {
                 $0.bundleID = app
@@ -584,7 +538,7 @@ struct MatcherTests {
                 $0.clipboardHasMarkdown = true
             }
             let ids = ActionMatcher.items(actions, for: c).map(\.action.id)
-            #expect(!ids.contains("paste-md-outlook") && !ids.contains("paste-md-outlook-desktop"), "Leaked to \(app)")
+            #expect(!ids.contains("paste-md-outlook"), "Leaked to \(app)")
         }
     }
 }
@@ -800,8 +754,24 @@ struct EmailSplitTests {
     @Test func newEmailIsAllMine() {
         let s = EmailSplit.split("hello there\n")
         #expect(s.mine == "hello there")
+        #expect(s.signature == "")
         #expect(s.rest == "")
         #expect(s.uncertain == false)
+    }
+
+    @Test func signaturePreservedWithoutTriggeringReply() {
+        let fresh = "Hi Sarah,\n\nSee you Friday.\n\nBest,\nDaniel"
+        let s = EmailSplit.split(fresh)
+        #expect(s.mine == "Hi Sarah,\n\nSee you Friday.")
+        #expect(s.signature.contains("Best,\nDaniel"))
+        #expect(s.rest.isEmpty)
+        #expect(!EmailSplit.hasQuotedThread(fresh))
+
+        let dashed = "Quick update.\n\n-- \nDaniel Baker\nStaff Engineer"
+        let d = EmailSplit.split(dashed)
+        #expect(d.mine == "Quick update.")
+        #expect(d.signature.contains("Daniel Baker"))
+        #expect(d.rest.isEmpty)
     }
 }
 
@@ -922,7 +892,7 @@ struct ReplyPromptTests {
 
     @Test func grammarRowsKeepLines() {
         let a = ActionConfig.load(user: nil).actions
-        for id in ["fix-grammar-email", "fix-grammar-email-desktop"] { #expect(a.first { $0.id == id }?.keepLines == true) }
+        for id in ["fix-grammar-email", "webex-fix-grammar"] { #expect(a.first { $0.id == id }?.keepLines == true) }
         #expect(a.first { $0.id == "rewrite-email" }?.keepLines == false)
     }
 }
@@ -952,8 +922,55 @@ struct ReplyPromptTests {
     }
 }
 
-@Suite struct OutlookAttachTests {
-    @Test func matchesOutlookWebHostsAndCustomURL() {
+@Suite struct HeaderAndHistoryTests {
+    @Test func headerSummaryOmitsHostnameAndScrollbackCount() {
+        var ghostty = AppContext()
+        ghostty.bundleID = "com.mitchellh.ghostty"
+        ghostty.appName = "Ghostty"
+        ghostty.windowTitle = "Daniels-MacBook-Air.local: lens"
+        ghostty.focusedEditable = true
+        ghostty.fieldLength = 9782
+        ghostty.terminalSSHHost = "pihole"
+        ghostty.entities = [Entity(.path, "/Users/me/src/lens/docs/ACTIONS.md")]
+        #expect(ghostty.headerSummary == "Ghostty · ssh pihole · ACTIONS.md")
+        #expect(!ghostty.headerSummary.contains("MacBook"))
+        #expect(!ghostty.headerSummary.contains("9782"))
+
+        var mail = AppContext()
+        mail.bundleID = "com.google.Chrome"
+        mail.url = "https://outlook.office.com/mail/0/"
+        mail.focusedRole = "AXTextArea"
+        mail.focusedEditable = true
+        mail.hasQuotedThread = true
+        mail.clipboardHasMarkdown = true
+        #expect(mail.headerSummary == "Outlook Web · Reply draft · Markdown on clipboard")
+
+        var finder = AppContext()
+        finder.bundleID = "com.apple.finder"
+        finder.appName = "Finder"
+        finder.selectedFiles = ["/a/b.md", "/a/c.pdf"]
+        #expect(finder.headerSummary == "Finder · 2 files selected")
+    }
+
+    @Test func hotkeyDisplayFormatsModifiers() {
+        #expect(HotkeyFormat.display("hyper+space") == "⌃⌥⇧⌘Space")
+        #expect(HotkeyFormat.display("cmd+shift+k") == "⌘⇧K")
+    }
+
+    @Test func historyStoreOrdersMRUAndPreferredHost() {
+        var h = HistoryStore()
+        h.recordRewrite("shorter")
+        h.recordRewrite("decline politely")
+        h.recordRewrite("shorter")
+        #expect(h.rewriteInstructions == ["shorter", "decline politely"])
+
+        h.recordSSH(host: "pve", remoteDir: "/opt/stack")
+        h.recordSSH(host: "pihole", remoteDir: "/etc/pihole")
+        #expect(h.orderedHosts(["box", "pve", "pihole"], preferred: "media-stack") == ["media-stack", "pihole", "pve", "box"])
+        #expect(h.dirs(for: "pve") == ["/opt/stack", "~"])
+    }
+
+    @Test func outlookWebURLHelperMatchesExpectedHosts() {
         for url in [
             "https://outlook.live.com/mail/0/",
             "https://outlook.office.com/mail/deeplink/compose",
@@ -963,40 +980,14 @@ struct ReplyPromptTests {
             "https://outlook.cloud.com/mail/0/",
         ] {
             #expect(DefaultActions.isOutlookWebURL(url), "expected Outlook Web: \(url)")
-            #expect(OutlookWeb.matchesURL(url), "expected OutlookWeb.matchesURL: \(url)")
         }
         #expect(!DefaultActions.isOutlookWebURL("https://mail.google.com/mail/u/0/"))
         #expect(!DefaultActions.isOutlookWebURL("https://evil.com/?next=outlook.office.com"))
-        #expect(!DefaultActions.isOutlookWebURL("https://not-outlook.office.com/"))
-
-        let fixture = "http://localhost:8731/outlook-web-compose.html"
-        #expect(OutlookWeb.matchesURL("http://localhost:8731/outlook-web-compose.html#reply", customURL: fixture))
-        #expect(!OutlookWeb.matchesURL("http://localhost:8731/other.html", customURL: fixture))
-        #expect(!OutlookWeb.matchesURL("http://localhost:9999/outlook-web-compose.html", customURL: fixture))
-    }
-
-    @Test func resolvesComposeURLFromCustomOrBookmarks() {
-        #expect(OutlookWeb.composeURL() == "https://outlook.cloud.microsoft/mail/deeplink/compose")
-        #expect(OutlookWeb.composeURL(bookmarkURLs: ["https://github.com", "https://outlook.office365.us/mail/0/"])
-                == "https://outlook.office365.us/mail/deeplink/compose")
-        #expect(OutlookWeb.composeURL(customURL: "https://outlook.live.com/mail/0/")
-                == "https://outlook.live.com/mail/deeplink/compose")
-        #expect(OutlookWeb.composeURL(customURL: "http://localhost:8731/outlook-web-compose.html")
-                == "http://localhost:8731/outlook-web-compose.html")
-    }
-
-    @Test func appleScriptAttachesToDraftOrNewOutgoingMessageAndNeverSends() {
-        let s = OutlookAppleScript.attachSource
-        #expect(s.contains("draft window"))
-        #expect(s.contains("make new outgoing message"))
-        #expect(s.contains("make new attachment at msg with properties {file:"))
-        #expect(s.contains("POSIX file"))
-        #expect(s.range(of: #"\bsend\b"#, options: [.regularExpression, .caseInsensitive]) == nil)
     }
 }
 
 @Suite struct MarkdownDetectTests {
-    @Test func detectsHeadingsBoldListsLinksAndCodeFences() {
+    @Test func detectsHeadingsBoldListsLinksTablesBlockquotesAndCode() {
         #expect(MarkdownDetect.isMarkdown("# Q3 Update\n\nAll green."))
         #expect(MarkdownDetect.isMarkdown("## Next steps"))
         #expect(MarkdownDetect.isMarkdown("  ### Indented heading"))
@@ -1013,6 +1004,9 @@ struct ReplyPromptTests {
         #expect(MarkdownDetect.isMarkdown("```swift\nlet x = 1\n```"))
         #expect(MarkdownDetect.isMarkdown("~~~\nplain fence\n~~~"))
         #expect(MarkdownDetect.isMarkdown("````md\n```bash\necho hi\n```\n````"))
+        #expect(MarkdownDetect.isMarkdown("Run `make test` before pushing."))
+        #expect(MarkdownDetect.isMarkdown("> Important callout"))
+        #expect(MarkdownDetect.isMarkdown("| App | Count |\n| --- | --- |\n| Lens | 12 |"))
     }
 
     @Test func rejectsPlainTextAndCommonNonMarkdownPatterns() {
@@ -1186,8 +1180,8 @@ struct ReplyPromptTests {
 @Suite struct InstantGrammarTests {
     @Test func grammarRowsPasteStraightAwayUnlessReplying() {   // fresh draft: no preview; replies keep it
         let a = ActionConfig.load(user: nil).actions
-        for id in ["fix-grammar-email", "fix-grammar-email-desktop"] { #expect(a.first { $0.id == id }?.instantUnlessReply == true) }
+        for id in ["fix-grammar-email", "webex-fix-grammar"] { #expect(a.first { $0.id == id }?.instantUnlessReply == true) }
         #expect(a.first { $0.id == "rewrite-email" }?.instantUnlessReply == false)
-        for id in ["rewrite-email", "rewrite-email-desktop", "webex-rewrite"] { #expect(a.first { $0.id == id }?.askOptional == true) }
+        for id in ["rewrite-email", "webex-rewrite"] { #expect(a.first { $0.id == id }?.askOptional == true) }
     }
 }

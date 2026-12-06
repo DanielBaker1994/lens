@@ -2,15 +2,23 @@ import AppKit
 import ApplicationServices
 import LensCore
 
-/// A small Lens button in the corner of Outlook, Webex, Ghostty, Finder (and Chrome on Outlook Web): click = the popup.
-/// × hides it until you leave that app and come back. Usage: `button.onClick = { toggle() }; button.start()`
+/// A high-contrast Liquid Glass Lens button on the right edge of Outlook, Outlook Web / Gmail (Chrome), Webex, Ghostty, and Finder.
+/// Placed on the right edge so it never covers Ghostty's left-side `herdr` agents tab or Outlook's left folder rail.
+/// Click = open popup; hover × = hide until you leave that app and come back.
 @MainActor
 final class AppButton {
     var onClick: (() -> Void)?
     var isSuppressed: () -> Bool = { false }
-    /// apps the button can appear in: menu title + bundle id (Chrome only on Outlook Web)
-    static let apps: [(name: String, id: String)] = [("Outlook", "com.microsoft.Outlook"), ("Outlook Web (Chrome)", "com.google.Chrome"),
-                                                    ("Webex", "Cisco-Systems.Spark"), ("Ghostty", "com.mitchellh.ghostty"), ("Finder", "com.apple.finder")]
+    var hotkeySpec: () -> String = { "hyper+space" }
+
+    /// Apps the button can appear in: menu title + bundle id (Chrome only on Outlook Web / Gmail).
+    static let apps: [(name: String, id: String)] = [
+        ("Outlook", "com.microsoft.Outlook"),
+        ("Outlook Web / Gmail (Chrome)", "com.google.Chrome"),
+        ("Webex", "Cisco-Systems.Spark"),
+        ("Ghostty", "com.mitchellh.ghostty"),
+        ("Finder", "com.apple.finder"),
+    ]
     static func isOn(_ id: String) -> Bool { UserDefaults.standard.object(forKey: "button." + id) as? Bool ?? true }
     static func set(_ id: String, _ on: Bool) { UserDefaults.standard.set(on, forKey: "button." + id) }
 
@@ -18,7 +26,7 @@ final class AppButton {
     private var timer: Timer?
     private var dismissedPID: pid_t?
     private var webEnabled: pid_t?
-    private var onOutlookWeb = false
+    private var onWebmail = false
 
     func start() {
         panel.onClick = { [weak self] in Log.info("button", "clicked"); self?.onClick?() }
@@ -37,18 +45,28 @@ final class AppButton {
         guard Self.apps.contains(where: { $0.id == id }), Self.isOn(id), dismissedPID == nil else { return panel.orderOut(nil) }
         let app = AX.app(front.processIdentifier)
         guard let win = AX.element(app, kAXFocusedWindowAttribute), let frame = Self.frame(of: win), frame.width > 300 else { return panel.orderOut(nil) }
-        if id == "com.google.Chrome" {   // Chrome: only on Outlook Web
+        if id == "com.google.Chrome" {
+            // Only enable Chrome's AXEnhancedUserInterface when the window title already looks like Outlook Web or Gmail
+            // (avoids slowing down normal browsing across every Chrome tab).
+            let title = (AX.string(win, kAXTitleAttribute) ?? "").lowercased()
+            let looksLikeMail = title.contains("outlook") || title.contains("gmail") || title.contains("mail -")
+            guard looksLikeMail else {
+                onWebmail = false
+                return panel.orderOut(nil)
+            }
             if webEnabled != front.processIdentifier { _ = AX.enableWeb(app, bundleID: id); webEnabled = front.processIdentifier }
             let url = AX.element(app, kAXFocusedUIElementAttribute).flatMap { ContextCapture.webURL(from: $0) }
                 ?? ContextCapture.findWebArea(in: win).flatMap { AX.string($0, "AXURL") } ?? ""
-            if !url.isEmpty { onOutlookWeb = url.range(of: DefaultActions.outlookWebURLPattern, options: .regularExpression) != nil }
-            guard onOutlookWeb else { return panel.orderOut(nil) }   // an unreadable URL keeps the last answer (no flicker)
+            if !url.isEmpty { onWebmail = url.range(of: DefaultActions.webmailURLPattern, options: .regularExpression) != nil }
+            guard onWebmail else { return panel.orderOut(nil) }   // an unreadable URL keeps the last answer (no flicker)
         }
-        // left edge, a little above the middle; half tucked outside the window when the screen has room (Cocoa coords)
+        // Right edge, ~38% down from top (Cocoa coords): half tucked outside the right edge when screen has room,
+        // else docked cleanly inside the right edge (never covers Ghostty's left-side herdr agents tab or Outlook's folder rail).
         let f = GrammarBadge.cocoa(frame)
         let screen = NSScreen.screens.first { $0.frame.intersects(f) }?.visibleFrame ?? f
-        let x = f.minX - 20 >= screen.minX ? f.minX - 20 : f.minX + 4
-        panel.showLens(at: NSPoint(x: x, y: f.maxY - f.height * 0.42 - 20))
+        let x = f.maxX + 20 <= screen.maxX ? f.maxX - 20 : f.maxX - 42
+        let y = max(screen.minY + 8, min(f.maxY - f.height * 0.38 - 20, screen.maxY - 48))
+        panel.showLens(at: NSPoint(x: x, y: y), hotkey: HotkeyFormat.display(hotkeySpec()))
     }
 
     private static func frame(of el: AXUIElement) -> CGRect? {

@@ -28,7 +28,7 @@ enum AskPass {
         let secret = prompt.range(of: #"passphrase|password|PIN"#, options: [.regularExpression, .caseInsensitive]) != nil
         let panel = KeyPanel(contentRect: NSRect(x: 0, y: 0, width: 420, height: confirm ? 120 : 150),
                              styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
-        panel.title = "Lens · ssh"
+        panel.title = "Lens: SSH"
         panel.level = .modalPanel
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.becomesKeyOnlyIfNeeded = false
@@ -109,7 +109,7 @@ enum AskPass {
     private static func notice(_ text: String) -> Never {
         let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 360, height: 70), styleMask: [.titled, .nonactivatingPanel, .hudWindow, .utilityWindow],
                             backing: .buffered, defer: false)
-        panel.title = "Lens · ssh"
+        panel.title = "Lens: SSH"
         panel.level = .floating
         let label = NSTextField(wrappingLabelWithString: text.isEmpty ? "Touch your security key" : text)
         label.frame = NSRect(x: 16, y: 12, width: 328, height: 46)

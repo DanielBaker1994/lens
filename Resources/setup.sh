@@ -9,9 +9,6 @@ APP="/Applications/Lens.app"
 case "$ROOT" in *.app/Contents/Resources) APP="${ROOT%/Contents/Resources}" ;; esac
 BUNDLE_ID="dev.danielbaker.lens"
 AGENT="$HOME/Library/LaunchAgents/dev.danielbaker.lens.plist"
-SSHCFG="$HOME/.ssh/config"
-SERVERS="$HOME/external/lens/ssh_config"
-INCLUDE="Include ~/external/lens/ssh_config"   # servers added in Lens's Servers window, for ssh/scp everywhere
 
 # ---- shared helpers v1: identical in ~/.dotfiles/setup.sh and every app's setup.sh (setup.sh check compares) ----
 ok() { printf '\033[32m  ✔ %s\033[0m\n' "$1"; }
@@ -50,17 +47,7 @@ PLIST
     else
         show write "$AGENT"
     fi
-    ssh_include
     run open -g "$APP"
-}
-
-# ~/.ssh/config Includes Lens's servers file (first line, so it applies to every Host)
-ssh_include() {
-    [ -f "$SERVERS" ] || { run mkdir -p "$HOME/external/lens"; run touch "$SERVERS"; }
-    [ -f "$SSHCFG" ] || { run mkdir -p "$HOME/.ssh"; run touch "$SSHCFG"; }
-    grep -qsF "$INCLUDE" "$SSHCFG" && return 0
-    run cp "$SSHCFG" "$SSHCFG.bak-lens"
-    run perl -0pi -e 's{\A}{Include ~/external/lens/ssh_config\n}' "$SSHCFG"
 }
 
 check() {
@@ -68,10 +55,8 @@ check() {
     local check_path="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
     if pgrep -qf "$APP/Contents/MacOS/"; then ok "running"; else bad "not running" "open -g $APP"; rc=1; fi
     if [ -f "$AGENT" ]; then ok "starts at login"; else bad "no login item" "$ROOT/setup.sh install"; rc=1; fi
-    if grep -qsF "$INCLUDE" "$SSHCFG"; then ok "~/.ssh/config includes Lens servers"; else bad "~/.ssh/config does not include ~/external/lens/ssh_config" "$ROOT/setup.sh install"; rc=1; fi
     if PATH="$check_path" command -v mdgen >/dev/null 2>&1; then ok "mdgen found"; else bad "mdgen not found (needed for email/Webex polish)" "install via ~/.dotfiles"; rc=1; fi
     if PATH="$check_path" command -v herdr >/dev/null 2>&1; then ok "herdr found"; else bad "herdr not found (needed for mdgen polish)" "install via ~/.dotfiles"; rc=1; fi
-    if security find-generic-password -s lens-webex >/dev/null 2>&1; then ok "Webex token present in Keychain"; else warn "Webex token not in Keychain (optional: run Connect Webex in Lens)"; fi
     return "$rc"
 }
 
@@ -91,7 +76,7 @@ uninstall() {
     [ -f "$AGENT" ] && run rm -f "$AGENT"
     [ -e "$APP" ] && run sudo rm -rf "$APP"
     try tccutil reset All "$BUNDLE_ID"
-    echo "Kept: settings + servers (~/external/lens/), the Include line in ~/.ssh/config, logs (~/Library/Logs/lens)"
+    echo "Kept: settings (~/external/lens/), logs (~/Library/Logs/lens)"
 }
 
 case "${1:-}" in

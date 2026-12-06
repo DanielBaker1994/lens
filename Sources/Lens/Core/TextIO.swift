@@ -152,11 +152,6 @@ enum TextIO {
         }
     }
 
-    /// Webex: open the chat, verify the compose box via Accessibility, paste file URLs (never sends).
-    static func attach(_ paths: [String], inChat room: String) async -> AttachResult {
-        await pasteInWebex(payload: .files(paths), room: room, logPrefix: "webex-attach")
-    }
-
     /// Webex, the chat that is open: back to Webex, verify its message box via Accessibility, paste the files (never sends).
     static func attachHere(_ paths: [String], webexPID: pid_t) async -> AttachResult {
         await pasteIntoVerifiedCompose(
@@ -166,55 +161,7 @@ enum TextIO {
             verifyFocus: { pid in
                 let state = ContextCapture.focusedState(pid: pid)
                 if state.editable && state.role == "AXTextArea" { return (true, "") }
-                return (false, "Webex message box is not focused (role=\(state.role ?? "none"))")
-            }
-        )
-    }
-
-    /// Webex: open the chat, verify the compose box via Accessibility, paste text (e.g. fenced code; never sends).
-    static func pasteText(_ text: String, inChat room: String) async -> AttachResult {
-        await pasteInWebex(payload: .text(text), room: room, logPrefix: "webex-code")
-    }
-
-    /// Outlook Web in Chrome: focus/open the compose tab, verify the compose body via Accessibility, paste file URLs (never sends).
-    static func attachToOutlookWeb(_ paths: [String], composeURL: String, customURL: String?) async -> AttachResult {
-        var tabResult: Chrome.OutlookTabResult = .front
-        return await pasteIntoVerifiedCompose(
-            payload: .files(paths),
-            targetBundleID: "com.google.Chrome",
-            appLabel: "Chrome",
-            logPrefix: "outlook-web-attach",
-            attempts: {
-                switch tabResult {
-                case .front, .switched: 10
-                case .opened: 16
-                case .failed: 0
-                }
-            },
-            activate: { tabResult = await Chrome.focusOutlookWebTab(composeURL: composeURL, customURL: customURL) },
-            verifyFocus: { pid in
-                guard let url = ContextCapture.focusedWebURL(pid: pid), OutlookWeb.matchesURL(url, customURL: customURL) else {
-                    return (false, "Active Chrome tab is not Outlook Web")
-                }
-                let state = ContextCapture.focusedState(pid: pid)
-                if state.editable && state.role == "AXTextArea" { return (true, "") }
-                return (false, "Outlook Web compose body is not focused (role=\(state.role ?? "none"))")
-            }
-        )
-    }
-
-    private static func pasteInWebex(payload: PastePayload, room: String, logPrefix: String) async -> AttachResult {
-        await pasteIntoVerifiedCompose(
-            payload: payload,
-            targetBundleID: "Cisco-Systems.Spark",
-            appLabel: "Webex",
-            logPrefix: logPrefix,
-            attempts: { 10 },
-            activate: { Webex.open(room: room) },
-            verifyFocus: { pid in
-                let state = ContextCapture.focusedState(pid: pid)
-                if state.editable && state.role == "AXTextArea" { return (true, "") }
-                return (false, "Webex message box is not focused (role=\(state.role ?? "none"))")
+                return (false, "the Webex message box isn't focused")
             }
         )
     }

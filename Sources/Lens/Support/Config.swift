@@ -15,8 +15,6 @@ struct Config: Sendable {
     var errors: [String]
 
     var hotkey: String { settings["hotkey"]?.string ?? "hyper+space" }
-    /// OCR around the mouse when Accessibility finds nothing there (needs Screen Recording).
-    var ocr: Bool { settings["ocr"]?.bool ?? true }
     var grammarBadge: Bool { settings["grammar_badge"]?.bool ?? false }
 
     /// Every top-level string setting as LENS_<KEY> for action commands (jira_url → $LENS_JIRA_URL).
@@ -50,7 +48,6 @@ struct Config: Sendable {
 # Run `Lens items` to see active actions. Same id here overrides a built-in; `enabled = false` hides it.
 
 hotkey = "hyper+space"     # modifiers: hyper cmd ctrl opt shift; keys: a-z 0-9 space return f1-f12 / , . ; ' [ ] - =
-ocr = true                 # read text under the mouse with OCR when Accessibility finds none (Screen Recording)
 # grammar_badge = true     # badge + underlines on the email you are typing; click = fix now (off by default)
 # jira_url = "https://yourco.atlassian.net"   # actions see it as $LENS_JIRA_URL
 
@@ -58,7 +55,7 @@ ocr = true                 # read text under the mouse with OCR when Accessibili
 # [[action]]
 # id = "status-update"
 # title = "Turn into a status update"
-# apps = ["com.microsoft.Outlook", "com.apple.mail"]
+# apps = ["com.microsoft.Outlook"]
 # prompt = "turn this into a status update"
 
 # Your own shell action (same fields as the built-ins):

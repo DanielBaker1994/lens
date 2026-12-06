@@ -2,21 +2,21 @@ import AppKit
 import LensCore
 
 // Lens: app-aware popup. No arguments = the menu bar app.
-//   Lens probe [--delay N] [--no-mouse] [--ocr] [--json]   what Lens sees in the app in front (uses the terminal's grants)
-//   Lens items [--delay N]                                 the palette rows it would show there
+//   Lens probe [--delay N] [--no-mouse] [--json]               what Lens sees in the app in front
+//   Lens items [--delay N]                                     the palette rows it would show there
 //   Lens run ID [--entity V] [--pick V] [--input V] [--delay N] [--apply]   run one action there; --apply pastes back
-//   Lens show                                              toggle the popup of the running app
-//   Lens servers                                           (hosts the server pickers offer)
-//   Lens permissions                                       the running app asks for Accessibility / Screen Recording
+//   Lens show                                                  toggle the popup of the running app
+//   Lens servers                                               hosts from ~/.ssh/config (MRU first)
+//   Lens permissions                                           the running app asks for Accessibility
 
 let usage = """
 Lens: app-aware popup (~/external/lens/settings.toml). No arguments = the menu bar app.
-  Lens probe [--delay N] [--no-mouse] [--ocr] [--json]
+  Lens probe [--delay N] [--no-mouse] [--json]
   Lens items [--delay N]
   Lens run ID [--entity V] [--pick V] [--input V] [--delay N] [--apply]
   Lens show
-  Lens servers                                           (hosts the server pickers offer)
-  Lens permissions                                       (the running app asks for what is missing)
+  Lens servers                                           (hosts from ~/.ssh/config, MRU first)
+  Lens permissions                                       (the running app asks for Accessibility)
 """
 
 // ssh runs Lens as its SSH_ASKPASS (passphrase / PIN / touch prompts for scp started from Lens)
@@ -40,22 +40,13 @@ func option(_ name: String) -> String? {
 }
 
 @MainActor
-func captureForCLI(ocr forceOCR: Bool, mouse: Bool, config: Config? = nil) async -> AppContext {
+func captureForCLI(mouse: Bool, config: Config? = nil) async -> AppContext {
     if let d = option("--delay").flatMap(Double.init) { try? await Task.sleep(for: .seconds(d)) }
-    var ctx = ContextCapture.capture(mouse: mouse, config: config)
+    let cfg = config ?? Config.load()
+    var ctx = ContextCapture.capture(mouse: mouse, config: cfg)
     if mouse { let p = ContextCapture.mousePoint(); ctx.notes.append("mouse at \(Int(p.x)),\(Int(p.y))") }
-    if mouse && (forceOCR || (Config.load().ocr && ctx.entities.isEmpty)) {
-        do {
-            if let t = try await OCR.linesNear(ContextCapture.mousePoint()) {
-                if forceOCR || !Entities.detect(t).isEmpty || ctx.underMouse == nil {
-                    ctx.underMouse = t
-                    ctx.underMouseSource = "ocr"
-                }
-            }
-        } catch {
-            ctx.notes.append("OCR: \(error)")
-        }
-        ctx.refreshEntities()
+    if DefaultActions.terminalIDs.contains(ctx.bundleID) {
+        ctx = await ContextCapture.enrichTerminal(ctx, env: cfg.environment)
     }
     return ctx
 }
@@ -69,23 +60,27 @@ func printJSON<T: Encodable>(_ v: T) {
 switch args.first {
 case "probe":
     args.removeFirst()
-    let json = flag("--json"), ocr = flag("--ocr"), noMouse = flag("--no-mouse")
-    let ctx = await captureForCLI(ocr: ocr, mouse: !noMouse)
+    let json = flag("--json"), noMouse = flag("--no-mouse")
+    let ctx = await captureForCLI(mouse: !noMouse)
     if json { printJSON(ctx) } else {
         print(ctx.summary)
+        print("  header    \(ctx.headerSummary)")
         print("  app       \(ctx.bundleID) pid \(ctx.pid)  ax=\(ctx.axTrusted) web=\(ctx.webAX ?? "-")")
         print("  window    \(ctx.windowTitle ?? "-")")
         print("  url       \(ctx.url ?? "-")")
         print("  focused   \(ctx.focusedRole ?? "-") editable=\(ctx.focusedEditable) chars=\(ctx.fieldLength.map(String.init) ?? "-")\(ctx.hasQuotedThread ? " reply" : "")\(ctx.clipboardHasMarkdown ? " clipboard=markdown" : "")")
         print("  selection \(ctx.selection.map { AppContext.short($0.replacingOccurrences(of: "\n", with: "⏎"), 70) } ?? "-") (reliable=\(ctx.selectionReliable))")
         print("  mouse     [\(ctx.underMouseSource ?? "-")] \(ctx.underMouse.map { AppContext.short($0.replacingOccurrences(of: "\n", with: "⏎"), 70) } ?? "-")")
+        if ctx.terminalCwd != nil || ctx.terminalSSHHost != nil {
+            print("  terminal  cwd=\(ctx.terminalCwd ?? "-") ssh=\(ctx.terminalSSHHost ?? "-")")
+        }
         print("  entities  \(ctx.entities.map { "\($0.kind.rawValue):\($0.value)" }.joined(separator: "  "))")
         for n in ctx.notes { print("  note      \(n)") }
     }
 case "items":
     args.removeFirst()
-    let ctx = await captureForCLI(ocr: false, mouse: true)
-    print(ctx.summary)
+    let ctx = await captureForCLI(mouse: true)
+    print(ctx.headerSummary)
     for item in ActionMatcher.items(Config.load().actions, for: ctx) {
         print("  \(String(format: "%2d", item.score))  \(item.action.id.padding(toLength: 22, withPad: " ", startingAt: 0)) \(item.title)")
     }
@@ -96,7 +91,11 @@ case "run":
     let pickArg = option("--pick"), pick2Arg = option("--pick2"), inputArg = option("--input")
     guard let id = args.first else { print(usage); exit(2) }
     let config = Config.load()
-    let ctx = await captureForCLI(ocr: false, mouse: true, config: config)
+    var ctx = await captureForCLI(mouse: true, config: config)
+    if let entity, !ctx.entities.contains(where: { $0.value == entity }) {
+        let detected = Entities.detect(entity)
+        ctx.entities = (detected.isEmpty ? [Entity(.path, entity)] : detected) + ctx.entities
+    }
     let items = ActionMatcher.items(config.actions, for: ctx).filter { $0.action.id == id }
     guard let item = items.first(where: { entity == nil || $0.entity?.value == entity }) ?? items.first else {
         print("no action '\(id)' fits here: \(ctx.summary)")
@@ -105,7 +104,7 @@ case "run":
     // pick steps: --pick / --pick2 take a value or a title; without one, print the choices
     func resolve(_ spec: String?, _ arg: String?, first: PickOption?) async -> PickOption? {
         guard let spec else { return nil }
-        let opts = (try? await PickSources.options(spec, config: config, pick: first)) ?? []
+        let opts = (try? await PickSources.options(spec, config: config, ctx: ctx, pick: first)) ?? []
         if let arg, let hit = opts.first(where: { $0.value == arg || $0.title == arg || $0.title.hasPrefix(arg) }) { return hit }
         if let arg { return PickOption(title: arg) }
         print("\(id) needs a choice for \(spec):"); for o in opts { print("  \(o.title)\t\(o.value)") }
@@ -115,9 +114,10 @@ case "run":
     let p2 = await resolve(item.action.pick2, pick2Arg, first: p1)
     let out = await Executor.perform(item, ctx: ctx, config: config, pick: p1, pick2: p2, input: inputArg ?? (item.action.ask != nil ? item.action.askDefault : nil))
     switch out {
-    case .done(let msg): print(msg ?? "done")
+    case .done(let msg, _): print(msg ?? "done")
     case .failed(let msg): print(msg); exit(1)
-    case .result(let text, let note, _, let html, let r):
+    case .result(let text, let note, let safetyWarning, _, let html, let r):
+        if let safetyWarning { print("warning: \(safetyWarning)") }
         if !note.isEmpty { print("note: \(note)") }
         print(text)
         if let r, apply {
@@ -137,12 +137,9 @@ case "run":
 case "permissions":
     // the running app asks macOS, so the prompt and the Settings list show Lens itself (not the terminal)
     DistributedNotificationCenter.default().postNotificationName(LensApp.permissionsNotification, object: nil, userInfo: nil, deliverImmediately: true)
-    print("Asked Lens: turn it on in the window that opens (once per Mac; kept across updates).")
+    print("Asked Lens: turn on Accessibility in the window that opens (once per Mac; kept across updates).")
 case "servers":
-    // every host the server pickers offer: Lens's own (~/external/lens/ssh_config) first, then ~/.ssh/config's
-    let mine = Set(Servers.load().map(\.name))
-    for h in Servers.all() { print(mine.contains(h) ? "\(h)  (Lens)" : h) }
-    if !Servers.includeInstalled { print("! ~/.ssh/config does not Include ~/external/lens/ssh_config") }
+    for h in History.shared.sshHosts() { print(h) }
 case "dev-choose":   // test hook: pick an option / answer the ask step in the running app (LENS_DEV=1)
     DistributedNotificationCenter.default().postNotificationName(LensApp.devChooseNotification, object: nil,
         userInfo: ["text": args.dropFirst().joined(separator: " ")], deliverImmediately: true)

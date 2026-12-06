@@ -1,7 +1,8 @@
+import Darwin
 import Foundation
 
 /// An entry in the palette: shown when its app/url/input/entity conditions fit the context.
-/// Defined as `[[action]]` tables (defaults below, overridden by id in ~/external/lens.toml).
+/// Defined as `[[action]]` tables (defaults below, overridden by id in ~/external/lens/settings.toml).
 public struct Action: Sendable, Equatable, Identifiable {
     public enum Input: String, Sendable {
         case none, selection, field, clipboard, entity
@@ -114,7 +115,7 @@ public enum ActionConfig {
                     if let i = actions.firstIndex(where: { $0.id == a.id }) { actions[i] = a } else { actions.append(a) }
                 }
             } catch {
-                errors.append("lens.toml \(error)")
+                errors.append("settings.toml \(error)")
             }
         }
         return Loaded(actions: actions.filter(\.enabled), settings: settings, errors: errors)
@@ -206,7 +207,8 @@ public enum ActionMatcher {
         var out: [PaletteItem] = []
         for a in actions {
             if !a.apps.isEmpty && !a.apps.contains(where: { $0 == ctx.bundleID || $0 == ctx.appName }) { continue }
-            if let re = a.url {
+            let isBrowser = DefaultActions.browserIDs.contains(ctx.bundleID)
+            if let re = a.url, a.apps.isEmpty || isBrowser {
                 guard let url = ctx.url, url.range(of: re, options: .regularExpression) != nil else { continue }
             }
             if let n = a.needs {
@@ -218,6 +220,9 @@ public enum ActionMatcher {
             var score = 0
             if !a.apps.isEmpty { score += 4 }
             if a.url != nil { score += 4 }
+            if a.clipboardMarkdown && ctx.clipboardHasMarkdown {
+                score += (ctx.fieldLength == 0 ? 5 : 3)
+            }
             switch a.input {
             case .entity:
                 guard let kind = a.entity else { continue }
@@ -307,13 +312,29 @@ public enum Template {
     public static func usesFile(_ run: String) -> Bool { run.contains("{file}") }
 }
 
-/// Host aliases from ~/.ssh/config and the files it Includes (no wildcards), in file order.
+/// Host aliases from ~/.ssh/config and the files it Includes (with glob expansion, no wildcards), in file order.
 /// Usage: `SSHHosts.list(configText: text, read: { path in try? String(contentsOfFile: path) })`
 public enum SSHHosts {
-    public static func list(configText: String, home: String = NSHomeDirectory(), read: (String) -> String?, depth: Int = 0) -> [String] {
+    public static func expandGlob(_ pattern: String) -> [String] {
+        guard pattern.contains("*") || pattern.contains("?") || pattern.contains("[") else { return [pattern] }
+        var gt = glob_t()
+        defer { globfree(&gt) }
+        guard glob(pattern, GLOB_TILDE, nil, &gt) == 0 else { return [] }
+        var out: [String] = []
+        for i in 0..<Int(gt.gl_matchc) {
+            if let cstr = gt.gl_pathv[i] { out.append(String(cString: cstr)) }
+        }
+        return out
+    }
+
+    public static func list(configText: String, home: String = NSHomeDirectory(),
+                            read: (String) -> String?,
+                            expand: (String) -> [String] = expandGlob,
+                            depth: Int = 0) -> [String] {
         var out: [String] = []
         for raw in configText.components(separatedBy: "\n") {
             let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if line.hasPrefix("#") { continue }
             let parts = line.split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "=" }).map(String.init)
             guard parts.count >= 2 else { continue }
             switch parts[0].lowercased() {
@@ -323,7 +344,11 @@ public enum SSHHosts {
                 for inc in parts.dropFirst() {
                     var path = inc.hasPrefix("~") ? home + inc.dropFirst() : inc
                     if !path.hasPrefix("/") { path = home + "/.ssh/" + path }
-                    if let text = read(path) { out += list(configText: text, home: home, read: read, depth: depth + 1) }
+                    for resolved in expand(path) {
+                        if let text = read(resolved) {
+                            out += list(configText: text, home: home, read: read, expand: expand, depth: depth + 1)
+                        }
+                    }
                 }
             default: break
             }

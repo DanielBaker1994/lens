@@ -1,65 +1,34 @@
 import Foundation
 import LensCore
 
-/// Where a pick step's rows come from: built-in lists (ssh hosts, Webex chats/files, recent files) or a command's lines.
-/// Usage: `try await PickSources.options("lens:webex-rooms", config: c, pick: nil)`
+/// Where a pick step's rows come from: built-in lists (SSH hosts from ~/.ssh/config + MRU, recent files) or a command's lines.
+/// Usage: `try await PickSources.options("lens:ssh-hosts", config: c, ctx: ctx, pick: nil)`
 @MainActor
 enum PickSources {
-    static let manageServers = PickOption(title: "Manage servers…", value: "lens:manage-servers")
+    static let editSSHConfig = PickOption(title: "Edit ~/.ssh/config…", value: "lens:edit-ssh-config")
     nonisolated static let errorMarker = "lens:error"
 
-    static func options(_ spec: String, config: Config, pick: PickOption?) async throws -> [PickOption] {
+    static func options(_ spec: String, config: Config, ctx: AppContext, pick: PickOption?) async throws -> [PickOption] {
         let expanded = pick.map { spec.replacingOccurrences(of: "{pick}", with: $0.value) } ?? spec
         let name = expanded.split(separator: " ").first.map(String.init) ?? expanded
         switch name {
         case "lens:ssh-hosts":
-            return Servers.all().map { PickOption(title: $0) } + [manageServers]
-        case "lens:webex-rooms":
-            return try await Webex(config: config).rooms().map {
-                PickOption(title: "\($0.title)  ·  \($0.type == "direct" ? "person" : "space")", value: $0.id)
-            }
-        case "lens:webex-files":
-            guard let room = pick?.value else { return [] }
-            let w = try Webex(config: config)
-            let refs = Array(try await w.files(room: room).prefix(40))
-            guard !refs.isEmpty else { return [] }
-            let started = Date()
-            let maxConcurrent = 6
-            let infos = await withTaskGroup(of: (Int, (name: String, size: Int)).self, returning: [(name: String, size: Int)].self) { group in
-                var results = Array<(name: String, size: Int)?>(repeating: nil, count: refs.count)
-                var nextIndex = 0
-                while nextIndex < min(maxConcurrent, refs.count) && !Task.isCancelled && !Webex.tokenInvalidated {
-                    let i = nextIndex
-                    let url = refs[i].url
-                    nextIndex += 1
-                    group.addTask { (i, await w.info(url)) }
-                }
-                for await (idx, info) in group {
-                    results[idx] = info
-                    if !Task.isCancelled && !Webex.tokenInvalidated && nextIndex < refs.count {
-                        let i = nextIndex
-                        let url = refs[i].url
-                        nextIndex += 1
-                        group.addTask { (i, await w.info(url)) }
-                    }
-                }
-                return results.enumerated().map { idx, val in
-                    val ?? (URL(string: refs[idx].url)?.lastPathComponent ?? "file", 0)
-                }
-            }
-            guard !Task.isCancelled else { return [] }
-            if Webex.tokenInvalidated { throw Webex.Failure.unauthorized }
-            Log.info("webex", "fetched metadata for \(refs.count) files (concurrency \(maxConcurrent)) in \(String(format: "%.1f", Date().timeIntervalSince(started)))s")
-            return zip(refs, infos).map { r, i in
-                let size = i.size > 0 ? ByteCountFormatter.string(fromByteCount: Int64(i.size), countStyle: .file) : ""
-                return PickOption(title: [i.name, size, r.from, String(r.created.prefix(10))].filter { !$0.isEmpty }.joined(separator: "  ·  "), value: r.url)
-            }
+            let hosts = History.shared.sshHosts(preferred: ctx.terminalSSHHost)
+            return hosts.map { PickOption(title: $0) } + [editSSHConfig]
         case "lens:recent-files":
             let files = await Task.detached { recentFiles() }.value   // up to 12,000 entries: never on the main thread
             return files.map { PickOption(title: "\($0.lastPathComponent)  ·  \($0.deletingLastPathComponent().lastPathComponent)", value: $0.path) }
         default:
             let r = await Runner.run(expanded, env: config.environment, timeout: 15)
             return r.stdout.split(separator: "\n").map { PickOption.parse(String($0)) }
+        }
+    }
+
+    static func emptyMessage(for spec: String?) -> String {
+        switch spec?.split(separator: " ").first.map(String.init) {
+        case "lens:recent-files": return "No recent files found in Downloads, Desktop, or Documents (last 14 days)."
+        case "lens:ssh-hosts": return "No SSH hosts found in ~/.ssh/config."
+        default: return "No options available."
         }
     }
 

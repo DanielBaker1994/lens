@@ -9,7 +9,7 @@ check() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; fails=$((fails
 for f in /etc/hostname /etc/os-release; do
   n=$(wc -l < $LOG)
   answer_askpass lens-pass 15 > /tmp/ap.out 2>&1 & A=$!
-  S=$(date +%s); lrun 60 run scp-down --pick utm --input $f
+  S=$(date +%s); lrun 60 run path-scp-down --entity $f --pick utm
   kill $A 2>/dev/null; wait $A 2>/dev/null
   tail -n +$((n+1)) $LOG > /tmp/scp-$(basename $f).log
   echo "$f: $(( $(date +%s)-S )) s, $(cat /tmp/ap.out)"

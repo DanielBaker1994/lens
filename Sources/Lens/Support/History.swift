@@ -1,0 +1,64 @@
+import AppKit
+import Foundation
+import LensCore
+
+/// Persistent MRU history (rewrite instructions, SSH hosts, per-host remote folders) at ~/Library/Application Support/lens/history.json,
+/// plus direct `~/.ssh/config` reading (with Include glob expansion).
+@MainActor
+final class History {
+    static let shared = History()
+    static let file = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Application Support/lens/history.json")
+    static let sshConfig = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".ssh/config")
+
+    private(set) var store: HistoryStore
+
+    private init() {
+        if let data = try? Data(contentsOf: Self.file),
+           let decoded = try? JSONDecoder().decode(HistoryStore.self, from: data) {
+            store = decoded
+        } else {
+            store = HistoryStore()
+        }
+    }
+
+    func recordRewrite(_ instruction: String) {
+        let before = store
+        store.recordRewrite(instruction)
+        if store != before { save() }
+    }
+
+    func recordSSH(host: String, remoteDir: String? = nil) {
+        let before = store
+        store.recordSSH(host: host, remoteDir: remoteDir)
+        if store != before { save() }
+    }
+
+    func rewriteSuggestions() -> [String] { store.rewriteInstructions }
+    func dirSuggestions(for host: String) -> [String] { store.dirs(for: host) }
+
+    /// All non-wildcard SSH hosts from `~/.ssh/config` (and its Includes), ordered by preferred → MRU → config order.
+    func sshHosts(preferred: String? = nil) -> [String] {
+        let cfg = (try? String(contentsOf: Self.sshConfig, encoding: .utf8)) ?? ""
+        let raw = SSHHosts.list(configText: cfg, read: { try? String(contentsOfFile: $0, encoding: .utf8) })
+            .filter { $0 != "github.com" }
+        return store.orderedHosts(raw, preferred: preferred)
+    }
+
+    static func openSSHConfig() {
+        let fm = FileManager.default
+        if !fm.fileExists(atPath: sshConfig.path) {
+            try? fm.createDirectory(at: sshConfig.deletingLastPathComponent(), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            try? "# SSH host aliases used by ssh, scp, and Lens\n".write(to: sshConfig, atomically: true, encoding: .utf8)
+        }
+        NSWorkspace.shared.open(sshConfig)
+    }
+
+    private func save() {
+        let dir = Self.file.deletingLastPathComponent()
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        if let data = try? JSONEncoder().encode(store) {
+            try? data.write(to: Self.file, options: .atomic)
+        }
+    }
+}

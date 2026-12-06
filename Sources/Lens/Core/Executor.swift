@@ -16,6 +16,8 @@ enum Executor {
         var html: String?
         /// characters of quoted thread left alone (shown in the preview)
         var untouched = 0
+        /// true when a quoted reply/forward thread is present (distinct from a trailing signature on a fresh draft)
+        var isReply = false
         /// original text before rewrite (used for diff preview and Undo recovery)
         var original: String = ""
         /// full focused field snapshot before running (to abort if the user edited or switched fields)
@@ -31,10 +33,10 @@ enum Executor {
     }
 
     enum Outcome: Sendable {
-        /// finished; optional one-line message
-        case done(String?)
-        /// text to preview; `original` enables diff view; `html` is Outlook HTML for both ⌘C and paste; `replace` non-nil = Accept pastes back
-        case result(text: String, note: String, original: String?, html: String?, replace: Replace?)
+        /// finished; optional message (`persistent: true` waits for the user to dismiss instead of auto-closing in 1.2 s)
+        case done(String?, persistent: Bool = false)
+        /// text to preview; `safetyWarning` renders in a dedicated non-truncated banner; `replace` non-nil = Accept pastes back
+        case result(text: String, note: String, safetyWarning: String?, original: String?, html: String?, replace: Replace?)
         case failed(String)
     }
 
@@ -80,7 +82,7 @@ enum Executor {
                         input: String? = nil, withTargetFocused: ((@MainActor () async -> Void) async -> Void)? = nil) async -> Outcome {
         let a = item.action
         let started = Date()
-        Log.info("run", "\(a.id) in \(ctx.bundleID)\(item.entity.map { " on \($0.kind.rawValue) \(AppContext.short($0.value, 60))" } ?? "")\(pick.map { " pick=\($0.title)" } ?? "")\(pick2.map { " pick2=\($0.title)" } ?? "")\(input.map { " input=\($0)" } ?? "")")
+        Log.info("run", "\(a.id) in \(ctx.bundleID)\(item.entity.map { " on \($0.kind.rawValue) \(AppContext.short($0.value, 60))" } ?? "")\(pick.map { " pick=\($0.title)" } ?? "")\(pick2.map { " pick2=\($0.title)" } ?? "")\(input.map { " input=\($0.count) chars" } ?? "")")
         if a.ask != nil && !a.askOptional && a.askDefault.isEmpty && (input ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return .failed("\(a.ask ?? "Input") cannot be empty.")
         }
@@ -131,15 +133,19 @@ enum Executor {
         }
         if Task.isCancelled { return .done(nil) }
         var untouched = 0
+        var isReply = false
         var mineRange: NSRange?
         var allowReplace = true
         var safetyNote = ""
         var threadContext: String?
         if (a.mineOnly || a.replyContext) && !text.isEmpty {
             let parts = EmailSplit.split(text, windowTitle: selectAll ? ctx.windowTitle : nil)
-            untouched = (parts.rest as NSString).length
+            let restLen = (parts.rest as NSString).length
+            let sigLen = (parts.signature as NSString).length
+            isReply = restLen > 0
+            untouched = restLen
             if a.replyContext {
-                guard untouched > 0 else {
+                guard restLen > 0 else {
                     return .failed("No quoted reply thread found in this message.")
                 }
                 guard !parts.mine.isEmpty else {
@@ -150,7 +156,7 @@ enum Executor {
                 mineRange = NSRange(location: 0, length: parts.mineLength)
                 selectAll = false
             } else if selectAll {
-                if untouched > 0 {
+                if restLen > 0 || sigLen > 0 {
                     guard !parts.mine.isEmpty else {
                         return .failed("Nothing found above the quoted reply thread.")
                     }
@@ -162,11 +168,11 @@ enum Executor {
                     safetyNote = "This looks like a reply or forward, but Lens couldn't locate the quoted thread boundary cleanly. Whole-field replace is disabled to keep the thread safe — press ⌘C to copy."
                     Log.info("run", "\(a.id) unsure reply split: whole-field replace disabled")
                 }
-            } else if untouched > 0 || parts.uncertain {
+            } else if restLen > 0 || parts.uncertain {
                 guard !parts.mine.isEmpty else {
                     return .failed("Your selection is inside the quoted thread; select only your own message.")
                 }
-                if untouched > 0 { text = parts.mine }
+                if restLen > 0 { text = parts.mine }
                 allowReplace = false
                 safetyNote = "Your selection included quoted reply lines, so automatic replace is disabled to protect the quoted thread. Press ⌘C to copy the rewrite of your part."
                 Log.info("run", "\(a.id) partial selection crossed reply boundary: replace disabled")
@@ -180,7 +186,7 @@ enum Executor {
                     Log.info("run", "\(a.id) selection not inside your part of the field: replace disabled")
                 }
             }
-            Log.info("run", "\(a.id) your message: \(parts.mineLength) chars; quoted thread left untouched: \(untouched) chars; uncertain=\(parts.uncertain)")
+            Log.info("run", "\(a.id) your message: \(parts.mineLength) chars; signature untouched: \(sigLen) chars; quoted thread untouched: \(restLen) chars; uncertain=\(parts.uncertain)")
         }
         // web editors report each typed line as one "\n": make them paragraphs so the agent and Markdown keep them
         if a.output == .replace && (a.mineOnly || a.replyContext) && !a.keepLines { text = EmailText.paragraphs(text) }
@@ -192,6 +198,26 @@ enum Executor {
         }
 
         if let depError = missingDependency(for: a.run, htmlRun: a.htmlRun) {
+            // If mdgen/herdr aren't installed, fall back to instant on-device spelling fixes for grammar actions.
+            if a.keepLines, a.output == .replace, threadContext == nil, !MarkdownDetect.isMarkdown(text),
+               let local = localSpellingFix(text), local.revised != text {
+                Log.info("run", "\(a.id) \(local.count) word edits in place (on-device fallback)")
+                var replace: Replace? = allowReplace
+                    ? Replace(selectAll: selectAll, range: mineRange, html: nil, untouched: untouched, isReply: isReply,
+                              original: text, fieldSnapshot: fieldSnapshot, focusedRole: ctx.focusedRole,
+                              selectionRange: (!selectAll && mineRange == nil) ? ctx.selectionRange : nil)
+                    : nil
+                if replace != nil, selectAll || mineRange != nil,
+                   let fs = fieldSnapshot, fs.hasPrefix(text),
+                   let edits = InPlaceEdits.edits(original: text, revised: local.revised), !edits.isEmpty {
+                    replace?.edits = edits
+                }
+                let note = untouched > 0 && allowReplace
+                    ? "Fixed \(local.count) spelling issue\(local.count == 1 ? "" : "s") on-device · quoted thread untouched."
+                    : "Fixed \(local.count) spelling issue\(local.count == 1 ? "" : "s") on-device."
+                return .result(text: local.revised, note: note, safetyWarning: safetyNote.isEmpty ? nil : safetyNote,
+                               original: text, html: nil, replace: replace)
+            }
             Log.error("run", "\(a.id) \(depError)")
             return .failed(depError)
         }
@@ -205,11 +231,12 @@ enum Executor {
         if let input { values["input"] = input }
         values["files"] = files.map(Template.quote).joined(separator: " ")
         var file: URL?
+        defer { if let file { try? FileManager.default.removeItem(at: file) } }
         let fileInput = threadContext.map { ReplyPrompt.format(notes: text, thread: $0) } ?? text
         if Template.usesFile(a.run) {
             try? FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
             let f = cache.appendingPathComponent("\(a.id).md")
-            do { try fileInput.write(to: f, atomically: true, encoding: .utf8) } catch { return .failed("Could not write \(f.path): \(error)") }
+            do { try fileInput.write(to: f, atomically: true, encoding: .utf8) } catch { return .failed("Could not write temporary file: \(error.localizedDescription)") }
             values["file"] = f.path
             file = f
         }
@@ -222,11 +249,15 @@ enum Executor {
         let secs = String(format: "%.1f", Date().timeIntervalSince(started))
         guard a.okExit.contains(r.status) else {
             let msg = [r.stderr, r.stdout].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.first { !$0.isEmpty } ?? ""
-            let why = r.timedOut ? "timed out after 120s" : "exit \(r.status)"
+            let why = r.timedOut ? "timed out after 2 min" : "exit \(r.status)"
             Log.error("run", "\(a.id) \(why) after \(secs)s: \(AppContext.short(msg, 600))")
-            return .failed("\(a.title) failed (\(why)).\n\(msg)\n\nCommand: \(command)\nLog: ~/Library/Logs/lens/lens.log")
+            let detail = msg.isEmpty ? "" : "\n\(AppContext.short(msg, 280))"
+            return .failed("\(a.title) failed (\(why)).\(detail)\n\nSee Open Log in the Lens menu bar for details.")
         }
         Log.info("run", "\(a.id) exit \(r.status) after \(secs)s, \(r.stdout.count) chars out")
+        if a.askOptional, let input, !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            History.shared.recordRewrite(input)
+        }
 
         // 3. output
         var produced = file.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? r.stdout
@@ -242,7 +273,7 @@ enum Executor {
         if threadContext != nil {
             produced = ReplyPrompt.cleanOutput(produced)
             if produced.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                return .failed("Agent returned an empty reply.")
+                return .failed("No reply was generated.")
             }
         }
         switch a.output {
@@ -257,13 +288,13 @@ enum Executor {
             } else if a.htmlRun != nil {
                 Log.info("run", "\(a.id) plain text in and out: pasting plain text (no Outlook HTML)")
             }
-            if !safetyNote.isEmpty { note = (note.isEmpty ? "" : note + "\n") + safetyNote }
+            var summaryNotes: [String] = []
             if untouched > 0 && allowReplace {
-                note = (note.isEmpty ? "" : note + "\n") + "Only your message changes; the quoted thread below it (\(untouched) chars) is left untouched."
+                summaryNotes.append("Only your message changes; the quoted thread below (\(untouched) chars) stays untouched.")
             }
-            if html != nil { note = (note.isEmpty ? "" : note + "\n") + "Outlook HTML ready (mdgen email)." }
+            if !note.isEmpty { summaryNotes.append(note) }
             var replace: Replace? = allowReplace
-                ? Replace(selectAll: selectAll, range: mineRange, html: html, untouched: untouched,
+                ? Replace(selectAll: selectAll, range: mineRange, html: html, untouched: untouched, isReply: isReply,
                           original: text, fieldSnapshot: fieldSnapshot, focusedRole: ctx.focusedRole,
                           selectionRange: (!selectAll && mineRange == nil) ? ctx.selectionRange : nil)
                 : nil
@@ -274,26 +305,58 @@ enum Executor {
                 replace?.edits = edits
                 Log.info("run", "\(a.id) \(edits.count) word edits in place")
             }
-            return .result(text: produced, note: note, original: text, html: html, replace: replace)
+            return .result(text: produced, note: summaryNotes.joined(separator: "\n"),
+                           safetyWarning: safetyNote.isEmpty ? nil : safetyNote,
+                           original: text, html: html, replace: replace)
         case .clipboard:
             TextIO.setClipboard(produced)
             return .done("Copied to the clipboard.")
         case .show:
             let all = [r.stdout, r.stderr].filter { !$0.isEmpty }.joined(separator: "\n")
-            return .result(text: all.isEmpty ? "(no output)" : all, note: "", original: nil, html: nil, replace: nil)
+            return .result(text: all.isEmpty ? "(no output)" : all, note: "", safetyWarning: nil, original: nil, html: nil, replace: nil)
         case .none:
             let last = r.stdout.split(separator: "\n").last.map(String.init)
             return .done(last)
         }
     }
 
+    /// On-device spelling pass via NSSpellChecker. Returns nil when grammar issues exist or no spelling fixes apply (falls through to AI).
+    private static func localSpellingFix(_ text: String) -> (revised: String, count: Int)? {
+        let checker = NSSpellChecker.shared
+        let tag = NSSpellChecker.uniqueSpellDocumentTag()
+        defer { checker.closeSpellDocument(withTag: tag) }
+        let ns = text as NSString
+        let results = checker.check(
+            text, range: NSRange(location: 0, length: ns.length),
+            types: NSTextCheckingResult.CheckingType.spelling.rawValue | NSTextCheckingResult.CheckingType.grammar.rawValue,
+            options: nil, inSpellDocumentWithTag: tag, orthography: nil, wordCount: nil
+        )
+        guard !results.isEmpty else { return nil }
+        if results.contains(where: { $0.resultType == .grammar }) { return nil }
+        var replacements: [(range: NSRange, word: String)] = []
+        for r in results where r.resultType == .spelling {
+            let orig = ns.substring(with: r.range)
+            // Skip capitalized words (proper nouns / acronyms) and words containing digits/underscores
+            if orig.first?.isUppercase == true || orig.contains(where: { $0.isNumber || $0 == "_" }) { return nil }
+            guard let guess = checker.guesses(forWordRange: r.range, in: text, language: nil, inSpellDocumentWithTag: tag)?.first,
+                  !guess.isEmpty, guess != orig else { return nil }
+            replacements.append((r.range, guess))
+        }
+        guard !replacements.isEmpty else { return nil }
+        let mutable = NSMutableString(string: text)
+        for rep in replacements.sorted(by: { $0.range.location > $1.range.location }) {
+            mutable.replaceCharacters(in: rep.range, with: rep.word)
+        }
+        return (mutable as String, replacements.count)
+    }
+
     private static func missingDependency(for run: String, htmlRun: String?) -> String? {
         let usesMdgen = run.contains("mdgen ") || (htmlRun?.contains("mdgen ") ?? false)
         if usesMdgen && findExecutable("mdgen") == nil {
-            return "mdgen is not installed (expected in ~/.local/bin or PATH). Install it via ~/.dotfiles or run setup.sh check."
+            return "mdgen is not installed on PATH (~/.local/bin or Homebrew)."
         }
         if run.contains("mdgen polish") && findExecutable("herdr") == nil {
-            return "herdr is not installed (mdgen polish requires herdr in ~/.local/bin or PATH). Run setup.sh check to verify."
+            return "herdr is not installed on PATH (required for AI writing actions)."
         }
         return nil
     }
@@ -303,6 +366,10 @@ enum Executor {
         let dir = cache.appendingPathComponent("html", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let md = dir.appendingPathComponent("\(id).md"), base = dir.appendingPathComponent(id).path
+        defer {
+            try? FileManager.default.removeItem(at: md)
+            try? FileManager.default.removeItem(atPath: base + ".email.html")
+        }
         try? FileManager.default.removeItem(atPath: base + ".email.html")
         guard (try? markdown.write(to: md, atomically: true, encoding: .utf8)) != nil else { return nil }
         let cmd = Template.expand(run, ["file": md.path, "base": base])
@@ -342,75 +409,32 @@ enum Executor {
         case "paste-md-outlook":
             guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return .failed("Clipboard is empty.") }
             guard findExecutable("mdgen") != nil else {
-                let err = "mdgen is not installed (expected in ~/.local/bin or PATH). Install it via ~/.dotfiles or run setup.sh check."
+                let err = "mdgen is not installed on PATH (~/.local/bin or Homebrew)."
                 Log.error("run", "\(item.action.id) \(err)")
                 return .failed(err)
             }
             let htmlRun = item.action.htmlRun ?? DefaultActions.emailHTMLRun
             guard let html = await outlookHTML(text, run: htmlRun, id: item.action.id, env: config.environment) else {
                 if Task.isCancelled { return .done(nil) }
-                return .failed("mdgen email failed to convert Markdown to Outlook HTML (see ~/Library/Logs/lens/lens.log).")
+                return .failed("Could not format Markdown as HTML. See Open Log in the Lens menu bar for details.")
             }
             guard !html.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                return .failed("mdgen email produced empty HTML.")
+                return .failed("Formatting produced empty HTML.")
             }
             let replace = Replace(selectAll: false, range: nil, html: html, untouched: 0, original: "",
                                   fieldSnapshot: fieldSnapshot, focusedRole: ctx.focusedRole,
                                   selectionRange: nil, insertAtCursor: true)
-            return .result(text: text, note: "Outlook HTML ready (mdgen email).", original: nil, html: html, replace: replace)
-        case "webex-download":
-            guard let room = pick, let file = pick2 else { return .failed("No file chosen.") }
-            do {
-                let saved = try await Webex(config: config).download(file.value, chat: chatName(room))
-                if Viewer.isImage(saved) { Viewer.shared.show(saved, returnTo: ctx.pid) } else { NSWorkspace.shared.open(saved) }
-                return .done("Saved to \(saved.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))")
-            } catch { return .failed("\(error)") }
-        case "webex-attach":
-            // the file: Finder selection, a path in the app (entity), or a recent file (pick); the chat: the other pick
-            let paths = !files.isEmpty ? files : item.entity.map { [$0.target] } ?? [pick?.value].compactMap { $0 }
-            let room = (!files.isEmpty || item.entity != nil) ? pick : pick2
-            guard let room, !paths.isEmpty else { return .failed("Nothing to attach.") }
-            let missing = paths.filter { !FileManager.default.fileExists(atPath: $0) }
-            guard missing.isEmpty else { return .failed("Not found: \(missing.joined(separator: ", "))") }
-            let res = await TextIO.attach(paths, inChat: room.value)
-            switch res {
-            case .pasted:
-                Log.info("run", "\(item.action.id) attached \(paths.count) file(s) in \(chatName(room)) (not sent)")
-                return .done("Attached to your message in \(chatName(room)): review it and press Enter to send.")
-            case .clipboardOnly(let reason):
-                Log.info("run", "\(item.action.id) left \(paths.count) file(s) on clipboard (\(reason))")
-                return .done("Files are on the clipboard (\(reason)). Click the message box in \(chatName(room)) and press ⌘V.")
-            }
+            return .result(text: text, note: "", safetyWarning: nil, original: nil, html: html, replace: replace)
         case "webex-attach-here":
             // the chat you're in: no token, no chat picker; the file waits in the message box, never sent
             guard let path = pick?.value, FileManager.default.fileExists(atPath: path) else { return .failed("No file chosen.") }
             switch await TextIO.attachHere([path], webexPID: ctx.pid) {
             case .pasted:
                 Log.info("run", "\(item.action.id) attached \((path as NSString).lastPathComponent) in the open Webex chat (not sent)")
-                return .done("Attached to your message: review it and press Enter to send.")
+                return .done("Attached to your message — press Enter in Webex to send.")
             case .clipboardOnly(let reason):
-                return .done("The file is on the clipboard (\(reason)). Click the message box and press ⌘V.")
+                return .done("File copied to clipboard because \(reason).\nClick the message box in Webex and press ⌘V.", persistent: true)
             }
-        case "webex-code":
-            guard let room = pick else { return .failed("No Webex chat chosen.") }
-            let wrapped = CodeBlock.wrap(text)
-            guard !wrapped.isEmpty else { return .failed("Nothing to share: selection is empty.") }
-            let res = await TextIO.pasteText(wrapped, inChat: room.value)
-            if Task.isCancelled { return .done(nil) }
-            switch res {
-            case .pasted:
-                Log.info("run", "\(item.action.id) pasted \(wrapped.count) chars as code in \(chatName(room)) (not sent)")
-                return .done("Code block ready in \(chatName(room)): review it and press Enter to send.")
-            case .clipboardOnly(let reason):
-                Log.info("run", "\(item.action.id) left \(wrapped.count) chars on clipboard (\(reason))")
-                return .done("Code block is on the clipboard (\(reason)). Click the message box in \(chatName(room)) and press ⌘V.")
-            }
-        case "outlook-attach":
-            let paths = !files.isEmpty ? files : item.entity.map { [$0.target] } ?? []
-            return await Outlook.attach(paths, config: config)
-        case "webex-connect":
-            WebexConnectWindow.shared.show()
-            return .done(nil)
         case "scp-down":
             guard let host = pick?.value, !host.isEmpty else { return .failed("No server chosen.") }
             let remote = (item.entity?.value ?? input ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -483,14 +507,14 @@ enum Executor {
             return .failed("scp \(what) failed.\n\(hint)\(msg.isEmpty ? "" : "\n\(msg)")\n\nLog: ~/Library/Logs/lens/lens.log")
         }
         Log.info("scp", "\(what) done in \(secs)s: \(ok)")
-        return .result(text: ok, note: "", original: nil, html: nil, replace: nil)
+        return .result(text: ok, note: "", safetyWarning: nil, original: nil, html: nil, replace: nil)
     }
 
     /// In the app: hand the transfer to Transfers and close the popup; in the CLI: wait for it.
     private static func transfer(title: String, reveal: String?, _ work: @escaping @MainActor () async -> Outcome) async -> Outcome {
         guard backgroundTransfers else { return await work() }
         Transfers.shared.start(title: title, reveal: reveal, work: work)
-        return .done("\(title): running in the background. The menu bar shows it; you'll get a notification when it's done.")
+        return .done("Started \(title) in the background.")
     }
 
     /// Downloads a remote file/folder via scp into ~/Downloads without ever overwriting an existing path.
@@ -504,7 +528,9 @@ enum Executor {
         return await transfer(title: "↓ \(host):\(remotePath)", reveal: dest) {
             let c = await prepareConnection(host: host, env: e)
             if let err = c.error { return err == "cancelled" ? .done(nil) : .failed(err) }
-            return await runSCP("scp \(c.options) -- \(spec) \(Template.quote(dest))", env: e, what: "download", ok: "Saved to \(display)")
+            let res = await runSCP("scp \(c.options) -- \(spec) \(Template.quote(dest))", env: e, what: "download", ok: "Saved to \(display)")
+            if case .result = res { History.shared.recordSSH(host: host) }
+            return res
         }
     }
 
@@ -517,7 +543,9 @@ enum Executor {
         return await transfer(title: "↑ \(names) → \(host):\(remoteDest)", reveal: nil) {
             let c = await prepareConnection(host: host, env: e)
             if let err = c.error { return err == "cancelled" ? .done(nil) : .failed(err) }
-            return await runSCP("scp \(c.options) -- \(quotedSources) \(spec)", env: e, what: "upload", ok: "Sent \(names) to \(host):\(remoteDest)")
+            let res = await runSCP("scp \(c.options) -- \(quotedSources) \(spec)", env: e, what: "upload", ok: "Sent \(names) to \(host):\(remoteDest)")
+            if case .result = res { History.shared.recordSSH(host: host, remoteDir: remoteDest) }
+            return res
         }
     }
 
@@ -536,11 +564,6 @@ enum Executor {
         if lower.contains("timed out") || lower.contains("could not resolve") || lower.contains("connection refused") { return "Could not connect to server (ConnectTimeout=10 s)." }
         return "Transfer failed."
     }
-}
-
-/// "Sam Lee  ·  person" → "Sam Lee" (the folder name under ~/Downloads/Webex).
-func chatName(_ p: PickOption) -> String {
-    p.title.components(separatedBy: "  ·  ").first ?? p.title
 }
 
 /// `bash -c COMMAND` in its own process group with Homebrew and ~/.local/bin on PATH; terminates the entire process

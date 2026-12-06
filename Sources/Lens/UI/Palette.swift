@@ -8,7 +8,7 @@ final class LensPanel: NSPanel {
     var onResignKey: (() -> Void)?
 
     init() {
-        super.init(contentRect: NSRect(x: 0, y: 0, width: 680, height: 440),
+        super.init(contentRect: NSRect(x: 0, y: 0, width: 600, height: 320),
                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         isFloatingPanel = true
         level = .statusBar
@@ -28,32 +28,32 @@ final class LensPanel: NSPanel {
         onResignKey?()
     }
 
-    /// Top-left corner the popup keeps while it changes size (Cocoa coordinates).
-    private var anchor = NSPoint.zero
+    /// Top-right corner anchor beside the right-edge Lens button (Cocoa coordinates).
+    private var anchorRight = NSPoint.zero
     private var window: CGRect?
 
-    /// Over the app in front: beside the Lens button (left edge, a little above the middle), never off screen.
-    /// Without a window frame: the screen with the mouse, a fifth of the way down.
+    /// Over the app in front: to the left of the right-edge Lens button, inside the window, never off screen.
+    /// Without a window frame: centred on the screen with the mouse, a fifth of the way down.
     func place(window axFrame: CGRect?, size: NSSize) {
         window = axFrame.map { GrammarBadge.cocoa($0) }
         if let w = window {
-            anchor = NSPoint(x: w.minX + 56, y: w.maxY - w.height * 0.42 + 120)
+            anchorRight = NSPoint(x: w.maxX - 56, y: w.maxY - w.height * 0.38 + 120)
         } else {
             let mouse = NSEvent.mouseLocation
             let v = (NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main)?.visibleFrame ?? .zero
-            anchor = NSPoint(x: v.midX - size.width / 2, y: v.maxY - v.height / 5)
+            anchorRight = NSPoint(x: v.midX + size.width / 2, y: v.maxY - v.height / 5)
         }
         resize(to: size)
     }
 
-    /// New size, same top-left corner, moved only as far as needed to stay inside the window, then on the screen.
+    /// Resize anchored to the right edge (beside the Lens button), moved only as far as needed to stay inside the window & screen.
     func resize(to size: NSSize) {
-        var f = NSRect(x: anchor.x, y: anchor.y - size.height, width: size.width, height: size.height)
+        var f = NSRect(x: anchorRight.x - size.width, y: anchorRight.y - size.height, width: size.width, height: size.height)
         if let w = window?.insetBy(dx: 8, dy: 8), w.width >= f.width, w.height >= f.height {
             f.origin.x = max(w.minX, min(f.origin.x, w.maxX - f.width))
             f.origin.y = max(w.minY, min(f.origin.y, w.maxY - f.height))
         }
-        let screen = NSScreen.screens.first { $0.frame.contains(NSPoint(x: anchor.x + 1, y: anchor.y - 1)) } ?? NSScreen.main
+        let screen = NSScreen.screens.first { $0.frame.contains(NSPoint(x: anchorRight.x - 1, y: anchorRight.y - 1)) } ?? NSScreen.main
         if let v = screen?.visibleFrame {
             f.origin.x = max(v.minX + 8, min(f.origin.x, v.maxX - f.width - 8))
             f.origin.y = max(v.minY + 8, min(f.origin.y, v.maxY - f.height - 8))
@@ -61,17 +61,18 @@ final class LensPanel: NSPanel {
         setFrame(f, display: true, animate: false)
     }
 
-    /// The size each mode wants: the list fits its rows; the preview takes most of the window so a whole reply fits.
+    /// The size each mode wants: list fits its rows; preview takes most of the window so a whole reply fits.
     @MainActor static func size(for model: PaletteModel, window axFrame: CGRect?) -> NSSize {
-        // header with search 66 + list padding 16 + footer 31 + dividers; rows 33 apart (measured in the VM, no scroller)
         let w: CGFloat = 600, chrome: CGFloat = 120, row: CGFloat = 33
         switch model.mode {
         case .list:
             let n = model.items.count
-            return NSSize(width: w, height: n == 0 ? 250 : chrome + CGFloat(min(n, 10)) * row)
+            return NSSize(width: w, height: n == 0 ? 240 : chrome + CGFloat(min(n, 10)) * row)
         case .pick:
             return NSSize(width: w, height: chrome + 20 + CGFloat(max(1, min(model.pickOptions.count, 10))) * row)
-        case .ask: return NSSize(width: w, height: 210)
+        case .ask(_, _, _, _, let suggestions):
+            let extra = suggestions.isEmpty ? 0 : min(suggestions.count, 5) * 30 + 26
+            return NSSize(width: w, height: CGFloat(190 + extra))
         case .running: return NSSize(width: w, height: 170)
         case .message: return NSSize(width: w, height: 220)
         case .result:
@@ -87,31 +88,49 @@ final class PaletteModel {
     enum Mode {
         case list
         case running(String)
-        case result(text: String, note: String, original: String?, html: String?, replace: Executor.Replace?)
+        case result(text: String, note: String, safetyWarning: String?, original: String?, html: String?, replace: Executor.Replace?)
         case message(String, error: Bool)
-        /// second step: choose one line ({pick}); the last row opens the Servers window for ssh hosts
-        case pick(PaletteItem, [PickOption], first: PickOption?)
-        /// third step: type a value ({input}) into the search field
-        case ask(PaletteItem, PickOption?, PickOption?, String)
+        /// second step: choose one line ({pick})
+        case pick(PaletteItem, [PickOption], first: PickOption?, spec: String)
+        /// third step: type a value ({input}) into the search field, with optional MRU suggestions
+        case ask(PaletteItem, PickOption?, PickOption?, String, suggestions: [String])
     }
 
-    var ctx = AppContext()
+    var ctx = AppContext() {
+        didSet {
+            guard modeIsList else { return }
+            let prev = ActionMatcher.filter(ActionMatcher.items(config.actions, for: oldValue), query: query)
+            let prevID = prev.indices.contains(selected) ? prev[selected].id : nil
+            let next = items
+            if let prevID, let idx = next.firstIndex(where: { $0.id == prevID }) {
+                selected = idx
+            } else {
+                selected = min(selected, max(0, next.count - 1))
+            }
+            onLayout?()
+        }
+    }
     var config = Config.load()
     var query = "" { didSet { selected = 0; onLayout?() } }
     var selected = 0
+    var showDiff = true
     var mode: Mode = .list { didSet { onLayout?() } }
-    /// called when the popup should change size (mode or number of rows changed)
+    /// called when the popup should change size (mode, query, or context changed)
     @ObservationIgnored var onLayout: (() -> Void)?
-    var ocrRunning = false
     /// bumped on every show: puts the cursor back in the search field
     var focusTick = 0
+
+    private var modeIsList: Bool {
+        if case .list = mode { return true }
+        return false
+    }
 
     var allItems: [PaletteItem] { ActionMatcher.items(config.actions, for: ctx) }
     var items: [PaletteItem] { ActionMatcher.filter(allItems, query: query) }
 
     /// Rows of the pick step, fuzzy-filtered by the search field.
     var pickOptions: [PickOption] {
-        guard case .pick(_, let all, _) = mode else { return [] }
+        guard case .pick(_, let all, _, _) = mode else { return [] }
         return PickOption.filter(all, query: query)
     }
 
@@ -131,11 +150,11 @@ struct PaletteView: View {
     @Bindable var model: PaletteModel
     var run: (PaletteItem) -> Void
     var choose: (PickOption) -> Void
+    var submitAsk: (String) -> Void
     var accept: () -> Void
     var copy: () -> Void
     var requestPermissions: () -> Void
     @FocusState private var searchFocused: Bool
-    @State private var showDiff = true
 
     var body: some View {
         VStack(spacing: 0) {
@@ -156,9 +175,8 @@ struct PaletteView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 if let icon = appIcon { Image(nsImage: icon).resizable().frame(width: 18, height: 18) }
-                Text(model.ctx.summary).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                Text(model.ctx.headerSummary).font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary).lineLimit(1)
                 Spacer()
-                if model.ocrRunning { ProgressView().controlSize(.small); Text("OCR").font(.system(size: 11)).foregroundStyle(.tertiary) }
                 if !model.ctx.axTrusted {
                     Button(action: requestPermissions) {
                         HStack(spacing: 4) {
@@ -202,7 +220,7 @@ struct PaletteView: View {
                 }
                 .onChange(of: model.selected) { _, s in withAnimation(nil) { proxy.scrollTo(s) } }
             }
-        case .pick(let item, _, let first):
+        case .pick(let item, let all, let first, let spec):
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 2) {
@@ -216,35 +234,78 @@ struct PaletteView: View {
                                     choose(options[i])
                                 }
                         }
-                        if options.isEmpty { Text("No match").foregroundStyle(.secondary).padding(10) }
+                        if options.isEmpty {
+                            let msg = all.isEmpty
+                                ? PickSources.emptyMessage(for: spec)
+                                : "No match for \"\(model.query)\""
+                            Text(msg).foregroundStyle(.secondary).padding(10)
+                        }
                     }
                     .padding(8)
                 }
                 .onChange(of: model.selected) { _, s in withAnimation(nil) { proxy.scrollTo(s) } }
             }
-        case .ask(let item, let pick, _, let prompt):
+        case .ask(let item, let pick, _, let prompt, let suggestions):
             VStack(alignment: .leading, spacing: 8) {
-                Text(item.title).font(.system(size: 12)).foregroundStyle(.secondary)
-                if let pick { Text("Chosen: \(pick.title)").font(.system(size: 13)) }
-                Text("\(prompt): type it above, ⏎ to run").font(.system(size: 13, weight: .medium))
+                HStack(spacing: 6) {
+                    Text(item.title).font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
+                    if let pick {
+                        Text("›  \(pick.title)").font(.system(size: 12)).foregroundStyle(.secondary)
+                    }
+                }
+                Text(prompt).font(.system(size: 13)).foregroundStyle(.primary)
+                if !suggestions.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Recent").font(.system(size: 11, weight: .medium)).foregroundStyle(.tertiary).padding(.top, 4)
+                        ForEach(suggestions.prefix(5), id: \.self) { s in
+                            Button { submitAsk(s) } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "clock.arrow.circlepath").font(.system(size: 11)).foregroundStyle(.secondary)
+                                    Text(s).font(.system(size: 13)).lineLimit(1)
+                                    Spacer()
+                                }
+                                .padding(.horizontal, 8).padding(.vertical, 4)
+                                .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
             }
-            .frame(maxWidth: .infinity, alignment: .leading).padding(16)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding(16)
         case .running(let title):
             VStack(spacing: 12) {
                 ProgressView()
                 Text(title).foregroundStyle(.secondary)
-                Text("Press esc to cancel").font(.system(size: 11)).foregroundStyle(.tertiary)
+                Text("Press Esc to cancel").font(.system(size: 11)).foregroundStyle(.tertiary)
             }
-        case .result(let text, let note, let original, _, let replaceInfo):
+        case .result(let text, let note, let safetyWarning, let original, let html, let replaceInfo):
             let replace = replaceInfo != nil
             VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .top, spacing: 8) {
+                if let safetyWarning, !safetyWarning.isEmpty {
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).font(.system(size: 13))
+                        Text(safetyWarning).font(.system(size: 12, weight: .medium)).foregroundStyle(.primary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
+                }
+                HStack(alignment: .center, spacing: 8) {
                     if !note.isEmpty {
-                        Text(note).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(3)
+                        Text(note).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(2)
+                    }
+                    if html != nil {
+                        Text("Formatted")
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(.blue)
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(Color.blue.opacity(0.12), in: Capsule())
                     }
                     Spacer()
                     if original != nil {
-                        Picker("", selection: $showDiff) {
+                        Picker("", selection: $model.showDiff) {
                             Text("Diff").tag(true)
                             Text("Final").tag(false)
                         }
@@ -254,7 +315,7 @@ struct PaletteView: View {
                     }
                 }
                 ScrollView {
-                    if let original, showDiff {
+                    if let original, model.showDiff {
                         Text(diffAttributed(original: original, revised: text))
                             .font(.system(size: 13))
                             .textSelection(.enabled)
@@ -290,13 +351,30 @@ struct PaletteView: View {
             } else if !model.query.trimmingCharacters(in: .whitespaces).isEmpty {
                 Text("No actions match \"\(model.query)\"").foregroundStyle(.secondary)
             } else {
-                let app = model.ctx.appName.isEmpty ? "this app" : model.ctx.appName
-                Text("No actions for \(app) here").font(.system(size: 14, weight: .medium)).foregroundStyle(.secondary)
-                Text("Lens only shows actions that fit the current app, focused compose field, selection, or item under the mouse.")
-                    .font(.system(size: 12)).foregroundStyle(.tertiary).multilineTextAlignment(.center).frame(maxWidth: 440)
+                let (headline, detail) = appEmptyMessage
+                Text(headline).font(.system(size: 14, weight: .medium)).foregroundStyle(.secondary)
+                Text(detail).font(.system(size: 12)).foregroundStyle(.tertiary).multilineTextAlignment(.center).frame(maxWidth: 440)
             }
         }
-        .padding(.top, 44)
+        .padding(.top, 36)
+    }
+
+    private var appEmptyMessage: (String, String) {
+        let id = model.ctx.bundleID
+        if id == "com.apple.finder" {
+            return ("No files selected in Finder", "Select one or more files to upload to a server, or select a Markdown file to open as an Outlook draft.")
+        }
+        if DefaultActions.isEmailContext(bundleID: id, url: model.ctx.url) {
+            return ("Click inside an email body", "Place your cursor in a message box (or highlight text) to fix grammar, polish, draft a reply, or paste formatted Markdown.")
+        }
+        if id == "Cisco-Systems.Spark" {
+            return ("Nothing ready in Webex", "Click inside a message box to fix grammar or rewrite, or choose Attach recent file.")
+        }
+        if DefaultActions.terminalIDs.contains(id) {
+            return ("No file path detected", "Highlight a path or point your mouse at a file path in the terminal to upload or download via SSH.")
+        }
+        let app = model.ctx.appName.isEmpty ? "this app" : model.ctx.appName
+        return ("No actions for \(app) here", "Lens shows actions tailored to Outlook, Gmail, Webex, Finder, and terminals.")
     }
 
     private func diffAttributed(original: String, revised: String) -> AttributedString {
@@ -323,7 +401,9 @@ struct PaletteView: View {
 
     private func pickRow(_ option: PickOption, selected: Bool) -> some View {
         let isError = option.value == PickSources.errorMarker
-        let icon = isError ? "exclamationmark.triangle" : (option.value == PickSources.manageServers.value ? "slider.horizontal.3" : option.value.hasPrefix("/") ? "doc" : "chevron.right")
+        let icon = isError
+            ? "exclamationmark.triangle"
+            : (option.value == PickSources.editSSHConfig.value ? "gearshape" : option.value.hasPrefix("/") ? "doc" : "server.rack")
         return HStack(spacing: 10) {
             Image(systemName: icon)
                 .frame(width: 18)
@@ -343,12 +423,27 @@ struct PaletteView: View {
             Image(systemName: symbol(item)).frame(width: 18).foregroundStyle(selected ? .white : .secondary)
             Text(item.title).lineLimit(1).truncationMode(.middle)
             Spacer()
+            if let badge = rowBadge(item) {
+                Text(badge)
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(selected ? .white.opacity(0.85) : .secondary)
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background((selected ? Color.white.opacity(0.18) : Color.primary.opacity(0.06)), in: Capsule())
+            }
         }
         .font(.system(size: 14))
         .foregroundStyle(selected ? .white : .primary)
         .padding(.horizontal, 10).padding(.vertical, 7)
         .background(selected ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 7))
         .contentShape(Rectangle())
+    }
+
+    private func rowBadge(_ item: PaletteItem) -> String? {
+        if item.action.instantUnlessReply {
+            return model.ctx.hasQuotedThread ? "Preview" : "Instant"
+        }
+        if item.action.clipboardMarkdown { return "Instant" }
+        return nil
     }
 
     private var footer: some View {
@@ -362,16 +457,18 @@ struct PaletteView: View {
 
     private var footerText: String {
         switch model.mode {
-        case .list: "⏎ run   ↑↓ select   esc close"
-        case .pick: "type to filter   ⏎ choose   esc back"
-        case .ask: "⏎ run   esc back"
-        case .running: "esc cancel"
-        case .result(_, _, _, _, let replace): replace != nil ? "⏎ replace in app   ⌘C copy   esc back" : "⌘C copy   esc back"
-        default: "esc back"
+        case .list: "⏎ Run   ↑↓ Select   Esc Close"
+        case .pick: "Type to filter   ⏎ Choose   Esc Back"
+        case .ask(let item, _, _, _, _):
+            item.action.askOptional ? "⏎ Polish (or run instruction)   Esc Back" : "⏎ Run   Esc Back"
+        case .running: "Esc Cancel"
+        case .result(_, _, _, let original, _, _):
+            original != nil ? "⌘D Toggle diff   Esc Back" : "Esc Back"
+        case .message: "Esc Close"
         }
     }
 
-    /// the search field only where typing does something (list, pick, ask)
+    /// Show the search/input field only where typing does something (list, pick, ask).
     private var showsSearch: Bool {
         switch model.mode {
         case .list, .pick, .ask: true
@@ -382,8 +479,8 @@ struct PaletteView: View {
     private var placeholder: String {
         switch model.mode {
         case .pick: "Filter…"
-        case .ask(let item, _, _, let prompt): item.action.askPlaceholder ?? prompt
-        default: "Search actions…"
+        case .ask(let item, _, _, let prompt, _): item.action.askPlaceholder ?? prompt
+        default: "Filter actions…"
         }
     }
 
@@ -392,16 +489,21 @@ struct PaletteView: View {
     }
 
     private func symbol(_ item: PaletteItem) -> String {
+        let a = item.action
+        if a.run == "lens:paste-md-outlook" { return "doc.on.clipboard" }
+        if a.run == "lens:webex-attach-here" { return "paperclip" }
+        if a.run == "lens:scp-up" { return "arrow.up.doc" }
+        if a.run == "lens:scp-down" { return "arrow.down.doc" }
+        if a.id == "finder-eml" { return "envelope.badge" }
+        if a.replyContext { return "arrowshape.turn.up.left" }
+        if a.keepLines { return "checkmark.circle" }
+        if a.output == .replace { return "sparkles" }
         switch item.entity?.kind {
         case .path: return "doc"
         case .url: return "link"
         case .jira: return "ticket"
         case .email: return "envelope"
-        case nil: break
+        case nil: return "terminal"
         }
-        if item.action.run == "lens:paste-md-outlook" { return "doc.on.clipboard" }
-        if item.action.output == .replace { return "wand.and.stars" }
-        if item.action.run.hasPrefix("lens:") { return "viewfinder" }
-        return "terminal"
     }
 }

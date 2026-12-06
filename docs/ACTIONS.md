@@ -1,63 +1,44 @@
-# Lens actions: per app (proposal v2, 2026-12-05)
+# Lens Actions (Per App)
 
 ```bash
-hyper+space      # over any app below: shows only that app's rows, in this order; ⏎ runs the top one
+⌃⌥⇧⌘Space (hyper+space)    # over any supported app: shows only the rows that fit right now
 ```
 
-Goal: what integrated AI (Copilot in Outlook/Excel, Apple Writing Tools, Webex AI Assistant, Gemini in Chrome,
-Rovo in Jira) gives a user, for the apps this user lives in: **draft and fix my text in place, and do the app's tedious
-job without switching apps** (no summaries or explanations: rejected). Triggered where you are; the result lands back there.
-No row may repeat a native gesture (right-click, ⌘C, a click). Status: **have** = built, **new** = needs approval.
+Goal: **draft and fix text in place, and handle app-specific file chores without switching apps or fighting native tools**.
 
-## Outlook (Outlook Web in Chrome, Outlook desktop)
+## Email (Outlook desktop, Outlook Web, and Gmail)
 
-| When | Row | Does | Output | Status |
-|---|---|---|---|---|
-| Typing in a message | Fix spelling and grammar | your part only (never the quoted thread), wording kept | replaced in place, Outlook formatting | have |
-| Typing in a message | Rewrite as… | asks how to change it (shorter, more direct, decline politely, push back on the date) → rewrites your part only | preview, ⏎ replaces, Outlook formatting | have |
-| Typing in a reply | Draft reply from my notes | reads the thread + your rough notes ("yes, friday, ask for budget") → full reply in your voice | preview, ⏎ replaces your notes | have |
-| Typing (clipboard holds Markdown) | Paste Markdown as Outlook formatting | converts clipboard Markdown via `mdgen email` (no agent) and pastes Outlook HTML at the cursor; clipboard restored | pasted in place, no preview | have |
+| When | Row | Does | Output |
+|---|---|---|---|
+| Typing in a message body | **Fix spelling & grammar** | Fixes spelling/grammar in your part only (signatures and quoted threads untouched); pure spelling typos fix on-device in <100 ms | Instant in new drafts, diff preview in replies |
+| Typing in a message body | **Polish or rewrite…** | Empty `⏎` polishes; or pick a recent instruction / type a custom one (`shorter`, `more direct`, `decline politely`) | Diff preview, `⏎` replaces |
+| Typing in a reply | **Draft reply from notes** | Reads your rough notes + quoted thread as read-only context → full reply in your voice | Diff preview, `⏎` replaces your notes only |
+| Clipboard holds Markdown *(Outlook only)* | **Paste Markdown as formatted email** | Converts clipboard Markdown via `mdgen email` (no AI) and pastes formatted HTML at the cursor | Instant at cursor, ranked #1 |
 
-## Webex
+## Webex (100% token-free)
 
-| When | Row | Does | Output | Status |
-|---|---|---|---|---|
-| Typing a message | Rewrite as… | asks how to change it → rewrites keeping Webex markdown valid | preview, ⏎ replaces | have |
-| In a chat | Files in this chat… | pick a file → ~/Downloads/Webex/<chat>/, no Webex pop-ups; images open in Lens | file saved / viewer | have |
+| When | Row | Does | Output |
+|---|---|---|---|
+| Typing a message | **Fix spelling & grammar** | Fixes spelling/grammar keeping Webex Markdown and line breaks intact | Instant or diff preview |
+| Typing a message | **Polish or rewrite…** | Empty `⏎` polishes; or rewrites keeping valid Webex Markdown, no email greeting/sign-off | Diff preview, `⏎` replaces |
+| In any chat | **Attach recent file to this chat…** | Pick a file modified in the last 14 days (Downloads/Desktop/Documents) → pasted into open chat box, never sent | Webex message box |
 
+## Terminal (Ghostty, Terminal, iTerm2)
 
-## Terminal (Ghostty)
-
-| When | Row | Does | Output | Status |
-|---|---|---|---|---|
-| Path selected / under mouse | Attach to a Webex chat… | file waits in the chat's message box, never sent | Webex | have |
-| Path selected / under mouse | Attach to Outlook | local file attached to frontmost/new Outlook draft (desktop AppleScript or Outlook Web verified ⌘V), never sent | Outlook | have |
-| Path selected / under mouse | Send to server (scp)… / Download from server (scp)… | server picker (~/.ssh/config + Lens servers) | file moved | have |
-| Text selected | Share to Webex as code… | selection waits in the chat's message box as a fenced code block (```), never sent | Webex | have |
-| Anywhere | Download a file from a server (scp)… | server → path → ~/Downloads, never overwrites | file saved | have |
+| When | Row | Does | Output |
+|---|---|---|---|
+| Local path selected, under mouse (AX line), or cwd-resolved via `herdr` | **Upload `{entity}` to server…** | Pick SSH host (active `ssh` host + MRU first from `~/.ssh/config`) → destination folder (MRU pre-filled) | Background `scp` upload |
+| Remote path selected or under mouse | **Download `{entity}` from server…** | Pick SSH host (active `ssh` host + MRU first) → `~/Downloads` (never overwrites) | Background `scp` download |
 
 ## Finder (files selected)
 
-| Row | Does | Status |
-|---|---|---|
-| Attach to a Webex chat… | files wait in the chat's message box, never sent | have |
-| Attach to Outlook | files attached to frontmost/new Outlook draft (desktop AppleScript or Outlook Web verified ⌘V), never sent | have |
-| Send to server (scp)… | server picker → folder | have |
-| Make Outlook draft from Markdown | .md → .eml draft opened in Outlook | have |
+| When | Row | Does | Output |
+|---|---|---|---|
+| Any files selected | **Upload selected files to server…** | Pick SSH host (MRU first) → destination folder (MRU pre-filled) | Background `scp` upload |
+| Only `.md` / `.markdown` selected | **Open Markdown as Outlook draft** | Converts Markdown via `mdgen email --open` into an `.eml` draft opened in Outlook | Outlook draft |
 
-## How Lens reads each app (so every row is buildable)
+## Anywhere
 
-- Outlook Web / Chrome pages: Accessibility text of the focused field and the page (Chrome web accessibility on).
-- Outlook desktop: Accessibility text of the compose body / reading pane.
-- Webex: REST API with your token (Webex blocks screen capture, so no OCR there).
-- Ghostty: Accessibility text of the selection / visible screen.
-- Agent: the existing `mdgen` / herdr "email" agent (Claude); one prompt per row, logged in `lens.log`.
-
-## Not doing
-
-Separate Polish rows (Rewrite as… with ⏎ alone polishes), Polish into an Outlook draft from inside Outlook, Chrome tab switcher (⌘⇧A), Open/Reveal path, Apple Mail (cut 2026-12-05).
-
-Summarize thread/ticket/page, catch me up, explain error, ask about page (rejected 2026-12-05).
-
-Copy link/address/key/path, open link, new email, SSH, UPPERCASE and other text tricks, anything a right-click or
-⌘C already does, rows for apps you don't use.
+| When | Row | Does | Output |
+|---|---|---|---|
+| Jira key selected or under mouse (`jira_url` set) | **Open Jira `{entity}`** | Opens `$LENS_JIRA_URL/browse/{entity}` | Default browser |

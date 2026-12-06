@@ -32,11 +32,12 @@ final class LensApp: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ note: Notification) {
         NSApp.setActivationPolicy(.accessory)
-        Log.info("app", "start \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev") ax=\(Permissions.accessibility) screen=\(Permissions.screenRecording)")
+        Log.info("app", "start \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev") ax=\(Permissions.accessibility)")
         let host = NSHostingView(rootView: PaletteView(
             model: model,
             run: { [weak self] in self?.run($0) },
             choose: { [weak self] in self?.choose($0) },
+            submitAsk: { [weak self] in self?.submitAsk($0) },
             accept: { [weak self] in self?.accept() },
             copy: { [weak self] in self?.copyResult() },
             requestPermissions: { [weak self] in self?.requestPermissionsFromUI() }
@@ -64,6 +65,7 @@ final class LensApp: NSObject, NSApplicationDelegate {
             self.status?.button?.image = NSImage(systemSymbolName: busy ? "arrow.up.arrow.down.circle" : "viewfinder", accessibilityDescription: "Lens")
         }
         button.isSuppressed = { [weak self] in self?.panel.isVisible ?? false }
+        button.hotkeySpec = { [weak self] in self?.model.config.hotkey ?? "hyper+space" }
         button.onClick = { [weak self] in self?.toggle() }
         button.start()
         DistributedNotificationCenter.default().addObserver(forName: Self.showNotification, object: nil, queue: .main) { [weak self] _ in
@@ -76,7 +78,7 @@ final class LensApp: NSObject, NSApplicationDelegate {
                 MainActor.assumeIsolated { self?.devRun(id, accept: accept, input: input) }
             }
             DistributedNotificationCenter.default().addObserver(forName: Self.devAcceptNotification, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { if case .result(_, _, _, _, _?) = self?.model.mode { self?.accept() } }
+                MainActor.assumeIsolated { if case .result(_, _, _, _, _, _?) = self?.model.mode { self?.accept() } }
             }
             DistributedNotificationCenter.default().addObserver(forName: Self.devChooseNotification, object: nil, queue: .main) { [weak self] n in
                 let text = n.userInfo?["text"] as? String ?? ""
@@ -87,8 +89,7 @@ final class LensApp: NSObject, NSApplicationDelegate {
         DistributedNotificationCenter.default().addObserver(forName: Self.permissionsNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { Permissions.request(openPane: true); self?.status?.menu = self?.menu() }
         }
-        // missing grant at launch: raise macOS prompts for both missing permissions without yanking System Settings
-        if !Permissions.accessibility || !Permissions.screenRecording { Permissions.request(openPane: false) }
+        if !Permissions.accessibility { Permissions.request(openPane: false) }
     }
 
     private func reload() {
@@ -114,6 +115,7 @@ final class LensApp: NSObject, NSApplicationDelegate {
         model.ctx = ContextCapture.capture(config: model.config)
         model.query = ""
         model.selected = 0
+        model.showDiff = true
         model.mode = .list
         navStack.removeAll()
         Log.info("show", "\(model.ctx.summary)\(model.ctx.capabilities.isEmpty ? "" : " [\(model.ctx.capabilities.joined(separator: ","))]") → \(model.items.map(\.action.id).joined(separator: " "))")
@@ -124,8 +126,14 @@ final class LensApp: NSObject, NSApplicationDelegate {
         NSApp.activate()
         panel.makeKeyAndOrderFront(nil)
         installKeyMonitor()
-        if model.config.ocr, model.ctx.axTrusted, model.ctx.entities.isEmpty, Permissions.screenRecording {
-            ocrUnderMouse()
+        if DefaultActions.terminalIDs.contains(model.ctx.bundleID) {
+            let captured = model.ctx
+            let env = model.config.environment
+            Task { [weak self] in
+                let enriched = await ContextCapture.enrichTerminal(captured, env: env)
+                guard let self, self.panel.isVisible, self.model.ctx.pid == captured.pid, enriched != captured else { return }
+                self.model.ctx = enriched
+            }
         }
     }
 
@@ -136,7 +144,7 @@ final class LensApp: NSObject, NSApplicationDelegate {
             Log.error("dev", "dev-run \(id): not offered here (\(model.items.map(\.action.id).joined(separator: " ")))")
             return hide()
         }
-        Log.info("dev", "dev-run \(id) accept=\(auto)\(input.map { " input=\($0)" } ?? "")")
+        Log.info("dev", "dev-run \(id) accept=\(auto)\(input.map { " input=\($0.count) chars" } ?? "")")
         if let input {
             proceed(item, pick: nil, pick2: nil, input: input)
         } else {
@@ -146,9 +154,9 @@ final class LensApp: NSObject, NSApplicationDelegate {
         Task { @MainActor in
             for _ in 0..<240 {   // up to 60 s for the agent
                 try? await Task.sleep(for: .milliseconds(250))
-                if case .result(_, _, _, _, let r) = model.mode {
+                if case .result(_, _, _, _, _, let r) = model.mode {
                     Log.info("dev", "dev-run \(id): result in, replace=\(r != nil)")
-                    let pastedItself = r.map { item.action.instantUnlessReply && $0.untouched == 0 && $0.range == nil } ?? false
+                    let pastedItself = r.map { item.action.instantUnlessReply && !$0.isReply && $0.selectionRange == nil } ?? false
                     if r != nil && !pastedItself { accept() }
                     return
                 }
@@ -161,14 +169,14 @@ final class LensApp: NSObject, NSApplicationDelegate {
     /// Test hook: pick the option whose title contains `text`, or submit `text` to the ask step.
     private func devChoose(_ text: String) {
         switch model.mode {
-        case .pick(_, let options, _):
+        case .pick(_, let options, _, _):
             guard let o = options.first(where: { $0.title.localizedCaseInsensitiveContains(text) }) else {
                 return Log.error("dev", "dev-choose \(text): no such option")
             }
             Log.info("dev", "dev-choose \(o.title)")
             choose(o)
-        case .ask(let item, let p1, let p2, _):
-            Log.info("dev", "dev-choose ask: \(text)")
+        case .ask(let item, let p1, let p2, _, _):
+            Log.info("dev", "dev-choose ask: \(text.count) chars")
             model.query = text
             proceed(item, pick: p1, pick2: p2, input: text)
         default:
@@ -184,7 +192,7 @@ final class LensApp: NSObject, NSApplicationDelegate {
         let wasVisible = panel.isVisible
         panel.orderOut(nil)
         if let m = keyMonitor { NSEvent.removeMonitor(m); keyMonitor = nil }
-        if restoreFocus, wasVisible, NSApp.isActive, !ServersWindowOpen.any, !Viewer.shared.isVisible {
+        if restoreFocus, wasVisible, NSApp.isActive {
             NSRunningApplication(processIdentifier: model.ctx.pid)?.activate()
         }
     }
@@ -215,29 +223,6 @@ final class LensApp: NSObject, NSApplicationDelegate {
         status?.menu = menu()
     }
 
-    private func ocrUnderMouse() {
-        let point = ContextCapture.mousePoint()
-        model.ocrRunning = true
-        Task {   // never leave the spinner up: Vision's first run can take a while to load its model
-            try? await Task.sleep(for: .seconds(3))
-            model.ocrRunning = false
-        }
-        Task {
-            defer { model.ocrRunning = false }
-            do {
-                guard let text = try await OCR.linesNear(point), panel.isVisible else { return }
-                var ctx = model.ctx
-                if Entities.detect(text).isEmpty && ctx.underMouse != nil { return }   // AX text beats entity-less OCR
-                ctx.underMouse = text
-                ctx.underMouseSource = "ocr"
-                ctx.refreshEntities()
-                model.ctx = ctx
-            } catch {
-                Log.error("ocr", "\(error)")
-            }
-        }
-    }
-
     // MARK: keys
 
     private func installKeyMonitor() {
@@ -265,10 +250,16 @@ final class LensApp: NSObject, NSApplicationDelegate {
                 return true
             default: return false
             }
-        case .result(_, _, _, _, let replace):
+        case .result(_, _, let safetyWarning, let original, _, let replace):
             if code == 53 { stepBack(); return true }
-            if code == 36 || code == 76 { if replace != nil { accept() }; return true }
-            if cmd && chars == "c" { copyResult(); return true }
+            if code == 36 || code == 76 {
+                if replace != nil { accept() }
+                else if safetyWarning != nil { copyResult() }
+                else { hide() }
+                return true
+            }
+            if cmd && chars.lowercased() == "c" { copyResult(); return true }
+            if cmd && chars.lowercased() == "d" && original != nil { model.showDiff.toggle(); return true }
             return false
         case .running:
             if code == 53 {
@@ -289,23 +280,47 @@ final class LensApp: NSObject, NSApplicationDelegate {
                 return true
             default: return false
             }
-        case .ask(let item, let pick, let pick2, _):
+        case .ask(let item, let pick, let pick2, _, _):
             if code == 53 { stepBack(); return true }
             if code == 36 || code == 76 {
                 let entered = model.query.trimmingCharacters(in: .whitespacesAndNewlines)
-                if entered.isEmpty && item.action.askDefault.isEmpty && !item.action.askOptional { return true }   // Rewrite: ⏎ alone = polish
+                if entered.isEmpty && item.action.askDefault.isEmpty && !item.action.askOptional { return true }
                 navStack.append((model.mode, model.query))
                 proceed(item, pick: pick, pick2: pick2, input: entered)
                 return true
             }
             return false
         case .message:
-            if code == 53 || code == 36 { stepBack(); return true }
+            if code == 53 || code == 36 || code == 76 { hide(); return true }
             return false
         }
     }
 
     // MARK: actions
+
+    private func askSuggestions(for item: PaletteItem, pick: PickOption?) -> [String] {
+        if item.action.askOptional { return History.shared.rewriteSuggestions() }
+        if item.action.run == "lens:scp-up", let host = pick?.value { return History.shared.dirSuggestions(for: host) }
+        return []
+    }
+
+    private func openAsk(_ item: PaletteItem, pick: PickOption?, pick2: PickOption?, prompt: String) {
+        let suggestions = askSuggestions(for: item, pick: pick)
+        model.mode = .ask(item, pick, pick2, prompt, suggestions: suggestions)
+        if item.action.run == "lens:scp-up", let firstDir = suggestions.first {
+            model.query = firstDir
+        } else {
+            model.query = item.action.askDefault
+        }
+        model.focusTick += 1
+    }
+
+    private func submitAsk(_ value: String) {
+        guard case .ask(let item, let pick, let pick2, _, _) = model.mode else { return }
+        navStack.append((model.mode, model.query))
+        model.query = value
+        proceed(item, pick: pick, pick2: pick2, input: value)
+    }
 
     /// First step: pick if set, else ask if set, otherwise straight on.
     private func run(_ item: PaletteItem) {
@@ -314,9 +329,7 @@ final class LensApp: NSObject, NSApplicationDelegate {
             loadPick(item, spec: spec, first: nil)
         } else if let prompt = item.action.ask {
             navStack.append((model.mode, model.query))
-            model.mode = .ask(item, nil, nil, prompt)
-            model.query = item.action.askDefault
-            model.focusTick += 1
+            openAsk(item, pick: nil, pick2: nil, prompt: prompt)
         } else {
             proceed(item, pick: nil, pick2: nil, input: nil)
         }
@@ -327,31 +340,31 @@ final class LensApp: NSObject, NSApplicationDelegate {
         runID &+= 1
         let myRunID = runID
         model.mode = .running("Loading \(first == nil ? "choices" : first!.title)…")
+        let ctx = model.ctx
         runTask = Task {
             do {
-                let options = try await PickSources.options(spec, config: model.config, pick: first)
+                let options = try await PickSources.options(spec, config: model.config, ctx: ctx, pick: first)
                 guard !Task.isCancelled, self.runID == myRunID else { return }
                 Log.info("pick", "\(item.action.id) \(spec.split(separator: " ").first ?? ""): \(options.count) choices")
                 model.query = ""
-                model.mode = .pick(item, options, first: first)
+                model.mode = .pick(item, options, first: first, spec: spec)
                 model.selected = 0
                 model.focusTick += 1
             } catch {
                 guard !Task.isCancelled, self.runID == myRunID else { return }
                 Log.error("pick", "\(item.action.id): \(error)")
                 model.mode = .message("\(error)", error: true)
-                _ = handleWebexAuthFailureIfNeeded(error)
             }
         }
     }
 
     /// A chosen row: the next pick, the ask step, or run.
     private func choose(_ option: PickOption) {
-        guard case .pick(let item, _, let first) = model.mode else { return }
+        guard case .pick(let item, _, let first, _) = model.mode else { return }
         if option.value == PickSources.errorMarker { return }
-        if option.value == PickSources.manageServers.value {
+        if option.value == PickSources.editSSHConfig.value {
             hide(restoreFocus: false)
-            ServersWindow.shared.show()
+            History.openSSHConfig()
             return
         }
         if first == nil, let spec2 = item.action.pick2 {
@@ -361,16 +374,14 @@ final class LensApp: NSObject, NSApplicationDelegate {
         let (p1, p2) = first == nil ? (option, nil) : (first!, option)
         if let prompt = item.action.ask {
             navStack.append((model.mode, model.query))
-            model.mode = .ask(item, p1, p2, prompt)
-            model.query = item.action.askDefault
-            model.focusTick += 1
+            openAsk(item, pick: p1, pick2: p2, prompt: prompt)
         } else {
             navStack.append((model.mode, model.query))
             proceed(item, pick: p1, pick2: p2, input: nil)
         }
     }
 
-    /// The badge's click: open the popup with progress, then show the diff preview for fix-grammar.
+    /// The badge's click: open the popup with progress, then run Fix spelling & grammar.
     private func fixGrammarNow() {
         guard !panel.isVisible else { return }
         model.ctx = ContextCapture.capture(mouse: false, config: model.config)
@@ -382,7 +393,7 @@ final class LensApp: NSObject, NSApplicationDelegate {
         navStack.removeAll()
         model.query = ""
         model.selected = 0
-        model.mode = .running("Fix spelling and grammar")
+        model.mode = .running("Fix spelling & grammar")
         panel.place(window: model.ctx.windowFrame, size: LensPanel.size(for: model, window: model.ctx.windowFrame))
         NSApp.activate()
         panel.makeKeyAndOrderFront(nil)
@@ -404,35 +415,27 @@ final class LensApp: NSObject, NSApplicationDelegate {
             )
             guard !Task.isCancelled, self.runID == myRunID else { return }
             switch out {
-            case .done(let msg):
+            case .done(let msg, let persistent):
                 let switchesApp = Self.switchesApp(a)
-                if let msg, !msg.isEmpty, a.output != .none || Self.showsDoneMessage(a) {
+                if let msg, !msg.isEmpty, persistent || a.output != .none || Self.showsDoneMessage(a) {
                     model.mode = .message(msg, error: false)
                     if !panel.isVisible {
-                        if switchesApp { panel.orderFrontRegardless() } else { panel.makeKeyAndOrderFront(nil) }
+                        if switchesApp && !persistent { panel.orderFrontRegardless() } else { NSApp.activate(); panel.makeKeyAndOrderFront(nil); installKeyMonitor() }
                     }
+                    if persistent { return }
                     do { try await Task.sleep(for: .milliseconds(1200)) } catch { return }
                     guard !Task.isCancelled, self.runID == myRunID else { return }
                 }
                 hide(restoreFocus: !switchesApp)
-            case .result(let text, let note, let original, let html, let replace):
-                model.mode = .result(text: text, note: note, original: original, html: html, replace: replace)
-                if let r = replace, !a.preview || (a.instantUnlessReply && r.untouched == 0 && r.range == nil) { accept(); return }
-                // Always focus the preview so a single ⏎ replaces immediately.
+            case .result(let text, let note, let safetyWarning, let original, let html, let replace):
+                model.showDiff = true
+                model.mode = .result(text: text, note: note, safetyWarning: safetyWarning, original: original, html: html, replace: replace)
+                if let r = replace, !a.preview || (a.instantUnlessReply && !r.isReply && r.selectionRange == nil) { accept(); return }
                 NSApp.activate()
                 panel.makeKeyAndOrderFront(nil)
                 installKeyMonitor()
             case .failed(let msg):
                 model.mode = .message(msg, error: true)
-                if !Webex.connected {
-                    model.ctx.capabilities.removeAll { $0 == "webex" }
-                    status?.menu = menu()
-                    if msg.contains("401") || msg.lowercased().contains("expired") {
-                        hide(restoreFocus: false)
-                        WebexConnectWindow.shared.show()
-                        return
-                    }
-                }
                 NSApp.activate()
                 panel.makeKeyAndOrderFront(nil)
                 installKeyMonitor()
@@ -441,32 +444,17 @@ final class LensApp: NSObject, NSApplicationDelegate {
     }
 
     private static func showsDoneMessage(_ action: Action) -> Bool {
-        ["lens:webex-attach", "lens:webex-attach-here", "lens:webex-code", "lens:outlook-attach"].contains(action.run)
+        action.run == "lens:webex-attach-here"
     }
 
     private static func switchesApp(_ action: Action) -> Bool {
         let r = action.run
-        if ["lens:webex-attach", "lens:webex-attach-here", "lens:webex-code", "lens:outlook-attach", "lens:webex-download", "lens:webex-connect"].contains(r) {
-            return true
-        }
+        if r == "lens:webex-attach-here" { return true }
         return r.hasPrefix("open ") || r.contains("; open ")
     }
 
-    @discardableResult
-    private func handleWebexAuthFailureIfNeeded(_ error: Error) -> Bool {
-        guard !Webex.connected else { return false }
-        model.ctx.capabilities.removeAll { $0 == "webex" }
-        status?.menu = menu()
-        if "\(error)".contains("401") || "\(error)".lowercased().contains("expired") {
-            hide(restoreFocus: false)
-            WebexConnectWindow.shared.show()
-            return true
-        }
-        return false
-    }
-
     private func accept() {
-        guard case .result(let text, _, _, let resultHTML, let r?) = model.mode else { return }
+        guard case .result(let text, _, _, _, let resultHTML, let r?) = model.mode else { return }
         let html = resultHTML ?? r.html
         let pid = model.ctx.pid
         let app = model.ctx.bundleID
@@ -506,12 +494,12 @@ final class LensApp: NSObject, NSApplicationDelegate {
                 return
             }
 
-            // 2. Select only the user's message if this is a reply thread
+            // 2. Select only the user's message if this is a reply thread or has a trailing signature
             if let range = r.range {
                 guard ContextCapture.select(range, pid: pid) else {
                     Log.error("paste", "could not select only your message in \(app); result left on the clipboard")
                     abortPasteToClipboard(text: text, html: html,
-                                          reason: "\(appName) didn't let Lens select just your message, so nothing was pasted (the quoted thread is safe). The fixed text is on the clipboard: select your part and press ⌘V.")
+                                          reason: "\(appName) didn't let Lens select just your message, so nothing was pasted. The fixed text is on the clipboard: select your part and press ⌘V.")
                     return
                 }
             }
@@ -553,12 +541,20 @@ final class LensApp: NSObject, NSApplicationDelegate {
     }
 
     private func copyResult() {
-        guard case .result(let text, _, _, let html, let r) = model.mode else { return }
+        guard case .result(let text, _, _, _, let html, let r) = model.mode else { return }
         let pb = NSPasteboard.general
         pb.clearContents()
         if let html = html ?? r?.html { pb.setString(html, forType: .html) }
         pb.setString(text, forType: .string)
+        runID &+= 1
+        let myRunID = runID
         model.mode = .message("Copied to the clipboard.", error: false)
+        runTask?.cancel()
+        runTask = Task {
+            try? await Task.sleep(for: .milliseconds(900))
+            guard !Task.isCancelled, self.runID == myRunID else { return }
+            self.hide()
+        }
     }
 
     /// Briefly hides the panel and activates the target app for keystroke copy, then brings Lens + spinner right back.
@@ -597,12 +593,19 @@ final class LensApp: NSObject, NSApplicationDelegate {
             if sel == nil { i.isEnabled = false }
             m.addItem(i)
         }
-        add("Show Lens (\(model.config.hotkey))", #selector(menuShow))
-        if let e = hotkeyError { add("Hotkey: \(e)", nil) }
-        for e in model.config.errors.prefix(5) { add("Config: \(e)", nil) }
-        if Executor.findExecutable("mdgen") == nil { add("Missing: mdgen (needed for email/Webex polish)", nil) }
-        if Executor.findExecutable("herdr") == nil { add("Missing: herdr (needed for mdgen polish)", nil) }
-        add("Show over the app in front in 3 s", #selector(menuShowDelayed))
+        add("Show Lens (\(HotkeyFormat.display(model.config.hotkey)))", #selector(menuShow))
+        if let e = hotkeyError { add("Hotkey error: \(e)", nil) }
+        for e in model.config.errors.prefix(5) { add("Settings error: \(e)", nil) }
+        if Executor.findExecutable("mdgen") == nil || Executor.findExecutable("herdr") == nil {
+            let missing = [
+                Executor.findExecutable("mdgen") == nil ? "mdgen" : nil,
+                Executor.findExecutable("herdr") == nil ? "herdr" : nil,
+            ].compactMap { $0 }.joined(separator: ", ")
+            add("Missing CLI tools on PATH: \(missing)", nil)
+        }
+        if ProcessInfo.processInfo.environment["LENS_DEV"] == "1" {
+            add("Show over front app in 3 s (dev)", #selector(menuShowDelayed))
+        }
         if lastOriginalText != nil {
             add("Copy last pre-edit text (Undo)", #selector(menuCopyOriginal))
         }
@@ -636,12 +639,11 @@ final class LensApp: NSObject, NSApplicationDelegate {
             }
         }
         m.addItem(.separator())
-        add("Servers…", #selector(menuServers))
-        add(Webex.connected ? "Webex (connected)…" : "Connect Webex…", #selector(menuWebex))
-        add("Edit ~/external/lens/settings.toml", #selector(menuEdit))
-        add("Reload settings", #selector(menuReload), key: "r")
+        add("Edit ~/.ssh/config…", #selector(menuSSHConfig))
+        add("Open Settings…", #selector(menuEdit))
+        add("Reload Settings", #selector(menuReload), key: "r")
         add(permissionsTitle, #selector(menuPermissions))
-        add("Open log", #selector(menuLog))
+        add("Open Log", #selector(menuLog))
         m.addItem(.separator())
         add("Quit Lens", #selector(menuQuit), key: "q")
         return m
@@ -655,7 +657,7 @@ final class LensApp: NSObject, NSApplicationDelegate {
     }
 
     private var permissionsTitle: String {
-        "Permissions: Accessibility \(Permissions.accessibility ? "✓" : "✗"), Screen Recording \(Permissions.screenRecording ? "✓" : "✗")"
+        "Accessibility: \(Permissions.accessibility ? "✓" : "✗")"
     }
 
     @objc private func menuCancelTransfer(_ sender: NSMenuItem) {
@@ -675,8 +677,7 @@ final class LensApp: NSObject, NSApplicationDelegate {
     }
     @objc private func menuEdit() { Config.ensureFile(); NSWorkspace.shared.open(Config.url) }
     @objc private func menuReload() { reload() }
-    @objc private func menuServers() { ServersWindow.shared.show() }
-    @objc private func menuWebex() { WebexConnectWindow.shared.show() }
+    @objc private func menuSSHConfig() { History.openSSHConfig() }
     @objc private func menuPermissions() { Permissions.request(openPane: true); status?.menu = menu() }
     @objc private func menuLog() { NSWorkspace.shared.open(Log.url) }
     @objc private func menuQuit() { NSApp.terminate(nil) }

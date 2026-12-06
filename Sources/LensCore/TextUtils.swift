@@ -240,48 +240,7 @@ public enum CodeBlock {
     }
 }
 
-/// Outlook Web URL matching and compose deeplink resolution (pure helpers shared by Chrome/TextIO).
-/// Usage: `OutlookWeb.composeURL(customURL: nil, bookmarkURLs: urls)`
-public enum OutlookWeb {
-    public static let defaultComposeURL = "https://outlook.cloud.microsoft/mail/deeplink/compose"
-
-    /// True when `url` is an Outlook Web page (or matches a configured `customURL` host/path prefix).
-    public static func matchesURL(_ url: String, customURL: String? = nil) -> Bool {
-        if DefaultActions.isOutlookWebURL(url) { return true }
-        guard let custom = customURL?.trimmingCharacters(in: .whitespacesAndNewlines), !custom.isEmpty,
-              let target = URL(string: url), let expected = URL(string: custom),
-              let tHost = target.host?.lowercased(), let eHost = expected.host?.lowercased(),
-              tHost == eHost, target.port == expected.port else { return false }
-        let ePath = expected.path
-        if ePath.isEmpty || ePath == "/" { return true }
-        return target.path == ePath || target.path.hasPrefix(ePath + "/")
-    }
-
-    /// True when a URL points directly to an Outlook Web compose view.
-    public static func isComposeURL(_ url: String) -> Bool {
-        url.lowercased().contains("/compose")
-    }
-
-    /// Picks the Outlook Web compose URL to open when no Outlook Web tab is already open in Chrome.
-    public static func composeURL(customURL: String? = nil, bookmarkURLs: [String] = []) -> String {
-        if let custom = customURL?.trimmingCharacters(in: .whitespacesAndNewlines), !custom.isEmpty {
-            if DefaultActions.isOutlookWebURL(custom), let u = URL(string: custom), let host = u.host {
-                let p = u.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
-                if p.isEmpty || p == "mail" || p == "mail/0" {
-                    return "https://\(host)/mail/deeplink/compose"
-                }
-            }
-            return custom
-        }
-        if let bm = bookmarkURLs.first(where: { DefaultActions.isOutlookWebURL($0) }),
-           let host = URL(string: bm)?.host {
-            return "https://\(host)/mail/deeplink/compose"
-        }
-        return defaultComposeURL
-    }
-}
-
-/// Detects whether plain text looks like Markdown (headings, **bold**, lists, links, or fenced code).
+/// Detects whether plain text looks like Markdown (headings, **bold**, lists, links, tables, blockquotes, code).
 /// Usage: `MarkdownDetect.isMarkdown(clipboardString)`
 public enum MarkdownDetect {
     private static let heading = try! NSRegularExpression(
@@ -310,6 +269,17 @@ public enum MarkdownDetect {
         pattern: #"^[ \t]{0,3}(`{3,}|~{3,})([^\n]*)$"#,
         options: [.anchorsMatchLines]
     )
+    private static let inlineCode = try! NSRegularExpression(
+        pattern: #"(?<!`)`[^`\n]+`(?!`)"#
+    )
+    private static let blockquote = try! NSRegularExpression(
+        pattern: #"^[ \t]{0,3}>[ \t]+\S"#,
+        options: [.anchorsMatchLines]
+    )
+    private static let tableSeparator = try! NSRegularExpression(
+        pattern: #"^[ \t]*\|?[ \t]*:?-{3,}:?[ \t]*(?:\|[ \t]*:?-{3,}:?[ \t]*)+\|?[ \t]*$"#,
+        options: [.anchorsMatchLines]
+    )
 
     public static func isMarkdown(_ text: String) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -322,6 +292,9 @@ public enum MarkdownDetect {
         if bold.firstMatch(in: sample, range: all) != nil { return true }
         if link.firstMatch(in: sample, range: all) != nil { return true }
         if taskItem.firstMatch(in: sample, range: all) != nil { return true }
+        if inlineCode.firstMatch(in: sample, range: all) != nil { return true }
+        if blockquote.firstMatch(in: sample, range: all) != nil { return true }
+        if tableSeparator.firstMatch(in: sample, range: all) != nil { return true }
         if hasCodeFence(sample, ns: ns, range: all) { return true }
         if bulletItem.numberOfMatches(in: sample, range: all) >= 2 { return true }
         if orderedItem.numberOfMatches(in: sample, range: all) >= 2 { return true }
@@ -361,7 +334,7 @@ public enum PromptAction {
         public var htmlRun: String?
     }
 
-    private static let emailAppNames: Set<String> = Set(DefaultActions.mailAppIDs + ["Microsoft Outlook", "Mail"])
+    private static let emailAppNames: Set<String> = Set(DefaultActions.mailAppIDs + ["Microsoft Outlook"])
     private static let webexAppNames: Set<String> = ["Cisco-Systems.Spark", "Webex"]
     private static let emailSampleURLs = [
         "https://outlook.live.com/mail/0/",
@@ -412,48 +385,78 @@ public enum PromptAction {
     }
 }
 
-/// AppleScript that attaches POSIX paths (argv) to Outlook desktop's frontmost draft or a new draft; never sends.
-public enum OutlookAppleScript {
-    public static let attachSource = """
-    on run argv
-        set fileList to {}
-        repeat with p in argv
-            set end of fileList to POSIX file (p as text)
-        end repeat
-        tell application id "com.microsoft.Outlook"
-            set msg to missing value
-            set draftWin to missing value
-            repeat with w in windows
-                try
-                    if class of w is draft window then
-                        set msg to object of w
-                        set draftWin to w
-                        exit repeat
-                    end if
-                end try
-            end repeat
-            if msg is missing value then
-                set msg to make new outgoing message
-            end if
-            repeat with f in fileList
-                make new attachment at msg with properties {file:(contents of f)}
-            end repeat
-            if draftWin is missing value then
-                open msg
-            else
-                try
-                    set index of draftWin to 1
-                end try
-            end if
-            activate
-            if draftWin is missing value then
-                return "new"
-            else
-                return "draft"
-            end if
-        end tell
-    end run
-    """
+/// Formats a config hotkey string ("hyper+space", "cmd+shift+k") using readable macOS key glyphs.
+public enum HotkeyFormat {
+    public static func display(_ spec: String) -> String {
+        let parts = spec.lowercased().split(separator: "+").map { $0.trimmingCharacters(in: .whitespaces) }
+        guard !parts.isEmpty else { return spec }
+        var mods = ""
+        for p in parts.dropLast() {
+            switch p {
+            case "hyper": mods += "⌃⌥⇧⌘"
+            case "ctrl", "control": mods += "⌃"
+            case "opt", "option", "alt": mods += "⌥"
+            case "shift": mods += "⇧"
+            case "cmd", "command": mods += "⌘"
+            default: mods += p + "+"
+            }
+        }
+        let key: String = switch parts.last ?? "" {
+        case "space": "Space"
+        case "return", "enter": "⏎"
+        case "tab": "⇥"
+        case "escape", "esc": "⎋"
+        default: (parts.last ?? "").uppercased()
+        }
+        return mods + key
+    }
+}
+
+/// MRU persistence model for rewrite instructions, SSH hosts, and per-host remote directories.
+public struct HistoryStore: Sendable, Codable, Equatable {
+    public var rewriteInstructions: [String] = []
+    public var sshHosts: [String] = []
+    public var remoteDirs: [String: [String]] = [:]
+
+    public init(rewriteInstructions: [String] = [], sshHosts: [String] = [], remoteDirs: [String: [String]] = [:]) {
+        self.rewriteInstructions = rewriteInstructions
+        self.sshHosts = sshHosts
+        self.remoteDirs = remoteDirs
+    }
+
+    public mutating func recordRewrite(_ instruction: String, limit: Int = 6) {
+        let t = instruction.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        rewriteInstructions = Self.bump(t, in: rewriteInstructions, limit: limit)
+    }
+
+    public mutating func recordSSH(host: String, remoteDir: String? = nil, limit: Int = 8) {
+        let h = host.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !h.isEmpty else { return }
+        sshHosts = Self.bump(h, in: sshHosts, limit: limit)
+        if let dir = remoteDir?.trimmingCharacters(in: .whitespacesAndNewlines), !dir.isEmpty {
+            remoteDirs[h] = Self.bump(dir, in: remoteDirs[h] ?? [], limit: limit)
+        }
+    }
+
+    public func dirs(for host: String) -> [String] {
+        let saved = remoteDirs[host] ?? []
+        return saved.contains("~") ? saved : saved + ["~"]
+    }
+
+    /// Orders `hosts`: optional `preferred` (e.g. active terminal ssh host) first, then MRU, then remaining in original order.
+    public func orderedHosts(_ hosts: [String], preferred: String? = nil) -> [String] {
+        var out: [String] = []
+        var seen = Set<String>()
+        if let p = preferred, !p.isEmpty, seen.insert(p).inserted { out.append(p) }
+        for h in sshHosts where hosts.contains(h) && seen.insert(h).inserted { out.append(h) }
+        for h in hosts where seen.insert(h).inserted { out.append(h) }
+        return out
+    }
+
+    private static func bump(_ value: String, in list: [String], limit: Int) -> [String] {
+        Array(([value] + list.filter { $0 != value }).prefix(limit))
+    }
 }
 
 /// The word-level edits that turn `original` into `revised`, last first, so a fix can be applied in place (select the

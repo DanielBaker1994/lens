@@ -3,7 +3,7 @@ import ApplicationServices
 import LensCore
 
 /// Reads the app Lens was invoked over: frontmost app, window, page URL, focused field, selection,
-/// and the text under the mouse (Accessibility; OCR fallback in OCR.swift). No keystrokes, no clipboard.
+/// and the text under the mouse (Accessibility, including line-at-point for large terminal buffers). No keystrokes, no clipboard.
 /// Usage: `var ctx = ContextCapture.capture(); ctx.selection`
 @MainActor
 enum ContextCapture {
@@ -19,7 +19,6 @@ enum ContextCapture {
             return ctx
         }
         ctx.bundleID = front.bundleIdentifier ?? ""
-        if Webex.connected { ctx.capabilities.append("webex") }
         let cfg = config ?? Config.load()
         if !(cfg.settings["jira_url"]?.string ?? "").trimmingCharacters(in: .whitespaces).isEmpty {
             ctx.capabilities.append("jira_url")
@@ -237,13 +236,22 @@ enum ContextCapture {
               let s0 = AX.copy(f, "AXStartTextMarker"), let e0 = AX.copy(f, "AXEndTextMarker"),
               let all = param("AXTextMarkerRangeForUnorderedTextMarkers", [s0, e0] as CFArray),
               let doc = param("AXStringForTextMarkerRange", all) as? String else { return false }
-        // the field's first words, any whitespace (or none) between them: page text joins blocks without breaks
-        let fieldWords = value.split(whereSeparator: \.isWhitespace).prefix(8).map { NSRegularExpression.escapedPattern(for: String($0)) }
+        // the field's leading words, any whitespace (or none) between them: escalate prefix length if the inbox preview duplicates the opening words
+        let allWords = value.split(whereSeparator: \.isWhitespace).map { NSRegularExpression.escapedPattern(for: String($0)) }
         let ns = doc as NSString
-        guard !fieldWords.isEmpty, let fieldRE = try? NSRegularExpression(pattern: fieldWords.joined(separator: "\\s*")) else { return false }
-        let hits = fieldRE.matches(in: doc, range: NSRange(location: 0, length: ns.length))
-        guard hits.count == 1, let first = hits.first?.range else {
-            Log.info("select", "web: field text found \(hits.count) times in page"); return false   // never guess
+        guard !allWords.isEmpty else { return false }
+        var uniqueHit: NSRange?
+        var lastCount = 0
+        for count in [8, 16, 32, min(allWords.count, 64)] {
+            let prefix = allWords.prefix(count)
+            guard let fieldRE = try? NSRegularExpression(pattern: prefix.joined(separator: "\\s*")) else { continue }
+            let hits = fieldRE.matches(in: doc, range: NSRange(location: 0, length: ns.length))
+            lastCount = hits.count
+            if hits.count == 1, let r = hits.first?.range { uniqueHit = r; break }
+            if count >= allWords.count || hits.isEmpty { break }
+        }
+        guard let first = uniqueHit else {
+            Log.info("select", "web: field text found \(lastCount) times in page"); return false   // never guess
         }
         // page text counts line breaks differently from AXValue, so find both ends of the wanted text by content
         let want = (value as NSString).substring(with: range)
@@ -361,7 +369,20 @@ enum ContextCapture {
             if AX.role(el) == "AXWebArea" { break }   // the page itself: its URL is ctx.url, not "under the mouse"
             for attr in ["AXURL", kAXValueAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXHelpAttribute] {
                 guard let s = AX.string(el, attr)?.trimmingCharacters(in: .whitespacesAndNewlines),
-                      !s.isEmpty, s.count < 4000 else { continue }
+                      !s.isEmpty else { continue }
+                // Large terminal buffers (e.g. Ghostty AXTextArea > 4000 chars): read only the line(s) at the mouse point
+                if attr == kAXValueAttribute && s.count >= 4000 {
+                    if let nearby = lineUnderMouse(in: el, at: p) {
+                        if !Entities.detect(nearby).isEmpty {
+                            ctx.underMouse = nearby
+                            ctx.underMouseSource = "ax-line"
+                            ctx.notes.append("mouse line from \(AX.role(el) ?? "?") at \(Int(p.x)),\(Int(p.y))")
+                            return
+                        }
+                        if firstText == nil { firstText = nearby }
+                    }
+                    continue
+                }
                 if !Entities.detect(s).isEmpty {
                     ctx.underMouse = s
                     ctx.underMouseSource = "ax"
@@ -377,6 +398,111 @@ enum ContextCapture {
             ctx.underMouse = firstText
             ctx.underMouseSource = "ax"
         }
+    }
+
+    /// Reads the text line (plus immediate neighbors, for wrapped paths) under `point` in a large AXTextArea (e.g. Ghostty).
+    private static func lineUnderMouse(in el: AXUIElement, at point: CGPoint) -> String? {
+        func param(_ attr: String, _ arg: CFTypeRef) -> CFTypeRef? {
+            var out: CFTypeRef?
+            return AXUIElementCopyParameterizedAttributeValue(el, attr as CFString, arg, &out) == .success ? out : nil
+        }
+        func cfRange(from val: CFTypeRef?) -> CFRange? {
+            guard let val, CFGetTypeID(val) == AXValueGetTypeID() else { return nil }
+            var r = CFRange()
+            return AXValueGetValue(val as! AXValue, .cfRange, &r) ? r : nil
+        }
+        func cgRect(from val: CFTypeRef?) -> CGRect? {
+            guard let val, CFGetTypeID(val) == AXValueGetTypeID() else { return nil }
+            var r = CGRect.zero
+            return AXValueGetValue(val as! AXValue, .cgRect, &r) ? r : nil
+        }
+        func lineText(_ line: Int) -> String? {
+            guard line >= 0,
+                  let r = cfRange(from: param(kAXRangeForLineParameterizedAttribute, NSNumber(value: line))),
+                  r.length > 0 else { return nil }
+            var mut = r
+            guard let arg = AXValueCreate(.cfRange, &mut),
+                  let s = param(kAXStringForRangeParameterizedAttribute, arg) as? String else { return nil }
+            return s
+        }
+        func lineRect(_ line: Int) -> CGRect? {
+            guard line >= 0,
+                  let r = cfRange(from: param(kAXRangeForLineParameterizedAttribute, NSNumber(value: line))),
+                  r.length > 0 else { return nil }
+            var mut = CFRange(location: r.location, length: min(r.length, 1))
+            guard let arg = AXValueCreate(.cfRange, &mut) else { return nil }
+            return cgRect(from: param(kAXBoundsForRangeParameterizedAttribute, arg))
+        }
+
+        var hitLine: Int?
+        var pt = point
+        if let ptVal = AXValueCreate(.cgPoint, &pt),
+           let r = cfRange(from: param(kAXRangeForPositionParameterizedAttribute, ptVal)),
+           let lineNum = param(kAXLineForIndexParameterizedAttribute, NSNumber(value: r.location)) as? NSNumber {
+            hitLine = lineNum.intValue
+        }
+
+        // Fallback: binary search visible/scrollable lines by Y using AXBoundsForRange
+        if hitLine == nil,
+           let count = AX.copy(el, kAXNumberOfCharactersAttribute) as? NSNumber, count.intValue > 0,
+           let lastLineNum = param(kAXLineForIndexParameterizedAttribute, NSNumber(value: count.intValue - 1)) as? NSNumber {
+            var lo = 0, hi = lastLineNum.intValue
+            var best: (line: Int, dy: CGFloat)?
+            for _ in 0..<24 where lo <= hi {
+                let mid = (lo + hi) / 2
+                guard let rect = lineRect(mid), rect.height > 0 else { break }
+                let dy = point.y < rect.minY ? rect.minY - point.y : (point.y > rect.maxY ? point.y - rect.maxY : 0)
+                if best == nil || dy < best!.dy { best = (mid, dy) }
+                if dy == 0 { hitLine = mid; break }
+                if point.y < rect.minY { hi = mid - 1 } else { lo = mid + 1 }
+            }
+            if hitLine == nil, let b = best, b.dy <= 30 { hitLine = b.line }
+        }
+
+        guard let line = hitLine else { return nil }
+        let pieces = [line - 1, line, line + 1].compactMap(lineText)
+            .map { $0.trimmingCharacters(in: .newlines) }
+            .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        guard !pieces.isEmpty else { return nil }
+        return pieces.joined(separator: "\n")
+    }
+
+    /// Queries `herdr` (when installed and frontmost app is a terminal) for focused pane cwd and active ssh host.
+    static func enrichTerminal(_ ctx: AppContext, env: [String: String]) async -> AppContext {
+        guard DefaultActions.terminalIDs.contains(ctx.bundleID),
+              let herdr = Executor.findExecutable("herdr") else { return ctx }
+        let r = await Runner.run("\(Template.quote(herdr)) pane list --json", env: env, timeout: 1.5)
+        guard r.status == 0, let data = r.stdout.data(using: .utf8),
+              let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return ctx }
+        let active = arr.first(where: { ($0["focused"] as? Bool) == true || ($0["is_active"] as? Bool) == true }) ?? arr.first
+        guard let pane = active else { return ctx }
+        var updated = ctx
+        if let cwd = (pane["foreground_cwd"] as? String) ?? (pane["cwd"] as? String), !cwd.isEmpty {
+            updated.terminalCwd = cwd
+        }
+        if let paneID = pane["id"].map({ "\($0)" }), !paneID.isEmpty {
+            let pr = await Runner.run("\(Template.quote(herdr)) pane process-info --pane \(Template.quote(paneID)) --json", env: env, timeout: 1.5)
+            if pr.status == 0, let pdata = pr.stdout.data(using: .utf8),
+               let obj = try? JSONSerialization.jsonObject(with: pdata) as? [String: Any],
+               let argv = obj["argv"] as? [String],
+               let first = argv.first, (first == "ssh" || first.hasSuffix("/ssh")) {
+                // First non-flag token after `ssh` (skipping option values like -p 22, -i key, -o Opt)
+                let takesArg: Set<String> = ["-b", "-c", "-D", "-E", "-e", "-F", "-I", "-i", "-J", "-L", "-l", "-m", "-O", "-o", "-p", "-Q", "-R", "-S", "-W", "-w"]
+                var skip = false
+                for tok in argv.dropFirst() {
+                    if skip { skip = false; continue }
+                    if takesArg.contains(tok) { skip = true; continue }
+                    if tok.hasPrefix("-") { continue }
+                    let host = tok.split(separator: "@").last.map(String.init) ?? tok
+                    if !host.isEmpty { updated.terminalSSHHost = host; break }
+                }
+            }
+        }
+        if updated.terminalCwd != ctx.terminalCwd || updated.terminalSSHHost != ctx.terminalSSHHost {
+            updated.refreshEntities()
+            Log.info("terminal", "herdr cwd=\(updated.terminalCwd ?? "-") ssh=\(updated.terminalSSHHost ?? "-")")
+        }
+        return updated
     }
 
     static func webURL(from el: AXUIElement) -> String? {

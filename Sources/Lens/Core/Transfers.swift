@@ -48,11 +48,11 @@ final class Transfers: NSObject, UNUserNotificationCenterDelegate {
     private func finish(id: UUID, title: String, reveal: String?, outcome: Executor.Outcome) {
         running.removeAll { $0.id == id }
         let (ok, message): (Bool, String) = switch outcome {
-        case .done(let m): (true, m ?? "Cancelled")
-        case .result(let text, _, _, _, _): (true, text)
+        case .done(let m, _): (true, m ?? "Cancelled")
+        case .result(let text, _, _, _, _, _): (true, text)
         case .failed(let m): (false, m)
         }
-        let cancelled: Bool = { if case .done(nil) = outcome { return true }; return false }()
+        let cancelled: Bool = { if case .done(nil, _) = outcome { return true }; return false }()
         finished.insert(Finished(title: title, ok: ok && !cancelled, message: cancelled ? "Cancelled" : message, reveal: ok ? reveal : nil), at: 0)
         finished = Array(finished.prefix(3))
         Log.info("transfer", "\(cancelled ? "cancelled" : ok ? "done" : "failed"): \(title)")

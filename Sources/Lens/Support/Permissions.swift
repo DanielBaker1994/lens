@@ -1,31 +1,21 @@
 import AppKit
 import ApplicationServices
-import CoreGraphics
 
-/// Accessibility (read apps, post ⌘C/⌘V) and Screen Recording (OCR under the mouse). The hotkey needs neither.
+/// Accessibility permission (read active app/field and post ⌘C/⌘V). The hotkey itself needs no permission.
 @MainActor
 enum Permissions {
     static var accessibility: Bool { AXIsProcessTrusted() }
-    static var screenRecording: Bool { CGPreflightScreenCaptureAccess() }
 
-    /// Requests every missing permission from macOS; opens the exact Settings pane only when `openPane` is true.
+    /// Requests Accessibility from macOS; opens the exact Settings pane only when `openPane` is true.
     static func request(openPane: Bool = true) {
         let needAX = !accessibility
-        let needScreen = !screenRecording
         if needAX {
             _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
         }
-        if needScreen {
-            _ = CGRequestScreenCaptureAccess()
+        if openPane && needAX {
+            open("Privacy_Accessibility")
         }
-        if openPane {
-            if needAX {
-                open("Privacy_Accessibility")
-            } else if needScreen {
-                open("Privacy_ScreenCapture")
-            }
-        }
-        Log.info("permissions", "requested(openPane=\(openPane)): ax=\(accessibility) screen=\(screenRecording)")
+        Log.info("permissions", "requested(openPane=\(openPane)): ax=\(accessibility)")
     }
 
     /// Opens the exact pane and brings its window to the front (AeroSpace otherwise leaves it on another workspace).

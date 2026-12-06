@@ -134,8 +134,8 @@ final class BadgePanel: NSPanel {
 
     override var canBecomeKey: Bool { false }
     override func mouseDown(with event: NSEvent) {
-        let p = event.locationInWindow   // the Lens button's × (shown on hover) is its top-right corner
-        if lens && host.hovering && p.x > frame.width - 16 && p.y > frame.height - 16 { onDismiss?() } else { onClick?() }
+        let p = event.locationInWindow   // on the right-edge Lens button, the hover × sits in the inner top-left corner
+        if lens && host.hovering && p.x < 15 && p.y > frame.height - 15 { onDismiss?() } else { onClick?() }
     }
 
     @MainActor func show(issues: Int, fieldFrame: CGRect) {
@@ -155,8 +155,8 @@ final class BadgePanel: NSPanel {
         toolTip = issues == 0 ? "Lens: no spelling or grammar issues" : "Lens: \(issues) issue\(issues == 1 ? "" : "s"), click to preview fixes"
     }
 
-    /// The Lens button at `origin` (Cocoa coordinates): click = popup, × = hide.
-    @MainActor func showLens(at origin: NSPoint) {
+    /// The Lens button at `origin` (Cocoa coordinates): click = popup, hover × = hide until you return.
+    @MainActor func showLens(at origin: NSPoint, hotkey: String) {
         if !lens {
             lens = true
             host.rootView = BadgeView(issues: 0, lens: true)
@@ -165,7 +165,7 @@ final class BadgePanel: NSPanel {
         }
         setFrameOrigin(origin)
         if !isVisible { orderFrontRegardless() }
-        toolTip = "Lens (or hyper+space) · × hides it until you come back to this app"
+        toolTip = "Lens (\(hotkey)) · × hides it until you come back to this app"
     }
 
     private var toolTip: String? {
@@ -194,22 +194,32 @@ struct BadgeView: View {
     var hovering = false
     var body: some View {
         if lens {
-            // Liquid Glass lens: a clear glass disc over the window, an etched loupe; × and full opacity only on hover
-            ZStack(alignment: .topTrailing) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Color(red: 0.11, green: 0.25, blue: 0.75))
+            // High-contrast Liquid Glass lens: crisp white loupe on vibrant frosted cobalt glass with dual hairline rim
+            // so it stays unmistakably readable on both pitch-black Ghostty and white Outlook; hover × in inner top-left corner.
+            ZStack(alignment: .topLeading) {
+                Circle()
+                    .fill(Color(red: 0.13, green: 0.40, blue: 0.95).opacity(hovering ? 0.96 : 0.86))
+                    .overlay(
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(.white)
+                            .shadow(color: .black.opacity(0.28), radius: 1, y: 0.5)
+                    )
                     .frame(width: 34, height: 34)
-                    .glassEffect(.regular.tint(Color(red: 0.55, green: 0.65, blue: 1).opacity(0.18)).interactive(), in: .circle)
-                    .padding([.leading, .top], 6).frame(width: 40, height: 40, alignment: .bottomLeading)
+                    .glassEffect(.regular.tint(Color(red: 0.22, green: 0.50, blue: 1.0).opacity(0.32)).interactive(), in: .circle)
+                    .overlay(Circle().strokeBorder(Color.white.opacity(0.48), lineWidth: 1))
+                    .overlay(Circle().stroke(Color.black.opacity(0.28), lineWidth: 0.5))
+                    .shadow(color: .black.opacity(0.32), radius: 5, y: 2)
+                    .padding([.leading, .top], 6).frame(width: 40, height: 40, alignment: .bottomTrailing)
                 if hovering {
-                    Circle().fill(Color(white: 0.15).opacity(0.85)).frame(width: 14, height: 14)
+                    Circle().fill(Color(white: 0.12).opacity(0.92)).frame(width: 14, height: 14)
+                        .overlay(Circle().strokeBorder(Color.white.opacity(0.4), lineWidth: 0.5))
                         .overlay(Image(systemName: "xmark").font(.system(size: 7, weight: .bold)).foregroundStyle(.white))
                         .transition(.opacity)
                 }
             }
             .frame(width: 40, height: 40)
-            .opacity(hovering ? 1 : 0.7)
+            .opacity(hovering ? 1 : 0.94)
             .scaleEffect(hovering ? 1.06 : 1)
             .animation(.easeOut(duration: 0.15), value: hovering)
         } else {

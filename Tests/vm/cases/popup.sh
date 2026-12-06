@@ -1,6 +1,7 @@
-# popup: the Lens button and the popup over the Outlook Web copy. Button on the window's left edge about 42 % down,
-# half outside it, × only on hover; a click opens the list beside it, sized to its rows, over the app; ⏎ shows the
-# preview over most of the window, without a search field. Prints PASS/FAIL per check; screenshots ~/lens/shots/popup-*.png
+# popup: the high-contrast right-edge Lens button and popup over Outlook Web. Button on the window's right edge
+# (~38% down, half outside when screen has room; never covers left-edge herdr tabs), × only on hover at top-left;
+# a click opens the list to its left, sized to its rows, over the app; ⏎ shows the preview over most of the window,
+# without a search field. Prints PASS/FAIL per check; screenshots ~/lens/shots/popup-*.png
 # Usage: Tests/vm/lens-vm run popup 120
 . ~/lens/bin/g.sh
 relaunch; serve; owa reply; focusbody
@@ -28,22 +29,22 @@ read wx wy ww wh <<< "$(win)"
 read bx by bw bh <<< "$(lens 0)"
 echo "window $wx,$wy ${ww}x$wh  button $bx,$by ${bw}x$bh"
 [ -n "$bx" ] || { echo "FAIL no Lens button"; exit 1; }
-cy=$((by + bh / 2)); out=$((wx - bx - 6))                         # the glass disc is x+6 … x+40
-check "button on the window's left edge, half outside ($out of 34 pt out)" '[ $out -ge 10 ] && [ $out -le 24 ]'
-check "button a little above the middle ($(( (cy - wy) * 100 / wh )) % down)" '[ $(( (cy - wy) * 100 / wh )) -ge 38 ] && [ $(( (cy - wy) * 100 / wh )) -le 46 ]'
-shot popup-button; rest=$(dark ~/lens/shots/popup-button.png $((bx + 33)) $((by + 7)))
-~/lens/bin/mouse $((bx + 20)) $((by + 26)); sleep 1
-shot popup-hover; hover=$(dark ~/lens/shots/popup-hover.png $((bx + 33)) $((by + 7)))
-check "× only on hover (darkest at its spot: rest $rest, hover $hover)" '[ $rest -gt 150 ] && [ $hover -lt 100 ]'
+cy=$((by + bh / 2)); right=$((wx + ww)); out=$((bx + bw - right))
+check "button on the window's right edge (offset $out pt from right edge)" '[ $out -ge -44 ] && [ $out -le 24 ]'
+check "button upper-middle ($(( (cy - wy) * 100 / wh )) % down)" '[ $(( (cy - wy) * 100 / wh )) -ge 33 ] && [ $(( (cy - wy) * 100 / wh )) -le 44 ]'
+shot popup-button; rest=$(dark ~/lens/shots/popup-button.png $((bx + 7)) $((by + 7)))
+~/lens/bin/mouse $((bx + 22)) $((by + 26)); sleep 1
+shot popup-hover; hover=$(dark ~/lens/shots/popup-hover.png $((bx + 7)) $((by + 7)))
+check "× only on hover (darkest at its spot: rest $rest, hover $hover)" '[ $rest -gt 140 ] && [ $hover -lt 100 ]'
 ~/lens/bin/mouse 600 700; sleep 0.5
 
-focusbody; ~/lens/bin/click $((bx + 18)) $((by + 28)); sleep 1.5
+focusbody; ~/lens/bin/click $((bx + 22)) $((by + 26)); sleep 1.5
 n=$(grep "show: " $LOG | tail -1 | sed 's/.*→ //' | wc -w | tr -d ' ')
 read px py pw ph <<< "$(lens 1)"; shot popup-list
 echo "list $px,$py ${pw}x$ph, $n rows"
 check "list opens on a click" '[ -n "$px" ] && [ $n -gt 0 ]'
 check "list fits its rows (${ph} pt for $n)" '[ $ph -le $((120 + n * 33 + 4)) ]'
-check "list beside the button" '[ $px -ge $((bx + bw)) ] && [ $((px - bx - bw)) -le 60 ] && [ $py -le $cy ] && [ $((py + ph)) -ge $cy ]'
+check "list to the left of the button" '[ $((px + pw)) -le $((bx + 12)) ] && [ $((bx - (px + pw))) -le 80 ] && [ $py -le $cy ] && [ $((py + ph)) -ge $cy ]'
 check "list over the app" '[ $px -ge $wx ] && [ $py -ge $wy ] && [ $((px + pw)) -le $((wx + ww)) ] && [ $((py + ph)) -le $((wy + wh)) ]'
 check "list covers under a quarter of the window" '[ $((pw * ph * 4)) -le $((ww * wh)) ]'
 check "list has its search field" '[ $(~/lens/bin/axcount $(pgrep -x Lens) AXTextField) -ge 1 ]'
