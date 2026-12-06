@@ -52,7 +52,7 @@ final class ChangeToast {
         }
         p.contentView = host
 
-        // Place immediately to the left of the Lens orb/pill (or right edge of the active window if pill is hidden)
+        // Place directly below the Lens orb when anchored inside an email compose header, else to the left of a right-edge orb.
         let anchorRect: NSRect = anchorPill ?? {
             if let wf = windowFrame {
                 let c = GrammarBadge.cocoa(wf)
@@ -64,10 +64,19 @@ final class ChangeToast {
         let screen = NSScreen.screens.first { $0.frame.intersects(anchorRect) }?.visibleFrame
             ?? NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1200, height: 800)
 
-        var x = anchorRect.minX - width - 10
-        if x < screen.minX + 8 { x = anchorRect.maxX + 10 }
+        let windowCocoa = windowFrame.map { GrammarBadge.cocoa($0) }
+        let isInComposePill = windowCocoa.map { anchorRect.maxX < $0.maxX - 40 } ?? false
+        var x: CGFloat
+        var y: CGFloat
+        if isInComposePill {
+            x = anchorRect.maxX - width
+            y = anchorRect.minY - height - 8
+        } else {
+            x = anchorRect.minX - width - 10
+            if x < screen.minX + 8 { x = anchorRect.maxX + 10 }
+            y = anchorRect.midY - height / 2
+        }
         x = max(screen.minX + 8, min(x, screen.maxX - width - 8))
-        var y = anchorRect.midY - height / 2
         y = max(screen.minY + 8, min(y, screen.maxY - height - 8))
 
         p.setFrame(NSRect(x: x, y: y, width: width, height: height), display: true)

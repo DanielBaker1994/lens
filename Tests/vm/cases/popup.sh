@@ -14,9 +14,8 @@ read wx wy ww wh <<< "$(win)"
 read bx by bw bh <<< "$(lens 0)"
 echo "window $wx,$wy ${ww}x$wh  pill $bx,$by ${bw}x$bh"
 [ -n "$bx" ] || { echo "FAIL no Lens pill"; exit 1; }
-cy=$((by + bh / 2)); right=$((wx + ww)); cx=$((bx + bw / 2)); dx=$((cx - right))
-check "pill on the window's right edge (center offset $dx pt from right edge)" '[ $dx -ge -44 ] && [ $dx -le 12 ]'
-check "pill upper-middle ($(( (cy - wy) * 100 / wh )) % down)" '[ $(( (cy - wy) * 100 / wh )) -ge 33 ] && [ $(( (cy - wy) * 100 / wh )) -le 44 ]'
+cy=$((by + bh / 2)); cx=$((bx + bw / 2))
+check "pill inside compose area right under Subject (x=$cx, y=$cy)" '[ $cx -ge $((wx + 250)) ] && [ $cx -le $((wx + ww - 80)) ] && [ $(( (cy - wy) * 100 / wh )) -ge 35 ] && [ $(( (cy - wy) * 100 / wh )) -le 60 ]'
 check "pill expanded to show live issue count (width ${bw} pt)" '[ $bw -ge 48 ]'
 shot popup-pill
 
@@ -26,7 +25,7 @@ read px py pw ph <<< "$(lens 1)"; shot popup-list
 echo "list $px,$py ${pw}x$ph, $n rows"
 check "list opens on a click" '[ -n "$px" ] && [ $n -ge 4 ]'
 check "list fits its rows (${ph} pt for $n)" '[ $ph -le $((120 + n * 33 + 4)) ]'
-check "list to the left of the pill" '[ $((px + pw)) -le $((bx + 12)) ] && [ $((bx - (px + pw))) -le 80 ] && [ $py -le $cy ] && [ $((py + ph)) -ge $cy ]'
+check "list anchored below the pill" '[ $py -ge $((by + bh - 4)) ] && [ $py -le $((by + bh + 40)) ]'
 check "list over the app" '[ $px -ge $wx ] && [ $py -ge $wy ] && [ $((px + pw)) -le $((wx + ww)) ] && [ $((py + ph)) -le $((wy + wh)) ]'
 check "list covers under a third of the window" '[ $((pw * ph * 3)) -le $((ww * wh)) ]'
 check "list has its search field" '[ $(~/lens/bin/axcount $(pgrep -x Lens) AXTextField) -ge 1 ]'

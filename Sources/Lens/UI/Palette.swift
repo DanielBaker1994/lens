@@ -32,11 +32,14 @@ final class LensPanel: NSPanel {
     private var anchorRight = NSPoint.zero
     private var window: CGRect?
 
-    /// Over the app in front: to the left of the right-edge Lens button, inside the window, never off screen.
-    /// Without a window frame: centred on the screen with the mouse, a fifth of the way down.
-    func place(window axFrame: CGRect?, size: NSSize) {
+    /// Over the app in front: anchored near the Lens pill (just below it for in-compose email pills, or to its left on right-edge pills),
+    /// always kept inside the window and screen.
+    func place(window axFrame: CGRect?, pill: NSRect? = nil, size: NSSize) {
         window = axFrame.map { GrammarBadge.cocoa($0) }
-        if let w = window {
+        if let pill, let w = window, pill.maxX < w.maxX - 40 {
+            // Email compose pill sits right under the subject box: open the popup directly below it, right-aligned to it
+            anchorRight = NSPoint(x: pill.maxX, y: pill.minY - 8)
+        } else if let w = window {
             anchorRight = NSPoint(x: w.maxX - 56, y: w.maxY - w.height * 0.38 + 120)
         } else {
             let mouse = NSEvent.mouseLocation

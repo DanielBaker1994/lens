@@ -146,14 +146,25 @@ final class AppButton {
             lines.orderOut(nil)
         }
 
-        // Right edge, ~38% down from top (Cocoa coords): half-tucked outside right edge when screen has room,
-        // else inset cleanly inside right edge (never covers Ghostty's left-side herdr agents tab or Outlook's folder rail).
+        // Placement:
+        // - In email compose fields: anchor right under the Subject box (top edge of the compose body), kept visually close
+        //   to where you're typing (capped at 520 pt from the text's left edge rather than stranded on the far right of a wide window).
+        // - In Ghostty / Finder / Webex / non-compose: right edge ~38% down (never covers Ghostty's left-side herdr tabs).
         let wf = GrammarBadge.cocoa(winFrame)
         let screen = NSScreen.screens.first { $0.frame.intersects(wf) }?.visibleFrame ?? wf
         let compact = !isWritingApp
         let sz = BadgePanel.size(for: state, compact: compact)
-        let cx: CGFloat = wf.maxX + sz.width / 2 <= screen.maxX ? wf.maxX : wf.maxX - sz.width / 2 - 8
-        let cy = max(screen.minY + sz.height / 2 + 8, min(wf.maxY - wf.height * 0.38, screen.maxY - sz.height / 2 - 8))
+        let cx: CGFloat
+        let cy: CGFloat
+        if inComposeEmail, let ff = activeFieldFrame, ff.width > 120 {
+            let cf = GrammarBadge.cocoa(ff)
+            let desiredX = min(cf.maxX - sz.width / 2 - 14, cf.minX + 520)
+            cx = max(screen.minX + sz.width / 2 + 8, min(max(cf.minX + sz.width / 2 + 12, desiredX), screen.maxX - sz.width / 2 - 8))
+            cy = max(screen.minY + sz.height / 2 + 8, min(cf.maxY + 2, screen.maxY - sz.height / 2 - 8))
+        } else {
+            cx = wf.maxX + sz.width / 2 <= screen.maxX ? wf.maxX : wf.maxX - sz.width / 2 - 8
+            cy = max(screen.minY + sz.height / 2 + 8, min(wf.maxY - wf.height * 0.38, screen.maxY - sz.height / 2 - 8))
+        }
         panel.showWidget(
             at: NSPoint(x: cx, y: cy),
             state: state,
