@@ -1,0 +1,351 @@
+# Lens: every feature and flow (as built, 2026-12-05)
+
+```bash
+hyper+space                      # open Lens over the app in front (or click the Lens button in the window's corner)
+~/.dotfiles/setup.sh apps lens   # install / update on a Mac
+Lens items                       # from a terminal: the rows Lens would offer for the app in front
+```
+
+Lens is a small popup that appears over the app you are in and offers only the actions that fit that app and what
+you are doing in it: fixing or rewriting your email text in place, drafting a reply from notes, pasting Markdown as
+Outlook formatting, getting files in and out of Webex, attaching files to Outlook or Webex, and moving files to
+servers. It never sends anything on your behalf, never edits the quoted thread of an email, and logs every step.
+
+Screenshots of these flows: the "Lens in action" artifact. Spec of the rows: `docs/ACTIONS.md`.
+
+---
+
+## 1. Opening Lens
+
+### 1.1 The hotkey
+
+- **hyper+space** (⌘⌃⌥⇧ + Space; set by `hotkey` in settings) opens Lens over the app in front. Pressing it again,
+  or Esc, closes it.
+- Lens reads where you are **before** it opens (app, focused field, selection, page URL, thing under the mouse), so
+  the rows match that exact spot.
+
+### 1.2 The Lens button
+
+- A small blue round button (magnifier icon) sits in the **bottom-right corner of the window** of: Outlook desktop,
+  Outlook Web in Chrome (only when the page is Outlook Web), Webex, Ghostty, Finder.
+- **Click it** = exactly the same as hyper+space. It never takes focus away from your message, so the field you
+  were typing in is still the one Lens works on. It takes the first click even though Lens is not the active app.
+- **× on its corner** hides it until you leave that app and come back (switching to another app and back brings it
+  back). It is not a permanent off switch.
+- **Menu bar → Lens button in ▸** has one tick per app (Outlook, Outlook Web (Chrome), Webex, Ghostty, Finder). All
+  on by default. Stored by Lens itself (not in settings.toml). That is the only setting for the button.
+- It hides while the Lens popup is open, and moves with the window (checked about twice a second).
+
+### 1.3 The popup
+
+- **Header line:** the app and what Lens sees there, e.g. `Google Chrome · outlook.office.com · field, 1415 chars`,
+  `· 54 chars selected`, `· path …/report.pdf`, `· jira PAY-1234`.
+- **Search field:** type to filter the rows (fuzzy, words in any order).
+- **Rows:** only what fits here, best first; ⏎ runs the highlighted row; ↑↓ move; Esc steps back one level (from a
+  preview to the list, from a second picker to the first) and closes from the list.
+- **Steps an action can have:** a **picker** (choose a chat, a file, a server), an **ask** step (type an
+  instruction or a path), a **spinner** while it works (Esc cancels and kills the running job), a **preview** with
+  Diff / Final and Replace in app (⏎) / Copy (⌘C), or a short **message** when done.
+- When nothing fits: "No actions for <app> here" with a one-line hint. If Accessibility is off, the header shows a
+  button that raises the macOS prompt.
+
+### 1.4 The menu bar
+
+Show Lens · Show over the app in front in 3 s · Copy last pre-edit text (Undo) (after a replace) · Lens button in ▸ ·
+Servers… · Connect Webex… / Webex (connected)… · Edit ~/external/lens/settings.toml · Reload settings (⌘R) ·
+Permissions (Accessibility ✓/✗, Screen Recording ✓/✗) · Open log · Quit. It also lists problems: hotkey taken,
+settings errors, `mdgen` or `herdr` missing.
+
+---
+
+## 2. How Lens decides what to offer
+
+Each row is tied to an app and a situation. Lens looks at:
+
+| Signal | Read how | Used for |
+|---|---|---|
+| App in front | macOS | every row is limited to its apps |
+| Page URL (Chrome) | Accessibility of the web page | Outlook Web rows only on `outlook.office.com`, `outlook.office365.com`, `outlook.live.com`, `outlook.cloud.microsoft`, `outlook.office365.us` (and Gmail for the writing rows) |
+| Focused field | Accessibility role and value | writing rows only in a message body (`AXTextArea`), never a search box or subject line |
+| Quoted thread in the field | reply-header detection (Outlook `From:/Sent:` block, `On … wrote:`, `-----Original Message-----`, forwards) | Draft reply only on replies; "your part only" for every writing row |
+| Selection | Accessibility (text fields and web text) | a selection narrows a writing row to just that text |
+| Thing under the mouse / selected | Accessibility text near the pointer | local or remote file paths, Jira keys |
+| Finder selection | Accessibility of Finder's list | Finder rows; the .eml row only for Markdown files |
+| Clipboard | pasteboard text | Paste Markdown only when the clipboard holds Markdown |
+| Webex connected | token present and not rejected | Webex file rows; otherwise Connect Webex |
+| `jira_url` set | settings | Open Jira ticket |
+
+---
+
+## 3. How the writing rows behave (Outlook and Webex)
+
+These rules apply to Fix spelling and grammar, Rewrite as…, Draft reply from my notes and your own prompts.
+
+- **Your part only.** In a reply, Lens splits the message at the reply header. Only the text above it (your part)
+  is sent to the agent and replaced. The quoted thread is never sent for rewriting and never pasted over.
+- **The agent.** Lens runs `mdgen polish` (your existing pipeline; Claude via the herdr "email" agent) with a
+  per-row instruction. Then, for Outlook, `mdgen email` turns the result into Outlook formatting (HTML) so bold,
+  lists, links and paragraphs survive the paste. Typical time: 6–9 s for a rewrite plus about 1–3 s for the HTML.
+- **Paragraphs.** Web editors report each typed line as one line break; Lens sends them as paragraphs so the
+  rewrite and the Outlook formatting keep your paragraph structure.
+- **Preview.** Shows the result with Diff (red removed, green added) or Final. ⏎ = Replace in app, ⌘C = copy
+  (with Outlook formatting), Esc = back. Fix spelling and grammar skips the preview on a fresh message (no quoted
+  thread) and pastes straight away; on replies it shows the preview.
+- **Putting it back.** Lens brings the app back to the front and selects exactly your part:
+  - plain text fields: by character range;
+  - Outlook Web / web editors: Chrome only accepts its own text markers, so Lens finds your part in the page text
+    by its first and last words and selects that, then checks the selection is exactly your text before pasting;
+  - a selection you made: Lens restores that selection (Chrome's own marker) before pasting.
+- **Safety checks before every paste.** Lens refuses to paste, leaves your text alone and puts the result on the
+  clipboard (with a plain message) when: the app is no longer in front; the focused element changed or is not
+  editable; your text changed while the agent ran; your selection reaches into the quoted thread; the reply
+  boundary is unclear; or your part could not be selected exactly.
+- **Undo.** After a replace, menu bar → Copy last pre-edit text puts your original text on the clipboard. ⌘Z in the
+  app also undoes the paste.
+- **Clipboard.** Lens saves your clipboard before it pastes and restores it afterwards (except where it says the
+  result is on the clipboard).
+
+---
+
+## 4. Flows by app
+
+Each flow: when it is offered, what you do, what Lens does, what you get, what can go wrong, and how far it is
+tested. "Copy" = the Outlook Web copy in `Tests/fixtures/` (real Outlook Web markup, no login).
+
+### 4.1 Outlook (Outlook Web in Chrome, Outlook desktop)
+
+#### Fix spelling and grammar
+- **Offered:** typing in a message body. Top row, so hyper+space then ⏎ runs it.
+- **You:** hyper+space (or the Lens button) → ⏎. On a reply: look at the preview → ⏎.
+- **Lens:** reads your part (or your selection) → grammar-only instruction ("fix spelling, grammar and punctuation
+  only; keep the wording, tone and length") → Outlook formatting → pastes over your part only.
+- **Result:** fresh message: fixed text pasted, no preview. Reply: diff preview, then your part replaced; the quoted
+  thread is untouched.
+- **Fails safe:** see section 3 (result on clipboard, your text untouched).
+- **Tested:** on the copy, reply and new message, through the real app.
+
+#### Rewrite as…
+- **Offered:** typing in a message body (second row).
+- **You:** pick it → type how it should change (shorter, more direct, decline politely, push back on the date) or
+  press ⏎ with nothing typed to polish (clear, professional, same meaning) → preview → ⏎.
+- **Lens:** your part + your instruction → `mdgen polish` → Outlook formatting → replaces your part.
+- **Result:** the rewritten text in place; quoted thread untouched.
+- **Tested:** on the copy: "shorter, more direct" and an empty instruction on a reply.
+
+#### Draft reply from my notes
+- **Offered:** only on a reply (a quoted thread is below your text).
+- **You:** type rough notes above the thread ("yes friday works / legal has to review the 2 clauses first / ask
+  marcus about the billing split") → hyper+space → Draft reply from my notes → preview → ⏎.
+- **Lens:** sends your notes plus the thread (marked as context only: names and facts) → the agent writes the
+  full reply in your voice → Outlook formatting → replaces only your notes.
+- **Result:** a full, formatted reply where your notes were; the thread below is untouched.
+- **Tested:** preview on the copy; the paste step was fixed for short note lines and needs a fresh test.
+
+#### Paste Markdown as Outlook formatting
+- **Offered:** typing in a message body **and** the clipboard holds Markdown (headings, `**bold**`, lists, links,
+  code fences).
+- **You:** copy Markdown (from an AI chat, nvim, the terminal) → click where it should go → hyper+space → the row.
+- **Lens:** `mdgen email` on the clipboard text (no agent) → pastes the formatted HTML at the cursor → restores
+  your clipboard.
+- **Result:** formatted text at the cursor in under a second; no preview.
+- **Tested:** on the copy.
+
+### 4.2 Webex
+
+#### Rewrite as…
+- **Offered:** typing a Webex message.
+- **You:** pick it → type an instruction, or ⏎ alone to polish → preview → ⏎.
+- **Lens:** rewrites the message keeping Webex markdown valid (lists, bold, code, links); no greeting or sign-off
+  added. The whole message is replaced; nothing is sent.
+- **Tested:** not in a signed-in Webex.
+
+#### Files in a chat…
+- **Offered:** in Webex, connected.
+- **You:** pick the chat → pick the file (name, size, sender, date; up to the last 40 files).
+- **Lens:** lists files through the Webex API (metadata fetched 6 at a time, 5 s timeout each), downloads the file
+  directly: no Webex pop-ups or save dialogs.
+- **Result:** saved to `~/Downloads/Webex/<chat>/`, adding " (2)" instead of overwriting. Images open in Lens's
+  viewer; other files open in their app. Esc during loading cancels; Esc in the file list goes back to chats.
+- **Fails safe:** an expired token (401) shows Connect Webex again instead of an error.
+- **Tested:** against a mock Webex API only.
+
+#### Attach a recent file to a chat…
+- **Offered:** in Webex, connected.
+- **You:** pick a file changed in the last 14 days (Downloads, Desktop, Documents) → pick the chat.
+- **Lens:** opens the chat (`webexteams://`), waits until Webex's message box has focus (checked through
+  Accessibility, up to 2.5 s), pastes the file.
+- **Result:** the file waits in the message box as an attachment. **You** press Enter to send.
+- **Fails safe:** if the message box isn't focused (or is a search box), Lens does not paste; the file stays on the
+  clipboard and Lens says so.
+- **Tested:** the refusal path against the real (signed-out) Webex app; the attach itself needs a signed-in Webex.
+
+#### Connect Webex
+- **Offered:** in Webex when not connected, or after the token expired.
+- **You:** paste a Webex personal token once. Stored in the macOS Keychain (`lens-webex`). Disconnect is in the
+  same window.
+- **Note:** personal tokens last 12 hours; when one is rejected, this row comes back.
+
+### 4.3 Ghostty (terminal)
+
+#### Attach <path> to Outlook
+- **Offered:** a local file path selected or under the mouse in the terminal.
+- **Lens:** Outlook desktop running → adds the file to the draft in front, or a new draft (AppleScript). Otherwise
+  Outlook Web in Chrome → brings the compose tab to the front (your `outlook_url`, else
+  `https://outlook.cloud.microsoft/mail/deeplink/compose`), checks the message body has focus, pastes the file.
+- **Result:** attached, nothing sent; clipboard restored. If the body isn't focused: file on the clipboard + message.
+- **Tested:** the Outlook Web path on the copy (from Finder); Outlook desktop untested.
+
+#### Attach <path> to Webex…
+- **Offered:** a local file path selected or under the mouse in the terminal; Webex connected.
+- **You:** pick the chat. **Lens:** same attach as above (message box checked, never sent).
+
+#### Share to Webex as code…
+- **Offered:** text selected in the terminal; Webex connected.
+- **You:** pick the chat. **Lens:** wraps the selection in a Markdown code block (the fence widens if the text
+  already contains ```), opens the chat, checks the message box, pastes it.
+- **Result:** the code block waits in the message box; you press Enter.
+- **Tested:** formatting by unit tests; Webex paste needs a signed-in Webex.
+
+#### Send <path> via scp…
+- **Offered:** a local path selected or under the mouse in the terminal.
+- **You:** pick the server → type the folder (default `~`).
+- **Lens:** `scp -r -o ConnectTimeout=10` (no BatchMode, so YubiKey PIN/touch keys work), 90 s limit, Esc kills it.
+- **Result:** "Sent to server:folder" or a clear error (can't connect, auth, path).
+- **Servers offered:** your Lens servers (menu bar → Servers…, stored in `~/external/lens/ssh_config`) first, then
+  the hosts in `~/.ssh/config` and its Includes.
+
+#### Download <path> via scp…
+- **Offered:** a path under the mouse in the terminal that does not exist on this Mac (e.g. in remote logs).
+- **You:** pick the server. **Result:** saved to `~/Downloads`, adding " (2)" instead of overwriting.
+
+#### Download a file via scp…
+- **Offered:** anywhere in the terminal.
+- **You:** pick the server → type the path on the server. **Result:** as above.
+- **Tested:** against the UTM test VM: second copy became " (2)", unreachable host failed after 10 s.
+
+### 4.4 Finder (files selected)
+
+#### Attach selected files to Outlook
+- Same as the terminal attach, for every selected file. **Tested:** on the Outlook Web copy.
+
+#### Attach selected files to Webex…
+- Pick the chat; files wait in the message box; you press Enter.
+
+#### Send selected files via scp…
+- Pick the server, type the folder; same scp behaviour as above.
+
+#### Make Outlook draft from Markdown
+- **Offered:** one or more `.md` / `.markdown` files selected (also when Finder's selection can't be read; the
+  command then skips anything that isn't Markdown).
+- **Lens:** `mdgen email` per file → an unsent `.eml` draft (`X-Unsent: 1`, subject from the first heading, HTML
+  body) next to the file, opened in Outlook.
+- **Tested:** produced a valid draft with bold and lists; Outlook desktop on this Mac isn't signed in, so the draft
+  window itself is unchecked.
+
+### 4.5 Anywhere
+
+#### Open Jira <KEY>
+- **Offered:** a bare ticket key (PAY-1234) under the mouse or selected, in any app, when `jira_url` is set.
+  Common false positives (HTTP-2, S3-1, Q3-2026 …) are ignored.
+- **Result:** `<jira_url>/browse/<KEY>` opens in your browser.
+
+---
+
+## 5. Your own prompts
+
+Add an action to `~/external/lens/settings.toml` with `prompt` instead of `run`; it shows up as a row in the apps
+you list and behaves like Rewrite as… (your part only in email, preview, ⏎ replaces):
+
+```toml
+[[action]]
+id = "status-update"
+title = "Turn into a status update"
+apps = ["com.microsoft.Outlook", "com.google.Chrome"]
+prompt = "turn this into a short status update: done, next, blocked"
+```
+
+Any built-in row can be replaced by an action with the same `id`, or hidden with `enabled = false`.
+
+---
+
+## 6. Settings (`~/external/lens/settings.toml`)
+
+| Key | Default | Does |
+|---|---|---|
+| `hotkey` | `"hyper+space"` | the shortcut |
+| `jira_url` | none | turns on Open Jira ticket |
+| `outlook_url` | `https://outlook.cloud.microsoft/mail/deeplink/compose` | where Outlook Web attach opens compose |
+| `ocr` | `true` | read text under the mouse by OCR when Accessibility has none (needs Screen Recording; macOS re-asks periodically) |
+| `grammar_badge` | `false` | Grammarly-style issue badge and underlines in email bodies |
+| `webex_api` | Webex's API | only for testing against a mock |
+| `[[action]]` | | your own rows (section 5) |
+
+Menu bar → Reload settings applies changes.
+
+---
+
+## 7. Permissions
+
+- **Accessibility** (read the app in front, select, paste) and **Screen Recording** (OCR only). Lens raises the
+  macOS prompts itself at launch; `Lens permissions` raises them again. It never sends you into System Settings.
+
+---
+
+## 8. Logs and files
+
+| What | Where |
+|---|---|
+| Log | `~/Library/Logs/lens/lens.log`: every popup (app, what Lens saw, rows offered), every step of an action (input size, exact command, exit code, seconds), each paste and why one was refused |
+| Settings and your actions | `~/external/lens/settings.toml` |
+| Your servers | `~/external/lens/ssh_config` (included from `~/.ssh/config`) |
+| Webex token | Keychain item `lens-webex` |
+| Downloads | `~/Downloads/Webex/<chat>/`, `~/Downloads/` |
+| Agent input / Outlook HTML | `~/Library/Caches/lens/` |
+
+---
+
+## 9. Command line and test hooks
+
+```bash
+Lens probe [--json]          # what Lens sees in the app in front
+Lens items                   # the rows it would offer
+Lens run ID [--pick V] [--input V] [--apply]   # run a row from the terminal (pasting needs the app: see dev-run)
+Lens servers                 # the hosts the server pickers offer
+Lens permissions             # raise the macOS prompts
+# with the app launched as LENS_DEV=1 (tests only):
+Lens dev-run ID [--input TEXT] [--accept]   # the running app runs a row itself, so its keystrokes land
+Lens dev-choose TEXT         # pick the matching option / answer the ask step
+Lens dev-accept              # press Replace on the preview showing
+```
+
+Live-testing notes (dismissing the macOS screen-capture dialog, why terminal keystrokes are dropped): `CLAUDE.md`.
+
+---
+
+## 10. Not included (decided 2026-12-05)
+
+Copy link/address/key/path, open link, new email, SSH, separate Polish rows (Rewrite with ⏎ alone polishes),
+Polish into an Outlook draft from inside Outlook, Chrome tab switcher (⌘⇧A), Open/Reveal path, Apple Mail,
+summaries of any kind (thread, ticket, page, chat catch-up), explain error, "Download this file" button presser,
+clipboard history, window management, Confluence.
+
+---
+
+## 11. Test status
+
+| Area | Status |
+|---|---|
+| Outlook Web writing rows (grammar, rewrite, paste Markdown) | tested through the real app on the Outlook Web copy |
+| Draft reply | preview tested; paste re-test pending after the short-notes fix |
+| Real Outlook Web (signed in), Outlook desktop | untested |
+| Webex rows | mock API only; refusal path on the real (signed-out) app |
+| scp | tested against the UTM VM |
+| Lens button | tested over Outlook Web copy and Finder: click, ×, comes back |
+| Work Mac (fresh install from the release) | untested |
+
+## 12. Known issues
+
+- Each AI row takes about 6–9 s.
+- Webex personal tokens expire after 12 hours.
+- With OCR on, macOS periodically re-asks for screen access ("bypass the system private window picker").
+- Chrome's web Accessibility is switched on by Lens and stays on (it can make Chrome's window animations slower).

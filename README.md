@@ -1,5 +1,7 @@
 # Lens
 
+Every feature and flow, in detail: [docs/FEATURES.md](docs/FEATURES.md).
+
 ```bash
 hyper+space                     # anywhere: the popup, with actions for the app / selection / thing under the mouse
 make install                    # build, sign, install to /Applications via ~/.dotfiles/setup.sh apps
