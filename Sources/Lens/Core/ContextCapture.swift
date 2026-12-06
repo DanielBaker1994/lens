@@ -226,12 +226,14 @@ enum ContextCapture {
               let s0 = AX.copy(f, "AXStartTextMarker"), let e0 = AX.copy(f, "AXEndTextMarker"),
               let all = param("AXTextMarkerRangeForUnorderedTextMarkers", [s0, e0] as CFArray),
               let doc = param("AXStringForTextMarkerRange", all) as? String else { return false }
-        let fieldStart = (value as NSString).substring(to: min(80, (value as NSString).length))
+        // the field's first words, any whitespace (or none) between them: page text joins blocks without breaks
+        let fieldWords = value.split(whereSeparator: \.isWhitespace).prefix(8).map { NSRegularExpression.escapedPattern(for: String($0)) }
         let ns = doc as NSString
-        let first = ns.range(of: fieldStart)
-        guard first.location != NSNotFound, !fieldStart.isEmpty,
-              ns.range(of: fieldStart, range: NSRange(location: first.location + 1, length: ns.length - first.location - 1)).location == NSNotFound
-        else { Log.info("select", "web: field text not found once in page"); return false }   // never guess
+        guard !fieldWords.isEmpty, let fieldRE = try? NSRegularExpression(pattern: fieldWords.joined(separator: "\\s*")) else { return false }
+        let hits = fieldRE.matches(in: doc, range: NSRange(location: 0, length: ns.length))
+        guard hits.count == 1, let first = hits.first?.range else {
+            Log.info("select", "web: field text found \(hits.count) times in page"); return false   // never guess
+        }
         // page text counts line breaks differently from AXValue, so find both ends of the wanted text by content
         let want = (value as NSString).substring(with: range)
         // match the first/last few words with any whitespace between them (line breaks differ between the two texts)
@@ -321,7 +323,7 @@ enum ContextCapture {
     }
 
     /// Breadth-first, bounded: the first AXWebArea under the window.
-    private static func findWebArea(in window: AXUIElement) -> AXUIElement? {
+    static func findWebArea(in window: AXUIElement) -> AXUIElement? {
         var queue = [window]
         var seen = 0
         while !queue.isEmpty && seen < 400 {

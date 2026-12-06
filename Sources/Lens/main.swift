@@ -140,6 +140,11 @@ case "servers":
     let mine = Set(Servers.load().map(\.name))
     for h in Servers.all() { print(mine.contains(h) ? "\(h)  (Lens)" : h) }
     if !Servers.includeInstalled { print("! ~/.ssh/config does not Include ~/external/lens/ssh_config") }
+case "dev-choose":   // test hook: pick an option / answer the ask step in the running app (LENS_DEV=1)
+    DistributedNotificationCenter.default().postNotificationName(LensApp.devChooseNotification, object: nil,
+        userInfo: ["text": args.dropFirst().joined(separator: " ")], deliverImmediately: true)
+case "dev-accept":   // test hook: press Replace on the preview showing in the running app (LENS_DEV=1)
+    DistributedNotificationCenter.default().postNotificationName(LensApp.devAcceptNotification, object: nil, userInfo: nil, deliverImmediately: true)
 case "dev-run":   // test hook: the running app (launched with LENS_DEV=1) runs a row itself, so its keystrokes land
     args.removeFirst()
     let accept = flag("--accept")

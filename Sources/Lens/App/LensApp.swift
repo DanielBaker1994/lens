@@ -8,6 +8,10 @@ final class LensApp: NSObject, NSApplicationDelegate {
     static let showNotification = Notification.Name("dev.danielbaker.lens.show")
     /// Test hook (only when launched with LENS_DEV=1): `Lens dev-run ID [--accept]` runs a row as if picked.
     static let devRunNotification = Notification.Name("dev.danielbaker.lens.dev-run")
+    /// Test hook: `Lens dev-accept` presses Replace on the preview that is showing.
+    static let devAcceptNotification = Notification.Name("dev.danielbaker.lens.dev-accept")
+    /// Test hook: `Lens dev-choose TEXT` picks the option containing TEXT, or answers the ask step with TEXT.
+    static let devChooseNotification = Notification.Name("dev.danielbaker.lens.dev-choose")
     static let permissionsNotification = Notification.Name("dev.danielbaker.lens.permissions")
 
     private let panel = LensPanel()
@@ -24,6 +28,7 @@ final class LensApp: NSObject, NSApplicationDelegate {
     /// While Lens itself posts ⌘A/⌘C/⌘V the panel is hidden on purpose: don't treat that as "closed".
     private var busyHidden = false
     private let grammar = GrammarBadge()
+    private let button = AppButton()
 
     func applicationDidFinishLaunching(_ note: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -47,6 +52,9 @@ final class LensApp: NSObject, NSApplicationDelegate {
         grammar.isSuppressed = { [weak self] in self?.panel.isVisible ?? false }
         grammar.onFix = { [weak self] in self?.fixGrammarNow() }
         if model.config.grammarBadge { grammar.start() }
+        button.isSuppressed = { [weak self] in self?.panel.isVisible ?? false }
+        button.onClick = { [weak self] in self?.toggle() }
+        button.start()
         DistributedNotificationCenter.default().addObserver(forName: Self.showNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.toggle() }
         }
@@ -55,6 +63,13 @@ final class LensApp: NSObject, NSApplicationDelegate {
                 let id = n.userInfo?["id"] as? String ?? "", accept = (n.userInfo?["accept"] as? String) == "1"
                 let input = n.userInfo?["input"] as? String
                 MainActor.assumeIsolated { self?.devRun(id, accept: accept, input: input) }
+            }
+            DistributedNotificationCenter.default().addObserver(forName: Self.devAcceptNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { if case .result(_, _, _, _, _?) = self?.model.mode { self?.accept() } }
+            }
+            DistributedNotificationCenter.default().addObserver(forName: Self.devChooseNotification, object: nil, queue: .main) { [weak self] n in
+                let text = n.userInfo?["text"] as? String ?? ""
+                MainActor.assumeIsolated { self?.devChoose(text) }
             }
             Log.info("dev", "dev-run hook on (LENS_DEV=1)")
         }
@@ -129,6 +144,24 @@ final class LensApp: NSObject, NSApplicationDelegate {
                 if case .message(let m, _) = model.mode { Log.info("dev", "dev-run \(id): message: \(m)"); return }
             }
             Log.error("dev", "dev-run \(id): no result after 60 s")
+        }
+    }
+
+    /// Test hook: pick the option whose title contains `text`, or submit `text` to the ask step.
+    private func devChoose(_ text: String) {
+        switch model.mode {
+        case .pick(_, let options, _):
+            guard let o = options.first(where: { $0.title.localizedCaseInsensitiveContains(text) }) else {
+                return Log.error("dev", "dev-choose \(text): no such option")
+            }
+            Log.info("dev", "dev-choose \(o.title)")
+            choose(o)
+        case .ask(let item, let p1, let p2, _):
+            Log.info("dev", "dev-choose ask: \(text)")
+            model.query = text
+            proceed(item, pick: p1, pick2: p2, input: text)
+        default:
+            Log.error("dev", "dev-choose \(text): nothing to choose")
         }
     }
 
@@ -541,6 +574,17 @@ final class LensApp: NSObject, NSApplicationDelegate {
         if lastOriginalText != nil {
             add("Copy last pre-edit text (Undo)", #selector(menuCopyOriginal))
         }
+        let sub = NSMenu()
+        for a in AppButton.apps {
+            let i = NSMenuItem(title: a.name, action: #selector(menuButtonApp(_:)), keyEquivalent: "")
+            i.target = self
+            i.representedObject = a.id
+            i.state = AppButton.isOn(a.id) ? .on : .off
+            sub.addItem(i)
+        }
+        let b = NSMenuItem(title: "Lens button in", action: nil, keyEquivalent: "")
+        b.submenu = sub
+        m.addItem(b)
         m.addItem(.separator())
         add("Servers…", #selector(menuServers))
         add(Webex.connected ? "Webex (connected)…" : "Connect Webex…", #selector(menuWebex))
@@ -551,6 +595,13 @@ final class LensApp: NSObject, NSApplicationDelegate {
         m.addItem(.separator())
         add("Quit Lens", #selector(menuQuit), key: "q")
         return m
+    }
+
+    /// Menu: show or hide the Lens button in one app.
+    @objc private func menuButtonApp(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String else { return }
+        AppButton.set(id, !AppButton.isOn(id))
+        status?.menu = menu()
     }
 
     private var permissionsTitle: String {

@@ -781,6 +781,18 @@
       var navReply = document.getElementById("nav-reply");
       var navNew = document.getElementById("nav-new");
 
+      // #notes: the reply with rough notes on top instead of a written reply (for "Draft reply from my notes")
+      if (window.location.hash.toLowerCase() === "#notes") {
+        var ed = document.getElementById("editor-reply"), stop = document.getElementById("appendonsend");
+        while (ed.firstElementChild && ed.firstElementChild !== stop) ed.removeChild(ed.firstElementChild);
+        ["yes friday works", "legal has to review the 2 clauses first, can they do thurs?", "ask marcus about the billing split", ""].forEach(function (t) {
+          var d = document.createElement("div"); d.className = "elementToProof";
+          d.style.cssText = "font-family: Aptos, Calibri, Helvetica, sans-serif; font-size: 12pt; color: rgb(0, 0, 0);";
+          if (t) d.textContent = t; else d.appendChild(document.createElement("br"));
+          ed.insertBefore(d, stop);
+        });
+      }
+
       function syncVariant() {
         var isNew = window.location.hash.toLowerCase() === "#new";
         replySection.hidden = isNew;
