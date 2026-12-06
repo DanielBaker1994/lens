@@ -455,11 +455,6 @@ private struct ReviewDrawerView: View {
                             .font(.system(size: 12, weight: .medium))
                             .lineLimit(1)
                         Spacer(minLength: 0)
-                        if preset.instruction == nil {
-                            Text("Instant")
-                                .font(.system(size: 9, weight: .medium))
-                                .foregroundStyle(.tertiary)
-                        }
                     }
                     .padding(.horizontal, 10)
                     .frame(height: 32)

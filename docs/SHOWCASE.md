@@ -61,15 +61,21 @@ While composing an email, Lens docks a translucent **Liquid Glass capsule** dire
 
 ![Close-up of the Liquid Glass Orb](images/02b-orb-detail.png)
 
-### 2.1b Anchored Review Drawer & Hover Micro-Popover (Milestone 2)
+### 2.1b 2-Tab Anchored Drawer (`Check` | `Rewrite`) & Hover Micro-Popover
 
-Clicking the orb when issues are present opens the **Anchored Review Drawer** directly beneath the Subject line — running 100% locally in <30 ms via `WritingChecker` (macOS `NSSpellChecker` + deterministic local grammar rules for subject–verb agreement, repeated words, `a`/`an`, pronoun casing, spacing + optional blue clarity trims + tech/code false-positive filtering):
+Clicking the orb when issues are present opens the **2-Tab Liquid Glass Drawer** directly beneath the Subject line:
 
-- **One-click batch fix (`⇧⏎`):** **`Fix N spelling & grammar issues`** applies all deterministic correctness fixes in reverse-offset order directly in place, preserving bold text, hyperlinks, fonts, signatures, and quoted threads.
-- **Per-issue cards & keyboard navigation:** Step with `↑`/`↓` (`J`/`K`), press `⏎` to fix a single word in place (drawer stays open and advances cleanly), `⌫`/`D` to dismiss for the session, `A` to add to `~/external/lens/dictionary.txt`, or **`Tab`** to jump straight into the full **Actions** palette.
+- **`Check` tab (100% local, <30 ms via `WritingChecker`):** Combines macOS `NSSpellChecker`, deterministic local grammar rules (subject–verb agreement, repeated words, `a`/`an`, pronoun casing, spacing), optional blue clarity trims, and tech/code false-positive filtering.
+  - **One-click batch fix (`⇧⏎`):** **`Fix N spelling & grammar issues`** applies all deterministic correctness fixes in reverse-offset order directly in place, preserving bold text, hyperlinks, fonts, signatures, and quoted threads.
+  - **Keyboard-first stepping:** `↑`/`↓` (`J`/`K`) selects issues, `⏎` fixes one word in place while advancing to the next, `⌫`/`D` dismisses for the session, `A` adds to `~/external/lens/dictionary.txt`, and **`Tab`** switches straight to the full **Actions** palette.
+- **`Rewrite` tab:** One-click tone & brevity preset chips (**`Polish`**, **`Shorter`**, **`More direct`**, **`Warmer`**, **`Bullet points`**, and instant **`Strip formatting`**) plus your recent custom rewrite instructions.
 - **Hover micro-popover:** Hovering over an underlined word opens a click-through-safe Liquid Glass card for 1-click fix, Dismiss, or Add to Dictionary without stealing focus.
 
-![Anchored Review Drawer](images/02c-review-drawer.png)
+![Anchored Review Drawer — Check Tab](images/02c-review-drawer.png)
+
+*Switching to the **Rewrite** tab inside the anchored drawer:*
+
+![Anchored Review Drawer — Rewrite Tab](images/02d-rewrite-tab.png)
 
 ---
 
@@ -87,15 +93,16 @@ Clicking the orb or pressing `⌃⌥⇧⌘Space` opens a compact command palette
 
 ---
 
-### 2.3 Word-Level Diff Preview & Signature / Thread Protection
+### 2.3 Word-Level Diff Preview, Per-Paragraph Checkboxes & Thread Protection
 
 For email replies and rewrites, Lens opens a generous **word-level diff preview** before modifying your draft:
 
-- **Clear red/green word diff:** Deleted words appear in red strikethrough next to green replacements; press `⌘D` to toggle between **Diff** and clean **Final** views.
+- **Per-paragraph accept / reject checkboxes (`DiffHunks`):** Whenever 2 or more paragraphs change, each paragraph gets its own checkbox card plus a **`2 of 2 edits kept` · `All` · `None`** header so you can keep one paragraph's edits while rejecting another's.
+- **Clear red/green word diff:** Deleted words appear in red strikethrough next to green replacements; press `⌘D` to toggle between **Diff** and clean **Final** views (reflecting only kept edits).
 - **Strict boundary isolation (`EmailSplit`):** Lens splits out both trailing signatures (`Best,\nDaniel`, `Thanks,`, `Regards,`, `-- `, `Sent from my…`) and quoted reply threads (`From: …`, `On … wrote:`) so they are **never modified or sent to AI**.
 - **Pre-apply verification:** Before pasting, Lens re-verifies that the target app, compose field, and draft text haven't changed underneath you; if anything shifted, it falls back safely to clipboard copy rather than corrupting your email.
 
-![Word-Level Diff Preview](images/04-email-diff-preview.png)
+![Word-Level Diff Preview with Per-Paragraph Checkboxes](images/04-email-diff-preview.png)
 
 ---
 
@@ -269,8 +276,10 @@ This roadmap tracks what is **already shipped** versus the remaining milestones 
 
 | Area | Status | What Shipped |
 |---|---|---|
-| **Adaptive Liquid Glass Floating Orb** | **Done** | Unified translucent iris pill (transparent unclipped margins, zero bounding box), live issue badge (`9` / `✓`, red for correctness, blue for clarity-only), right-click quick controls, anchored right under Subject in email |
+| **Milestone 1 — Adaptive Liquid Glass Floating Orb** | **Done** | Unified translucent iris pill (transparent unclipped margins, zero bounding box), live issue badge (`9` / `✓`, red for correctness, blue for clarity-only), right-click quick controls, anchored right under Subject in email |
 | **Milestone 2 — Inline Grammarly Experience** | **Done** | Unified local `WritingChecker` (spelling + deterministic grammar/clarity + tech false-positive filter), Anchored Review Drawer (`Fix all safe issues` + full keyboard nav + `Tab` to Actions), click-through-safe Hover Micro-Popover, `~/external/lens/dictionary.txt` + session dismiss, and true atomic in-place Undo |
+| **Milestone 3 — Event-Driven Tracking & Underlines** | **Done** | Event-driven `AXTracker` (`AXObserver` for app switch, focus, value, selection, window move/resize + 2.0 s watched-app safety fallback, zero idle work in other apps), 320 ms typing debounce, instant hide-on-scroll + 260 ms settle redraw, and strict-sanitized native + Chrome `AXStaticText`/marker underline geometry (`UnderlineLayout`) |
+| **Milestone 4 — AI Workspace Polish** | **Done** | 2-tab **`Check \| Rewrite`** anchored drawer with 6 one-click preset chips (`Polish`, `Shorter`, `More direct`, `Warmer`, `Bullet points`, `Strip formatting`) + MRU rewrites, and per-paragraph accept/reject checkboxes (`DiffHunks`) in the diff preview with `All` / `None` controls |
 | **Top macOS Menu Bar** | **Done** | Custom iris template icon, front-app Quick Actions, All Features by App cheat sheet, live Writing & Checking controls, Personal Dictionary, per-app Floating Orb toggles, `ssh.ini` shortcut, Recent History |
 | **Apple On-Device `FoundationModels`** | **Done** | Offline ~0.7 s plain-text grammar engine + light Markdown fixes (broken backticks, links, bold), transparent `Lens check-ai` & `setup.sh` reporting, automatic `mdgen` fallback |
 | **Post-Apply Floating Diff Toast** | **Done** | Compact `before → after` card below the orb with true one-click atomic in-place Undo, `×` / `Esc` dismiss, and reopen from menu bar |
@@ -280,22 +289,13 @@ This roadmap tracks what is **already shipped** versus the remaining milestones 
 
 ---
 
-### Next — Milestone 3: Event-Driven Tracking & Underline Polish
+### Future Polish & Backlog Ideas
 
-| Priority | Capability | Why It Matters |
+| Area | Idea | Notes |
 |---|---|---|
-| **P1** | **Event-driven `AXObserver` tracking & hide-on-scroll** | Replace fixed 0.55 s polling timers with native Accessibility notifications + instant hide-on-scroll so overlays never drift or burn idle CPU |
-| **P1** | **Chrome underline coordinate calibration** | Refine `AXBoundsForTextMarkerRange` handling for Chrome `contenteditable` editors alongside verified native macOS underlines |
-| **P2** | **Event-driven `AXObserver` tracking** | Replace fixed polling timers with native Accessibility notifications + instant hide-on-scroll so underlines never drift |
-
----
-
-### Planned — Milestone 4: AI Workspace Polish
-
-| Priority | Capability | Why It Matters |
-|---|---|---|
-| **P2** | **2-Tab `Check \| Rewrite` Drawer** | Switch seamlessly between local issue review and one-click tone presets (`Polish`, `Shorter`, `More direct`, `Warmer`) |
-| **P2** | **Per-Hunk Accept / Reject in Diff View** | Keep paragraph 1's rewrite while rejecting paragraph 2's edit via individual checkboxes |
+| **Orb Drag Offset** | Persist vertical drag offset per app | Let users nudge the floating orb vertically along the compose header / window edge |
+| **AI Working Shimmer** | Subtle animated glass sheen on the orb while `mdgen` / `FoundationModels` runs | Instant ambient feedback without opening a modal |
+| **Live SSH Pane VM Integration** | Add automated VM test against `utm-ubuntu` for live SSH remote path download | Unit-tested today via real `herdr` JSON fixtures |
 
 ---
 

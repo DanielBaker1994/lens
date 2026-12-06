@@ -43,7 +43,20 @@ public enum DiffHunks {
         var curA = "", curB = "", curChanged: Bool?
         func flush() {
             guard let changed = curChanged else { return }
-            if changed || !curA.isEmpty { out.append(DiffHunk(id: out.count, original: curA, revised: curB)) }
+            if changed {
+                let aLines = lines(curA), bLines = lines(curB)
+                // Outlook Web separates paragraphs with a single `\n`: split equal-count multi-line changed blocks
+                // into per-paragraph hunks so each paragraph gets its own accept/reject checkbox.
+                if aLines.count > 1 && aLines.count == bLines.count {
+                    for (la, lb) in zip(aLines, bLines) {
+                        out.append(DiffHunk(id: out.count, original: la, revised: lb))
+                    }
+                } else {
+                    out.append(DiffHunk(id: out.count, original: curA, revised: curB))
+                }
+            } else if !curA.isEmpty {
+                out.append(DiffHunk(id: out.count, original: curA, revised: curB))
+            }
             curA = ""; curB = ""; curChanged = nil
         }
         for (x, y) in ops {

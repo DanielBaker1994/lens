@@ -107,4 +107,16 @@ struct DiffHunksTests {
         #expect(DiffHunks.lines("a\n") == ["a\n"])
         #expect(DiffHunks.lines("") == [])
     }
+
+    @Test func singleNewlineParagraphsSplitIntoPerParagraphHunks() {
+        // Outlook Web separates consecutive paragraphs with single `\n`
+        let original = "Hi Sarah,\nThanks for the scheduel.\nThere is two clauses.\n"
+        let revised = "Hi Sarah,\nThanks for the schedule.\nThere are two clauses.\n"
+        var hunks = DiffHunks.build(original: original, revised: revised)
+        let changed = hunks.filter(\.isChanged)
+        #expect(changed.count == 2)
+        hunks[changed[1].id].accepted = false
+        #expect(DiffHunks.assemble(hunks) == "Hi Sarah,\nThanks for the schedule.\nThere is two clauses.\n")
+        checkExtremes(original, revised)
+    }
 }
