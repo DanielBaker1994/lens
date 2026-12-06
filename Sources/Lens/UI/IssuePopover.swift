@@ -134,15 +134,18 @@ private final class IssuePopoverHost: NSHostingView<IssuePopoverView> {
 }
 
 private struct IssuePopoverView: View {
+    @Environment(\.colorScheme) private var colorScheme
     let issue: WritingIssue
     let onFix: (String) -> Void
     let onDismiss: () -> Void
     let onAddDict: () -> Void
 
+    /// Category dot + struck-through original; lighter in Dark Mode so it reads on dark glass.
     private var accentColor: Color {
-        issue.category == .clarity
-            ? Color(red: 0.16, green: 0.48, blue: 0.92)
-            : Color(red: 0.90, green: 0.26, blue: 0.24)
+        if issue.category == .clarity {
+            return colorScheme == .dark ? Color(red: 0.50, green: 0.72, blue: 1.00) : Color(red: 0.16, green: 0.48, blue: 0.92)
+        }
+        return colorScheme == .dark ? DiffInk.removed(.dark) : Color(red: 0.90, green: 0.26, blue: 0.24)
     }
 
     var body: some View {
@@ -212,8 +215,8 @@ private struct IssuePopoverView: View {
         .padding(.horizontal, 11)
         .padding(.vertical, 9)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(0.35), lineWidth: 0.75))
+        .glassEffect(DiffInk.glass(colorScheme), in: .rect(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.18 : 0.35), lineWidth: 0.75))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.black.opacity(0.20), lineWidth: 0.5))
         .shadow(color: .black.opacity(0.18), radius: 6, y: 2.5)
         .padding(12)
