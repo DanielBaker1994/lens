@@ -34,10 +34,15 @@ cat docs/review/WORK-PLAN.md      # this file: what I do, what is done, what I n
 | 3 | scp: Lens's own passphrase / PIN dialog (takes the keyboard, no click), one shared connection per host (10 min), background transfers with menu-bar progress + notification, no 90 s cap | done `6a09e8a`, fixed + tested `db1315e` (panel now really gets the keyboard; scp-reuse.sh 3× PASS) |
 | 4 | Popup on the active window, sized per mode; button on the left edge, a little above the middle, × only on hover, Liquid-Glass look | done `e4ccc2b`, fixed + tested `e097e04` (popup.sh PASS) |
 | 5 | Webex: attach to the chat you're in, no token, no chat picker | done `73772b1` (untested) |
-| 6 | Remembered remote folders per host + hosts ordered by the current ssh session and recency (your first ask) | next: the VM agent (ORCHESTRATOR-HANDOFF.md) |
+| 6 | Remembered remote folders per host + hosts ordered by the current ssh session and recency (your first ask) | in progress: the VM agent |
 
 ## 4. Decisions log
 
+- 2026-12-06: worker commits are landed re-authored to the owner with the Claude trailers; `BRIEF.md` stays out of
+  git (`.git/info/exclude` in the VM clone).
+- 2026-12-06: the passphrase panel activates Lens (it steals focus while up, macOS gives it back on close): a
+  non-activating key panel left the keystrokes in the terminal. Accepted over "click the panel first".
+- 2026-12-06: the 5-20 s first transfer to `utm` is the test server's first session (also without Lens); not a Lens bug.
 - 2026-12-06: work moves to Claude Code inside the VM (Opus 5.5 high, `--dangerously-skip-permissions`, signed in from
   the owner's phone via `claude setup-token`); the session on the Mac orchestrates and reviews (ORCHESTRATOR-HANDOFF.md).
 
