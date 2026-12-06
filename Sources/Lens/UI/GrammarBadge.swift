@@ -229,25 +229,98 @@ enum GrammarBadge {
         return r
     }
 
-    /// Computes AX screen rects for a batch of writing issues in both native editors (`AXBoundsForRange`)
-    /// and Chrome web editors (`AXBoundsForTextMarkerRange`, caching the page text once per batch).
+    /// Computes AX screen rects for a batch of writing issues.
+    /// - Native editors (Outlook Desktop, TextEdit): `AXBoundsForRange` on the field itself: crisp and fast.
+    /// - Chrome web editors (Outlook Web, Gmail): `AXBoundsForRange` on the field's `AXStaticText` leaves first
+    ///   (exact per-word rects; the field-level marker API returned line-wide/oversized boxes when a marker landed
+    ///   on a line break or the field text occurred twice on the page), then `AXBoundsForTextMarkerRange` for the rest.
+    ///   Web rects are accepted in either AX or Cocoa coordinates (normalized to AX).
+    /// Every rect must pass `UnderlineLayout.isPlausibleWordRect` against `fieldFrame` (or the field's own frame):
+    /// garbage is dropped, never clamped.
     static func boundsForIssues(
         _ issues: [WritingIssue],
         in el: AXUIElement,
         fieldTextValue: String,
-        isWeb: Bool
+        isWeb: Bool,
+        fieldFrame: CGRect? = nil
     ) -> [(issue: WritingIssue, axRect: CGRect)] {
         let capped = Array(issues.prefix(80))
-        guard !capped.isEmpty else { return [] }
+        guard !capped.isEmpty, let field = fieldFrame ?? frame(of: el) else { return [] }
+        let h = primaryScreenHeight
 
-        // Native fast path first (Outlook Desktop, TextEdit, etc.)
         if !isWeb {
             return capped.compactMap { issue in
-                bounds(of: issue.range, in: el).map { (issue, $0) }
+                guard let r = bounds(of: issue.range, in: el), UnderlineLayout.isPlausibleWordRect(r, in: field) else { return nil }
+                return (issue, r)
             }
         }
 
-        // Chrome web editors (Outlook Web, Gmail): map UTF-16 ranges via AXTextMarker + AXBoundsForTextMarkerRange.
+        var results: [(issue: WritingIssue, axRect: CGRect)] = []
+        var remaining: [WritingIssue] = []
+
+        // 1. Static-text leaves (each leaf answers AXBoundsForRange for its own string).
+        let leaves = staticTextLeaves(of: el)
+        let leafTexts = leaves.map(\.text)
+        if UnderlineLayout.leavesMatch(value: fieldTextValue, leaves: leafTexts) {
+            var leafFrames: [Int: CGRect?] = [:]
+            for issue in capped {
+                guard let span = UnderlineLayout.leafSpan(for: issue.range, in: fieldTextValue, leaves: leafTexts),
+                      let raw = bounds(of: span.range, in: leaves[span.leaf].el) else {
+                    remaining.append(issue)
+                    continue
+                }
+                let lf = leafFrames[span.leaf] ?? frame(of: leaves[span.leaf].el)
+                leafFrames[span.leaf] = lf
+                let whole = UnderlineLayout.looksLikeWholeElement(raw, elementFrame: lf, rangeLength: span.range.length,
+                                                                  elementTextLength: (leafTexts[span.leaf] as NSString).length)
+                if !whole, let r = UnderlineLayout.normalizedAXRect(raw, in: field, primaryScreenHeight: h) {
+                    results.append((issue, r))
+                } else {
+                    remaining.append(issue)
+                }
+            }
+        } else {
+            remaining = capped
+        }
+
+        // 2. Text markers for whatever the leaves couldn't place.
+        if !remaining.isEmpty {
+            results += markerBounds(remaining, in: el, fieldTextValue: fieldTextValue, field: field, primaryHeight: h)
+        }
+        if let first = results.first {
+            Log.info("underlines", "web bounds: \(results.count)/\(capped.count) issues, \(leaves.count) leaves (first '\(first.issue.original)' -> \(Int(first.axRect.minX)),\(Int(first.axRect.minY)) \(Int(first.axRect.width))x\(Int(first.axRect.height)))")
+        }
+        return results
+    }
+
+    /// `AXStaticText` descendants of a web text field in document order (bounded walk: hung/huge trees can't stall).
+    static func staticTextLeaves(of el: AXUIElement) -> [(el: AXUIElement, text: String)] {
+        var out: [(el: AXUIElement, text: String)] = []
+        var visited = 0
+        func walk(_ node: AXUIElement, depth: Int) {
+            guard depth < 14, visited < 800 else { return }
+            for child in AX.elements(node, kAXChildrenAttribute) {
+                visited += 1
+                guard visited < 800 else { return }
+                if AX.role(child) == "AXStaticText" {
+                    if let t = AX.string(child, kAXValueAttribute), !t.isEmpty { out.append((child, t)) }
+                } else {
+                    walk(child, depth: depth + 1)
+                }
+            }
+        }
+        walk(el, depth: 0)
+        return out
+    }
+
+    /// Chrome's field-level marker API: map UTF-16 ranges via AXTextMarker + AXBoundsForTextMarkerRange.
+    private static func markerBounds(
+        _ issues: [WritingIssue],
+        in el: AXUIElement,
+        fieldTextValue: String,
+        field: CGRect,
+        primaryHeight h: CGFloat
+    ) -> [(issue: WritingIssue, axRect: CGRect)] {
         func param(_ n: String, _ arg: CFTypeRef) -> CFTypeRef? {
             var v: CFTypeRef?
             return AXUIElementCopyParameterizedAttributeValue(el, n as CFString, arg, &v) == .success ? v : nil
@@ -259,15 +332,19 @@ enum GrammarBadge {
               let fieldText = param("AXStringForTextMarkerRange", fieldMarkerRange) as? String, !fieldText.isEmpty,
               let all = param("AXTextMarkerRangeForUnorderedTextMarkers", [s0, e0] as CFArray),
               let doc = param("AXStringForTextMarkerRange", all) as? String else {
-            // Fallback to native AXBoundsForRange just in case
-            return capped.compactMap { issue in
-                bounds(of: issue.range, in: el).map { (issue, $0) }
+            return issues.compactMap { issue in
+                guard let raw = bounds(of: issue.range, in: el),
+                      let r = UnderlineLayout.normalizedAXRect(raw, in: field, primaryScreenHeight: h) else { return nil }
+                return (issue, r)
             }
         }
 
         let d = doc as NSString
         let at = d.range(of: fieldText)
-        guard at.location != NSNotFound else { return [] }
+        // The field text appearing twice on the page would map every marker to the wrong copy: give up instead.
+        guard at.location != NSNotFound,
+              d.range(of: fieldText, range: NSRange(location: NSMaxRange(at), length: d.length - NSMaxRange(at))).location == NSNotFound
+        else { return [] }
         let base = at.location
         let valNS = fieldTextValue as NSString
 
@@ -284,8 +361,8 @@ enum GrammarBadge {
             return nil
         }
 
-        var results: [(WritingIssue, CGRect)] = []
-        for issue in capped {
+        var results: [(issue: WritingIssue, axRect: CGRect)] = []
+        for issue in issues {
             guard NSMaxRange(issue.range) <= valNS.length else { continue }
             let want = valNS.substring(with: issue.range)
             let k0 = BlankCount.nonBlank(valNS.substring(to: issue.range.location))
@@ -297,23 +374,35 @@ enum GrammarBadge {
                   let rng = param("AXTextMarkerRangeForUnorderedTextMarkers", [sm, em] as CFArray),
                   let rectVal = param("AXBoundsForTextMarkerRange", rng),
                   CFGetTypeID(rectVal) == AXValueGetTypeID() else { continue }
-            var rect = CGRect.zero
-            if AXValueGetValue(rectVal as! AXValue, .cgRect, &rect),
-               rect.width > 2, rect.width < 320, rect.height > 6, rect.height < 48 {
-                results.append((issue, rect))
+            var raw = CGRect.zero
+            if AXValueGetValue(rectVal as! AXValue, .cgRect, &raw),
+               let r = UnderlineLayout.normalizedAXRect(raw, in: field, primaryScreenHeight: h) {
+                results.append((issue, r))
             }
-        }
-        if let first = results.first {
-            Log.info("underlines", "web bounds: \(results.count)/\(capped.count) issues (first '\(first.0.original)' -> \(Int(first.1.minX)),\(Int(first.1.minY)) \(Int(first.1.width))x\(Int(first.1.height)))")
         }
         return results
     }
 
+    /// Part of a text field actually on screen: clipped to its enclosing `AXScrollArea` (if any) and the window.
+    static func visibleFrame(of el: AXUIElement, window: CGRect?) -> CGRect? {
+        guard let f = frame(of: el) else { return nil }
+        var scroll: CGRect?
+        var node = AX.element(el, kAXParentAttribute)
+        for _ in 0..<4 {
+            guard let n = node else { break }
+            if AX.role(n) == "AXScrollArea" { scroll = frame(of: n); break }
+            node = AX.element(n, kAXParentAttribute)
+        }
+        return UnderlineLayout.visibleFieldFrame(field: f, scrollArea: scroll, window: window)
+    }
+
+    static var primaryScreenHeight: CGFloat {
+        NSScreen.screens.first(where: { $0.frame.origin == .zero })?.frame.height ?? CGDisplayBounds(CGMainDisplayID()).height
+    }
+
     /// AX (top-left of primary display) rect → Cocoa (bottom-left of primary display) rect across all monitors.
     static func cocoa(_ r: CGRect) -> NSRect {
-        let primaryHeight = NSScreen.screens.first(where: { $0.frame.origin == .zero })?.frame.height
-            ?? CGDisplayBounds(CGMainDisplayID()).height
-        return NSRect(x: r.minX, y: primaryHeight - r.maxY, width: r.width, height: r.height)
+        NSRect(x: r.minX, y: primaryScreenHeight - r.maxY, width: r.width, height: r.height)
     }
 }
 
@@ -340,13 +429,7 @@ final class UnderlinePanel: NSPanel {
         let f = GrammarBadge.cocoa(fieldFrame)
         setFrame(f, display: false)
         view.lines = items.compactMap { item in
-            let r = GrammarBadge.cocoa(item.rect)
-            let local = NSRect(x: r.minX - f.minX, y: r.minY - f.minY, width: r.width, height: r.height)
-            guard local.width > 2, local.width < min(320, f.width * 0.65),
-                  local.height > 6, local.height < 48,
-                  local.minY >= 2, local.maxY <= f.height,
-                  local.minX >= 0, local.maxX <= f.width else { return nil }
-            return (local, item.isClarity)
+            UnderlineLayout.localRect(item.rect, inAXField: fieldFrame).map { ($0, item.isClarity) }
         }
         guard !view.lines.isEmpty else { orderOut(nil); return }
         view.needsDisplay = true

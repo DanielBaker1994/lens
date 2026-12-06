@@ -15,9 +15,11 @@ struct WritingTargetSnapshot {
 
 /// Unified floating Liquid Glass Lens widget controller (merges the old AppButton + GrammarBadge into one control).
 /// - In email (Outlook, Outlook Web, Gmail) & Webex compose fields: runs local `WritingChecker` (spelling + grammar + clarity),
-///   renders smooth category-colored underlines (native + Chrome `AXBoundsForTextMarkerRange`), shows a click-through-safe hover
+///   renders smooth category-colored underlines (native `AXBoundsForRange`, Chrome static-text leaves / text markers), shows a click-through-safe hover
 ///   micro-popover on underlined words, and opens the Anchored Review Drawer when clicking a badge with issues.
 /// - In Ghostty / Finder: shows a calm, low-profile neutral glass iris pill on the right edge (never covers left-edge herdr tabs).
+/// Event-driven (`AXTracker`): app switches, focus, typing (checks debounced 320 ms), window move/resize; a 2 s fallback
+/// tick runs only while a watched app is in front. Scrolling hides underlines + popover at once and redraws 260 ms later.
 @MainActor
 final class AppButton {
     var onClick: (() -> Void)?
@@ -56,10 +58,14 @@ final class AppButton {
 
     func pauseChecking(minutes: Int = 60) {
         pausedUntil = Date().addingTimeInterval(TimeInterval(minutes * 60))
+        cancelTypingCheck()
+        cancelOverlaySettle()
         lines.orderOut(nil)
         popover.hide()
         issueScreenRects = []
         stopHoverMonitor()
+        stopScrollMonitor()
+        tracker.setTextNotifications(false)
         Log.info("button", "live checking paused for \(minutes) min")
     }
 
@@ -67,13 +73,16 @@ final class AppButton {
         pausedUntil = nil
         lastText = ""
         Log.info("button", "live checking resumed")
+        requestTick()
     }
 
     /// Forces an immediate recheck on the next cycle (called right after a fix, dismiss, dictionary add, or Undo).
     func forceRecheck() {
         lastText = ""
         lastCaret = nil
+        cancelTypingCheck()
         popover.hide()
+        tracker.syncToFrontmost()   // picks up a toggled app (menu) or a frontmost change we haven't heard about
         tick()
     }
 
@@ -89,7 +98,15 @@ final class AppButton {
         stopHoverMonitor()
     }
 
-    private var timer: Timer?
+    private let tracker = AXTracker()
+    /// Typing debounce: `WritingChecker` runs once keys pause this long (reset on every keystroke).
+    static let typingDebounce: TimeInterval = 0.32
+    /// Redraw delay after the last scroll / resize event.
+    static let overlaySettleDelay: TimeInterval = 0.26
+    private var typingTimer: Timer?
+    private var settleTimer: Timer?
+    private var tickScheduled = false
+    private var scrollMonitor: Any?
     private var hoverMonitor: Any?
     private var hoverIntentTimer: Timer?
     private var pendingHoverIssueID: String?
@@ -102,7 +119,9 @@ final class AppButton {
     private var pausedUntil: Date?
     private var lastText = ""
     private var lastCaret: Int?
+    /// Raw AX field frame + text the cached bounds were measured against (a pure move just translates them).
     private var lastBoundsFieldFrame: CGRect?
+    private var lastBoundsText = ""
     private var cachedBounds: [(issue: WritingIssue, axRect: CGRect)] = []
     private let spellTag = NSSpellChecker.uniqueSpellDocumentTag()
 
@@ -129,23 +148,124 @@ final class AppButton {
         popover.onAddDict = { [weak self] issue in
             self?.onAddWordToDictionary?(issue)
         }
-        timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: 0.55, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.tick() }
-        }
+        tracker.watchedBundleIDs = { Set(Self.apps.map(\.id).filter { Self.isOn($0) }) }
+        tracker.onEvent = { [weak self] event in self?.handle(event) }
+        tracker.start()
     }
 
     func stop() {
-        timer?.invalidate()
-        timer = nil
+        tracker.stop()
         hideAll()
     }
 
+    // MARK: Events
+
+    private func handle(_ event: AXTracker.Event) {
+        switch event {
+        case .valueChanged, .selectionChanged:
+            // Typing: never check per keystroke. The popover's issue may no longer exist, so drop it now.
+            pendingHoverIssueID = nil
+            popover.hide()
+            scheduleTypingCheck()
+        case .windowMoved:
+            requestTick()   // pure move: tick translates cached underline rects, no re-measuring
+        case .windowResized:
+            beginOverlaySettle()   // text reflows: hide underlines now, re-measure once resizing stops
+            requestTick()
+        case .appActivated, .appDeactivated, .focusChanged, .focusedWindowChanged:
+            cancelTypingCheck()
+            requestTick()
+        case .fallbackTick:
+            tick()
+        }
+    }
+
+    /// Coalesces bursts of AX notifications (window drags send dozens) into one tick per run-loop pass.
+    private func requestTick() {
+        guard !tickScheduled else { return }
+        tickScheduled = true
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            self.tickScheduled = false
+            self.tick()
+        }
+    }
+
+    private func scheduleTypingCheck() {
+        typingTimer?.invalidate()
+        let t = Timer(timeInterval: Self.typingDebounce, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.typingTimer = nil
+                self.tick()
+            }
+        }
+        RunLoop.main.add(t, forMode: .common)
+        typingTimer = t
+    }
+
+    private func cancelTypingCheck() {
+        typingTimer?.invalidate()
+        typingTimer = nil
+    }
+
+    /// Hides underlines + popover immediately (scroll / resize) and redraws, re-measured, after things settle.
+    private func beginOverlaySettle() {
+        lines.orderOut(nil)
+        popover.hide()
+        issueScreenRects = []
+        stopHoverMonitor()
+        settleTimer?.invalidate()
+        let t = Timer(timeInterval: Self.overlaySettleDelay, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.settleTimer = nil
+                self.lastBoundsFieldFrame = nil   // force a fresh measurement
+                self.tick()
+            }
+        }
+        RunLoop.main.add(t, forMode: .common)
+        settleTimer = t
+    }
+
+    private func cancelOverlaySettle() {
+        settleTimer?.invalidate()
+        settleTimer = nil
+    }
+
+    // MARK: Scroll monitor (installed only while underlines are visible or settling)
+
+    private func startScrollMonitor() {
+        guard scrollMonitor == nil else { return }
+        scrollMonitor = NSEvent.addGlobalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+            let moved = event.scrollingDeltaX != 0 || event.scrollingDeltaY != 0
+            MainActor.assumeIsolated { if moved { self?.handleScroll() } }
+        }
+    }
+
+    private func stopScrollMonitor() {
+        if let m = scrollMonitor {
+            NSEvent.removeMonitor(m)
+            scrollMonitor = nil
+        }
+    }
+
+    private func handleScroll() {
+        guard lines.isVisible || settleTimer != nil else { return }
+        // Only scrolling over the target window can move its text.
+        if let wf = activeTarget?.windowFrame, !GrammarBadge.cocoa(wf).contains(NSEvent.mouseLocation) { return }
+        beginOverlaySettle()
+    }
+
     private func hideAll() {
+        cancelTypingCheck()
+        cancelOverlaySettle()
+        tracker.setTextNotifications(false)
         panel.orderOut(nil)
         lines.orderOut(nil)
         popover.hide()
         stopHoverMonitor()
+        stopScrollMonitor()
         issueScreenRects = []
         cachedBounds = []
         lastBoundsFieldFrame = nil
@@ -187,6 +307,8 @@ final class AppButton {
         currentAppName = front.localizedName ?? id
         let cfg = configProvider()
         let isWritingApp = DefaultActions.isEmailContext(bundleID: id, url: url) || id == "Cisco-Systems.Spark"
+        let paused = pausedUntil.map { $0 > Date() } ?? false
+        tracker.setTextNotifications(isWritingApp && cfg.grammarBadge && !paused)
         var state: WidgetVisualState = .dormant
         var showUnderlines = false
         var activeField: AXUIElement?
@@ -199,7 +321,6 @@ final class AppButton {
             if role == "AXTextArea" {
                 inComposeEmail = DefaultActions.isEmailContext(bundleID: id, url: url)
                 LocalAI.prewarmIfAvailable(config: cfg)
-                let paused = pausedUntil.map { $0 > Date() } ?? false
                 if !cfg.grammarBadge || paused {
                     state = paused ? .paused : .dormant
                     currentIssues = []
@@ -209,22 +330,28 @@ final class AppButton {
                 } else if let text = AX.string(focused, kAXValueAttribute), text.count >= 3, text.count < 20000 {
                     let caret = caretLocation(in: focused)
                     let mine = id == "Cisco-Systems.Spark" ? text : EmailSplit.split(text).mine
-                    if text != lastText || caret != lastCaret {
+                    let changed = text != lastText || caret != lastCaret
+                    // Mid-typing (debounce pending): keep the last checked text, issues and snapshot together so a
+                    // fix from the drawer/popover never applies old ranges to new text.
+                    let typing = changed && typingTimer != nil && activeTarget != nil
+                    if changed && !typing {
                         lastText = text
                         lastCaret = caret
                         textChanged = true
                         currentIssues = WritingChecker.check(mine, caretLocation: caret, tag: spellTag)
                         popover.hide()
                     }
-                    activeTarget = WritingTargetSnapshot(
-                        pid: front.processIdentifier,
-                        bundleID: id,
-                        appName: currentAppName,
-                        isEmail: inComposeEmail,
-                        mine: mine,
-                        fullText: text,
-                        windowFrame: winFrame
-                    )
+                    if !typing {
+                        activeTarget = WritingTargetSnapshot(
+                            pid: front.processIdentifier,
+                            bundleID: id,
+                            appName: currentAppName,
+                            isEmail: inComposeEmail,
+                            mine: mine,
+                            fullText: text,
+                            windowFrame: winFrame
+                        )
+                    }
                     let correctness = currentIssues.filter { $0.category != .clarity }.count
                     let clarity = currentIssues.filter { $0.category == .clarity }.count
                     state = currentIssues.isEmpty ? .clean : .issues(correctness: correctness, clarity: clarity)
@@ -251,25 +378,33 @@ final class AppButton {
             popover.hide()
         }
 
-        if showUnderlines, let f = activeField, let ff = activeFieldFrame, ff.width > 80, ff.height > 18 {
-            if textChanged || lastBoundsFieldFrame != ff {
-                lastBoundsFieldFrame = ff
-                cachedBounds = GrammarBadge.boundsForIssues(
-                    currentIssues,
-                    in: f,
-                    fieldTextValue: lastText,
-                    isWeb: id == "com.google.Chrome"
-                )
+        let visibleField = activeField.flatMap { GrammarBadge.visibleFrame(of: $0, window: winFrame) }
+        if showUnderlines, settleTimer == nil, let f = activeField, let ff = activeFieldFrame,
+           let vf = visibleField, vf.width > 80, vf.height > 18 {
+            if textChanged || lastBoundsText != lastText || lastBoundsFieldFrame == nil {
+                measureBounds(f, fieldFrame: ff, isWeb: id == "com.google.Chrome")
+            } else if let old = lastBoundsFieldFrame, old != ff {
+                if let d = UnderlineLayout.translation(from: old, to: ff) {
+                    // Window moved / view scrolled without reflow: shift the cached rects instead of re-measuring.
+                    cachedBounds = cachedBounds.map { ($0.issue, $0.axRect.offsetBy(dx: d.dx, dy: d.dy)) }
+                    lastBoundsFieldFrame = ff
+                } else {
+                    measureBounds(f, fieldFrame: ff, isWeb: id == "com.google.Chrome")
+                }
             }
             let underlineItems = cachedBounds.map { ($0.axRect, $0.issue.category == .clarity) }
-            lines.show(items: underlineItems, fieldFrame: ff)
-            let fieldCocoa = GrammarBadge.cocoa(ff)
+            lines.show(items: underlineItems, fieldFrame: vf)
             issueScreenRects = cachedBounds.compactMap { entry in
-                let r = GrammarBadge.cocoa(entry.axRect)
-                guard fieldCocoa.intersects(r) else { return nil }
-                return (entry.issue, r.insetBy(dx: -2, dy: -3))
+                guard UnderlineLayout.localRect(entry.axRect, inAXField: vf) != nil else { return nil }
+                return (entry.issue, GrammarBadge.cocoa(entry.axRect).insetBy(dx: -2, dy: -3))
             }
             if !issueScreenRects.isEmpty { startHoverMonitor() } else { stopHoverMonitor() }
+            if lines.isVisible { startScrollMonitor() } else { stopScrollMonitor() }
+        } else if showUnderlines, settleTimer != nil {
+            // Scrolling / resizing: stay hidden (scroll monitor stays on to extend the settle delay).
+            lines.orderOut(nil)
+            issueScreenRects = []
+            stopHoverMonitor()
         } else {
             cachedBounds = []
             lastBoundsFieldFrame = nil
@@ -277,6 +412,8 @@ final class AppButton {
             lines.orderOut(nil)
             popover.hide()
             stopHoverMonitor()
+            stopScrollMonitor()
+            cancelOverlaySettle()
         }
 
         // Placement:
@@ -291,7 +428,7 @@ final class AppButton {
         let visualH = sz.height - 20
         let cx: CGFloat
         let cy: CGFloat
-        if inComposeEmail, let ff = activeFieldFrame, ff.width > 120 {
+        if inComposeEmail, let ff = visibleField ?? activeFieldFrame, ff.width > 120 {
             let cf = GrammarBadge.cocoa(ff)
             let desiredX = min(cf.maxX - visualW / 2 - 14, cf.minX + 520)
             cx = max(screen.minX + visualW / 2 + 8, min(max(cf.minX + visualW / 2 + 12, desiredX), screen.maxX - visualW / 2 - 8))
@@ -307,6 +444,12 @@ final class AppButton {
             hotkey: HotkeyFormat.display(cfg.hotkey),
             appName: currentAppName
         )
+    }
+
+    private func measureBounds(_ field: AXUIElement, fieldFrame: CGRect, isWeb: Bool) {
+        lastBoundsFieldFrame = fieldFrame
+        lastBoundsText = lastText
+        cachedBounds = GrammarBadge.boundsForIssues(currentIssues, in: field, fieldTextValue: lastText, isWeb: isWeb, fieldFrame: fieldFrame)
     }
 
     // MARK: Hover Micro-Popover Monitor (click-through safe)
