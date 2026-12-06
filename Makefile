@@ -20,6 +20,11 @@ SDK := $(shell for sdk in $$(ls -d /Library/Developer/CommandLineTools/SDKs/MacO
        done | sort -V | tail -1)
 TESTFLAG := $(if $(wildcard $(SWIFT_PLUGINS)/testing/libTestingMacros.dylib), \
               -Xswiftc -plugin-path -Xswiftc "$(SWIFT_PLUGINS)/testing")
+## newer CommandLineTools keep Testing.framework outside the SDK: find it and its interop dylib
+CLT_DEV  := /Library/Developer/CommandLineTools/Library/Developer
+TESTFLAG += $(if $(wildcard $(CLT_DEV)/Frameworks/Testing.framework), \
+              -Xswiftc -F -Xswiftc $(CLT_DEV)/Frameworks -Xlinker -rpath -Xlinker $(CLT_DEV)/Frameworks \
+              -Xlinker -rpath -Xlinker $(CLT_DEV)/usr/lib)
 endif
 SDKFLAG       := $(if $(SDK),--sdk "$(SDK)")
 

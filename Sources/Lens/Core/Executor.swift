@@ -661,7 +661,8 @@ enum Runner {
                     posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT))
                     posix_spawnattr_setpgroup(&attr, 0)
 
-                    var argv: [UnsafeMutablePointer<CChar>?] = ["/bin/bash", "-c", command].map { strdup($0) } + [nil]
+                    let args: [String] = ["/bin/bash", "-c", command]
+                    var argv: [UnsafeMutablePointer<CChar>?] = args.map { strdup($0) } + [nil]
                     var envp: [UnsafeMutablePointer<CChar>?] = env.map { strdup("\($0.key)=\($0.value)") } + [nil]
                     defer {
                         for p in argv { free(p) }
