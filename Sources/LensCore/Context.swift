@@ -21,8 +21,12 @@ public struct AppContext: Sendable, Codable, Equatable {
     public var entities: [Entity] = []
     /// titles of pressable buttons around the mouse (e.g. a file card's "Download"), for `press` actions
     public var nearbyButtons: [String] = []
-    /// what is set up on this Mac, for `needs` ("webex" = a Webex token is stored)
+    /// what is set up on this Mac, for `needs` ("webex" = a Webex token is stored, "jira_url" = configured)
     public var capabilities: [String] = []
+    /// Finder selected file paths (from Accessibility when available).
+    public var selectedFiles: [String] = []
+    /// True when Finder answered the selected-files query (so empty really means nothing selected).
+    public var selectedFilesReliable = false
     /// Accessibility granted to this process.
     public var axTrusted = false
     /// How web accessibility was switched on for this app ("manual", "enhanced", "none").
@@ -81,36 +85,71 @@ public enum Frontmatter {
 }
 
 /// Splits an email body into what you wrote and the quoted thread below it (reply/forward headers).
-/// Usage: `let s = EmailSplit.split(body); s.mine` (only ever edit this), `s.rest` (never touched)
+/// Usage: `let s = EmailSplit.split(body, windowTitle: ctx.windowTitle); s.mine`, `s.rest`, `s.uncertain`
 public enum EmailSplit {
     public struct Parts: Sendable, Equatable {
         public var mine: String
         public var rest: String
         /// UTF-16 length of `mine` as it sits at the start of the body (what to select before pasting)
         public var mineLength: Int
+        /// True when no clean reply header was found but the body looks like it may contain a quoted thread.
+        public var uncertain: Bool
+
+        public init(mine: String, rest: String, mineLength: Int, uncertain: Bool = false) {
+            self.mine = mine
+            self.rest = rest
+            self.mineLength = mineLength
+            self.uncertain = uncertain
+        }
     }
 
     private static let header = try! NSRegularExpression(pattern: #"^(?:From|Van|De|Von):\s.+$"#, options: [.anchorsMatchLines])
     private static let followers = try! NSRegularExpression(pattern: #"^(?:Sent|Date|To|Subject|Cc|Envoyé|Gesendet|Verzonden):\s"#, options: [.anchorsMatchLines])
     private static let markers = [
-        #"^-{2,}\s*(?:Original Message|Forwarded message|Weitergeleitete Nachricht)\s*-{2,}"#,
-        #"^_{10,}\s*$"#,
+        #"^-{2,}\s*(?:Original Message|Forwarded message|Weitergeleitete Nachricht|Message d'origine)\s*-{2,}"#,
+        #"^_{5,}\s*$"#,
+        #"^[─━—–]{5,}\s*$"#,
         #"^On .{4,240}wrote:\s*$"#,
-        #"^Begin forwarded message:"#,
+        #"^On .{4,180}\n.{1,180}wrote:\s*$"#,
+        #"^Begin forwarded message:\s*$"#,
+        #"^>{1,3}\s*On .{4,240}wrote:\s*$"#,
     ].map { try! NSRegularExpression(pattern: $0, options: [.anchorsMatchLines, .caseInsensitive]) }
 
-    public static func split(_ body: String) -> Parts {
+    private static let weakClues = [
+        #"^>\s*\S"#,
+        #"wrote:\s*$"#,
+        #"\b(?:Original Message|Forwarded message)\b"#,
+    ].map { try! NSRegularExpression(pattern: $0, options: [.anchorsMatchLines, .caseInsensitive]) }
+    private static let midBodyHeader = try! NSRegularExpression(pattern: #"^(?:From|Sent|Date|To|Subject|Cc|Envoyé|Gesendet|Verzonden):\s"#, options: [.anchorsMatchLines])
+    private static let replyTitle = try! NSRegularExpression(pattern: #"(?:^|\b)(?:re|fwd?):\s"#, options: [.caseInsensitive])
+    private static let emailOrTime = try! NSRegularExpression(pattern: #"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|\b\d{1,2}:\d{2}\s*(?:AM|PM)\b"#, options: [.caseInsensitive])
+
+    public static func split(_ body: String, windowTitle: String? = nil) -> Parts {
         let ns = body as NSString
         let all = NSRange(location: 0, length: ns.length)
         var cut = ns.length
         for re in markers { if let m = re.firstMatch(in: body, range: all) { cut = min(cut, m.range.location) } }
         // "From: …" counts only when Sent:/Date:/To: follows within the next few lines (an Outlook reply header)
         for m in header.matches(in: body, range: all) where m.range.location < cut {
-            let after = NSRange(location: m.range.location, length: min(400, ns.length - m.range.location))
+            let after = NSRange(location: m.range.location, length: min(450, ns.length - m.range.location))
             if followers.firstMatch(in: body, range: after) != nil { cut = m.range.location; break }
+        }
+        var uncertain = false
+        if cut == ns.length && ns.length > 0 {
+            if weakClues.contains(where: { $0.firstMatch(in: body, range: all) != nil }) {
+                uncertain = true
+            } else if let m = midBodyHeader.firstMatch(in: body, range: all), m.range.location > 0 {
+                uncertain = true
+            } else if let title = windowTitle,
+                      replyTitle.firstMatch(in: title, range: NSRange(location: 0, length: (title as NSString).length)) != nil,
+                      let paraBreak = body.range(of: "\n\n") {
+                let tail = String(body[paraBreak.upperBound...])
+                let tailRange = NSRange(location: 0, length: (tail as NSString).length)
+                if emailOrTime.firstMatch(in: tail, range: tailRange) != nil { uncertain = true }
+            }
         }
         var mine = ns.substring(to: cut)
         while let last = mine.unicodeScalars.last, CharacterSet.whitespacesAndNewlines.contains(last) { mine.unicodeScalars.removeLast() }
-        return Parts(mine: mine, rest: ns.substring(from: cut), mineLength: (mine as NSString).length)
+        return Parts(mine: mine, rest: ns.substring(from: cut), mineLength: (mine as NSString).length, uncertain: uncertain)
     }
 }

@@ -31,23 +31,22 @@ window management; actions are config (`~/external/lens/settings.toml`) running 
 
 | Context | Action | Behaviour |
 |---|---|---|
-| Outlook Web / Gmail (browser), Outlook, Mail | Polish this email | agent polish of your message only → preview → ⏎ replaces it as rich HTML (mdgen email) |
-| same | Fix spelling and grammar now | same, grammar-only, no preview |
-| Outlook / Mail desktop | Polish into a new Outlook draft (.eml) | polish → `mdgen email --open` |
-| Webex | Polish this message | grammar + Webex-valid markdown, preview |
-| Webex (connected) | Files in a chat… | pick chat → pick file → download via Webex REST API to ~/Downloads/Webex/<chat>/ (no Webex pop-ups); images open in Lens's viewer |
-| Webex (connected) | Attach a recent file to a chat… | pick recent file → pick chat → `webexteams://` opens chat → file pasted into message box (never sent) |
-| Webex (not connected) | Connect Webex | paste a Webex token once → Keychain |
-| Chrome | Switch to a tab or bookmark… | fuzzy over open tabs + bookmarks; open bookmark reuses tab |
-| Any app, file card under mouse | Download this file | presses the card's own Download button via Accessibility |
-| Path selected / under mouse (incl. terminal) | Open, Reveal, Copy path, Attach to a Webex chat…, Download from server (scp)…, Send to server (scp)… | server picker = `~/.ssh/config` hosts + Lens Servers window |
-| Link / Jira key / email address | Open / Download / Copy; Open Jira; New email / Copy | |
-| Finder selection | Send to server (scp)…, Attach to Webex chat…, Markdown → Outlook draft (.eml) | |
-| Ghostty / Terminal / iTerm | SSH to a server…, Download a file from a server (scp)… | |
+| Outlook Web / Gmail (browser), Outlook, Mail | Polish this email | agent polish of your message only → diff preview → ⏎ replaces it as rich HTML (mdgen email); aborts to clipboard if field changed or reply split is unsure |
+| same | Fix spelling and grammar | same, grammar-only, diff preview |
+| Outlook / Mail desktop | Polish into an Outlook draft | polish → `mdgen email --open` |
+| Webex | Polish this message | grammar + Webex-valid markdown, diff preview |
+| Webex (connected) | Files in a chat… | pick chat → pick file (concurrent HEADs, cancellable) → download via Webex REST API to ~/Downloads/Webex/<chat>/ (no pop-ups, no overwrites); images open in Lens's viewer |
+| Webex (connected) | Attach a recent file to a chat… | pick recent file → pick chat → `webexteams://` opens chat → verifies Webex compose focus via AX before pasting file URLs (falls back to clipboard; never sends) |
+| Webex (not connected / 401 expired) | Connect Webex | paste a Webex token once → Keychain (includes Disconnect) |
+| Chrome | Switch to a tab or bookmark… | multi-word fuzzy over open tabs + profile-labelled bookmarks; reuses open tab; error row if tab listing fails |
+| Path selected / under mouse (incl. terminal) | Local: Open, Reveal, Copy, Attach to Webex…, Send via scp…; Remote: Copy, Download via scp…; UNC: Open, Copy | gated by local file existence; server picker = `~/.ssh/config` hosts + Lens Servers window |
+| Link / Jira key / email address | Open / Download / Copy; Open Jira (when `jira_url` set) / Copy; New email / Copy | |
+| Finder selection | Send selected files via scp…, Attach selected files to Webex…, Make Outlook draft from Markdown (`.md` only) | |
+| Ghostty / Terminal / iTerm | SSH to a server… (new tab/window, no duplicate Ghostty), Download file via scp… (fast fail, no overwrites) | |
 
 Removed after user review: Webex "jump to chat", chat polish/copy message, download-all, grammar outside email,
-nvim/Quick Look, Finder copy paths/nvim, generic "polish selection", Jira worktree. Grammar badge (Grammarly-style
-issue count + underlines, click = fix) exists but is **off by default** (user did not tick it).
+nvim/Quick Look, Finder copy paths/nvim, generic "polish selection", Jira worktree, file-card `press-download` default.
+Grammar badge (Grammarly-style issue count + underlines, email contexts only, click = diff preview) exists but is **off by default**.
 
 ## How it works
 
@@ -74,10 +73,9 @@ Settings `~/external/lens/settings.toml`; servers `~/external/lens/ssh_config` (
 
 ## Known issues / open questions
 
-- Webex personal tokens expire after 12 h; no OAuth integration yet.
+- Webex personal tokens expire after 12 h; no OAuth integration yet (401 now invalidates token and re-shows "Connect Webex").
 - Chrome needs `AXEnhancedUserInterface` for web Accessibility; it stays on (can slow window animations).
 - Popup activates Lens (needed because Webex steals key focus from floating panels); possible focus side effects.
-- Picker rows for Webex files need one HEAD request per file (slow for big chats).
-- Agent latency 4–7 s per polish; no streaming/progress beyond a spinner.
+- Agent latency 4–7 s per polish; no streaming/progress beyond a spinner (Esc now kills the child process immediately).
 - During development the author broke things on the user's live machine (a debug script pressed every Chrome toolbar
   button and closed a window; restored). Testing discipline is a concern.

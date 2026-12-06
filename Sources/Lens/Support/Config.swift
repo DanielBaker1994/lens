@@ -47,8 +47,7 @@ struct Config: Sendable {
 
     static let template = #"""
 # ~/external/lens/settings.toml: Lens settings for this Mac (never in a repo). Read at launch and on "Reload".
-# Built-in actions: Lens repo Sources/LensCore/DefaultActions.swift. Same id here replaces one;
-# `enabled = false` hides it.
+# Run `Lens items` to see active actions. Same id here overrides a built-in; `enabled = false` hides it.
 
 hotkey = "hyper+space"     # modifiers: hyper cmd ctrl opt shift; keys: a-z 0-9 space return f1-f12 / , . ; ' [ ] - =
 ocr = true                 # read text under the mouse with OCR when Accessibility finds none (Screen Recording)

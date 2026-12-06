@@ -2,8 +2,8 @@ import AppKit
 import LensCore
 import SwiftUI
 
-/// The popup: a borderless non-activating panel that takes the keyboard without activating Lens,
-/// so the app underneath stays the active app and gets focus straight back on close.
+/// The popup: a borderless floating panel. Lens activates while the popup is visible (so apps like Webex
+/// don't steal keyboard focus) and hands focus back to the previous app on close.
 final class LensPanel: NSPanel {
     var onResignKey: (() -> Void)?
 
@@ -43,7 +43,7 @@ final class PaletteModel {
     enum Mode {
         case list
         case running(String)
-        case result(text: String, note: String, replace: Executor.Replace?)
+        case result(text: String, note: String, original: String?, replace: Executor.Replace?)
         case message(String, error: Bool)
         /// second step: choose one line ({pick}); the last row opens the Servers window for ssh hosts
         case pick(PaletteItem, [PickOption], first: PickOption?)
@@ -63,11 +63,10 @@ final class PaletteModel {
     var allItems: [PaletteItem] { ActionMatcher.items(config.actions, for: ctx) }
     var items: [PaletteItem] { ActionMatcher.filter(allItems, query: query) }
 
-    /// Rows of the pick step, filtered by the search field.
+    /// Rows of the pick step, fuzzy-filtered by the search field.
     var pickOptions: [PickOption] {
         guard case .pick(_, let all, _) = mode else { return [] }
-        let q = query.lowercased()
-        return q.isEmpty ? all : all.filter { $0.title.lowercased().contains(q) }
+        return PickOption.filter(all, query: query)
     }
 
     func move(_ d: Int) {
@@ -88,7 +87,9 @@ struct PaletteView: View {
     var choose: (PickOption) -> Void
     var accept: () -> Void
     var copy: () -> Void
+    var requestPermissions: () -> Void
     @FocusState private var searchFocused: Bool
+    @State private var showDiff = true
 
     var body: some View {
         VStack(spacing: 0) {
@@ -113,7 +114,17 @@ struct PaletteView: View {
                 Spacer()
                 if model.ocrRunning { ProgressView().controlSize(.small); Text("OCR").font(.system(size: 11)).foregroundStyle(.tertiary) }
                 if !model.ctx.axTrusted {
-                    Text("Accessibility off").font(.system(size: 11, weight: .medium)).foregroundStyle(.orange)
+                    Button(action: requestPermissions) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 10))
+                            Text("Accessibility off").font(.system(size: 11, weight: .medium))
+                        }
+                        .foregroundStyle(.orange)
+                        .padding(.horizontal, 7).padding(.vertical, 2)
+                        .background(Color.orange.opacity(0.14), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Click to request Accessibility permission")
                 }
             }
             TextField(placeholder, text: $model.query)
@@ -136,7 +147,7 @@ struct PaletteView: View {
                                 .onTapGesture { model.selected = i; run(items[i]) }
                         }
                         if model.items.isEmpty {
-                            Text("No actions for this context").foregroundStyle(.secondary).padding(.top, 40)
+                            emptyState
                         }
                     }
                     .padding(8)
@@ -150,7 +161,12 @@ struct PaletteView: View {
                         Text(first.map { "\(item.title)  ›  \($0.title)" } ?? item.title).font(.system(size: 11)).foregroundStyle(.secondary).padding(.horizontal, 10).padding(.bottom, 4)
                         let options = model.pickOptions
                         ForEach(options.indices, id: \.self) { i in
-                            pickRow(options[i], selected: i == model.selected).onTapGesture { model.selected = i; choose(options[i]) }
+                            pickRow(options[i], selected: i == model.selected)
+                                .onTapGesture {
+                                    guard options[i].value != PickSources.errorMarker else { return }
+                                    model.selected = i
+                                    choose(options[i])
+                                }
                         }
                         if options.isEmpty { Text("No match").foregroundStyle(.secondary).padding(10) }
                     }
@@ -169,14 +185,36 @@ struct PaletteView: View {
             VStack(spacing: 12) {
                 ProgressView()
                 Text(title).foregroundStyle(.secondary)
+                Text("Press esc to cancel").font(.system(size: 11)).foregroundStyle(.tertiary)
             }
-        case .result(let text, let note, let replaceInfo):
+        case .result(let text, let note, let original, let replaceInfo):
             let replace = replaceInfo != nil
             VStack(alignment: .leading, spacing: 8) {
-                if !note.isEmpty { Text(note).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(3) }
+                HStack(alignment: .top, spacing: 8) {
+                    if !note.isEmpty {
+                        Text(note).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(3)
+                    }
+                    Spacer()
+                    if original != nil {
+                        Picker("", selection: $showDiff) {
+                            Text("Diff").tag(true)
+                            Text("Final").tag(false)
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .frame(width: 120)
+                    }
+                }
                 ScrollView {
-                    Text(text).font(.system(size: 13, design: replace ? .default : .monospaced))
-                        .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                    if let original, showDiff {
+                        Text(diffAttributed(original: original, revised: text))
+                            .font(.system(size: 13))
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    } else {
+                        Text(text).font(.system(size: 13, design: (replace || original != nil) ? .default : .monospaced))
+                            .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
                 HStack {
                     Spacer()
@@ -193,17 +231,62 @@ struct PaletteView: View {
         }
     }
 
+    @ViewBuilder private var emptyState: some View {
+        VStack(spacing: 10) {
+            if !model.ctx.axTrusted {
+                Image(systemName: "hand.raised.slash").font(.system(size: 24)).foregroundStyle(.orange)
+                Text("Accessibility permission is off").font(.system(size: 14, weight: .medium))
+                Text("Lens needs Accessibility to read the active field, selection, and text under the mouse.")
+                    .font(.system(size: 12)).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 420)
+                Button("Grant Accessibility", action: requestPermissions).buttonStyle(.borderedProminent)
+            } else if !model.query.trimmingCharacters(in: .whitespaces).isEmpty {
+                Text("No actions match \"\(model.query)\"").foregroundStyle(.secondary)
+            } else {
+                let app = model.ctx.appName.isEmpty ? "this app" : model.ctx.appName
+                Text("No actions for \(app) here").font(.system(size: 14, weight: .medium)).foregroundStyle(.secondary)
+                Text("Lens only shows actions that fit the current app, focused compose field, selection, or item under the mouse.")
+                    .font(.system(size: 12)).foregroundStyle(.tertiary).multilineTextAlignment(.center).frame(maxWidth: 440)
+            }
+        }
+        .padding(.top, 44)
+    }
+
+    private func diffAttributed(original: String, revised: String) -> AttributedString {
+        var out = AttributedString()
+        for seg in TextDiff.diff(original: original, revised: revised) {
+            switch seg {
+            case .same(let s):
+                out.append(AttributedString(s))
+            case .removed(let s):
+                var part = AttributedString(s)
+                part.foregroundColor = .red
+                part.strikethroughStyle = .single
+                part.backgroundColor = Color.red.opacity(0.14)
+                out.append(part)
+            case .added(let s):
+                var part = AttributedString(s)
+                part.foregroundColor = .green
+                part.backgroundColor = Color.green.opacity(0.16)
+                out.append(part)
+            }
+        }
+        return out
+    }
+
     private func pickRow(_ option: PickOption, selected: Bool) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: option.value == PickSources.manageServers.value ? "slider.horizontal.3" : option.value.hasPrefix("/") ? "doc" : "chevron.right")
-                .frame(width: 18).foregroundStyle(selected ? .white : .secondary)
+        let isError = option.value == PickSources.errorMarker
+        let icon = isError ? "exclamationmark.triangle" : (option.value == PickSources.manageServers.value ? "slider.horizontal.3" : option.value.hasPrefix("/") ? "doc" : "chevron.right")
+        return HStack(spacing: 10) {
+            Image(systemName: icon)
+                .frame(width: 18)
+                .foregroundStyle(isError ? .orange : (selected ? .white : .secondary))
             Text(option.title).lineLimit(1).truncationMode(.middle)
             Spacer()
         }
         .font(.system(size: 14))
-        .foregroundStyle(selected ? .white : .primary)
+        .foregroundStyle(isError ? .orange : (selected ? .white : .primary))
         .padding(.horizontal, 10).padding(.vertical, 7)
-        .background(selected ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 7))
+        .background((!isError && selected) ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 7))
         .contentShape(Rectangle())
     }
 
@@ -235,7 +318,8 @@ struct PaletteView: View {
         case .list: "⏎ run   ↑↓ select   esc close"
         case .pick: "type to filter   ⏎ choose   esc back"
         case .ask: "⏎ run   esc back"
-        case .result(_, _, let replace): replace != nil ? "⏎ replace in app   ⌘C copy   esc back" : "⌘C copy   esc back"
+        case .running: "esc cancel"
+        case .result(_, _, _, let replace): replace != nil ? "⏎ replace in app   ⌘C copy   esc back" : "⌘C copy   esc back"
         default: "esc back"
         }
     }

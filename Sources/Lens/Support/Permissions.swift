@@ -8,16 +8,24 @@ enum Permissions {
     static var accessibility: Bool { AXIsProcessTrusted() }
     static var screenRecording: Bool { CGPreflightScreenCaptureAccess() }
 
-    /// Shows the system prompts for whatever is missing and opens the matching Settings pane.
-    static func request() {
-        if !accessibility {
+    /// Requests every missing permission from macOS; opens the exact Settings pane only when `openPane` is true.
+    static func request(openPane: Bool = true) {
+        let needAX = !accessibility
+        let needScreen = !screenRecording
+        if needAX {
             _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
-            open("Privacy_Accessibility")
-        } else if !screenRecording {
-            _ = CGRequestScreenCaptureAccess()
-            open("Privacy_ScreenCapture")
         }
-        Log.info("permissions", "requested: ax=\(accessibility) screen=\(screenRecording)")
+        if needScreen {
+            _ = CGRequestScreenCaptureAccess()
+        }
+        if openPane {
+            if needAX {
+                open("Privacy_Accessibility")
+            } else if needScreen {
+                open("Privacy_ScreenCapture")
+            }
+        }
+        Log.info("permissions", "requested(openPane=\(openPane)): ax=\(accessibility) screen=\(screenRecording)")
     }
 
     /// Opens the exact pane and brings its window to the front (AeroSpace otherwise leaves it on another workspace).

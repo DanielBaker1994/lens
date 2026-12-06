@@ -7,7 +7,7 @@ import LensCore
 /// Usage: `var ctx = ContextCapture.capture(); ctx.selection`
 @MainActor
 enum ContextCapture {
-    static func capture(mouse: Bool = true) -> AppContext {
+    static func capture(mouse: Bool = true, config: Config? = nil) -> AppContext {
         var ctx = AppContext()
         ctx.axTrusted = AXIsProcessTrusted()
         guard let front = NSWorkspace.shared.frontmostApplication else {
@@ -16,6 +16,10 @@ enum ContextCapture {
         }
         ctx.bundleID = front.bundleIdentifier ?? ""
         if Webex.connected { ctx.capabilities.append("webex") }
+        let cfg = config ?? Config.load()
+        if !(cfg.settings["jira_url"]?.string ?? "").trimmingCharacters(in: .whitespaces).isEmpty {
+            ctx.capabilities.append("jira_url")
+        }
         ctx.appName = front.localizedName ?? ""
         ctx.pid = front.processIdentifier
         guard ctx.axTrusted else {
@@ -26,12 +30,18 @@ enum ContextCapture {
         ctx.webAX = AX.enableWeb(app, bundleID: ctx.bundleID)
 
         var focused = AX.element(app, kAXFocusedUIElementAttribute)
-        if ctx.webAX == "enhanced-new" || focused == nil {
-            // a freshly enabled web tree is built asynchronously: wait (up to 1.5 s) for the focused element
-            for _ in 0..<15 {
+        if ctx.webAX == "enhanced-new" {
+            // a freshly enabled web tree is built asynchronously: wait up to 1.2 s for the focused element
+            for _ in 0..<12 {
                 RunLoop.current.run(until: Date().addingTimeInterval(0.1))
                 focused = AX.element(app, kAXFocusedUIElementAttribute)
                 if let f = focused, AX.role(f) == "AXWebArea" || AX.editableRoles.contains(AX.role(f) ?? "") { break }
+            }
+        } else if focused == nil {
+            for _ in 0..<4 {
+                RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+                focused = AX.element(app, kAXFocusedUIElementAttribute)
+                if focused != nil { break }
             }
         }
         let window = AX.element(app, kAXFocusedWindowAttribute)
@@ -58,9 +68,52 @@ enum ContextCapture {
         }
         if ctx.url == nil, let window { ctx.url = findWebArea(in: window).flatMap { AX.string($0, "AXURL") } }
 
+        if ctx.bundleID == "com.apple.finder" {
+            let sel = selectedFinderFiles(focused: focused, window: window)
+            ctx.selectedFiles = sel.paths
+            ctx.selectedFilesReliable = sel.reliable
+        }
+
         if mouse { readUnderMouse(&ctx) }
         ctx.refreshEntities()
         return ctx
+    }
+
+    /// Reads Finder's selected file paths via Accessibility (no keystrokes).
+    private static func selectedFinderFiles(focused: AXUIElement?, window: AXUIElement?) -> (paths: [String], reliable: Bool) {
+        var containers: [AXUIElement] = []
+        if let f = focused {
+            containers.append(f)
+            if let p = AX.element(f, kAXParentAttribute) { containers.append(p) }
+        }
+        if let w = window { containers.append(w) }
+        var reliable = false
+        var paths: [String] = []
+        var seen = Set<String>()
+        for c in containers {
+            for attr in [kAXSelectedChildrenAttribute, kAXSelectedRowsAttribute, kAXSelectedCellsAttribute] {
+                var raw: CFTypeRef?
+                guard AXUIElementCopyAttributeValue(c, attr as CFString, &raw) == .success,
+                      let arr = raw as? [AnyObject] else { continue }
+                reliable = true
+                for obj in arr where CFGetTypeID(obj) == AXUIElementGetTypeID() {
+                    if let path = filePath(from: obj as! AXUIElement), seen.insert(path).inserted {
+                        paths.append(path)
+                    }
+                }
+                if !paths.isEmpty { return (paths, true) }
+            }
+        }
+        return (paths, reliable)
+    }
+
+    private static func filePath(from el: AXUIElement, depth: Int = 0) -> String? {
+        if let s = AX.string(el, "AXURL"), let u = URL(string: s), u.isFileURL { return u.path }
+        guard depth < 2 else { return nil }
+        for child in AX.elements(el, kAXChildrenAttribute).prefix(8) {
+            if let p = filePath(from: child, depth: depth + 1) { return p }
+        }
+        return nil
     }
 
     /// The focused field's full text (Accessibility), for "field" input without touching the clipboard.
@@ -68,6 +121,17 @@ enum ContextCapture {
         let app = AX.app(pid)
         guard let f = AX.element(app, kAXFocusedUIElementAttribute) else { return nil }
         return AX.string(f, kAXValueAttribute)
+    }
+
+    /// Snapshot of focused element's role, editability, and text value for pre-paste verification.
+    static func focusedState(pid: pid_t) -> (role: String?, editable: Bool, value: String?) {
+        let app = AX.app(pid)
+        guard let f = AX.element(app, kAXFocusedUIElementAttribute) else { return (nil, false, nil) }
+        let role = AX.role(f)
+        let editable = AX.editableRoles.contains(role ?? "")
+            || AX.isSettable(f, kAXValueAttribute)
+            || AX.copy(f, "AXEditableAncestor") != nil
+        return (role, editable, AX.string(f, kAXValueAttribute))
     }
 
     /// Select `range` (UTF-16) in the focused field of `pid`; true when the app reports it took effect.
@@ -168,7 +232,7 @@ enum ContextCapture {
         return nil
     }
 
-    private static func webURL(from el: AXUIElement) -> String? {
+    static func webURL(from el: AXUIElement) -> String? {
         var cur: AXUIElement? = el
         for _ in 0..<40 {
             guard let c = cur else { return nil }

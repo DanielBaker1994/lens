@@ -3,9 +3,9 @@ import ApplicationServices
 import LensCore
 import SwiftUI
 
-/// Grammarly-style indicator: while you type in a mail / chat / browser field, a badge sits in the field's corner
-/// (✓ or the number of issues) and red underlines mark misspellings and grammar (macOS spell checker, on-device).
-/// Clicking the badge runs "Fix spelling and grammar now". Checks every 0.8 s, only when the text changed.
+/// Grammarly-style indicator: while you type in an email body (Outlook, Mail, Outlook Web, Gmail), a badge sits
+/// in the field's corner (✓ or issue count) and red underlines mark spelling/grammar (on-device macOS checker).
+/// Clicking the badge opens the diff preview for "Fix spelling and grammar". Checks every 0.8 s on changes.
 @MainActor
 final class GrammarBadge {
     var onFix: (() -> Void)?
@@ -24,7 +24,7 @@ final class GrammarBadge {
         timer = Timer.scheduledTimer(withTimeInterval: 0.8, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
-        Log.info("grammar", "badge on (apps: \(DefaultActions.writeAppIDs.count))")
+        Log.info("grammar", "badge on (email apps + webmail)")
     }
 
     func stop() {
@@ -41,11 +41,14 @@ final class GrammarBadge {
 
     private func tick() {
         guard AXIsProcessTrusted(), !isSuppressed(),
-              let front = NSWorkspace.shared.frontmostApplication,
-              DefaultActions.writeAppIDs.contains(front.bundleIdentifier ?? "") else { return hide() }
+              let front = NSWorkspace.shared.frontmostApplication else { return hide() }
+        let bundleID = front.bundleIdentifier ?? ""
+        guard DefaultActions.mailAppIDs.contains(bundleID) || DefaultActions.browserIDs.contains(bundleID) else { return hide() }
         let app = AX.app(front.processIdentifier)
         guard let f = AX.element(app, kAXFocusedUIElementAttribute),
-              AX.role(f) == "AXTextArea",   // message / email bodies, not search boxes or address bars
+              AX.role(f) == "AXTextArea" else { return hide() }   // email bodies only, not search boxes or address bars
+        let url = DefaultActions.browserIDs.contains(bundleID) ? ContextCapture.webURL(from: f) : nil
+        guard DefaultActions.isEmailContext(bundleID: bundleID, url: url),
               let text = AX.string(f, kAXValueAttribute), text.count >= 3, text.count < 20000,
               let frame = Self.frame(of: f), frame.width > 80, frame.height > 18 else { return hide() }
 
@@ -98,10 +101,11 @@ final class GrammarBadge {
         return r
     }
 
-    /// AX (top-left) rect → Cocoa (bottom-left) rect.
+    /// AX (top-left of primary display) rect → Cocoa (bottom-left of primary display) rect across all monitors.
     static func cocoa(_ r: CGRect) -> NSRect {
-        let h = NSScreen.screens.first?.frame.maxY ?? 0
-        return NSRect(x: r.minX, y: h - r.maxY, width: r.width, height: r.height)
+        let primaryHeight = NSScreen.screens.first(where: { $0.frame.origin == .zero })?.frame.height
+            ?? CGDisplayBounds(CGMainDisplayID()).height
+        return NSRect(x: r.minX, y: primaryHeight - r.maxY, width: r.width, height: r.height)
     }
 }
 
@@ -127,9 +131,15 @@ final class BadgePanel: NSPanel {
     @MainActor func show(issues: Int, fieldFrame: CGRect) {
         host.rootView = BadgeView(issues: issues)
         let f = GrammarBadge.cocoa(fieldFrame)
-        setFrameOrigin(NSPoint(x: f.maxX - 32, y: f.minY + 6))
+        var origin = NSPoint(x: f.maxX - 32, y: f.minY + 6)
+        if let screen = NSScreen.screens.first(where: { $0.frame.intersects(f) }) {
+            let v = screen.visibleFrame
+            origin.x = max(v.minX + 4, min(origin.x, v.maxX - 30))
+            origin.y = max(v.minY + 4, min(origin.y, v.maxY - 30))
+        }
+        setFrameOrigin(origin)
         if !isVisible { orderFrontRegardless() }
-        toolTip = issues == 0 ? "Lens: no spelling or grammar issues" : "Lens: \(issues) issue\(issues == 1 ? "" : "s"), click to fix them all"
+        toolTip = issues == 0 ? "Lens: no spelling or grammar issues" : "Lens: \(issues) issue\(issues == 1 ? "" : "s"), click to preview fixes"
     }
 
     private var toolTip: String? {

@@ -7,14 +7,32 @@ import CoreGraphics
 enum TextIO {
     typealias Saved = [[NSPasteboard.PasteboardType: Data]]
 
+    /// Verify the expected process is frontmost right before posting synthetic keystrokes.
+    static func verifyFrontmost(_ expectedPID: pid_t?, action: String) -> Bool {
+        guard let expectedPID, expectedPID > 0 else { return true }
+        let front = NSWorkspace.shared.frontmostApplication
+        let actualPID = front?.processIdentifier ?? 0
+        guard actualPID == expectedPID else {
+            Log.error("textio", "\(action) aborted: frontmost app is \(front?.bundleIdentifier ?? "none") (pid \(actualPID)), expected pid \(expectedPID)")
+            return false
+        }
+        Log.info("textio", "\(action) verified frontmost pid \(actualPID) (\(front?.bundleIdentifier ?? "?"))")
+        return true
+    }
+
     /// ⌘C (after ⌘A when selectAll) and wait up to 0.6 s for the clipboard to change; the old clipboard is put back.
-    static func copy(selectAll: Bool) async -> String? {
+    static func copy(selectAll: Bool, expectedPID: pid_t? = nil) async -> String? {
+        guard verifyFrontmost(expectedPID, action: selectAll ? "copy-all" : "copy") else { return nil }
         let pb = NSPasteboard.general
         let saved = save(pb)
         let before = pb.changeCount
         if selectAll {
             key(0, .maskCommand)   // a
             try? await Task.sleep(for: .milliseconds(60))
+            guard verifyFrontmost(expectedPID, action: "copy-after-select-all") else {
+                restore(saved, pb)
+                return nil
+            }
         }
         key(8, .maskCommand)       // c
         var text: String?
@@ -22,12 +40,18 @@ enum TextIO {
             try? await Task.sleep(for: .milliseconds(20))
             if pb.changeCount != before { text = pb.string(forType: .string); break }
         }
+        if text == nil {
+            Log.error("textio", "copy timed out after 600ms (selectAll=\(selectAll))")
+        }
         restore(saved, pb)
         return text
     }
 
     /// Replace the selection (or, with selectAll, the whole field) with `text` via ⌘V; the old clipboard is put back.
-    static func paste(_ text: String, selectAll: Bool, html: String? = nil) async {
+    /// Returns false if the expected target app was no longer frontmost.
+    @discardableResult
+    static func paste(_ text: String, selectAll: Bool, html: String? = nil, expectedPID: pid_t? = nil) async -> Bool {
+        guard verifyFrontmost(expectedPID, action: "paste") else { return false }
         let pb = NSPasteboard.general
         let saved = save(pb)
         pb.clearContents()
@@ -36,15 +60,25 @@ enum TextIO {
         if selectAll {
             key(0, .maskCommand)
             try? await Task.sleep(for: .milliseconds(60))
+            guard verifyFrontmost(expectedPID, action: "paste-after-select-all") else {
+                restore(saved, pb)
+                return false
+            }
         }
         try? await Task.sleep(for: .milliseconds(40))
+        guard verifyFrontmost(expectedPID, action: "paste-cmd-v") else {
+            restore(saved, pb)
+            return false
+        }
         key(9, .maskCommand)       // v
         try? await Task.sleep(for: .milliseconds(500))
         restore(saved, pb)
+        return true
     }
 
     /// ⌘C in Finder (or any app that copies files) → the file paths; the old clipboard is put back.
-    static func copyFiles() async -> [String] {
+    static func copyFiles(expectedPID: pid_t? = nil) async -> [String] {
+        guard verifyFrontmost(expectedPID, action: "copy-files") else { return [] }
         let pb = NSPasteboard.general
         let saved = save(pb)
         let before = pb.changeCount
@@ -58,22 +92,65 @@ enum TextIO {
                 break
             }
         }
+        if paths.isEmpty {
+            Log.error("textio", "copyFiles timed out after 600ms")
+        }
         restore(saved, pb)
         return paths
     }
 
-    /// Webex: open the chat, then paste the files into its message box (an attachment waiting for you, never sent).
-    /// The clipboard keeps the file paths afterwards, so "copy path" comes for free.
-    static func attach(_ paths: [String], inChat room: String) async {
+    enum AttachResult: Sendable {
+        case pasted
+        case clipboardOnly(reason: String)
+    }
+
+    /// Webex: open the chat, verify via Accessibility that Webex is frontmost with its compose field focused,
+    /// and only then paste file URLs (restoring the previous clipboard). Never posts Enter; if verification fails,
+    /// leaves the file URLs on the clipboard so the user can paste manually.
+    static func attach(_ paths: [String], inChat room: String) async -> AttachResult {
         let pb = NSPasteboard.general
+        let saved = save(pb)
         pb.clearContents()
+        // File URLs only (never plain-text paths, which would paste raw "/Users/..." text if Webex prefers strings)
         pb.writeObjects(paths.map { URL(fileURLWithPath: $0) as NSURL })
-        pb.setString(paths.joined(separator: "\n"), forType: .string)
         Webex.open(room: room)
-        try? await Task.sleep(for: .milliseconds(1500))   // Webex switches chat and focuses its message box
-        NSRunningApplication.runningApplications(withBundleIdentifier: "Cisco-Systems.Spark").first?.activate()
-        try? await Task.sleep(for: .milliseconds(300))
+
+        guard AXIsProcessTrusted() else {
+            Log.error("textio", "webex-attach skipped ⌘V: Accessibility not granted; files left on clipboard")
+            return .clipboardOnly(reason: "Accessibility is off")
+        }
+
+        // Wait up to 2.5 s for Webex to come to front with an editable message box (not a search field) focused
+        var verifiedPID: pid_t?
+        var lastReason = "Webex did not come to the front"
+        for attempt in 0..<10 {
+            try? await Task.sleep(for: .milliseconds(250))
+            if attempt == 2, let app = NSRunningApplication.runningApplications(withBundleIdentifier: "Cisco-Systems.Spark").first {
+                app.activate()
+            }
+            guard let front = NSWorkspace.shared.frontmostApplication,
+                  front.bundleIdentifier == "Cisco-Systems.Spark" else {
+                lastReason = "Webex is not in front"
+                continue
+            }
+            let state = ContextCapture.focusedState(pid: front.processIdentifier)
+            if state.editable && state.role != "AXSearchField" {
+                verifiedPID = front.processIdentifier
+                Log.info("textio", "webex-attach verified compose focus (role=\(state.role ?? "?")) after \((attempt + 1) * 250)ms")
+                break
+            }
+            lastReason = "Webex message box is not focused (role=\(state.role ?? "none"))"
+        }
+
+        guard let pid = verifiedPID, verifyFrontmost(pid, action: "webex-attach-cmd-v") else {
+            Log.error("textio", "webex-attach aborted ⌘V (\(lastReason)); \(paths.count) file(s) left on clipboard")
+            return .clipboardOnly(reason: lastReason)
+        }
         key(9, .maskCommand)   // ⌘V: attaches; no Enter is ever sent
+        try? await Task.sleep(for: .milliseconds(500))
+        restore(saved, pb)
+        Log.info("textio", "webex-attach pasted \(paths.count) file(s) into Webex (not sent) and restored clipboard")
+        return .pasted
     }
 
     static func setClipboard(_ text: String) {

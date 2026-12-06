@@ -65,9 +65,13 @@ ssh_include() {
 
 check() {
     local rc=0
+    local check_path="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
     if pgrep -qf "$APP/Contents/MacOS/"; then ok "running"; else bad "not running" "open -g $APP"; rc=1; fi
     if [ -f "$AGENT" ]; then ok "starts at login"; else bad "no login item" "$ROOT/setup.sh install"; rc=1; fi
     if grep -qsF "$INCLUDE" "$SSHCFG"; then ok "~/.ssh/config includes Lens servers"; else bad "~/.ssh/config does not include ~/external/lens/ssh_config" "$ROOT/setup.sh install"; rc=1; fi
+    if PATH="$check_path" command -v mdgen >/dev/null 2>&1; then ok "mdgen found"; else bad "mdgen not found (needed for email/Webex polish)" "install via ~/.dotfiles"; rc=1; fi
+    if PATH="$check_path" command -v herdr >/dev/null 2>&1; then ok "herdr found"; else bad "herdr not found (needed for mdgen polish)" "install via ~/.dotfiles"; rc=1; fi
+    if security find-generic-password -s lens-webex >/dev/null 2>&1; then ok "Webex token present in Keychain"; else warn "Webex token not in Keychain (optional: run Connect Webex in Lens)"; fi
     return "$rc"
 }
 

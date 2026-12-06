@@ -18,7 +18,7 @@
 	<string>1</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>26.0</string>
-	<!-- menu bar agent: no Dock icon; the popup is a non-activating panel -->
+	<!-- menu bar agent: no Dock icon -->
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSHighResolutionCapable</key>

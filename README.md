@@ -15,17 +15,15 @@ Every action belongs to the app in front, or to what is selected / under the mou
 
 | Where you are | What you get |
 |---|---|
-| Outlook Web / Gmail compose, Outlook, Mail | Polish this email (preview), Fix spelling and grammar now (no preview), Polish into a new Outlook draft (.eml). Only your message changes; the quoted thread is never touched; pasted with Outlook formatting (mdgen email) |
-| Chrome | Switch to a tab or bookmark… (fuzzy; a bookmark already open switches to its tab, else opens it) |
-| Webex | Polish this message (Webex markdown kept correct, preview), Files in a chat (download straight to ~/Downloads/Webex/<chat>, no pop-ups; photos open in Lens's viewer), Attach a recent file to a chat. Attach = Lens opens the chat and pastes the file into your message box; **it never sends**, you press Enter. First time: Connect Webex (paste a token once) |
-| Hovering a file card / attachment | Download this file (Lens presses the card's own Download button) |
-| Hovering or selecting a path (also in the terminal) | Open, Reveal in Finder, Copy path, Attach to a Webex chat…, Download from a server (scp)…, Send to a server (scp)… |
-| Hovering a link, ticket key, address | Open / Download / Copy link; Open / Copy Jira key; New email to / Copy address |
-| Finder with files selected | Send to a server (scp)…, Attach to a Webex chat…, Markdown → Outlook draft (.eml) |
-| Ghostty / Terminal / iTerm | SSH to a server…, Download a file from a server (scp)… |
+| Outlook Web / Gmail compose, Outlook, Mail | Polish this email (diff preview), Fix spelling and grammar (diff preview), Polish into an Outlook draft (.eml). Matches `outlook.live.com`, `outlook.office.com`, `outlook.office365.com`, `outlook.office365.us`, `outlook.cloud.microsoft`, and `mail.google.com`. Only your message changes; the quoted thread is never touched; aborts to clipboard if the field changes while running; pasted with Outlook formatting (`mdgen email`) |
+| Chrome | Switch to a tab or bookmark… (multi-word fuzzy match; bookmarks show their Chrome profile and reuse an open tab if already open; shows a warning row if Chrome Automation fails) |
+| Webex | Polish this message (Webex markdown kept correct, diff preview), Files in a chat… (concurrent metadata fetch, download straight to `~/Downloads/Webex/<chat>` without overwrites; photos open in Lens's viewer), Attach a recent file to a chat…. Attach verifies Webex is in front with its message box focused before pasting file URLs (otherwise leaves them on the clipboard); **it never sends**, you press Enter. First time (or after 401 expiry): Connect Webex (includes Disconnect) |
+| Hovering or selecting a path (also in the terminal) | Local files: Open, Reveal in Finder, Copy path, Attach to Webex…, Send via scp…. Remote paths: Copy path, Download via scp…. UNC paths (`\\server\share`): Open, Copy path |
+| Hovering a link, ticket key, address | Open / Download / Copy link; Open Jira (when `jira_url` is set) / Copy key; New email to / Copy address |
+| Finder with files selected | Send selected files via scp…, Attach selected files to Webex…, Make Outlook draft from Markdown (only when `.md` files are selected) |
+| Ghostty / Terminal / iTerm | SSH to a server… (opens a new tab/window in your terminal, never spawns a duplicate Ghostty instance), Download file via scp… (fails fast with `ConnectTimeout=10`, never overwrites `~/Downloads`) |
 
-Optional: `grammar_badge = true` in settings shows a mistake count + underlines on the email you are typing
-(click = fix now).
+Optional: `grammar_badge = true` in settings (off by default) shows a mistake count + underlines on the email you are typing (email apps & webmail only; click opens the diff preview).
 
 Server pickers list your Lens servers plus every `Host` in `~/.ssh/config` (and its Includes); the last row,
 **Manage servers…**, opens the Servers window (add / edit / remove, Save). Those servers are written to
@@ -36,10 +34,10 @@ Keys in the popup: type to filter, ↑↓, ⏎ run, esc close (in a preview: ⏎
 ## Settings and your own actions: `~/external/lens/settings.toml`
 
 Created with commented examples from the menu bar icon ("Edit settings"). Top-level keys: `hotkey`
-(`hyper+space`, same syntax as bansho), `ocr` (true), `grammar_badge` (true), and any `name = "value"` (actions
+(`hyper+space`, same syntax as bansho), `ocr` (true), `grammar_badge` (false), and any `name = "value"` (actions
 see `$LENS_NAME`, e.g. `jira_url`).
-Actions are `[[action]]` tables; the same `id` as a built-in replaces it, `enabled = false` hides it.
-Built-ins: `Sources/LensCore/DefaultActions.swift`.
+Actions are `[[action]]` tables; the same `id` as a built-in replaces it, `enabled = false` hides it. Run `Lens items`
+to see active actions for the app in front.
 
 ```toml
 [[action]]
@@ -72,8 +70,9 @@ Run from a terminal, the CLI uses the terminal's Accessibility/Screen Recording 
 ## How it pops up anywhere (no AeroSpace, no Karabiner)
 
 1. Carbon `RegisterEventHotKey`: a system-wide hotkey owned by the app. Needs no permission.
-2. A menu bar agent (`LSUIElement`) with a borderless **non-activating `NSPanel`**: it takes the keyboard without
-   activating Lens, joins every Space and floats over full-screen apps; the app underneath stays active.
+2. A menu bar agent (`LSUIElement`) with a borderless floating `NSPanel`: it joins every Space and floats over
+   full-screen apps. Lens activates while the popup is visible (so apps like Webex don't steal keyboard focus) and
+   hands focus back to the previous app on close.
 3. `NSWorkspace.frontmostApplication` + Accessibility (`AXUIElement`): focused element, selection (web pages:
    `AXSelectedTextMarkerRange`), page URL (`AXWebArea`'s `AXURL`), `AXUIElementCopyElementAtPosition` for the mouse.
    Chrome builds its web tree only after `AXEnhancedUserInterface` is set (Lens sets it once; Electron apps take
@@ -83,8 +82,9 @@ Run from a terminal, the CLI uses the terminal's Accessibility/Screen Recording 
 ## Permissions (once per Mac; kept across updates by the stable signature)
 
 - **Accessibility**: read apps, post ⌘A/⌘C/⌘V. **Screen Recording**: OCR under the mouse.
-- Lens raises the macOS prompt itself at launch when one is missing (Lens already listed, window in front), and on
-  `Lens permissions`. Nobody navigates System Settings (CONVENTIONS "Permissions").
+- Lens raises the macOS prompts itself at launch for both missing permissions (without forcing System Settings open
+  when the prompt alone suffices); clicking "Accessibility off", the menu bar item, or running `Lens permissions`
+  re-prompts and brings the exact Settings pane to the front. Nobody navigates System Settings (CONVENTIONS "Permissions").
 
 ## Paths
 
@@ -96,7 +96,7 @@ Run from a terminal, the CLI uses the terminal's Accessibility/Screen Recording 
 | Action input files | `~/Library/Caches/lens/<action>.md` |
 | Login item | `~/Library/LaunchAgents/dev.danielbaker.lens.plist` (`open -g /Applications/Lens.app`) |
 | Build | `~/Library/Caches/LensBuild/` |
-| Calls | `mdgen` (`~/.local/bin`, dotfiles), `herdr` (via mdgen), `open`, `qlmanage`, `curl` |
+| Calls | `mdgen` (`~/.local/bin`, dotfiles), `herdr` (via mdgen), `open`, `curl`, `ssh`/`scp` |
 
 ## Known limits
 

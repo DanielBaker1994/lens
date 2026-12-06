@@ -11,26 +11,33 @@ enum Chrome {
     out.join('\\n')
     """
 
-    /// Open tabs first (title · host), then bookmarks not already open (★ title · host).
+    /// Open tabs first (title · host), then bookmarks not already open (★ title · host · profile).
     static func options() async -> [PickOption] {
         let r = await Runner.run("osascript -l JavaScript -e \(Template.quote(listTabs))", env: [:], timeout: 10)
-        if r.status != 0 { Log.error("chrome", "listing tabs: \(r.stderr.trimmingCharacters(in: .whitespacesAndNewlines))") }
         var open = Set<String>()
         var rows: [PickOption] = []
-        for line in r.stdout.split(separator: "\n") {
-            let p = PickOption.parse(String(line))
-            let url = p.value.split(separator: ":", maxSplits: 3).dropFirst(3).first.map(String.init) ?? ""
-            open.insert(url)
-            rows.append(PickOption(title: "\(p.title)  ·  \(host(url))", value: p.value))
+        if r.status != 0 {
+            let err = r.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+            Log.error("chrome", "listing tabs failed (exit \(r.status)): \(AppContext.short(err, 300))")
+            rows.append(PickOption(title: "Open tabs unavailable (Chrome Automation denied or Chrome not running)", value: PickSources.errorMarker))
+        } else {
+            for line in r.stdout.split(separator: "\n") {
+                let p = PickOption.parse(String(line))
+                let url = p.value.split(separator: ":", maxSplits: 3).dropFirst(3).first.map(String.init) ?? ""
+                open.insert(normalize(url))
+                rows.append(PickOption(title: "\(p.title)  ·  \(host(url))", value: p.value))
+            }
         }
-        for b in bookmarks() where !open.contains(b.url) {
-            rows.append(PickOption(title: "★ \(b.title)  ·  \(host(b.url))", value: "url:" + b.url))
+        var bookmarkCount = 0
+        for b in bookmarks() where !open.contains(normalize(b.url)) {
+            rows.append(PickOption(title: "★ \(b.title)  ·  \(host(b.url))  ·  \(b.profile)", value: "url:" + b.url))
+            bookmarkCount += 1
         }
-        Log.info("chrome", "\(open.count) tabs, \(rows.count - open.count) bookmarks offered")
+        Log.info("chrome", "\(open.count) tabs, \(bookmarkCount) bookmarks offered")
         return rows
     }
 
-    /// Focus a tab ("tab:WIN:INDEX:URL") or open a bookmark ("url:URL"), reusing a tab that already shows it.
+    /// Focus a tab ("tab:WIN:INDEX:URL") or open a bookmark ("url:URL"), reusing an already-open tab if present.
     static func open(_ value: String) async -> Bool {
         if value.hasPrefix("tab:") {
             let parts = value.split(separator: ":", maxSplits: 3).map(String.init)
@@ -41,31 +48,74 @@ enum Chrome {
             return r.status == 0
         }
         let url = String(value.dropFirst(4))
+        let norm = normalize(url)
+        let escaped = norm.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "'", with: "\\'")
+        let reuseJS = """
+        const c = Application('Google Chrome');
+        const target = '\(escaped)';
+        const norm = u => u.endsWith('/') ? u.slice(0, -1) : u;
+        let found = false;
+        for (const w of c.windows()) {
+            const tabs = w.tabs();
+            for (let i = 0; i < tabs.length; i++) {
+                if (norm(tabs[i].url()) === target) { w.activeTabIndex = i + 1; w.index = 1; c.activate(); found = true; break; }
+            }
+            if (found) break;
+        }
+        found ? 'reused' : 'open'
+        """
+        let check = await Runner.run("osascript -l JavaScript -e \(Template.quote(reuseJS))", env: [:], timeout: 10)
+        if check.status == 0 && check.stdout.trimmingCharacters(in: .whitespacesAndNewlines) == "reused" {
+            Log.info("chrome", "reused open tab for \(host(url))")
+            return true
+        }
         let r = await Runner.run("open -a 'Google Chrome' \(Template.quote(url))", env: [:], timeout: 10)
-        Log.info("chrome", "open \(url) → exit \(r.status)")
+        Log.info("chrome", "open \(host(url)) → exit \(r.status)")
         return r.status == 0
     }
 
-    static func host(_ url: String) -> String { URL(string: url)?.host ?? url }
+    static func host(_ url: String) -> String { URL(string: url)?.host ?? "url" }
 
-    /// Bookmarks of every Chrome profile (Default, Profile 1…).
-    static func bookmarks() -> [(title: String, url: String)] {
+    private static func normalize(_ url: String) -> String {
+        url.hasSuffix("/") ? String(url.dropLast()) : url
+    }
+
+    /// Bookmarks of every Chrome profile (Default, Profile 1…), labelled with the profile display name.
+    static func bookmarks() -> [(title: String, url: String, profile: String)] {
         let base = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Google/Chrome")
-        let dirs = ((try? FileManager.default.contentsOfDirectory(atPath: base.path)) ?? []).filter { $0 == "Default" || $0.hasPrefix("Profile ") }
-        var out: [(String, String)] = []
+        let profileNames = profileDisplayNames(in: base)
+        let dirs = ((try? FileManager.default.contentsOfDirectory(atPath: base.path)) ?? [])
+            .filter { $0 == "Default" || $0.hasPrefix("Profile ") }
+            .sorted()
+        var out: [(String, String, String)] = []
         var seen = Set<String>()
-        func walk(_ node: [String: Any]) {
-            if node["type"] as? String == "url", let u = node["url"] as? String, let n = node["name"] as? String {
-                if seen.insert(u).inserted { out.append((n, u)) }
-            }
-            for c in node["children"] as? [[String: Any]] ?? [] { walk(c) }
-        }
         for d in dirs {
+            let label = profileNames[d] ?? d
+            func walk(_ node: [String: Any]) {
+                if node["type"] as? String == "url", let u = node["url"] as? String, let n = node["name"] as? String {
+                    if seen.insert(normalize(u)).inserted { out.append((n, u, label)) }
+                }
+                for c in node["children"] as? [[String: Any]] ?? [] { walk(c) }
+            }
             guard let data = try? Data(contentsOf: base.appendingPathComponent("\(d)/Bookmarks")),
                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let roots = json["roots"] as? [String: Any] else { continue }
             for case let r as [String: Any] in roots.values { walk(r) }
         }
         return out
+    }
+
+    private static func profileDisplayNames(in base: URL) -> [String: String] {
+        guard let data = try? Data(contentsOf: base.appendingPathComponent("Local State")),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let profile = json["profile"] as? [String: Any],
+              let info = profile["info_cache"] as? [String: Any] else { return [:] }
+        var names: [String: String] = [:]
+        for (dir, raw) in info {
+            if let dict = raw as? [String: Any], let name = dict["name"] as? String, !name.isEmpty {
+                names[dir] = name
+            }
+        }
+        return names
     }
 }

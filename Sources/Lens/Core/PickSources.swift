@@ -6,6 +6,7 @@ import LensCore
 @MainActor
 enum PickSources {
     static let manageServers = PickOption(title: "Manage servers…", value: "lens:manage-servers")
+    nonisolated static let errorMarker = "lens:error"
 
     static func options(_ spec: String, config: Config, pick: PickOption?) async throws -> [PickOption] {
         let expanded = pick.map { spec.replacingOccurrences(of: "{pick}", with: $0.value) } ?? spec
@@ -21,13 +22,37 @@ enum PickSources {
             guard let room = pick?.value else { return [] }
             let w = try Webex(config: config)
             let refs = Array(try await w.files(room: room).prefix(40))
-            var rows: [PickOption] = []
-            for r in refs {   // names come from HEAD requests (the API only returns file URLs)
-                let i = await w.info(r.url)
-                let size = i.size > 0 ? ByteCountFormatter.string(fromByteCount: Int64(i.size), countStyle: .file) : ""
-                rows.append(PickOption(title: [i.name, size, r.from, String(r.created.prefix(10))].filter { !$0.isEmpty }.joined(separator: "  ·  "), value: r.url))
+            guard !refs.isEmpty else { return [] }
+            let started = Date()
+            let maxConcurrent = 6
+            let infos = await withTaskGroup(of: (Int, (name: String, size: Int)).self, returning: [(name: String, size: Int)].self) { group in
+                var results = Array<(name: String, size: Int)?>(repeating: nil, count: refs.count)
+                var nextIndex = 0
+                while nextIndex < min(maxConcurrent, refs.count) && !Task.isCancelled {
+                    let i = nextIndex
+                    let url = refs[i].url
+                    nextIndex += 1
+                    group.addTask { (i, await w.info(url)) }
+                }
+                for await (idx, info) in group {
+                    results[idx] = info
+                    if !Task.isCancelled && nextIndex < refs.count {
+                        let i = nextIndex
+                        let url = refs[i].url
+                        nextIndex += 1
+                        group.addTask { (i, await w.info(url)) }
+                    }
+                }
+                return results.enumerated().map { idx, val in
+                    val ?? (URL(string: refs[idx].url)?.lastPathComponent ?? "file", 0)
+                }
             }
-            return rows
+            guard !Task.isCancelled else { return [] }
+            Log.info("webex", "fetched metadata for \(refs.count) files (concurrency \(maxConcurrent)) in \(String(format: "%.1f", Date().timeIntervalSince(started)))s")
+            return zip(refs, infos).map { r, i in
+                let size = i.size > 0 ? ByteCountFormatter.string(fromByteCount: Int64(i.size), countStyle: .file) : ""
+                return PickOption(title: [i.name, size, r.from, String(r.created.prefix(10))].filter { !$0.isEmpty }.joined(separator: "  ·  "), value: r.url)
+            }
         case "lens:chrome-tabs":
             return await Chrome.options()
         case "lens:recent-files":

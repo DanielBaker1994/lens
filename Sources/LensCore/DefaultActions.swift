@@ -1,26 +1,34 @@
+import Foundation
+
 /// The built-in actions: every one is tied to the app in front, or to what is selected / under the mouse there.
 /// Copy one into ~/external/lens/settings.toml (same id) to change it, or add `enabled = false`.
 public enum DefaultActions {
-    static let browsers = #"["com.google.Chrome", "com.microsoft.edgemac", "com.apple.Safari", "com.brave.Browser"]"#
-    static let mailApps = #"["com.microsoft.Outlook", "com.apple.mail"]"#
-    static let chatApps = #"["Cisco-Systems.Spark", "com.microsoft.teams2", "com.tinyspeck.slackmacgap", "com.apple.MobileSMS"]"#
-    public static let writeAppIDs = ["com.microsoft.Outlook", "com.apple.mail", "Cisco-Systems.Spark", "com.microsoft.teams2",
-                                     "com.tinyspeck.slackmacgap", "com.apple.MobileSMS", "com.google.Chrome", "com.microsoft.edgemac",
-                                     "com.apple.Safari", "com.brave.Browser"]
-    static var writeApps: String { "[" + writeAppIDs.map { "\"\($0)\"" }.joined(separator: ", ") + "]" }
-    static var chatAndBrowsers: String { String(chatApps.dropLast()) + ", " + String(browsers.dropFirst()) }
+    public static let browserIDs = ["com.google.Chrome", "com.microsoft.edgemac", "com.apple.Safari", "com.brave.Browser"]
+    public static let mailAppIDs = ["com.microsoft.Outlook", "com.apple.mail"]
+    public static let webmailURLPattern = #"outlook\.(?:live|office|office365|cloud)\.com|outlook\.office365\.us|outlook\.cloud\.microsoft|mail\.google\.com"#
+
+    static let browsers = "[" + browserIDs.map { "\"\($0)\"" }.joined(separator: ", ") + "]"
+    static let mailApps = "[" + mailAppIDs.map { "\"\($0)\"" }.joined(separator: ", ") + "]"
+    static let webmailURLTOML = webmailURLPattern.replacingOccurrences(of: "\\", with: "\\\\")
     static let terminals = #"["com.mitchellh.ghostty", "com.apple.Terminal", "com.googlecode.iterm2"]"#
     static let polish = #"mdgen polish {file} --note 'goes back into an email/message box: body only, no front matter or subject'"#
     static let grammar = #"mdgen polish {file} --note 'fix spelling, grammar and punctuation only; keep the wording, tone and length; body only, no front matter or subject'"#
+
+    /// True when the frontmost app + URL is an email context (Outlook/Mail desktop or Outlook Web/Gmail).
+    public static func isEmailContext(bundleID: String, url: String?) -> Bool {
+        if mailAppIDs.contains(bundleID) { return true }
+        guard browserIDs.contains(bundleID), let url else { return false }
+        return url.range(of: webmailURLPattern, options: .regularExpression) != nil
+    }
 
     public static let toml = """
     # ---- email: Outlook Web / Gmail in a browser, Outlook and Mail on the Mac ----
     [[action]]
     id = "polish-email"
-    title = "Polish this email (agent, preview)"
-    keywords = ["clean", "rewrite", "outlook"]
+    title = "Polish this email"
+    keywords = ["clean", "rewrite", "outlook", "agent", "preview"]
     apps = \(browsers)
-    url = "outlook\\\\.(live|office|office365|cloud)\\\\.com|mail\\\\.google\\\\.com"
+    url = "\(webmailURLTOML)"
     input = "selection-or-field"
     role = "AXTextArea"
     run = "\(polish)"
@@ -31,8 +39,8 @@ public enum DefaultActions {
 
     [[action]]
     id = "polish-email-desktop"
-    title = "Polish this email (agent, preview)"
-    keywords = ["clean", "rewrite"]
+    title = "Polish this email"
+    keywords = ["clean", "rewrite", "agent", "preview"]
     apps = \(mailApps)
     input = "selection-or-field"
     role = "AXTextArea"
@@ -44,7 +52,7 @@ public enum DefaultActions {
 
     [[action]]
     id = "polish-draft-eml"
-    title = "Polish into a new Outlook draft (.eml, your message only)"
+    title = "Polish into an Outlook draft"
     keywords = ["clean", "rewrite", "eml", "mdgen"]
     apps = \(mailApps)
     input = "selection-or-field"
@@ -66,7 +74,7 @@ public enum DefaultActions {
     # ---- Webex ----
     [[action]]
     id = "webex-files"
-    title = "Files in a chat… (download, no pop-ups; photos open in the viewer)"
+    title = "Files in a chat…"
     keywords = ["webex", "attachment", "download", "photo"]
     apps = ["Cisco-Systems.Spark"]
     needs = "webex"
@@ -76,8 +84,8 @@ public enum DefaultActions {
 
     [[action]]
     id = "webex-attach"
-    title = "Attach a recent file to a chat… (you press Enter to send)"
-    keywords = ["webex", "attach", "share", "upload", "send"]
+    title = "Attach a recent file to a chat…"
+    keywords = ["webex", "attach", "share", "upload"]
     apps = ["Cisco-Systems.Spark"]
     needs = "webex"
     pick = "lens:recent-files"
@@ -86,8 +94,8 @@ public enum DefaultActions {
 
     [[action]]
     id = "webex-polish"
-    title = "Polish this message (Webex markdown kept correct, preview)"
-    keywords = ["clean", "rewrite", "grammar", "markdown"]
+    title = "Polish this message"
+    keywords = ["clean", "rewrite", "grammar", "markdown", "webex"]
     apps = ["Cisco-Systems.Spark"]
     input = "selection-or-field"
     mine_only = true
@@ -97,57 +105,52 @@ public enum DefaultActions {
 
     [[action]]
     id = "webex-connect"
-    title = "Connect Webex (once: chats, files and sending without the Webex screens)"
+    title = "Connect Webex"
+    keywords = ["webex", "token", "chats", "files"]
     apps = ["Cisco-Systems.Spark"]
     needs = "!webex"
     run = "lens:webex-connect"
 
     [[action]]
     id = "fix-grammar-email"
-    title = "Fix spelling and grammar now (your message only, Outlook formatting)"
-    keywords = ["grammar", "spell", "typo"]
+    title = "Fix spelling and grammar"
+    keywords = ["grammar", "spell", "typo", "outlook"]
     apps = \(browsers)
-    url = "outlook\\\\.(live|office|office365|cloud)\\\\.com|mail\\\\.google\\\\.com"
+    url = "\(webmailURLTOML)"
     input = "selection-or-field"
     role = "AXTextArea"
     run = "\(grammar)"
     output = "replace"
-    preview = false
     mine_only = true
     html_run = "mdgen email {file} {base} --no-clipboard"
     ok_exit = [0, 4]
 
     [[action]]
     id = "fix-grammar-email-desktop"
-    title = "Fix spelling and grammar now (your message only, Outlook formatting)"
-    keywords = ["grammar", "spell", "typo"]
+    title = "Fix spelling and grammar"
+    keywords = ["grammar", "spell", "typo", "outlook"]
     apps = \(mailApps)
     input = "selection-or-field"
     role = "AXTextArea"
     run = "\(grammar)"
     output = "replace"
-    preview = false
     mine_only = true
     html_run = "mdgen email {file} {base} --no-clipboard"
     ok_exit = [0, 4]
-
-    [[action]]
-    id = "press-download"
-    title = "Download this file"
-    press = "download|save"
-    run = "lens:press"
 
     # ---- paths (selected, or under the mouse) ----
     [[action]]
     id = "path-open"
     title = "Open {entity}"
     entity = "path"
+    path_scope = "openable"
     run = "open {target}"
 
     [[action]]
     id = "path-reveal"
     title = "Reveal in Finder: {entity}"
     entity = "path"
+    path_scope = "local"
     run = "open -R {target}"
 
     [[action]]
@@ -158,31 +161,34 @@ public enum DefaultActions {
 
     [[action]]
     id = "path-webex"
-    title = "Attach {entity} to a Webex chat… (you press Enter to send)"
-    keywords = ["webex", "attach", "share", "send"]
+    title = "Attach {entity} to Webex…"
+    keywords = ["webex", "attach", "share"]
     entity = "path"
+    path_scope = "local"
     needs = "webex"
     pick = "lens:webex-rooms"
     run = "lens:webex-attach"
 
     [[action]]
     id = "path-scp-down"
-    title = "Download {entity} from a server (scp)…"
+    title = "Download {entity} via scp…"
     keywords = ["scp", "ssh", "fetch"]
     entity = "path"
+    path_scope = "remote"
     pick = "lens:ssh-hosts"
-    run = "cd ~/Downloads && scp -r {pick}:{entity} . && echo saved to ~/Downloads/$(basename {entity})"
+    run = "lens:scp-down"
     output = "show"
 
     [[action]]
     id = "path-scp-up"
-    title = "Send {entity} to a server (scp)…"
+    title = "Send {entity} via scp…"
     keywords = ["scp", "ssh", "upload"]
     entity = "path"
+    path_scope = "local"
     pick = "lens:ssh-hosts"
     ask = "Folder on the server"
     ask_default = "~"
-    run = "scp -r {target} {pick}:{input} && echo sent to {pick}:{input}"
+    run = "lens:scp-up"
     output = "show"
 
     [[action]]
@@ -193,7 +199,8 @@ public enum DefaultActions {
 
     [[action]]
     id = "url-download"
-    title = "Download {entity} to ~/Downloads"
+    title = "Download {entity}"
+    keywords = ["curl", "save", "downloads"]
     entity = "url"
     run = "cd ~/Downloads && curl -fsSLOJ {entity} -w 'saved ~/Downloads/%{filename_effective}\\\\n'"
     output = "show"
@@ -208,6 +215,7 @@ public enum DefaultActions {
     id = "jira-open"
     title = "Open Jira {entity}"
     entity = "jira"
+    needs = "jira_url"
     run = "[ -n \\"$LENS_JIRA_URL\\" ] || { echo 'set jira_url in ~/external/lens/settings.toml'; exit 1; }; open \\"$LENS_JIRA_URL/browse/\\"{entity}"
 
     [[action]]
@@ -231,20 +239,20 @@ public enum DefaultActions {
     # ---- Finder: the selected files ----
     [[action]]
     id = "finder-scp"
-    title = "Send selected files to a server (scp)…"
+    title = "Send selected files via scp…"
     keywords = ["scp", "ssh", "upload"]
     apps = ["com.apple.finder"]
     input = "files"
     pick = "lens:ssh-hosts"
     ask = "Folder on the server"
     ask_default = "~"
-    run = "scp -r {files} {pick}:{input} && echo sent to {pick}:{input}"
+    run = "lens:scp-up"
     output = "show"
 
     [[action]]
     id = "finder-webex"
-    title = "Attach selected files to a Webex chat… (you press Enter to send)"
-    keywords = ["webex", "attach", "share", "send"]
+    title = "Attach selected files to Webex…"
+    keywords = ["webex", "attach", "share"]
     apps = ["com.apple.finder"]
     needs = "webex"
     input = "files"
@@ -253,10 +261,11 @@ public enum DefaultActions {
 
     [[action]]
     id = "finder-eml"
-    title = "Make an Outlook draft from this markdown (.eml)"
-    keywords = ["email", "mdgen", "outlook", "draft"]
+    title = "Make Outlook draft from Markdown"
+    keywords = ["email", "mdgen", "outlook", "draft", "eml"]
     apps = ["com.apple.finder"]
     input = "files"
+    file_ext = ["md", "markdown"]
     run = "for f in {files}; do mdgen email \\"$f\\" \\"${f%.md}\\" --open --no-clipboard && echo \\"draft: ${f%.md}.eml\\"; done; [ -d '/Applications/Microsoft Outlook.app' ] || open -R \\"${f%.md}.eml\\""
     output = "show"
 
@@ -266,16 +275,16 @@ public enum DefaultActions {
     keywords = ["ssh", "connect", "host"]
     apps = \(terminals)
     pick = "lens:ssh-hosts"
-    run = "open -na Ghostty --args -e ssh {pick}"
+    run = "lens:ssh"
 
     [[action]]
     id = "scp-down"
-    title = "Download a file from a server (scp)…"
+    title = "Download file via scp…"
     keywords = ["scp", "fetch"]
     apps = \(terminals)
     pick = "lens:ssh-hosts"
     ask = "Path on the server"
-    run = "cd ~/Downloads && scp -r {pick}:{input} . && echo saved to ~/Downloads/$(basename {input})"
+    run = "lens:scp-down"
     output = "show"
     """
 }

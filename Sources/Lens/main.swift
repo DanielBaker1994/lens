@@ -37,9 +37,9 @@ func option(_ name: String) -> String? {
 }
 
 @MainActor
-func captureForCLI(ocr forceOCR: Bool, mouse: Bool) async -> AppContext {
+func captureForCLI(ocr forceOCR: Bool, mouse: Bool, config: Config? = nil) async -> AppContext {
     if let d = option("--delay").flatMap(Double.init) { try? await Task.sleep(for: .seconds(d)) }
-    var ctx = ContextCapture.capture(mouse: mouse)
+    var ctx = ContextCapture.capture(mouse: mouse, config: config)
     if mouse { let p = ContextCapture.mousePoint(); ctx.notes.append("mouse at \(Int(p.x)),\(Int(p.y))") }
     if mouse && (forceOCR || (Config.load().ocr && ctx.entities.isEmpty)) {
         do {
@@ -93,7 +93,7 @@ case "run":
     let pickArg = option("--pick"), pick2Arg = option("--pick2"), inputArg = option("--input")
     guard let id = args.first else { print(usage); exit(2) }
     let config = Config.load()
-    let ctx = await captureForCLI(ocr: false, mouse: true)
+    let ctx = await captureForCLI(ocr: false, mouse: true, config: config)
     let items = ActionMatcher.items(config.actions, for: ctx).filter { $0.action.id == id }
     guard let item = items.first(where: { entity == nil || $0.entity?.value == entity }) ?? items.first else {
         print("no action '\(id)' fits here: \(ctx.summary)")
@@ -114,7 +114,7 @@ case "run":
     switch out {
     case .done(let msg): print(msg ?? "done")
     case .failed(let msg): print(msg); exit(1)
-    case .result(let text, let note, let r):
+    case .result(let text, let note, _, let r):
         if !note.isEmpty { print("note: \(note)") }
         print(text)
         if let r, apply {
@@ -123,7 +123,8 @@ case "run":
             if let range = r.range, !ContextCapture.select(range, pid: ctx.pid) {
                 print("(could not select only your message: nothing pasted)"); exit(1)
             }
-            await TextIO.paste(text, selectAll: r.selectAll, html: r.html)
+            let pasted = await TextIO.paste(text, selectAll: r.selectAll, html: r.html, expectedPID: ctx.pid)
+            guard pasted else { print("(target app was not in front: nothing pasted)"); exit(1) }
             print("(pasted back into \(ctx.appName)\(r.range != nil ? ", your message only" : "")\(r.html != nil ? ", Outlook HTML" : ""))")
         }
     }

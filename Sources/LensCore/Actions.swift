@@ -15,6 +15,15 @@ public struct Action: Sendable, Equatable, Identifiable {
         case replace
         case clipboard, show, none
     }
+    /// Local vs. remote gating for `entity = "path"` actions.
+    public enum PathScope: String, Sendable {
+        /// Must exist locally (non-UNC)
+        case local
+        /// Must not exist locally (and non-UNC)
+        case remote
+        /// Exists locally, or UNC share (smb://)
+        case openable
+    }
 
     public var id: String
     public var title: String
@@ -39,7 +48,7 @@ public struct Action: Sendable, Equatable, Identifiable {
     public var askDefault = ""
     /// replace without the preview (instant fixes)
     public var preview = true
-    /// only when a button near the mouse matches this regex (title/description), e.g. "download|save"; run = "lens:press"
+    /// only when a button near the mouse matches this regex (title/description); run = "lens:press"
     public var press: String?
     /// field inputs: the focused field's role must match (e.g. "AXTextArea" = message bodies, not search boxes)
     public var role: String?
@@ -47,8 +56,12 @@ public struct Action: Sendable, Equatable, Identifiable {
     public var mineOnly = false
     /// after the text is produced: a command that turns {file} (markdown) into Outlook HTML at {base}.email.html
     public var htmlRun: String?
-    /// shown only when the capability is there ("webex"), or only when it is missing ("!webex")
+    /// shown only when the capability is there ("webex", "jira_url"), or only when it is missing ("!webex")
     public var needs: String?
+    /// path entity gating: "local" (exists on disk), "remote" (not on disk), "openable" (local or UNC)
+    public var pathScope: PathScope?
+    /// files input gating: require selected files to match these lowercase extensions (e.g. ["md", "markdown"])
+    public var fileExtensions: [String] = []
 
     public init(id: String, title: String, run: String) {
         self.id = id
@@ -134,6 +147,11 @@ public enum ActionConfig {
             a.mineOnly = t["mine_only"]?.bool ?? false
             a.htmlRun = t["html_run"]?.string
             a.needs = t["needs"]?.string
+            if let v = t["path_scope"]?.string {
+                guard let ps = Action.PathScope(rawValue: v) else { errors.append("action \(id): unknown path_scope '\(v)'"); continue }
+                a.pathScope = ps
+            }
+            a.fileExtensions = (t["file_ext"]?.strings ?? []).map { $0.lowercased() }
             if let codes = t["ok_exit"]?.ints, !codes.isEmpty { a.okExit = codes.map { Int32($0) } }
             if let re = a.url, (try? NSRegularExpression(pattern: re)) == nil {
                 errors.append("action \(id): bad url regex"); continue
@@ -146,7 +164,8 @@ public enum ActionConfig {
 
 public enum ActionMatcher {
     /// Palette rows that fit `ctx`, best first. Entity actions get one row per matching entity.
-    public static func items(_ actions: [Action], for ctx: AppContext) -> [PaletteItem] {
+    public static func items(_ actions: [Action], for ctx: AppContext,
+                             fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }) -> [PaletteItem] {
         var out: [PaletteItem] = []
         for a in actions {
             if !a.apps.isEmpty && !a.apps.contains(where: { $0 == ctx.bundleID || $0 == ctx.appName }) { continue }
@@ -169,6 +188,13 @@ public enum ActionMatcher {
             case .entity:
                 guard let kind = a.entity else { continue }
                 for e in ctx.entities where e.kind == kind {
+                    if kind == .path, let scope = a.pathScope {
+                        switch scope {
+                        case .local: if e.isUNC || !fileExists(e.target) { continue }
+                        case .remote: if e.isUNC || fileExists(e.target) { continue }
+                        case .openable: if !e.isUNC && !fileExists(e.target) { continue }
+                        }
+                    }
                     out.append(PaletteItem(action: a, entity: e, score: score + 8))
                 }
                 continue
@@ -184,6 +210,13 @@ public enum ActionMatcher {
                 score += 2
             case .files:
                 guard !a.apps.isEmpty else { continue }   // only where an app says files are selectable (Finder)
+                if !a.fileExtensions.isEmpty {
+                    guard !ctx.selectedFiles.isEmpty,
+                          ctx.selectedFiles.allSatisfy({ a.fileExtensions.contains(URL(fileURLWithPath: $0).pathExtension.lowercased()) })
+                    else { continue }
+                } else if ctx.selectedFilesReliable && ctx.selectedFiles.isEmpty {
+                    continue
+                }
             case .clipboard, .none:
                 break
             }
@@ -201,20 +234,9 @@ public enum ActionMatcher {
         return r.range(of: re, options: .regularExpression) != nil
     }
 
-    /// Case-insensitive subsequence match over title + keywords; empty query keeps everything.
+    /// Multi-token fuzzy match over title + keywords; empty query keeps everything in original order.
     public static func filter(_ items: [PaletteItem], query: String) -> [PaletteItem] {
-        let q = query.lowercased().filter { !$0.isWhitespace }
-        guard !q.isEmpty else { return items }
-        return items.filter { item in
-            let hay = (item.title + " " + item.action.keywords.joined(separator: " ")).lowercased()
-            var it = hay.makeIterator()
-            for ch in q {
-                var hit = false
-                while let h = it.next() { if h == ch { hit = true; break } }
-                if !hit { return false }
-            }
-            return true
-        }
+        FuzzyMatch.filter(items, query: query) { $0.title + " " + $0.action.keywords.joined(separator: " ") }
     }
 }
 
@@ -282,5 +304,9 @@ public struct PickOption: Sendable, Equatable, Hashable {
     public static func parse(_ line: String) -> PickOption {
         let parts = line.split(separator: "\t", maxSplits: 1).map(String.init)
         return parts.count == 2 ? PickOption(title: parts[0], value: parts[1]) : PickOption(title: line)
+    }
+
+    public static func filter(_ options: [PickOption], query: String) -> [PickOption] {
+        FuzzyMatch.filter(options, query: query, text: \.title)
     }
 }

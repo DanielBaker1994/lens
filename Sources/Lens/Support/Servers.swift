@@ -59,6 +59,33 @@ enum Servers {
         ((try? String(contentsOf: sshConfig, encoding: .utf8)) ?? "").contains(includeLine)
     }
 
+    /// Prepends `Include ~/external/lens/ssh_config` to ~/.ssh/config (backing up to ~/.ssh/config.bak-lens).
+    @discardableResult
+    static func installInclude() -> Bool {
+        let fm = FileManager.default
+        if !fm.fileExists(atPath: file.path) {
+            try? fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            fm.createFile(atPath: file.path, contents: nil)
+        }
+        try? fm.createDirectory(at: sshConfig.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let existing = (try? String(contentsOf: sshConfig, encoding: .utf8)) ?? ""
+        if existing.contains(includeLine) { return true }
+        if fm.fileExists(atPath: sshConfig.path) {
+            let bak = sshConfig.appendingPathExtension("bak-lens")
+            try? fm.removeItem(at: bak)
+            try? fm.copyItem(at: sshConfig, to: bak)
+        }
+        let updated = includeLine + "\n" + existing
+        do {
+            try updated.write(to: sshConfig, atomically: true, encoding: .utf8)
+            Log.info("servers", "added '\(includeLine)' to ~/.ssh/config")
+            return true
+        } catch {
+            Log.error("servers", "could not update ~/.ssh/config: \(error)")
+            return false
+        }
+    }
+
     /// Your Lens servers first, then ~/.ssh/config's hosts (with its Includes), no duplicates.
     static func all() -> [String] {
         let mine = load().map(\.name)
@@ -100,6 +127,7 @@ final class ServersWindow {
 struct ServersView: View {
     @State private var servers = Servers.load()
     @State private var saved = true
+    @State private var includeInstalled = Servers.includeInstalled
     private let others = Servers.all().filter { name in !Servers.load().contains { $0.name == name } }
 
     var body: some View {
@@ -131,9 +159,13 @@ struct ServersView: View {
                 if !saved { Text("Not saved").font(.caption).foregroundStyle(.orange) }
                 Button("Save") { Servers.save(servers); saved = true }.keyboardShortcut("s").buttonStyle(.borderedProminent)
             }
-            if !Servers.includeInstalled {
-                Text("~/.ssh/config does not include Lens's file yet: run ~/.dotfiles/setup.sh apps lens (or the Lens setup.sh install).")
-                    .font(.caption).foregroundStyle(.orange)
+            if !includeInstalled {
+                HStack(spacing: 8) {
+                    Text("~/.ssh/config does not include Lens's servers file yet.")
+                        .font(.caption).foregroundStyle(.orange)
+                    Button("Add Include line") { includeInstalled = Servers.installInclude() }
+                        .controlSize(.small)
+                }
             }
             Divider()
             Text("Also offered (from ~/.ssh/config, edit there)").font(.headline)

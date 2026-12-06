@@ -11,6 +11,8 @@ public struct Entity: Sendable, Equatable, Codable, Hashable {
     public let value: String
     public init(_ kind: EntityKind, _ value: String) { self.kind = kind; self.value = value }
 
+    public var isUNC: Bool { kind == .path && value.hasPrefix("\\\\") }
+
     /// What `open` should get: ~ expanded, `\\server\share\x` → smb://server/share/x.
     public var target: String {
         switch kind {
@@ -36,7 +38,12 @@ public enum Entities {
     private static let path = try! NSRegularExpression(pattern: #"(?<![\w:/.~])(?:~(?:/[\w.@%+~-]+)+|(?:/[\w.@%+~-]+){2,})/?"#)
     private static let jira = try! NSRegularExpression(pattern: #"\b[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,6}\b"#)
     /// Words that look like Jira keys but are not.
-    private static let notJira: Set<String> = ["UTF", "ISO", "SHA", "RFC", "COVID", "MP", "MPEG", "AES", "RSA", "TLS", "IPV", "WIN", "X", "GPT", "H", "PDF"]
+    private static let notJira: Set<String> = [
+        "UTF", "ISO", "SHA", "RFC", "COVID", "MP", "MPEG", "AES", "RSA", "TLS", "SSL", "IPV", "IP",
+        "WIN", "X", "GPT", "H", "PDF", "HTTP", "HTTPS", "S3", "EC", "PR", "Q1", "Q2", "Q3", "Q4",
+        "H1", "H2", "V1", "V2", "OS", "CPU", "GPU", "RAM", "USB", "HDMI", "SSH", "TCP", "UDP",
+        "DNS", "SQL", "AWS", "GCP", "K8S", "MD",
+    ]
 
     public static func detect(_ text: String) -> [Entity] {
         let ns = text as NSString

@@ -19,11 +19,14 @@ struct EntityTests {
     @Test func tildeAndUnc() {
         let e = Entities.detect(#"open ~/notes/a.md or \\fs01\share\Q3\plan.xlsx"#)
         #expect(e == [Entity(.path, "~/notes/a.md"), Entity(.path, #"\\fs01\share\Q3\plan.xlsx"#)])
+        #expect(e[0].isUNC == false)
+        #expect(e[1].isUNC == true)
         #expect(e[1].target == "smb://fs01/share/Q3/plan.xlsx")
     }
 
     @Test func notJiraOrPaths() {
         #expect(Entities.detect("UTF-8 and SHA-256, and/or 1/2").isEmpty)
+        #expect(Entities.detect("HTTP-2, S3-1, EC-2, PR-42, Q3-2026, TLS-13, AWS-1").isEmpty)
     }
 }
 
@@ -57,13 +60,27 @@ struct TOMLTests {
         let l = ActionConfig.load(user: nil)
         #expect(l.errors.isEmpty)
         #expect(l.actions.contains { $0.id == "polish-email" })
+        #expect(!l.actions.contains { $0.id == "press-download" })
+    }
+
+    @Test func defaultTitlesAreShortAndClean() {
+        let actions = ActionConfig.load(user: nil).actions
+        for a in actions {
+            #expect(a.title.count <= 42, "Title too long: \(a.id) -> \(a.title)")
+            #expect(!a.title.contains("("), "Parenthetical instruction in title: \(a.id) -> \(a.title)")
+            #expect(!a.title.lowercased().contains("sending"), "Misleading 'sending' copy: \(a.id) -> \(a.title)")
+        }
+        for id in ["fix-grammar-email", "fix-grammar-email-desktop", "polish-email", "polish-email-desktop"] {
+            let a = actions.first { $0.id == id }
+            #expect(a?.preview == true, "\(id) must require preview")
+        }
     }
 
     @Test func userOverridesAndDisables() {
         let l = ActionConfig.load(user: """
         jira_url = "https://j"
         [[action]]
-        id = "path-quicklook"
+        id = "path-copy"
         title = "x"
         enabled = false
         [[action]]
@@ -72,7 +89,7 @@ struct TOMLTests {
         run = "echo"
         """)
         #expect(l.errors.isEmpty)
-        #expect(!l.actions.contains { $0.id == "path-quicklook" })
+        #expect(!l.actions.contains { $0.id == "path-copy" })
         #expect(l.actions.last?.id == "mine")
         #expect(l.settings["jira_url"]?.string == "https://j")
     }
@@ -89,10 +106,29 @@ struct MatcherTests {
     }
 
     @Test func outlookWebShowsPolishFirst() {
-        let c = ctx { $0.bundleID = "com.google.Chrome"; $0.url = "https://outlook.live.com/mail/0/"; $0.focusedEditable = true; $0.focusedRole = "AXTextArea"; $0.selectionReliable = true }
-        let items = ActionMatcher.items(actions, for: c)
-        #expect(items.first?.action.id == "polish-email")
-        #expect(!items.contains { $0.action.id == "polish-selection" })   // nothing selected, and AX says so
+        for url in [
+            "https://outlook.live.com/mail/0/",
+            "https://outlook.office.com/mail/0/",
+            "https://outlook.office365.com/mail/0/",
+            "https://outlook.office365.us/mail/0/",
+            "https://outlook.cloud.microsoft/mail/0/",
+            "https://mail.google.com/mail/u/0/",
+        ] {
+            let c = ctx { $0.bundleID = "com.google.Chrome"; $0.url = url; $0.focusedEditable = true; $0.focusedRole = "AXTextArea"; $0.selectionReliable = true }
+            let items = ActionMatcher.items(actions, for: c)
+            #expect(items.map(\.action.id) == ["polish-email", "fix-grammar-email", "chrome-tabs"], "URL failed: \(url)")
+        }
+    }
+
+    @Test func emailContextHelperMatchesOnlyMail() {
+        #expect(DefaultActions.isEmailContext(bundleID: "com.microsoft.Outlook", url: nil))
+        #expect(DefaultActions.isEmailContext(bundleID: "com.apple.mail", url: nil))
+        #expect(DefaultActions.isEmailContext(bundleID: "com.google.Chrome", url: "https://outlook.cloud.microsoft/mail/"))
+        #expect(DefaultActions.isEmailContext(bundleID: "com.google.Chrome", url: "https://outlook.office365.us/mail/"))
+        #expect(!DefaultActions.isEmailContext(bundleID: "com.google.Chrome", url: "https://github.com"))
+        #expect(!DefaultActions.isEmailContext(bundleID: "Cisco-Systems.Spark", url: nil))
+        #expect(!DefaultActions.isEmailContext(bundleID: "com.tinyspeck.slackmacgap", url: nil))
+        #expect(!DefaultActions.isEmailContext(bundleID: "com.microsoft.teams2", url: nil))
     }
 
     @Test func otherSiteHidesPolishEmail() {
@@ -100,9 +136,9 @@ struct MatcherTests {
         #expect(!ActionMatcher.items(actions, for: c).contains { $0.action.id == "polish-email" })
     }
 
-    @Test func webexFileCardOffersDownloadFirst() {
-        let c = ctx { $0.bundleID = "Cisco-Systems.Spark"; $0.nearbyButtons = ["Download"]; $0.capabilities = ["webex"] }
-        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["press-download", "webex-files", "webex-attach", "webex-polish"])
+    @Test func saveButtonDoesNotTriggerPressDownload() {
+        let c = ctx { $0.bundleID = "com.google.Chrome"; $0.url = "https://jira.corp.com"; $0.nearbyButtons = ["Save", "Save changes", "Download"] }
+        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["chrome-tabs"])
     }
 
     @Test func terminalGetsServersOnly() {
@@ -115,10 +151,67 @@ struct MatcherTests {
         #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["webex-polish", "webex-connect"])
     }
 
-    @Test func terminalPathOffersCopyAndWebexAttach() {
-        let c = ctx { $0.bundleID = "com.mitchellh.ghostty"; $0.capabilities = ["webex"]; $0.selection = "~/reports/q3.pdf"; $0.selectionReliable = true }
-        let ids = ActionMatcher.items(actions, for: c).map(\.action.id)
-        #expect(ids.contains("path-copy") && ids.contains("path-webex"))
+    @Test func webexConnected() {
+        let c = ctx { $0.bundleID = "Cisco-Systems.Spark"; $0.capabilities = ["webex"] }
+        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["webex-files", "webex-attach", "webex-polish"])
+    }
+
+    @Test func localPathOffersLocalActionsNotScpDown() {
+        let c = ctx { $0.bundleID = "com.mitchellh.ghostty"; $0.capabilities = ["webex"]; $0.selection = "/Users/me/q3.pdf"; $0.selectionReliable = true }
+        let ids = ActionMatcher.items(actions, for: c, fileExists: { $0 == "/Users/me/q3.pdf" }).map(\.action.id)
+        #expect(ids.contains("path-open"))
+        #expect(ids.contains("path-reveal"))
+        #expect(ids.contains("path-copy"))
+        #expect(ids.contains("path-webex"))
+        #expect(ids.contains("path-scp-up"))
+        #expect(!ids.contains("path-scp-down"))
+    }
+
+    @Test func remotePathOffersCopyAndScpDownOnly() {
+        let c = ctx { $0.bundleID = "Cisco-Systems.Spark"; $0.capabilities = ["webex"]; $0.underMouse = "logs are in /var/log/app/x.log ok" }
+        let items = ActionMatcher.items(actions, for: c, fileExists: { _ in false })
+        let pathIDs = items.filter { $0.action.id.hasPrefix("path-") }.map(\.action.id)
+        #expect(pathIDs == ["path-copy", "path-scp-down"])
+        #expect(items.first?.title == "Copy path /var/log/app/x.log")
+    }
+
+    @Test func uncPathOffersOpenAndCopyOnly() {
+        let c = ctx { $0.bundleID = "Cisco-Systems.Spark"; $0.underMouse = #"see \\fs01\share\Q3\plan.xlsx"# }
+        let pathIDs = ActionMatcher.items(actions, for: c, fileExists: { _ in false })
+            .filter { $0.action.id.hasPrefix("path-") }.map(\.action.id)
+        #expect(pathIDs == ["path-open", "path-copy"])
+    }
+
+    @Test func jiraOpenGatedOnJiraURL() {
+        let noURL = ctx { $0.bundleID = "com.mitchellh.ghostty"; $0.underMouse = "working on PAY-123" }
+        let noIDs = ActionMatcher.items(actions, for: noURL).map(\.action.id)
+        #expect(!noIDs.contains("jira-open"))
+        #expect(noIDs.contains("jira-copy"))
+
+        let withURL = ctx { $0.bundleID = "com.mitchellh.ghostty"; $0.capabilities = ["jira_url"]; $0.underMouse = "working on PAY-123" }
+        let yesIDs = ActionMatcher.items(actions, for: withURL).map(\.action.id)
+        #expect(yesIDs.contains("jira-open"))
+        #expect(yesIDs.contains("jira-copy"))
+    }
+
+    @Test func finderEmlOnlyForMarkdown() {
+        let empty = ctx { $0.bundleID = "com.apple.finder"; $0.selectedFilesReliable = true; $0.selectedFiles = [] }
+        #expect(ActionMatcher.items(actions, for: empty).isEmpty)
+
+        let pdf = ctx { $0.bundleID = "com.apple.finder"; $0.selectedFilesReliable = true; $0.selectedFiles = ["/Users/me/a.pdf"] }
+        let pdfIDs = ActionMatcher.items(actions, for: pdf).map(\.action.id)
+        #expect(pdfIDs == ["finder-scp"])
+        #expect(!pdfIDs.contains("finder-eml"))
+
+        let mixed = ctx { $0.bundleID = "com.apple.finder"; $0.selectedFilesReliable = true; $0.selectedFiles = ["/Users/me/a.md", "/Users/me/b.pdf"] }
+        #expect(!ActionMatcher.items(actions, for: mixed).map(\.action.id).contains("finder-eml"))
+
+        let md = ctx { $0.bundleID = "com.apple.finder"; $0.selectedFilesReliable = true; $0.selectedFiles = ["/Users/me/note.md"] }
+        #expect(ActionMatcher.items(actions, for: md).map(\.action.id) == ["finder-scp", "finder-eml"])
+
+        // When Finder AX couldn't read selection, keep generic file actions, still hide finder-eml
+        let unknown = ctx { $0.bundleID = "com.apple.finder" }
+        #expect(ActionMatcher.items(actions, for: unknown).map(\.action.id) == ["finder-scp"])
     }
 
     @Test func sshHostsFollowIncludes() {
@@ -128,17 +221,7 @@ struct MatcherTests {
         #expect(hosts == ["pve", "pve-226", "github.com", "box"])
     }
 
-    @Test func pathUnderMouseGetsPathActions() {
-        let c = ctx { $0.bundleID = "Cisco-Systems.Spark"; $0.underMouse = "logs are in /var/log/app/x.log ok" }
-        let items = ActionMatcher.items(actions, for: c)
-        #expect(items.first?.action.id == "path-open")
-        #expect(items.first?.title == "Open /var/log/app/x.log")
-    }
-
-
-
     @Test func nothingGenericInAnEmail() {
-        // Outlook Web compose, nothing selected, nothing under the mouse: only email actions
         let c = ctx { $0.bundleID = "com.google.Chrome"; $0.url = "https://outlook.live.com/mail/0/"; $0.focusedEditable = true; $0.focusedRole = "AXTextArea"; $0.selectionReliable = true }
         #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["polish-email", "fix-grammar-email", "chrome-tabs"])
     }
@@ -152,13 +235,64 @@ struct MatcherTests {
         let c = ctx { $0.bundleID = "com.google.Chrome"; $0.url = "https://news.ycombinator.com"; $0.selectionReliable = true }
         #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["chrome-tabs"])
     }
+}
 
-
-    @Test func finderGetsFileActions() {
-        let c = ctx { $0.bundleID = "com.apple.finder" }
-        #expect(ActionMatcher.items(actions, for: c).map(\.action.id).contains("finder-scp"))
+struct FuzzyMatchTests {
+    @Test func multiWordOutOfOrderMatches() {
+        let options = [
+            PickOption(title: "Inbox — Outlook"),
+            PickOption(title: "Q3 Plan — Jira"),
+            PickOption(title: "Jira Settings"),
+        ]
+        let hits = PickOption.filter(options, query: "jira q3")
+        #expect(hits.map(\.title) == ["Q3 Plan — Jira"])
     }
 
+    @Test func wordPrefixRanksAboveSubsequence() {
+        let options = [
+            PickOption(title: "Archive of daily logs"),
+            PickOption(title: "Daily Standup"),
+        ]
+        let hits = PickOption.filter(options, query: "dai")
+        #expect(hits.map(\.title) == ["Daily Standup", "Archive of daily logs"])
+    }
+
+    @Test func subsequenceStillMatches() {
+        let options = [PickOption(title: "Switch to a tab or bookmark…"), PickOption(title: "Connect Webex")]
+        #expect(PickOption.filter(options, query: "swtb").map(\.title) == ["Switch to a tab or bookmark…"])
+    }
+
+    @Test func emptyQueryPreservesOrder() {
+        let options = [PickOption(title: "B"), PickOption(title: "A")]
+        #expect(PickOption.filter(options, query: "   ") == options)
+    }
+}
+
+struct TextDiffTests {
+    @Test func wordReplacementAndInvariants() {
+        let old = "Hi Sam,\n\nI recieve the file yesterday.\n\nDan"
+        let new = "Hi Sam,\n\nI received the file yesterday.\n\nDan"
+        let segs = TextDiff.diff(original: old, revised: new)
+        let reconstructedOld = segs.compactMap { switch $0 { case .same(let s), .removed(let s): s; case .added: nil } }.joined()
+        let reconstructedNew = segs.compactMap { switch $0 { case .same(let s), .added(let s): s; case .removed: nil } }.joined()
+        #expect(reconstructedOld == old)
+        #expect(reconstructedNew == new)
+        #expect(segs.contains(.removed("recieve")))
+        #expect(segs.contains(.added("received")))
+    }
+
+    @Test func identicalTextIsSingleSameSegment() {
+        #expect(TextDiff.diff(original: "hello", revised: "hello") == [.same("hello")])
+    }
+}
+
+struct UniquePathTests {
+    @Test func appendsCounterWhenExists() {
+        let existing: Set<String> = ["/dl/report.pdf", "/dl/report (2).pdf", "/dl/README"]
+        #expect(UniquePath.next(in: "/dl", name: "fresh.pdf", exists: { existing.contains($0) }) == "/dl/fresh.pdf")
+        #expect(UniquePath.next(in: "/dl", name: "report.pdf", exists: { existing.contains($0) }) == "/dl/report (3).pdf")
+        #expect(UniquePath.next(in: "/dl", name: "README", exists: { existing.contains($0) }) == "/dl/README (2)")
+    }
 }
 
 struct TemplateTests {
@@ -193,20 +327,73 @@ struct EmailSplitTests {
         #expect(s.mine == "Hi Sam,\n\nsounds good, thx\n\nDan")
         #expect(s.rest.hasPrefix("________________________________"))
         #expect(s.mineLength == (s.mine as NSString).length)
+        #expect(s.uncertain == false)
+    }
+
+    @Test func unicodeRuleDivider() {
+        let body = "Looks great!\n\n──────────\nFrom: Sam\nOld"
+        let s = EmailSplit.split(body)
+        #expect(s.mine == "Looks great!")
+        #expect(s.rest.hasPrefix("──────────"))
+        #expect(s.uncertain == false)
     }
 
     @Test func fromWithoutHeaderIsMine() {
-        #expect(EmailSplit.split("From: the start of the year we grew.\nIt was good.").rest.isEmpty)
+        let s = EmailSplit.split("From: the start of the year we grew.\nIt was good.")
+        #expect(s.rest.isEmpty)
+        #expect(s.uncertain == false)
     }
 
-    @Test func gmailStyle() {
+    @Test func gmailStyleAndWrappedHeader() {
         let s = EmailSplit.split("ok see u then\n\nOn Fri, Dec 5, 2026 at 9:00 AM Sam <sam@x.com> wrote:\n> hi")
         #expect(s.mine == "ok see u then")
+        #expect(s.uncertain == false)
+
+        let wrapped = EmailSplit.split("Got it.\n\nOn Fri, Dec 5, 2026 at 9:00 AM\nSam Lee <sam@x.com> wrote:\n> hi")
+        #expect(wrapped.mine == "Got it.")
+        #expect(wrapped.rest.hasPrefix("On Fri"))
+    }
+
+    @Test func forwardHeaders() {
+        let apple = EmailSplit.split("FYI\n\nBegin forwarded message:\nFrom: Bob\n")
+        #expect(apple.mine == "FYI")
+        #expect(apple.rest.hasPrefix("Begin forwarded message:"))
+
+        let outlook = EmailSplit.split("Please review.\n\n-----Original Message-----\nFrom: Bob")
+        #expect(outlook.mine == "Please review.")
+        #expect(outlook.rest.hasPrefix("-----Original Message-----"))
+    }
+
+    @Test func selectionCrossingReplyHeaderSplitsCleanly() {
+        let selection = "Sounds good.\n\nFrom: Sam Lee <sam@x.com>\nSent: Fri 9:00 AM\nHi Dan"
+        let s = EmailSplit.split(selection)
+        #expect(s.mine == "Sounds good.")
+        #expect(!s.rest.isEmpty)
+    }
+
+    @Test func uncertainSplitDetectedForUnrecognizedThread() {
+        let quoted = EmailSplit.split("Sounds good\n\n> Previous reply line")
+        #expect(quoted.rest.isEmpty)
+        #expect(quoted.uncertain == true)
+
+        let midBodySent = EmailSplit.split("Looks good.\n\nSam Lee\nSent: Friday 9:00 AM\nOld body")
+        #expect(midBodySent.rest.isEmpty)
+        #expect(midBodySent.uncertain == true)
+
+        let replyTitleWithTail = EmailSplit.split("Sure thing!\n\nSam Lee <sam@corp.com>\nCan we meet?", windowTitle: "Re: Q3 Plan - Outlook")
+        #expect(replyTitleWithTail.rest.isEmpty)
+        #expect(replyTitleWithTail.uncertain == true)
+
+        // Clean reply box with no thread text in it should NOT be flagged uncertain
+        let cleanReply = EmailSplit.split("Sure thing, see you at 3!\n\nDan", windowTitle: "Re: Q3 Plan - Outlook")
+        #expect(cleanReply.rest.isEmpty)
+        #expect(cleanReply.uncertain == false)
     }
 
     @Test func newEmailIsAllMine() {
         let s = EmailSplit.split("hello there\n")
         #expect(s.mine == "hello there")
         #expect(s.rest == "")
+        #expect(s.uncertain == false)
     }
 }
