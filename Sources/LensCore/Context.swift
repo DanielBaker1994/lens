@@ -198,15 +198,11 @@ public enum EmailSplit {
         }
     }
 
-    private static let sigDash = try! NSRegularExpression(pattern: #"(?:\r?\n){1,2}--[ \t]*\r?\n"#, options: [])
-    private static let sigMobile = try! NSRegularExpression(pattern: #"(?:\r?\n){1,2}Sent from my (?:iPhone|iPad|Mac|Android|Galaxy|Pixel)[^\r\n]*$"#, options: [.caseInsensitive])
-    private static let sigClosing = try! NSRegularExpression(
-        pattern: #"(?:\r?\n){1,2}[ \t]*(?:Best|Best regards|Kind regards|Warm regards|Regards|Thanks|Thank you|Many thanks|Cheers|Sincerely),[ \t]*(?:\r?\n[^\r\n]{1,60}){1,4}[ \t]*$"#,
-        options: [.caseInsensitive]
-    )
-
-    private static let header = try! NSRegularExpression(pattern: #"^(?:From|Van|De|Von):\s[^\r\n]+\r?$"#, options: [.anchorsMatchLines])
-    private static let followers = try! NSRegularExpression(pattern: #"^(?:Sent|Date|To|Subject|Cc|Envoyé|Gesendet|Verzonden):\s"#, options: [.anchorsMatchLines])
+    private static let header = try! NSRegularExpression(
+        pattern: #"^(?:From|Van|De|Von|Da|Från|Fra|Od)[ \t]?:[ \t\u00A0]*\S[^\r\n]*$"#, options: [.anchorsMatchLines])
+    private static let followers = try! NSRegularExpression(
+        pattern: #"^(?:Sent|Date|To|Subject|Cc|Envoyé|Gesendet|Verzonden|Enviado|Enviada em|Inviato|Skickat|Sendt|Datum|Data|Fecha|À|An|Aan|Para|A|Betreff|Onderwerp|Asunto|Assunto|Oggetto|Objet|Ämne|Emne)[ \t]?:\s"#,
+        options: [.anchorsMatchLines])
     private static let markers = [
         #"^-{2,}\s*(?:Original Message|Forwarded message|Weitergeleitete Nachricht|Message d'origine)\s*-{2,}"#,
         #"^_{5,}[ \t]*\r?$"#,
@@ -214,6 +210,8 @@ public enum EmailSplit {
         #"^On [^\r\n]{4,240}wrote:[ \t]*\r?$"#,
         #"^On [^\r\n]{4,180}\r?\n[^\r\n]{1,180}wrote:[ \t]*\r?$"#,
         #"^Begin forwarded message:[ \t]*\r?$"#,
+        // Outlook Web header flattened onto one line: "From: Sam <s@x.com> Sent: Friday … To: Dan …"
+        #"^(?:From|Van|De|Von)[ \t]?:[^\r\n]{1,300}?\s(?:Sent|Date|Envoyé|Gesendet|Verzonden|Enviado|Inviato)[ \t]?:\s[^\r\n]{1,200}?\s(?:To|À|An|Aan|Para|A)[ \t]?:\s"#,
         #"^>{1,3}\s*On [^\r\n]{4,240}wrote:[ \t]*\r?$"#,
     ].map { try! NSRegularExpression(pattern: $0, options: [.anchorsMatchLines, .caseInsensitive]) }
 
@@ -262,32 +260,188 @@ public enum EmailSplit {
         while let last = mine.unicodeScalars.last, CharacterSet.whitespacesAndNewlines.contains(last) { mine.unicodeScalars.removeLast() }
         var signature = ""
         let (bodyWithoutSig, sig) = splitSignature(mine)
-        if !bodyWithoutSig.isEmpty && !sig.isEmpty {
+        if !sig.isEmpty {
             mine = bodyWithoutSig
             signature = sig
         }
+        // `mine` is always a UTF-16 prefix of `body`: selecting 0..<mineLength selects exactly it
         return Parts(mine: mine, signature: signature, rest: ns.substring(from: cut), mineLength: (mine as NSString).length, uncertain: uncertain)
     }
 
-    /// Splits a trailing signature block (`-- `, `Sent from my iPhone`, or `Best,\nName`) off `mine` when body text precedes it.
+    // MARK: signature, app footer and disclaimer isolation
+
+    private struct Line {
+        let range: NSRange      // without the line terminator
+        let trimmed: String
+        var isBlank: Bool { trimmed.isEmpty }
+    }
+
+    private static func lines(_ ns: NSString) -> [Line] {
+        var out: [Line] = []
+        var loc = 0
+        while loc < ns.length {
+            var start = 0, end = 0, contentsEnd = 0
+            ns.getLineStart(&start, end: &end, contentsEnd: &contentsEnd, for: NSRange(location: loc, length: 0))
+            let r = NSRange(location: start, length: contentsEnd - start)
+            out.append(Line(range: r, trimmed: ns.substring(with: r).trimmingCharacters(in: .whitespaces)))
+            loc = max(end, loc + 1)
+        }
+        return out
+    }
+
+    private static let closing = try! NSRegularExpression(
+        pattern: #"^(?:Best|Best regards|Best wishes|Kind regards|Kindest regards|Warm regards|Warmest regards|Warm wishes|Regards|Many thanks|Thanks|Thank you|Thanks again|Thanks so much|Thanks a lot|Thx|Cheers|Sincerely|Yours sincerely|Yours truly|Yours|All the best|Respectfully|Talk soon|Take care)[ \t]*[,.!]?$"#,
+        options: [.caseInsensitive])
+    private static let appFooter = try! NSRegularExpression(
+        pattern: #"^(?:Sent from my [^\r\n]{2,60}|Sent from (?:Outlook|Mail|Yahoo Mail|Gmail|Samsung|Proton ?Mail|Spark|Superhuman|Windows Mail)\b[^\r\n]{0,60}|Get (?:<[^>\r\n]+>[ \t]*)?Outlook for (?:iOS|Android|Mac|Windows)\b[^\r\n]{0,80}|Sent via [^\r\n]{2,40}|Please consider the environment before printing[^\r\n]{0,80})$"#,
+        options: [.caseInsensitive])
+    private static let disclaimerHeader = try! NSRegularExpression(
+        pattern: #"^\**[ \t]*(?:CONFIDENTIALITY(?: NOTICE| NOTE| STATEMENT| WARNING| DISCLAIMER)?|PRIVILEGED (?:AND|&) CONFIDENTIAL|CONFIDENTIAL(?: NOTICE| COMMUNICATION| INFORMATION)?|(?:LEGAL |E-?MAIL |IMPORTANT )?DISCLAIMER|IMPORTANT NOTICE|NOTICE)[ \t]*\**[ \t]*[:\-–—]"#,
+        options: [.caseInsensitive])
+    private static let disclaimerSentence = try! NSRegularExpression(
+        pattern: #"^(?:This (?:e-?mail|message|communication|transmission|electronic (?:mail|message|communication)|correspondence)\b|The (?:information|content|contents) (?:contained |transmitted )?in this (?:e-?mail|message|communication|transmission)|If you (?:are not|have received this) |Any (?:views|opinions) expressed in this (?:e-?mail|message))"#,
+        options: [.caseInsensitive])
+    /// Distinct legal-boilerplate cues; a disclaimer needs several of them.
+    private static let disclaimerCues = [
+        #"confidential"#,
+        #"privileged"#,
+        #"intended (?:solely |only )?(?:for|recipient)|not the intended|addressee"#,
+        #"unauthori[sz]ed|prohibited|strictly forbidden"#,
+        #"(?:notify|contact|inform|reply to) (?:the )?sender"#,
+        #"(?:delete|destroy|discard) (?:it|this|the|all|any)"#,
+        #"disclos|distribut|dissemin|copying"#,
+        #"virus|malware"#,
+    ].map { try! NSRegularExpression(pattern: $0, options: [.caseInsensitive]) }
+    private static let contactEmail = try! NSRegularExpression(pattern: #"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"#)
+    private static let contactURL = try! NSRegularExpression(
+        pattern: #"(?:https?://|www\.)\S+|\b[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.(?:com|org|net|io|dev|co|uk|de|fr|nl|eu|edu|gov|ai|app|us|ca|au)\b(?:/\S*)?"#,
+        options: [.caseInsensitive])
+    private static let contactPhone = try! NSRegularExpression(pattern: #"\+?\(?\d[\d \t().\-]{5,}\d(?:[ \t]*(?:x|ext\.?)[ \t]*\d{1,5})?"#)
+    private static let pronounLine = try! NSRegularExpression(
+        pattern: #"^\(?(?:he|she|they)/(?:him|her|them)(?:/(?:his|hers|theirs))?\)?$"#, options: [.caseInsensitive])
+    private static let greeting = try! NSRegularExpression(
+        pattern: #"^(?:hi|hello|hey|hiya|dear|greetings|good (?:morning|afternoon|evening)|morning|afternoon)\b"#, options: [.caseInsensitive])
+    private static let nameConnectors: Set<String> = [
+        "of", "and", "the", "for", "at", "&", "de", "van", "von", "la", "le", "du", "da", "di", "der", "den", "to", "in", "on", "y", "e",
+    ]
+    private static let abbreviations: Set<String> = ["inc.", "ltd.", "co.", "corp.", "llc.", "jr.", "sr.", "phd.", "esq.", "plc.", "gmbh."]
+
+    private static func matches(_ re: NSRegularExpression, _ s: String) -> Bool {
+        re.firstMatch(in: s, range: NSRange(location: 0, length: (s as NSString).length)) != nil
+    }
+
+    /// Email, URL, or a phone number with at most a short label ("M: +1 555 123 4567").
+    static func isContactLine(_ t: String) -> Bool {
+        if matches(contactEmail, t) || matches(contactURL, t) { return true }
+        let ns = t as NSString
+        guard let m = contactPhone.firstMatch(in: t, range: NSRange(location: 0, length: ns.length)) else { return false }
+        let digits = ns.substring(with: m.range).filter(\.isNumber).count
+        let letters = t.filter(\.isLetter).count
+        return digits >= 7 && letters <= 25
+    }
+
+    /// A line that looks like a signature: name, title, company, phone, email, URL or pronouns (not a sentence).
+    static func isSignatureLine(_ raw: String) -> Bool {
+        let t = raw.trimmingCharacters(in: .whitespaces)
+        let len = (t as NSString).length
+        guard len > 0, len <= 80 else { return false }
+        if isContactLine(t) || matches(pronounLine, t) { return true }
+        guard len <= 60, let last = t.last, !"?!:;,".contains(last), !matches(greeting, t) else { return false }
+        let bare = t.replacingOccurrences(of: #"\((?:he|she|they)/[a-z/]+\)"#, with: "", options: [.regularExpression, .caseInsensitive])
+        let words = bare.split(whereSeparator: { $0.isWhitespace || "|·•,/–—()".contains($0) }).filter { $0.contains(where: \.isLetter) }
+        guard !words.isEmpty, words.count <= 8 else { return false }
+        if last == "." {
+            let lw = String(words.last!).lowercased()
+            let initial = lw.count == 2 && lw.first!.isLetter
+            guard abbreviations.contains(lw) || initial else { return false }
+        }
+        let content = words.filter { !nameConnectors.contains($0.lowercased()) }
+        guard !content.isEmpty else { return false }
+        let capitalised = content.filter { w in w.first(where: \.isLetter)?.isUppercase ?? false }.count
+        return Double(capitalised) >= 0.6 * Double(content.count)
+    }
+
+    private static func isDash(_ t: String) -> Bool { t == "--" || t == "—" || t == "-- " }
+
+    private static func cueCount(_ s: String) -> Int {
+        disclaimerCues.filter { matches($0, s) }.count
+    }
+
+    /// Splits trailing protected text off `text`: legal disclaimer, "Get Outlook for iOS"-style app footers, and a
+    /// sign-off (`-- ` block, "Best,\nName\nTitle\nPhone", or a name + contact block). Returns ("", text) when the
+    /// field holds nothing but footers, so no rewrite can touch them.
     private static func splitSignature(_ text: String) -> (body: String, signature: String) {
         let ns = text as NSString
-        let all = NSRange(location: 0, length: ns.length)
-        var sigStart: Int?
-        for re in [sigDash, sigMobile, sigClosing] {
-            if let m = re.firstMatch(in: text, range: all), m.range.location > 0 {
-                // sigDash may appear early only if trailing part is short (<= 6 lines)
-                let tail = ns.substring(from: m.range.location)
-                let lines = tail.split(separator: "\n", omittingEmptySubsequences: true)
-                guard lines.count <= 6 else { continue }
-                sigStart = min(sigStart ?? m.range.location, m.range.location)
-            }
+        let ls = lines(ns)
+        guard !ls.isEmpty else { return (text, "") }
+        var end = ls.count
+        var footerCut: Int?
+
+        func prevNonBlank(_ i: Int) -> Int? {
+            var j = i - 1
+            while j >= 0 && ls[j].isBlank { j -= 1 }
+            return j >= 0 ? j : nil
         }
-        guard let cut = sigStart else { return (text, "") }
-        var body = ns.substring(to: cut)
-        while let last = body.unicodeScalars.last, CharacterSet.whitespacesAndNewlines.contains(last) { body.unicodeScalars.removeLast() }
-        guard !body.isEmpty else { return (text, "") }
-        return (body, ns.substring(from: cut))
+        func followsSignOff(_ i: Int) -> Bool {
+            guard let p = prevNonBlank(i) else { return false }
+            let t = ls[p].trimmed
+            return isSignatureLine(t) || matches(appFooter, t) || matches(closing, t)
+        }
+
+        // 1. legal disclaimer: a paragraph opener with enough boilerplate cues; runs to the end
+        for i in ls.indices where !ls[i].isBlank && (i == 0 || ls[i - 1].isBlank || followsSignOff(i)) {
+            let t = ls[i].trimmed
+            let tail = ns.substring(from: ls[i].range.location)
+            let isHeader = matches(disclaimerHeader, t) && cueCount(tail) >= 2
+            let isSentence = matches(disclaimerSentence, t) && cueCount(tail) >= (followsSignOff(i) ? 2 : 3)
+            if isHeader || isSentence { footerCut = i; end = i; break }
+        }
+
+        // 2. app footers ("Get Outlook for iOS", "Sent from my iPhone") right above it
+        var j = end - 1
+        while j >= 0 {
+            if ls[j].isBlank { j -= 1; continue }
+            guard matches(appFooter, ls[j].trimmed) else { break }
+            footerCut = j; end = j; j -= 1
+        }
+
+        // 3. sign-off block ending at `end`
+        var signOff: Int?
+        var after = 0              // non-blank lines between the candidate and `end`
+        var allSig = true          // all of them look like signature lines
+        var contactSeen = false
+        var blankInside = false
+        j = end - 1
+        while j >= 0 && after <= 8 {
+            let line = ls[j]
+            if line.isBlank { if after > 0 { blankInside = true }; j -= 1; continue }
+            let t = line.trimmed
+            if isDash(t) && after >= 1 { signOff = j; break }
+            if matches(closing, t) && allSig && (1...6).contains(after) { signOff = j; break }
+            let sigLike = isSignatureLine(t)
+            // name + contact block with no closing: whole last paragraph, 2–6 lines, starts with a name
+            if sigLike && allSig && !blankInside && contactSeen && (1...5).contains(after) && !isContactLine(t),
+               j > 0, ls[j - 1].isBlank {
+                signOff = j
+            }
+            if !sigLike { allSig = false }
+            if isContactLine(t) { contactSeen = true }
+            after += 1
+            j -= 1
+        }
+
+        func cutAt(_ i: Int) -> (body: String, signature: String)? {
+            let loc = ls[i].range.location
+            var body = ns.substring(to: loc)
+            while let last = body.unicodeScalars.last, CharacterSet.whitespacesAndNewlines.contains(last) { body.unicodeScalars.removeLast() }
+            return body.isEmpty ? nil : (body, ns.substring(from: loc))
+        }
+        if let s = signOff, let r = cutAt(s) { return r }
+        if let f = footerCut {
+            if let r = cutAt(f) { return r }
+            return ("", text)       // nothing but footers: never rewrite them
+        }
+        return (text, "")
     }
 
     /// True when `body` contains a cleanly located quoted reply/forward thread below the user's part.
