@@ -281,6 +281,7 @@ private final class ReviewDrawerHost: NSHostingView<ReviewDrawerView> {
 }
 
 private struct ReviewDrawerView: View {
+    @Environment(\.colorScheme) private var colorScheme
     let model: ReviewDrawerModel
     let onFix: (WritingIssue, String) -> Void
     let onFixAll: () -> Void
@@ -448,10 +449,10 @@ private struct ReviewDrawerView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 11)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(0.35), lineWidth: 0.75))
+        .glassEffect(DiffInk.glass(colorScheme), in: .rect(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.18 : 0.35), lineWidth: 0.75))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.black.opacity(0.20), lineWidth: 0.5))
-        .shadow(color: .black.opacity(0.18), radius: 7, y: 3)
+        .shadow(color: .black.opacity(0.18), radius: 6, y: 2.5)
         .padding(14)
         .background(Color.clear)
     }
@@ -513,7 +514,7 @@ private struct IssueCardRow: View {
                 : Color(red: 0.14, green: 0.46, blue: 0.90)
         }
         return colorScheme == .dark
-            ? Color(red: 1.0, green: 0.46, blue: 0.44)
+            ? DiffInk.removed(.dark)
             : Color(red: 0.84, green: 0.18, blue: 0.16)
     }
 

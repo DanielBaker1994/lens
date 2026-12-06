@@ -52,8 +52,9 @@ Lens treats email as its primary writing surface — combining instant on-device
 While composing an email, Lens docks a translucent **Liquid Glass capsule** directly underneath the Subject line — close to your eyes and cursor instead of stranded at the far edge of the screen.
 
 - **Transparent surrounding margin:** Only the frosted capsule and its soft ambient shadow are visible — zero rectangular bounding box.
+- **Draggable with per-app memory:** Drag the orb anywhere (≥ 4 pt travel; clicks under 4 pt still open the Review Drawer or palette) and Lens remembers the offset per app (`orb.offsetX/Y.<bundleID>`), always clamped inside the visible screen. Right-click → **Reset orb position** snaps it right back to its default anchor.
 - **Live issue counter:** Displays a compact red badge (`7`) while spelling/grammar issues are detected, shifting to a calm green checkmark (`✓`) once clean.
-- **Right-click quick controls:** Right-click the orb anytime to *Fix spelling & grammar*, *Strip formatting*, *Pause checking for 1 hour*, *Hide orb in this app*, or open *Settings*.
+- **Right-click quick controls:** Right-click the orb anytime to *Fix spelling & grammar*, *Strip formatting*, *Pause checking for 1 hour*, *Personal Dictionary…*, *Reset orb position* (when moved), *Hide orb in this app*, or open *Settings*.
 
 ![Floating Orb Under Email Subject](images/02-email-orb.png)
 
@@ -65,7 +66,7 @@ While composing an email, Lens docks a translucent **Liquid Glass capsule** dire
 
 Clicking the orb when issues are present opens the **Anchored Review Drawer** directly beneath the Subject line:
 
-- **Instant local check (<30 ms via `WritingChecker`):** Combines macOS `NSSpellChecker`, deterministic local grammar rules (subject–verb agreement, repeated words, `a`/`an`, pronoun casing, spacing), optional blue clarity trims, and tech/code false-positive filtering.
+- **Instant local check (<30 ms via `WritingChecker`):** Combines macOS `NSSpellChecker`, clause-aware deterministic local grammar rules (subject–verb agreement like `it make`, `my brother don't`, `the prices was`, `the food were`, `me and my brother was`, repeated words, `a`/`an`, pronoun casing, spacing), light broken-Markdown fixes (`` `cmd' `` → `` `cmd` ``, `**word*` → `**word**`, unclosed `[label](https://…`), optional blue clarity trims, and tech/code false-positive filtering.
   - **One-click batch fix (`⇧⏎`):** **`Fix N spelling & grammar issues`** applies all deterministic correctness fixes in reverse-offset order directly in place, preserving bold text, hyperlinks, fonts, signatures, and quoted threads.
   - **Keyboard-first stepping:** `↑`/`↓` (`J`/`K`) selects issues, `⏎` fixes one word in place while advancing to the next, `⌫`/`D` dismisses for the session, `A` adds to `~/external/lens/dictionary.txt`, and **`Tab`** switches straight to the full **Actions** palette.
 - **Explicit AI & Formatting bar:** Direct buttons for **`Apple FM`** (fast on-device grammar/spelling + light broken-Markdown fix), **`Sonnet`** (more flexible grammar/writing polish), and **`Strip format`** (instant, no AI). Whichever AI engine isn't available on the Mac is visibly **greyed out** with its reason.
@@ -95,7 +96,7 @@ For email replies and rewrites, Lens opens a generous **word-level diff preview*
 
 - **Per-paragraph accept / reject checkboxes (`DiffHunks`):** Whenever 2 or more paragraphs change, each paragraph gets its own checkbox card plus a **`2 of 2 edits kept` · `All` · `None`** header so you can keep one paragraph's edits while rejecting another's.
 - **Clear red/green word diff:** Deleted words appear in red strikethrough next to green replacements; press `⌘D` to toggle between **Diff** and clean **Final** views (reflecting only kept edits).
-- **Strict boundary isolation (`EmailSplit`):** Lens splits out both trailing signatures (`Best,\nDaniel`, `Thanks,`, `Regards,`, `-- `, `Sent from my…`) and quoted reply threads (`From: …`, `On … wrote:`) so they are **never modified or sent to AI**.
+- **Strict boundary isolation (`EmailSplit`):** Lens splits out corporate confidentiality disclaimers, mobile/client footers (`Get Outlook for iOS/Android/Mac`, `Sent from my…`), trailing signatures (`Best,\nDaniel`, multi-line name + contact blocks, `-- `), and multilingual or single-line flattened quoted reply threads (`From: …`, `Von: …`, `De : …`, `On … wrote:`) so they are **never modified or sent to AI**.
 - **Pre-apply verification:** Before pasting, Lens re-verifies that the target app, compose field, and draft text haven't changed underneath you; if anything shifted, it falls back safely to clipboard copy rather than corrupting your email.
 
 ![Word-Level Diff Preview with Per-Paragraph Checkboxes](images/04-email-diff-preview.png)
@@ -117,6 +118,22 @@ Immediately after Lens applies grammar fixes, two things happen together:
 *Clicking **Undo** restores every edited word directly in place without losing formatting:*
 
 ![Atomic In-Place Undo Confirmation](images/05b-atomic-undo.png)
+
+---
+
+### 2.4b Dark Mode Liquid Glass Contrast & Draggable Orb
+
+Every floating surface — the **Review Drawer**, **Hover Micro-Popover**, **Actions Palette**, **Word-Level Diff Preview**, and **Post-Apply Diff Toast** — adapts automatically to macOS Dark Mode using tinted smoky Liquid Glass and high-contrast pastel red/green diff ink (`DiffInk`):
+
+![Dark Mode Anchored Review Drawer](images/10-darkmode-review.png)
+
+*Dark Mode word-level diff preview with per-paragraph checkboxes:*
+
+![Dark Mode Word-Level Diff Preview](images/11-darkmode-diff.png)
+
+*Dark Mode post-apply diff toast and clean green orb:*
+
+![Dark Mode Post-Apply Diff Toast](images/12-darkmode-toast.png)
 
 ---
 
@@ -260,6 +277,7 @@ make install                  # Build, sign, and install to /Applications
 make test                     # Run all Swift Testing unit tests
 Tests/vm/lens-vm run popup    # Run headless macOS VM GUI verification suite
 Tests/vm/lens-vm run review   # Run headless macOS VM Milestone 2 Review Drawer & Undo suite
+Tests/vm/lens-vm run darkmode # Run headless macOS VM Dark Mode + orb drag/reset suite
 ```
 
 ---
@@ -280,7 +298,9 @@ This roadmap tracks what is **already shipped** versus the remaining milestones 
 | **Apple On-Device `FoundationModels`** | **Done** | Offline ~0.7 s plain-text grammar engine + light Markdown fixes (broken backticks, links, bold), transparent `Lens check-ai` & `setup.sh` reporting, automatic `mdgen` fallback |
 | **Post-Apply Floating Diff Toast** | **Done** | Compact `before → after` card below the orb with true one-click atomic in-place Undo, `×` / `Esc` dismiss, and reopen from menu bar |
 | **Instant Strip Formatting** | **Done** | `lens:strip-formatting` (`⌥⇧⌘V` Paste & Match Style) clears bold/underlines/shadows/fonts back to email defaults while protecting signatures & quoted threads |
-| **Signature & Thread Safety** | **Done** | `EmailSplit` isolates signatures and quoted threads; pre-paste verification + clipboard preservation; never auto-sends |
+| **Signature & Thread Safety** | **Done** | Hardened `EmailSplit` isolates corporate legal disclaimers, `Get Outlook for iOS` / `Sent from my…` app footers, multi-line signatures, and multilingual/flattened reply headers with exact UTF-16 `mineLength`; pre-paste verification + clipboard preservation; never auto-sends |
+| **Draggable Orb & Dark Mode Polish** | **Done** | Drag the floating orb anywhere with clamped per-app offset persistence (`OrbLayout`) + right-click *Reset orb position*; smoky Dark Mode Liquid Glass + high-contrast pastel red/green `DiffInk` across Review Drawer, Popover, Palette Diff Preview, and Diff Toast (`darkmode` VM suite verified) |
+| **Hardened Local Grammar & Broken Markdown** | **Done** | Clause-aware deterministic subject–verb agreement rules, light broken-Markdown fixes (`` `cmd' ``, `**word*`, unclosed links) outside fenced code, cached regexes (<10 ms), and atomic sorted `DictionaryFile` persistence |
 | **Finder, Terminal SCP & Jira** | **Done** | `ssh.ini` + `~/.ssh/config` + MRU host/folder picker, `ControlMaster` reuse, Ghostty split-pane/prompt/`herdr` path detection, macOS 26 Finder file-reference URL resolution, Finder `.md` → Outlook `.eml`, cross-app Jira quick-open |
 
 ---
@@ -289,8 +309,7 @@ This roadmap tracks what is **already shipped** versus the remaining milestones 
 
 | Area | Idea | Notes |
 |---|---|---|
-| **Orb Drag Offset** | Persist vertical drag offset per app | Let users nudge the floating orb vertically along the compose header / window edge |
-| **AI Working Shimmer** | Subtle animated glass sheen on the orb while `mdgen` / `FoundationModels` runs | Instant ambient feedback without opening a modal |
+| **Activity & Background Jobs** | Unified background jobs, Esc-to-background, Activity panel (`⌘Y`), and orb activity segment | Currently under review on branch `feat/activity-jobs` |
 | **Live SSH Pane VM Integration** | Add automated VM test against `utm-ubuntu` for live SSH remote path download | Unit-tested today via real `herdr` JSON fixtures |
 
 ---
