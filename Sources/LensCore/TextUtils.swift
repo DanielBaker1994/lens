@@ -385,6 +385,20 @@ public enum PromptAction {
     }
 }
 
+/// Normalizes copied/pasted email text for Strip Formatting: replaces NBSP with regular spaces, drops zero-width chars,
+/// and normalizes CRLF/CR to LF while preserving every line break.
+public enum PlainTextClean {
+    public static func normalize(_ s: String) -> String {
+        s.replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+            .replacingOccurrences(of: "\u{00A0}", with: " ")
+            .replacingOccurrences(of: "\u{200B}", with: "")
+            .replacingOccurrences(of: "\u{200C}", with: "")
+            .replacingOccurrences(of: "\u{200D}", with: "")
+            .replacingOccurrences(of: "\u{FEFF}", with: "")
+    }
+}
+
 /// Formats a config hotkey string ("hyper+space", "cmd+shift+k") using readable macOS key glyphs.
 public enum HotkeyFormat {
     public static func display(_ spec: String) -> String {

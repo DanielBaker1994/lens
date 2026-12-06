@@ -442,7 +442,7 @@ struct PaletteView: View {
         if item.action.instantUnlessReply {
             return model.ctx.hasQuotedThread ? "Preview" : "Instant"
         }
-        if item.action.clipboardMarkdown { return "Instant" }
+        if item.action.clipboardMarkdown || !item.action.preview { return "Instant" }
         return nil
     }
 
@@ -490,6 +490,7 @@ struct PaletteView: View {
 
     private func symbol(_ item: PaletteItem) -> String {
         let a = item.action
+        if a.run == "lens:strip-formatting" { return "eraser" }
         if a.run == "lens:paste-md-outlook" { return "doc.on.clipboard" }
         if a.run == "lens:webex-attach-here" { return "paperclip" }
         if a.run == "lens:scp-up" { return "arrow.up.doc" }

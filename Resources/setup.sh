@@ -48,6 +48,14 @@ PLIST
         show write "$AGENT"
     fi
     run open -g "$APP"
+    if [ -x "$APP/Contents/MacOS/Lens" ] && ! dry; then
+        ai_status="$("$APP/Contents/MacOS/Lens" check-ai 2>/dev/null || true)"
+        case "$ai_status" in
+            available*) ok "Apple on-device grammar: $ai_status" ;;
+            disabled*)  warn "Apple on-device grammar: $ai_status" ;;
+            *)          warn "Apple on-device grammar: ${ai_status:-unavailable} (will use mdgen polish)" ;;
+        esac
+    fi
 }
 
 check() {
@@ -55,8 +63,17 @@ check() {
     local check_path="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
     if pgrep -qf "$APP/Contents/MacOS/"; then ok "running"; else bad "not running" "open -g $APP"; rc=1; fi
     if [ -f "$AGENT" ]; then ok "starts at login"; else bad "no login item" "$ROOT/setup.sh install"; rc=1; fi
-    if PATH="$check_path" command -v mdgen >/dev/null 2>&1; then ok "mdgen found"; else bad "mdgen not found (needed for email/Webex polish)" "install via ~/.dotfiles"; rc=1; fi
-    if PATH="$check_path" command -v herdr >/dev/null 2>&1; then ok "herdr found"; else bad "herdr not found (needed for mdgen polish)" "install via ~/.dotfiles"; rc=1; fi
+    if [ -x "$APP/Contents/MacOS/Lens" ]; then
+        local ai_status
+        ai_status="$("$APP/Contents/MacOS/Lens" check-ai 2>/dev/null || true)"
+        case "$ai_status" in
+            available*) ok "Apple on-device grammar: $ai_status" ;;
+            disabled*)  warn "Apple on-device grammar: $ai_status" ;;
+            *)          warn "Apple on-device grammar: ${ai_status:-unavailable}" ;;
+        esac
+    fi
+    if PATH="$check_path" command -v mdgen >/dev/null 2>&1; then ok "mdgen found"; else warn "mdgen not found (needed for AI rewrites, Draft reply, and Markdown email formatting)"; fi
+    if PATH="$check_path" command -v herdr >/dev/null 2>&1; then ok "herdr found"; else warn "herdr not found (optional: needed for mdgen polish and terminal cwd/ssh inference)"; fi
     return "$rc"
 }
 

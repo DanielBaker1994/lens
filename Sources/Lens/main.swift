@@ -16,6 +16,7 @@ Lens: app-aware popup (~/external/lens/settings.toml). No arguments = the menu b
   Lens run ID [--entity V] [--pick V] [--input V] [--delay N] [--apply]
   Lens show
   Lens servers                                           (hosts from ~/.ssh/config, MRU first)
+  Lens check-ai                                          (report Apple on-device Foundation Models status)
   Lens permissions                                       (the running app asks for Accessibility)
 """
 
@@ -140,6 +141,10 @@ case "permissions":
     print("Asked Lens: turn on Accessibility in the window that opens (once per Mac; kept across updates).")
 case "servers":
     for h in History.shared.sshHosts() { print(h) }
+case "check-ai":
+    let st = LocalAI.status(config: Config.load())
+    print(st.summary)
+    exit(st.isUsable ? 0 : 1)
 case "dev-choose":   // test hook: pick an option / answer the ask step in the running app (LENS_DEV=1)
     DistributedNotificationCenter.default().postNotificationName(LensApp.devChooseNotification, object: nil,
         userInfo: ["text": args.dropFirst().joined(separator: " ")], deliverImmediately: true)

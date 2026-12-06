@@ -27,7 +27,6 @@ final class LensApp: NSObject, NSApplicationDelegate {
     private var lastOriginalText: String?
     /// While Lens itself posts ⌘A/⌘C/⌘V the panel is hidden on purpose: don't treat that as "closed".
     private var busyHidden = false
-    private let grammar = GrammarBadge()
     private let button = AppButton()
 
     func applicationDidFinishLaunching(_ note: Notification) {
@@ -54,9 +53,6 @@ final class LensApp: NSObject, NSApplicationDelegate {
         }
         reload()
         setupStatusItem()
-        grammar.isSuppressed = { [weak self] in self?.panel.isVisible ?? false }
-        grammar.onFix = { [weak self] in self?.fixGrammarNow() }
-        if model.config.grammarBadge { grammar.start() }
         Executor.backgroundTransfers = true
         Transfers.shared.onChange = { [weak self] in
             guard let self else { return }
@@ -65,8 +61,12 @@ final class LensApp: NSObject, NSApplicationDelegate {
             self.status?.button?.image = NSImage(systemSymbolName: busy ? "arrow.up.arrow.down.circle" : "viewfinder", accessibilityDescription: "Lens")
         }
         button.isSuppressed = { [weak self] in self?.panel.isVisible ?? false }
-        button.hotkeySpec = { [weak self] in self?.model.config.hotkey ?? "hyper+space" }
+        button.configProvider = { [weak self] in self?.model.config ?? Config.load() }
         button.onClick = { [weak self] in self?.toggle() }
+        button.onFixGrammar = { [weak self] in self?.runActionDirectly(prefix: "fix-grammar", fallbackTitle: "Fix spelling & grammar") }
+        button.onStripFormatting = { [weak self] in self?.runActionDirectly(prefix: "strip-formatting", fallbackTitle: "Strip formatting") }
+        button.onOpenSettings = { [weak self] in self?.menuEdit() }
+        button.onVisibilityChanged = { [weak self] in self?.status?.menu = self?.menu() }
         button.start()
         DistributedNotificationCenter.default().addObserver(forName: Self.showNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.toggle() }
@@ -104,7 +104,6 @@ final class LensApp: NSObject, NSApplicationDelegate {
             hotkeyError = "\(error)"
             Log.error("hotkey", "\(error)")
         }
-        if model.config.grammarBadge { grammar.start() } else { grammar.stop() }
         status?.menu = menu()
     }
 
@@ -381,19 +380,19 @@ final class LensApp: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// The badge's click: open the popup with progress, then run Fix spelling & grammar.
-    private func fixGrammarNow() {
+    /// Context menu shortcut: open popup and run a matching action directly (e.g. Fix spelling & grammar or Strip formatting).
+    private func runActionDirectly(prefix: String, fallbackTitle: String) {
         guard !panel.isVisible else { return }
         model.ctx = ContextCapture.capture(mouse: false, config: model.config)
-        guard let item = ActionMatcher.items(model.config.actions, for: model.ctx).first(where: { $0.action.id.hasPrefix("fix-grammar") }) else {
-            Log.error("grammar", "no fix-grammar action fits \(model.ctx.bundleID)")
+        guard let item = ActionMatcher.items(model.config.actions, for: model.ctx).first(where: { $0.action.id.hasPrefix(prefix) || $0.action.id == prefix }) else {
+            Log.error("widget", "no \(prefix) action fits \(model.ctx.bundleID)")
             return
         }
-        Log.info("grammar", "badge clicked in \(model.ctx.bundleID)")
+        Log.info("widget", "direct run \(item.action.id) in \(model.ctx.bundleID)")
         navStack.removeAll()
         model.query = ""
         model.selected = 0
-        model.mode = .running("Fix spelling & grammar")
+        model.mode = .running(fallbackTitle)
         panel.place(window: model.ctx.windowFrame, size: LensPanel.size(for: model, window: model.ctx.windowFrame))
         NSApp.activate()
         panel.makeKeyAndOrderFront(nil)
@@ -519,7 +518,10 @@ final class LensApp: NSObject, NSApplicationDelegate {
                 lastOriginalText = r.original
                 status?.menu = menu()
             }
-            let pasted = await TextIO.paste(text, selectAll: r.selectAll, html: html, expectedPID: pid)
+            let pasted = await TextIO.paste(
+                text, selectAll: r.selectAll, html: html,
+                matchStyle: r.matchStyle, clearFirst: r.clearFirst, expectedPID: pid
+            )
             guard pasted else {
                 abortPasteToClipboard(text: text, html: html,
                                       reason: "\(appName) lost focus right before pasting, so nothing was pasted. The result is on the clipboard (⌘V).")
@@ -594,6 +596,8 @@ final class LensApp: NSObject, NSApplicationDelegate {
             m.addItem(i)
         }
         add("Show Lens (\(HotkeyFormat.display(model.config.hotkey)))", #selector(menuShow))
+        let aiStatus = LocalAI.status(config: model.config)
+        add("On-device grammar: \(aiStatus.isUsable ? "Apple Intelligence ✓" : "fallback (\(aiStatus == .disabledByConfig ? "disabled" : "unavailable"))")", nil)
         if let e = hotkeyError { add("Hotkey error: \(e)", nil) }
         for e in model.config.errors.prefix(5) { add("Settings error: \(e)", nil) }
         if Executor.findExecutable("mdgen") == nil || Executor.findExecutable("herdr") == nil {

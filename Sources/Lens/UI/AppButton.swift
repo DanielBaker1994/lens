@@ -2,16 +2,22 @@ import AppKit
 import ApplicationServices
 import LensCore
 
-/// A high-contrast Liquid Glass Lens button on the right edge of Outlook, Outlook Web / Gmail (Chrome), Webex, Ghostty, and Finder.
-/// Placed on the right edge so it never covers Ghostty's left-side `herdr` agents tab or Outlook's left folder rail.
-/// Click = open popup; hover × = hide until you leave that app and come back.
+/// Unified floating Liquid Glass Lens widget controller (merges the old AppButton + GrammarBadge into one control).
+/// - In email (Outlook, Outlook Web, Gmail) & Webex compose fields: shows live spelling/grammar issue count or clean checkmark,
+///   draws smooth underlines when bounds are available, and prewarms Apple's on-device FoundationModels session.
+/// - In Ghostty / Finder: shows a calm, low-profile neutral glass iris pill on the right edge (never covers left-edge herdr tabs).
+/// - Right-click opens a native context menu (Pause checking 1 hr, Hide widget in this app, Open Settings).
 @MainActor
 final class AppButton {
     var onClick: (() -> Void)?
+    var onFixGrammar: (() -> Void)?
+    var onStripFormatting: (() -> Void)?
+    var onOpenSettings: (() -> Void)?
+    var onVisibilityChanged: (() -> Void)?
     var isSuppressed: () -> Bool = { false }
-    var hotkeySpec: () -> String = { "hyper+space" }
+    var configProvider: () -> Config = { Config.load() }
 
-    /// Apps the button can appear in: menu title + bundle id (Chrome only on Outlook Web / Gmail).
+    /// Apps the widget can appear in: menu title + bundle id (Chrome only on Outlook Web / Gmail).
     static let apps: [(name: String, id: String)] = [
         ("Outlook", "com.microsoft.Outlook"),
         ("Outlook Web / Gmail (Chrome)", "com.google.Chrome"),
@@ -23,58 +29,194 @@ final class AppButton {
     static func set(_ id: String, _ on: Bool) { UserDefaults.standard.set(on, forKey: "button." + id) }
 
     private let panel = BadgePanel()
+    private let lines = UnderlinePanel()
     private var timer: Timer?
-    private var dismissedPID: pid_t?
     private var webEnabled: pid_t?
     private var onWebmail = false
+    private var currentBundleID = ""
+    private var currentAppName = ""
+    private var inComposeEmail = false
+    private var pausedUntil: Date?
+    private var lastText = ""
+    private var lastCaret: Int?
+    private var lastIssues: [NSRange] = []
+    private let spellTag = NSSpellChecker.uniqueSpellDocumentTag()
 
     func start() {
         panel.onClick = { [weak self] in Log.info("button", "clicked"); self?.onClick?() }
-        panel.onDismiss = { [weak self] in
-            self?.dismissedPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
-            self?.panel.orderOut(nil)
-            Log.info("button", "dismissed until you come back to the app")
+        panel.onContextMenu = { [weak self] in self?.buildContextMenu() ?? NSMenu() }
+        timer?.invalidate()
+        timer = Timer.scheduledTimer(withTimeInterval: 0.6, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tick() }
         }
-        timer = Timer.scheduledTimer(withTimeInterval: 0.6, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
+    }
+
+    func stop() {
+        timer?.invalidate()
+        timer = nil
+        hideAll()
+    }
+
+    private func hideAll() {
+        panel.orderOut(nil)
+        lines.orderOut(nil)
+        lastText = ""
+        lastIssues = []
+        inComposeEmail = false
     }
 
     private func tick() {
         guard AXIsProcessTrusted(), !isSuppressed(), let front = NSWorkspace.shared.frontmostApplication,
-              let id = front.bundleIdentifier else { return panel.orderOut(nil) }
-        if dismissedPID != nil && dismissedPID != front.processIdentifier { dismissedPID = nil }   // left the app: back next time
-        guard Self.apps.contains(where: { $0.id == id }), Self.isOn(id), dismissedPID == nil else { return panel.orderOut(nil) }
+              let id = front.bundleIdentifier else { return hideAll() }
+        guard Self.apps.contains(where: { $0.id == id }), Self.isOn(id) else { return hideAll() }
         let app = AX.app(front.processIdentifier)
-        guard let win = AX.element(app, kAXFocusedWindowAttribute), let frame = Self.frame(of: win), frame.width > 300 else { return panel.orderOut(nil) }
+        guard let win = AX.element(app, kAXFocusedWindowAttribute), let winFrame = GrammarBadge.frame(of: win), winFrame.width > 300 else {
+            return hideAll()
+        }
+
+        var url: String?
         if id == "com.google.Chrome" {
-            // Only enable Chrome's AXEnhancedUserInterface when the window title already looks like Outlook Web or Gmail
-            // (avoids slowing down normal browsing across every Chrome tab).
+            // Only enable Chrome's AXEnhancedUserInterface when the window title already looks like Outlook Web or Gmail.
             let title = (AX.string(win, kAXTitleAttribute) ?? "").lowercased()
             let looksLikeMail = title.contains("outlook") || title.contains("gmail") || title.contains("mail -")
             guard looksLikeMail else {
                 onWebmail = false
-                return panel.orderOut(nil)
+                return hideAll()
             }
             if webEnabled != front.processIdentifier { _ = AX.enableWeb(app, bundleID: id); webEnabled = front.processIdentifier }
-            let url = AX.element(app, kAXFocusedUIElementAttribute).flatMap { ContextCapture.webURL(from: $0) }
+            let found = AX.element(app, kAXFocusedUIElementAttribute).flatMap { ContextCapture.webURL(from: $0) }
                 ?? ContextCapture.findWebArea(in: win).flatMap { AX.string($0, "AXURL") } ?? ""
-            if !url.isEmpty { onWebmail = url.range(of: DefaultActions.webmailURLPattern, options: .regularExpression) != nil }
-            guard onWebmail else { return panel.orderOut(nil) }   // an unreadable URL keeps the last answer (no flicker)
+            if !found.isEmpty {
+                url = found
+                onWebmail = found.range(of: DefaultActions.webmailURLPattern, options: .regularExpression) != nil
+            }
+            guard onWebmail else { return hideAll() }
         }
-        // Right edge, ~38% down from top (Cocoa coords): half tucked outside the right edge when screen has room,
-        // else docked cleanly inside the right edge (never covers Ghostty's left-side herdr agents tab or Outlook's folder rail).
-        let f = GrammarBadge.cocoa(frame)
-        let screen = NSScreen.screens.first { $0.frame.intersects(f) }?.visibleFrame ?? f
-        let x = f.maxX + 20 <= screen.maxX ? f.maxX - 20 : f.maxX - 42
-        let y = max(screen.minY + 8, min(f.maxY - f.height * 0.38 - 20, screen.maxY - 48))
-        panel.showLens(at: NSPoint(x: x, y: y), hotkey: HotkeyFormat.display(hotkeySpec()))
+
+        currentBundleID = id
+        currentAppName = front.localizedName ?? id
+        let cfg = configProvider()
+        let isWritingApp = DefaultActions.isEmailContext(bundleID: id, url: url) || id == "Cisco-Systems.Spark"
+        var state: WidgetVisualState = .dormant
+        var showUnderlines = false
+        var activeField: AXUIElement?
+        var activeFieldFrame: CGRect?
+        inComposeEmail = false
+
+        if isWritingApp, let focused = AX.element(app, kAXFocusedUIElementAttribute) {
+            let role = AX.role(focused) ?? ""
+            if role == "AXTextArea" {
+                inComposeEmail = DefaultActions.isEmailContext(bundleID: id, url: url)
+                LocalAI.prewarmIfAvailable(config: cfg)
+                let paused = pausedUntil.map { $0 > Date() } ?? false
+                if !cfg.grammarBadge || paused {
+                    state = paused ? .paused : .dormant
+                    lines.orderOut(nil)
+                } else if let text = AX.string(focused, kAXValueAttribute), text.count >= 3, text.count < 20000 {
+                    let caret = caretLocation(in: focused)
+                    if text != lastText || caret != lastCaret {
+                        lastText = text
+                        lastCaret = caret
+                        let mine = id == "Cisco-Systems.Spark" ? text : EmailSplit.split(text).mine
+                        lastIssues = GrammarBadge.check(mine, caretLocation: caret, tag: spellTag)
+                    }
+                    state = lastIssues.isEmpty ? .clean : .issues(lastIssues.count)
+                    activeField = focused
+                    activeFieldFrame = GrammarBadge.frame(of: focused)
+                    showUnderlines = !lastIssues.isEmpty
+                } else {
+                    lastText = ""
+                    lastIssues = []
+                    lines.orderOut(nil)
+                }
+            } else {
+                lines.orderOut(nil)
+            }
+        } else {
+            lines.orderOut(nil)
+        }
+
+        if showUnderlines, let f = activeField, let ff = activeFieldFrame, ff.width > 80, ff.height > 18 {
+            let rects = lastIssues.prefix(150).compactMap { GrammarBadge.bounds(of: $0, in: f) }
+            lines.show(rects: rects, fieldFrame: ff)
+        } else {
+            lines.orderOut(nil)
+        }
+
+        // Right edge, ~38% down from top (Cocoa coords): half-tucked outside right edge when screen has room,
+        // else inset cleanly inside right edge (never covers Ghostty's left-side herdr agents tab or Outlook's folder rail).
+        let wf = GrammarBadge.cocoa(winFrame)
+        let screen = NSScreen.screens.first { $0.frame.intersects(wf) }?.visibleFrame ?? wf
+        let compact = !isWritingApp
+        let sz = BadgePanel.size(for: state, compact: compact)
+        let cx: CGFloat = wf.maxX + sz.width / 2 <= screen.maxX ? wf.maxX : wf.maxX - sz.width / 2 - 8
+        let cy = max(screen.minY + sz.height / 2 + 8, min(wf.maxY - wf.height * 0.38, screen.maxY - sz.height / 2 - 8))
+        panel.showWidget(
+            at: NSPoint(x: cx, y: cy),
+            state: state,
+            compact: compact,
+            hotkey: HotkeyFormat.display(cfg.hotkey),
+            appName: currentAppName
+        )
     }
 
-    private static func frame(of el: AXUIElement) -> CGRect? {
-        guard let p = AX.copy(el, kAXPositionAttribute), let s = AX.copy(el, kAXSizeAttribute),
-              CFGetTypeID(p) == AXValueGetTypeID(), CFGetTypeID(s) == AXValueGetTypeID() else { return nil }
-        var pt = CGPoint.zero, sz = CGSize.zero
-        AXValueGetValue(p as! AXValue, .cgPoint, &pt)
-        AXValueGetValue(s as! AXValue, .cgSize, &sz)
-        return CGRect(origin: pt, size: sz)
+    private func caretLocation(in el: AXUIElement) -> Int? {
+        var rv: CFTypeRef?
+        var cr = CFRange()
+        guard AXUIElementCopyAttributeValue(el, kAXSelectedTextRangeAttribute as CFString, &rv) == .success,
+              let rv, CFGetTypeID(rv) == AXValueGetTypeID(),
+              AXValueGetValue(rv as! AXValue, .cfRange, &cr), cr.length == 0 else { return nil }
+        return cr.location
     }
+
+    private func buildContextMenu() -> NSMenu {
+        let m = NSMenu()
+        let cfg = configProvider()
+        func add(_ title: String, _ sel: Selector) {
+            let i = NSMenuItem(title: title, action: sel, keyEquivalent: "")
+            i.target = self
+            m.addItem(i)
+        }
+        add("Open Lens (\(HotkeyFormat.display(cfg.hotkey)))", #selector(ctxOpen))
+        if inComposeEmail || currentBundleID == "Cisco-Systems.Spark" {
+            add("Fix spelling & grammar", #selector(ctxFixGrammar))
+        }
+        if inComposeEmail {
+            add("Strip formatting", #selector(ctxStripFormatting))
+        }
+        m.addItem(.separator())
+        let paused = pausedUntil.map { $0 > Date() } ?? false
+        if paused {
+            add("Resume live checking", #selector(ctxResumeChecking))
+        } else {
+            add("Pause live checking for 1 hour", #selector(ctxPauseChecking))
+        }
+        if !currentBundleID.isEmpty {
+            add("Hide Lens button in \(currentAppName)", #selector(ctxHideInApp))
+        }
+        add("Open Settings…", #selector(ctxSettings))
+        return m
+    }
+
+    @objc private func ctxOpen() { onClick?() }
+    @objc private func ctxFixGrammar() { onFixGrammar?() }
+    @objc private func ctxStripFormatting() { onStripFormatting?() }
+    @objc private func ctxPauseChecking() {
+        pausedUntil = Date().addingTimeInterval(3600)
+        lines.orderOut(nil)
+        Log.info("button", "live checking paused for 1 hour")
+    }
+    @objc private func ctxResumeChecking() {
+        pausedUntil = nil
+        lastText = ""
+        Log.info("button", "live checking resumed")
+    }
+    @objc private func ctxHideInApp() {
+        guard !currentBundleID.isEmpty else { return }
+        Self.set(currentBundleID, false)
+        hideAll()
+        onVisibilityChanged?()
+        Log.info("button", "hidden in \(currentBundleID)")
+    }
+    @objc private func ctxSettings() { onOpenSettings?() }
 }

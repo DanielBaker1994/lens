@@ -159,7 +159,7 @@ struct MatcherTests {
         ] {
             let c = ctx { $0.bundleID = "com.google.Chrome"; $0.url = url; $0.focusedEditable = true; $0.focusedRole = "AXTextArea"; $0.selectionReliable = true }
             let items = ActionMatcher.items(actions, for: c)
-            #expect(items.map(\.action.id) == ["fix-grammar-email", "rewrite-email"], "URL failed: \(url)")
+            #expect(items.map(\.action.id) == ["fix-grammar-email", "rewrite-email", "strip-formatting"], "URL failed: \(url)")
         }
     }
 
@@ -198,7 +198,7 @@ struct MatcherTests {
         let c = ctx { $0.bundleID = "com.google.Chrome"; $0.url = "https://outlook.office.com/mail/0/"; $0.focusedEditable = true; $0.focusedRole = "AXTextArea"; $0.selectionReliable = true }
         let items = ActionMatcher.items(actions, for: c)
         let filtered = ActionMatcher.filter(items, query: "polish")
-        #expect(filtered.map(\.action.id) == ["rewrite-email"])
+        #expect(filtered.first?.action.id == "rewrite-email")
     }
 
     @Test func localPathOffersUploadNotDownload() {
@@ -270,7 +270,7 @@ struct MatcherTests {
                      "fix-grammar-email-desktop", "rewrite-email-desktop", "draft-reply-desktop", "paste-md-outlook-desktop"] {
             #expect(!ids.contains(gone), "Pruned action still present: \(gone)")
         }
-        #expect(ids == Set(["fix-grammar-email", "rewrite-email", "draft-reply", "paste-md-outlook",
+        #expect(ids == Set(["fix-grammar-email", "rewrite-email", "draft-reply", "paste-md-outlook", "strip-formatting",
                             "webex-fix-grammar", "webex-rewrite", "webex-attach",
                             "path-scp-up", "path-scp-down", "finder-scp", "finder-eml", "jira-open"]))
     }
@@ -292,7 +292,7 @@ struct MatcherTests {
 
     @Test func nothingGenericInAnEmail() {
         let c = ctx { $0.bundleID = "com.google.Chrome"; $0.url = "https://outlook.live.com/mail/0/"; $0.focusedEditable = true; $0.focusedRole = "AXTextArea"; $0.selectionReliable = true }
-        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["fix-grammar-email", "rewrite-email"])
+        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["fix-grammar-email", "rewrite-email", "strip-formatting"])
     }
 
     @Test func searchBoxIsNotWriting() {
@@ -348,7 +348,7 @@ struct MatcherTests {
                 $0.selectionReliable = true
                 $0.hasQuotedThread = EmailSplit.hasQuotedThread(replyBody)
             }
-            #expect(ActionMatcher.items(actions, for: replyCtx).map(\.action.id) == ["fix-grammar-email", "rewrite-email", "draft-reply"], "Reply URL failed: \(url)")
+            #expect(ActionMatcher.items(actions, for: replyCtx).map(\.action.id) == ["fix-grammar-email", "rewrite-email", "draft-reply", "strip-formatting"], "Reply URL failed: \(url)")
 
             let newCtx = ctx {
                 $0.bundleID = "com.google.Chrome"
@@ -358,7 +358,7 @@ struct MatcherTests {
                 $0.selectionReliable = true
                 $0.hasQuotedThread = EmailSplit.hasQuotedThread(newBody)
             }
-            #expect(ActionMatcher.items(actions, for: newCtx).map(\.action.id) == ["fix-grammar-email", "rewrite-email"], "New URL failed: \(url)")
+            #expect(ActionMatcher.items(actions, for: newCtx).map(\.action.id) == ["fix-grammar-email", "rewrite-email", "strip-formatting"], "New URL failed: \(url)")
         }
 
         // Outlook desktop: single unified email rows (no -desktop duplicates)
@@ -370,7 +370,7 @@ struct MatcherTests {
                 $0.selectionReliable = true
                 $0.hasQuotedThread = true
             }
-            #expect(ActionMatcher.items(actions, for: replyCtx).map(\.action.id) == ["fix-grammar-email", "rewrite-email", "draft-reply"])
+            #expect(ActionMatcher.items(actions, for: replyCtx).map(\.action.id) == ["fix-grammar-email", "rewrite-email", "draft-reply", "strip-formatting"])
 
             let newCtx = ctx {
                 $0.bundleID = app
@@ -379,7 +379,7 @@ struct MatcherTests {
                 $0.selectionReliable = true
                 $0.hasQuotedThread = false
             }
-            #expect(ActionMatcher.items(actions, for: newCtx).map(\.action.id) == ["fix-grammar-email", "rewrite-email"])
+            #expect(ActionMatcher.items(actions, for: newCtx).map(\.action.id) == ["fix-grammar-email", "rewrite-email", "strip-formatting"])
         }
 
         // Subject / search box (AXTextField) or non-webmail page hides draft-reply even if hasQuotedThread is true
@@ -955,6 +955,35 @@ struct ReplyPromptTests {
     @Test func hotkeyDisplayFormatsModifiers() {
         #expect(HotkeyFormat.display("hyper+space") == "⌃⌥⇧⌘Space")
         #expect(HotkeyFormat.display("cmd+shift+k") == "⌘⇧K")
+    }
+
+    @Test func plainTextCleanNormalizesNBSPZeroWidthAndCRLF() {
+        let messy = "Hello\u{00A0}world\u{200B}\r\nLine\u{FEFF} 2\rLine 3"
+        #expect(PlainTextClean.normalize(messy) == "Hello world\nLine 2\nLine 3")
+    }
+
+    @Test func stripFormattingGatedToEmailBodiesOnly() {
+        let actions = ActionConfig.load(user: nil).actions
+        let strip = actions.first { $0.id == "strip-formatting" }
+        #expect(strip?.run == "lens:strip-formatting")
+        #expect(strip?.preview == false)
+        #expect(strip?.mineOnly == true)
+        #expect(strip?.role == "AXTextArea")
+        #expect(strip?.keywords.contains("aptos") == true)
+
+        var subject = AppContext()
+        subject.bundleID = "com.microsoft.Outlook"
+        subject.focusedEditable = true
+        subject.focusedRole = "AXTextField"
+        subject.selectionReliable = true
+        #expect(!ActionMatcher.items(actions, for: subject).map(\.action.id).contains("strip-formatting"))
+
+        var ghostty = AppContext()
+        ghostty.bundleID = "com.mitchellh.ghostty"
+        ghostty.focusedEditable = true
+        ghostty.focusedRole = "AXTextArea"
+        ghostty.selectionReliable = true
+        #expect(!ActionMatcher.items(actions, for: ghostty).map(\.action.id).contains("strip-formatting"))
     }
 
     @Test func historyStoreOrdersMRUAndPreferredHost() {

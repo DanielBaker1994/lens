@@ -28,6 +28,9 @@ enum Executor {
         var selectionRange: NSRange?
         /// paste at the current cursor without select-all or selection restoration (e.g. Paste Markdown as Outlook formatting)
         var insertAtCursor = false
+        /// paste as plain text using Paste and Match Style (⌥⇧⌘V) and clear enclosing styled spans first (Strip formatting)
+        var matchStyle = false
+        var clearFirst = false
         /// grammar fixes: change only these words in place (last first), so the app keeps its paragraphs, fonts and links
         var edits: [InPlaceEdits.Edit]?
     }
@@ -193,8 +196,36 @@ enum Executor {
         Log.info("run", "\(a.id) input: \(a.input.rawValue), \(text.count) chars\(threadContext.map { " + \($0.count) chars thread context" } ?? "")\(selectAll ? " (whole field)" : "")\(files.isEmpty ? "" : ", \(files.count) files")")
         if a.input != .none && text.isEmpty { return .failed("Nothing to work on: no selection or text found in \(ctx.appName).") }
         if a.run.hasPrefix("lens:") {
-            return await builtin(String(a.run.dropFirst(5)), item: item, ctx: ctx, text: text, files: files,
-                                 pick: pick, pick2: pick2, input: input, fieldSnapshot: fieldSnapshot, config: config)
+            return await builtin(
+                String(a.run.dropFirst(5)), item: item, ctx: ctx, text: text, files: files,
+                pick: pick, pick2: pick2, input: input, fieldSnapshot: fieldSnapshot,
+                selectAll: selectAll, mineRange: mineRange, untouched: untouched, isReply: isReply,
+                allowReplace: allowReplace, safetyNote: safetyNote, config: config
+            )
+        }
+
+        // Fast on-device grammar via Apple Foundation Models (<1 s warm, 100% offline, zero Markdown changes).
+        // Automatically falls through to mdgen polish when unavailable (e.g. MDM-disabled Mac or headless VM).
+        if a.keepLines, a.output == .replace, threadContext == nil,
+           let localRevised = await LocalAI.fixGrammar(text, webex: ctx.bundleID == "Cisco-Systems.Spark", config: config) {
+            if Task.isCancelled { return .done(nil) }
+            if localRevised == text { return .done("No spelling or grammar issues found.") }
+            var replace: Replace? = allowReplace
+                ? Replace(selectAll: selectAll, range: mineRange, html: nil, untouched: untouched, isReply: isReply,
+                          original: text, fieldSnapshot: fieldSnapshot, focusedRole: ctx.focusedRole,
+                          selectionRange: (!selectAll && mineRange == nil) ? ctx.selectionRange : nil)
+                : nil
+            if replace != nil, selectAll || mineRange != nil,
+               let fs = fieldSnapshot, fs.hasPrefix(text),
+               let edits = InPlaceEdits.edits(original: text, revised: localRevised), !edits.isEmpty {
+                replace?.edits = edits
+                Log.info("run", "\(a.id) \(edits.count) word edits in place (Apple on-device AI)")
+            }
+            let note = untouched > 0 && allowReplace
+                ? "On-device Apple Intelligence · quoted thread below (\(untouched) chars) stays untouched."
+                : "On-device Apple Intelligence."
+            return .result(text: localRevised, note: note, safetyWarning: safetyNote.isEmpty ? nil : safetyNote,
+                           original: text, html: nil, replace: replace)
         }
 
         if let depError = missingDependency(for: a.run, htmlRun: a.htmlRun) {
@@ -404,8 +435,27 @@ enum Executor {
     }
 
     private static func builtin(_ name: String, item: PaletteItem, ctx: AppContext, text: String, files: [String],
-                                pick: PickOption?, pick2: PickOption?, input: String?, fieldSnapshot: String?, config: Config) async -> Outcome {
+                                pick: PickOption?, pick2: PickOption?, input: String?, fieldSnapshot: String?,
+                                selectAll: Bool, mineRange: NSRange?, untouched: Int, isReply: Bool,
+                                allowReplace: Bool, safetyNote: String, config: Config) async -> Outcome {
         switch name {
+        case "strip-formatting":
+            let clean = PlainTextClean.normalize(text)
+            guard !clean.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                return .failed("Nothing to strip: no text found in \(ctx.appName).")
+            }
+            let replace: Replace? = allowReplace
+                ? Replace(selectAll: selectAll, range: mineRange, html: nil, untouched: untouched, isReply: isReply,
+                          original: text, fieldSnapshot: fieldSnapshot, focusedRole: ctx.focusedRole,
+                          selectionRange: (!selectAll && mineRange == nil) ? ctx.selectionRange : nil,
+                          matchStyle: true, clearFirst: true)
+                : nil
+            return .result(
+                text: clean,
+                note: untouched > 0 ? "Plain text ready; quoted thread untouched." : "Plain text ready.",
+                safetyWarning: safetyNote.isEmpty ? nil : safetyNote,
+                original: nil, html: nil, replace: replace
+            )
         case "paste-md-outlook":
             guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return .failed("Clipboard is empty.") }
             guard findExecutable("mdgen") != nil else {

@@ -49,15 +49,15 @@ enum TextIO {
         return text
     }
 
-    /// Replace the selection (or, with selectAll, the whole field) with `text` via ⌘V; the old clipboard is put back.
-    /// Returns false if the expected target app was no longer frontmost or the task was cancelled before posting ⌘V.
+    /// Replace the selection (or, with selectAll, the whole field) with `text` via ⌘V (or ⌥⇧⌘V when `matchStyle` is true);
+    /// the old clipboard is put back. When `clearFirst` is true, posts Delete before pasting so rich editors drop enclosing style spans.
     @discardableResult
-    static func paste(_ text: String, selectAll: Bool, html: String? = nil, expectedPID: pid_t? = nil) async -> Bool {
+    static func paste(_ text: String, selectAll: Bool, html: String? = nil, matchStyle: Bool = false, clearFirst: Bool = false, expectedPID: pid_t? = nil) async -> Bool {
         guard !Task.isCancelled, verifyFrontmost(expectedPID, action: "paste") else { return false }
         let pb = NSPasteboard.general
         let saved = save(pb)
         pb.clearContents()
-        if let html { pb.setString(html, forType: .html) }   // Outlook / browsers take the rich version
+        if let html, !matchStyle { pb.setString(html, forType: .html) }   // Outlook / browsers take the rich version
         pb.setString(text, forType: .string)
         if selectAll {
             key(0, .maskCommand)
@@ -67,12 +67,24 @@ enum TextIO {
                 return false
             }
         }
+        if clearFirst {
+            key(51, [])   // Delete: drops enclosing bold/underline/shadow/font spans before pasting clean text
+            do { try await Task.sleep(for: .milliseconds(40)) } catch { restore(saved, pb); return false }
+            guard !Task.isCancelled, verifyFrontmost(expectedPID, action: "paste-after-clear") else {
+                restore(saved, pb)
+                return false
+            }
+        }
         do { try await Task.sleep(for: .milliseconds(40)) } catch { restore(saved, pb); return false }
         guard !Task.isCancelled, verifyFrontmost(expectedPID, action: "paste-cmd-v") else {
             restore(saved, pb)
             return false
         }
-        key(9, .maskCommand)       // v
+        if matchStyle {
+            key(9, [.maskCommand, .maskShift, .maskAlternate])   // ⌥⇧⌘V: Paste and Match Style
+        } else {
+            key(9, .maskCommand)                                 // ⌘V
+        }
         await uncancellableSleep(500)
         restore(saved, pb)
         return true

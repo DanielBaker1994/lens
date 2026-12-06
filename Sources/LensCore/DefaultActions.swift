@@ -100,6 +100,20 @@ public enum DefaultActions {
     preview = false
     html_run = "\(emailHTMLRun)"
 
+    [[action]]
+    id = "strip-formatting"
+    title = "Strip formatting"
+    keywords = ["strip", "plain", "text", "clear", "formatting", "font", "aptos", "bold", "underline", "shadow", "reset", "style", "clean", "outlook"]
+    apps = \(emailApps)
+    url = "\(webmailURLTOML)"
+    input = "selection-or-field"
+    role = "AXTextArea"
+    run = "lens:strip-formatting"
+    output = "replace"
+    mine_only = true
+    keep_lines = true
+    preview = false
+
     # ---- Webex (token-free local actions) ----
 
     [[action]]

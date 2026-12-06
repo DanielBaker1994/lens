@@ -15,7 +15,10 @@ struct Config: Sendable {
     var errors: [String]
 
     var hotkey: String { settings["hotkey"]?.string ?? "hyper+space" }
-    var grammarBadge: Bool { settings["grammar_badge"]?.bool ?? false }
+    /// Proactive live checking + status indicator in email/Webex compose fields (on by default).
+    var grammarBadge: Bool { settings["grammar_badge"]?.bool ?? true }
+    /// Use Apple's on-device Foundation Models for fast offline grammar fixes when available (on by default).
+    var appleAI: Bool { settings["apple_ai"]?.bool ?? true }
 
     /// Every top-level string setting as LENS_<KEY> for action commands (jira_url → $LENS_JIRA_URL).
     var environment: [String: String] {
@@ -48,7 +51,8 @@ struct Config: Sendable {
 # Run `Lens items` to see active actions. Same id here overrides a built-in; `enabled = false` hides it.
 
 hotkey = "hyper+space"     # modifiers: hyper cmd ctrl opt shift; keys: a-z 0-9 space return f1-f12 / , . ; ' [ ] - =
-# grammar_badge = true     # badge + underlines on the email you are typing; click = fix now (off by default)
+# apple_ai = true          # use Apple's on-device Foundation Models for fast offline grammar fixes when available
+# grammar_badge = true     # live spelling/grammar indicator in email/Webex compose fields (on by default)
 # jira_url = "https://yourco.atlassian.net"   # actions see it as $LENS_JIRA_URL
 
 # Your own writing prompt (expands to mdgen polish + preview; mine_only and Outlook HTML are added for email apps):

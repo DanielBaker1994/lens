@@ -10,10 +10,11 @@ Goal: **draft and fix text in place, and handle app-specific file chores without
 
 | When | Row | Does | Output |
 |---|---|---|---|
-| Typing in a message body | **Fix spelling & grammar** | Fixes spelling/grammar in your part only (signatures and quoted threads untouched); pure spelling typos fix on-device in <100 ms | Instant in new drafts, diff preview in replies |
+| Typing in a message body | **Fix spelling & grammar** | Fixes spelling/grammar in your part only (signatures and quoted threads untouched); uses Apple's on-device Foundation Models (~0.7 s warm, zero Markdown) when available, else `mdgen polish` | Instant in new drafts, diff preview in replies |
 | Typing in a message body | **Polish or rewrite…** | Empty `⏎` polishes; or pick a recent instruction / type a custom one (`shorter`, `more direct`, `decline politely`) | Diff preview, `⏎` replaces |
 | Typing in a reply | **Draft reply from notes** | Reads your rough notes + quoted thread as read-only context → full reply in your voice | Diff preview, `⏎` replaces your notes only |
 | Clipboard holds Markdown *(Outlook only)* | **Paste Markdown as formatted email** | Converts clipboard Markdown via `mdgen email` (no AI) and pastes formatted HTML at the cursor | Instant at cursor, ranked #1 |
+| Messy bold/underlined/shadowed text | **Strip formatting** | Removes bold, underline, shadows, and foreign fonts/sizes (selection or your message; signature & quoted thread untouched) via Paste and Match Style (`⌥⇧⌘V`), resetting to default email font/size | Instant, no AI |
 
 ## Webex (100% token-free)
 
