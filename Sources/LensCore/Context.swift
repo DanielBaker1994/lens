@@ -502,6 +502,6 @@ public enum ReplyPrompt {
             out = ns2.substring(from: m.range.location + m.range.length)
             stripped = true
         }
-        return stripped ? out.trimmingCharacters(in: .whitespacesAndNewlines) : out
+        return ReplyTidy.tidy(stripped ? out.trimmingCharacters(in: .whitespacesAndNewlines) : out)
     }
 }
