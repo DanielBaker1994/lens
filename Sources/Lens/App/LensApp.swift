@@ -385,10 +385,19 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         readyJobID = nil   // a ready result not applied stays ready in Activity
         navStack.removeAll()
         let wasVisible = panel.isVisible
+        let targetPID = model.ctx.pid
         panel.orderOut(nil)
         if let m = keyMonitor { NSEvent.removeMonitor(m); keyMonitor = nil }
-        if restoreFocus, wasVisible, NSApp.isActive {
-            NSRunningApplication(processIdentifier: model.ctx.pid)?.activate()
+        if restoreFocus, wasVisible, targetPID > 0, targetPID != getpid() {
+            if NSApp.isActive {
+                NSRunningApplication(processIdentifier: targetPID)?.activate()
+            } else {
+                // If toggle() just called NSApp.activate() in the same turn, yield focus back once activation lands.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
+                    guard let self, !self.panel.isVisible, !self.activity.isVisible, !self.reviewDrawer.isVisible, NSApp.isActive else { return }
+                    NSRunningApplication(processIdentifier: targetPID)?.activate()
+                }
+            }
         }
     }
 
