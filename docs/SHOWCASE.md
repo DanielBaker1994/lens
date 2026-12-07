@@ -333,7 +333,7 @@ Lens doctor [--bench] [--json]# Full diagnostic report (permissions, Apple FM, t
 Lens jobs                     # Background jobs + recent activity (--json); Lens activity opens the panel
 Lens run path-scp-up … --live # Run an action from a terminal, streaming its output (scp's meter)
 make install                  # Build, sign, and install to /Applications
-make test                     # Run all Swift Testing unit tests (421 tests across 60 suites)
+make test                     # Run all Swift Testing unit tests (436 tests across 61 suites)
 Tests/vm/lens-vm run popup    # Run headless macOS VM GUI verification suite
 Tests/vm/lens-vm run review   # Run headless macOS VM Milestone 2 Review Drawer & Undo suite
 Tests/vm/lens-vm run darkmode # Run headless macOS VM Dark Mode + orb drag/reset suite

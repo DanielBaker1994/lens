@@ -568,10 +568,15 @@ public enum EmailSplit {
                 substantial = true
             }
             // A one-line "name | company | postcode | email" bar is a whole signature on its own (even as the last
-            // or only line); keep scanning so a name/title/closing right above it joins the signature.
-            if pipeBar && allSig && after <= 9, j == 0 || ls[j - 1].isBlank {
-                signOff = j
-                substantial = true
+            // or only line, or right below a single-Enter body line when 3+ segments); keep scanning so any
+            // name/title/closing directly above it joins the signature too.
+            if pipeBar && allSig && after <= 9 {
+                let prevIsTableSep = j > 0 && matches(markdownSeparatorRow, ls[j - 1].trimmed)
+                let segCount = t.split(whereSeparator: { pipeSeparators.contains($0) }).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.count
+                if !prevIsTableSep && (j == 0 || ls[j - 1].isBlank || segCount >= 3) {
+                    signOff = j
+                    substantial = true
+                }
             }
             if !sigLike { allSig = false }
             if contact { contactSeen = true }

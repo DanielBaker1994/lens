@@ -182,6 +182,16 @@ struct PipeSignatureTests {
         #expect(c.signature.hasPrefix("Best,"))
     }
 
+    @Test func singleEnterAbovePipeBarStillStripsSignature() {
+        let bar = "collin powell  |  Acme Corp  |  M5V 2T6  |  collin@acme.com"
+        let body = "Sounds good, see you at 2pm.\n" + bar
+        let s = EmailSplit.split(body)
+        #expect(s.mine == "Sounds good, see you at 2pm.")
+        #expect(s.signature == bar)
+        #expect(WritingRules.checkLocalRules(in: s.mine).isEmpty)
+        expectInvariants(body, s)
+    }
+
     @Test func twoSegmentBars() {
         #expect(EmailSplit.isPipeSignatureLine("Collin Powell | collin@acme.com"))
         #expect(EmailSplit.isPipeSignatureLine("Collin Powell, Director • +1 416 555 0100"))
