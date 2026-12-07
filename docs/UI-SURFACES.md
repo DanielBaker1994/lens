@@ -1,0 +1,149 @@
+# UI Surfaces, Events & Cross-Surface Parity
+
+The one map of every Lens screen, menu, shortcut and setting, and of which surfaces must change together.
+**Before you change any UI, action, engine, shortcut or setting: find its row in §2 and touch every surface in it.**
+`make test` runs `Tests/LensCoreTests/UIConsistencyGuardTests.swift`, which fails when this file and the code drift.
+Procedure: `.agents/skills/ui-parity-check/SKILL.md`. Rule: `.agents/rules/ui-surface-parity.md`.
+
+Why it exists: Harper became the default engine in `WritingChecker` and the Review Drawer, but the palette, the menu
+bar and the orb menu kept showing only Apple FM. One change, six surfaces; this file lists the six.
+
+---
+
+## 1. Surface Inventory
+
+Machine-checked: every `.swift` file in `Sources/Lens/UI/` must have a row here (and every row must exist).
+
+<!-- guard:surface-files:begin -->
+| File | Surfaces | Window class | Drag | Glass | Keys / events | ⚙ menu |
+|---|---|---|---|---|---|---|
+| `Sources/Lens/App/LensApp.swift` | Top menu bar (`NSStatusItem` + 6 submenus), header ⚙ menus (`showActionSettingsMenu`), palette key handler (`handle(_:)`), global hotkey | `NSStatusItem`, `NSMenu` | — | native menu | `hyper+space` (`hotkey`), menu `⌘Y` `⌘,` `⌘R` `⌘Z` `⌘Q` | builds them |
+| `Sources/Lens/UI/Palette.swift` | Actions Palette: `.list`, `.pick`, `.ask`, `.result` (diff / final), `.running`, `.message` | `LensPanel: LensMovablePanel` (key) | `.windowDragArea()` + `isMovableByWindowBackground` | regular (`lensGlass`) | `NavigationKey` (see §2.3) via `LensApp.handle` | yes, header ⚙ / `⌘K` |
+| `Sources/Lens/UI/ReviewDrawer.swift` | Review Drawer: issue list, batch CTA, engine bar (`harperChip` · Apple FM · Sonnet · Strip) | `ReviewDrawerPanel: LensMovablePanel` (key), 392 pt wide | `.windowDragArea()` + `isMovableByWindowBackground` | regular | `NavigationKey` + `⏎` fix, `⇧⏎` fix all safe, `d`/`⌫` dismiss, `a` add word, `Tab` → palette | yes, `.writing` / `⌘K` |
+| `Sources/Lens/UI/ActivityPanel.swift` | Activity Panel: jobs list + detail | private `Panel: NSPanel` (key) | `.windowDragArea()` + `isMovableByWindowBackground` | regular | `NavigationKey` (bare `j`/`k`), `⌘.` cancel, `c` copy, `r` retry, `z` undo, `⌘,` settings | — |
+| `Sources/Lens/UI/ChangeToast.swift` | Post-apply diff toast with Undo, 316 pt wide | private `ToastPanel: NSPanel` (key) | — (auto-hides; hover pauses) | regular (`lensGlass`) | `NavigationKey` Esc, `⌘Z` undo | — |
+| `Sources/Lens/UI/AppButton.swift` | Floating Orb controller + orb right-click menu (`buildContextMenu`) | drives `BadgePanel` | drag-to-move orb (per-app offset, `Reset Orb Position`) | — | click = palette / review, right-click = menu | — |
+| `Sources/Lens/UI/GrammarBadge.swift` | Orb capsule (`BadgePanel`, `WidgetPillView`) and hover underlines (`UnderlinePanel`) | `NSPanel`, never key | orb only | interactive (`lensGlassCapsule`) | hover, click, `rightMouseDown` | — |
+| `Sources/Lens/UI/ActivityPip.swift` | Activity pip next to the orb (running / unseen jobs) | private `PipPanel: NSPanel`, never key | — | interactive capsule | click → Activity Panel | — |
+| `Sources/Lens/UI/IssuePopover.swift` | Hover micro-popover over an underlined word (fix / dismiss / add word) | private `IssuePopoverPanel: NSPanel`, never key, 272 pt wide | — | regular (`lensGlass`) | hover in / out, button clicks only | — |
+| `Sources/Lens/UI/LensSurface.swift` | Shared chrome: `LensGlass`, `lensGlass` / `lensGlassCapsule`, `windowDragArea`, `LensMovablePanel`, close / icon chips | — | defines it | defines it | — | — |
+| `Sources/Lens/UI/KeyStroke+NSEvent.swift` | Adapter: `NSEvent` → `KeyStroke` for `NavigationKey.classify` | — | — | — | every panel key monitor | — |
+<!-- guard:surface-files:end -->
+
+Top menu bar groups (fixed order, empty groups drop out, ≤ 20 rows): A health · B Open Lens · C front-app actions
+(`addFrontApp`) · D last edit · E activity · F submenus `Writing & AI ▸` (`buildWritingAI`), `Floating Orb ▸`,
+`Directories & Paths ▸` (`buildDirectories`), `Recent History ▸`, `Features by App ▸` (`buildFeatures`),
+`Settings & Files ▸` (`buildSettingsFiles`) · G Quit.
+
+Header ⚙ menus (`showActionSettingsMenu`, scope from `ActionSettingsScope`): `.scp` Terminal / Finder →
+`buildFolderSettings`; `.writing` Email / Webex / Review Drawer → `buildWritingSettings`; `.general` → `addSettingsFile`.
+
+---
+
+## 2. Cross-Surface Parity Matrix
+
+"If you change X, check every surface in its row." Intentional exceptions are written in the row.
+
+### 2.1 Writing / Grammar Engines — order is always **Harper → Apple FM → Sonnet**
+
+| Surface | Where (anchor) | Harper | Apple FM | Sonnet | Guarded |
+|---|---|---|---|---|---|
+| Palette · Email | `DefaultActions.swift` `fix-grammar-harper-email` → `fix-grammar-email` → `rewrite-email` | #1 | #2 | #3 | yes |
+| Palette · Webex | `webex-fix-grammar-harper` → `webex-fix-grammar` → `webex-rewrite` | #1 | #2 | #3 | yes |
+| Menu bar group C | `LensApp.addFrontApp` | #1, always enabled | #2 (`— Unavailable`; dropped first when over 20 rows) | #3 (`— Not Set Up`) | yes |
+| Menu bar `Writing & AI ▸` | `LensApp.buildWritingAI` toggles + status rows | `Use Harper Grammar` / `Harper:` | `Use Apple Intelligence` / `Apple FM:` | `Sonnet:` | yes |
+| Menu bar `Features by App ▸` | `LensApp.buildFeatures` Email + Webex sections | #1 | #2 | `Fix & Polish Writing…` | yes |
+| Orb right-click menu | `AppButton.buildContextMenu` (compose email / Webex) | #1 | #2 (greyed when unusable) | — *exception: orb menu is quick fixes only* | yes |
+| Review Drawer engine bar | `ReviewDrawer.swift` `harperChip` (toggle) | #1 | chip #2 | chip #3 | yes |
+| Header ⚙ `.writing` | `LensApp.buildWritingSettings` | `Use Harper Grammar` | `Use Apple Intelligence` | — | yes |
+| `Lens doctor` | `DoctorReport.formatText` | `Harper` | `Apple AI` | `Sonnet` | yes |
+| Live checking | `WritingChecker.check(useHarper:)` in `AppButton`, `LensApp` | default | — | — | — |
+
+Adding an engine: add its action(s) to `DefaultActions.swift`, then every row above, then the guard's marker lists.
+
+### 2.2 Terminal & Finder SCP / Folders & Paths
+
+| Feature | Palette | Menu bar | Header ⚙ `.scp` | Other |
+|---|---|---|---|---|
+| Upload (`path-scp-up`, `finder-scp`) | `UPLOAD TO SERVER` rows, host pick (`lens:ssh-hosts`) → ask folder | `Features by App ▸` | — | `PickSources`, `ssh.ini`, `~/.ssh/config` |
+| Download (`path-scp-down`) | `DOWNLOAD FROM SERVER` rows | `Features by App ▸`; remote folder rows click → list files | — | `PickSources` |
+| Saved folder (`terminal-scp-down-saved`) | `Download from saved folder…` (only when `saved-remote-dirs`) | `Directories & Paths ▸` server rows | same sections | `syncSavedRemoteDirs()` after every ⚙ menu |
+| Folder sections | — | `Directories & Paths ▸` → `addDirectorySections(8, 8)` | `buildFolderSettings` → `addDirectorySections(6, 5)` | `DirectoryHistory` |
+| Pin / edit (`addFolderManagement`) | — | `Pin Local Folder…`, `Pin Server Folder…`, `Edit Servers & Common Paths…` | same three + `Edit SSH Config…` | `Settings & Files ▸` `Edit Servers & Folders…`, `Edit SSH Config…` |
+| Clear (`addClearDirectories`) | — | only when something to clear | same | — |
+| Copy path | `⌃C` (or `⌘C` on empty search) on a path row | `Recent File Paths` row click | same | — |
+
+Guarded: both `buildDirectories` and `buildFolderSettings` call `addFolderManagement` + `addClearDirectories`.
+
+### 2.3 Navigation & Keyboard (`Sources/LensCore/NavigationKey.swift`)
+
+Every interactive panel classifies keys with `NavigationKey.classify` — never ad-hoc arrow key codes.
+
+| Intent | Palette (`LensApp.handle`) | Review Drawer | Activity Panel | Diff Toast |
+|---|---|---|---|---|
+| move ↑↓ `⌃P`/`⌃N` | yes (+ `Tab` cycle) | yes + bare `j`/`k` (`Tab` = palette) | yes + bare `j`/`k`, `Tab` | — |
+| page / jump | yes | yes | yes | — |
+| accept `⏎ ⌤ ⌃M ⌃J` | run / choose / submit / apply | fix selected issue | primary action | — |
+| escape `Esc ⌃[` | clear filter → back → close | close | close | close |
+| `⌘1`–`⌘9` | run row | select issue | select job | — |
+| `⌘K` actionMenu | ⚙ menu | ⚙ `.writing` | — | — |
+| `⌘,` openSettings | `settings.toml` | `settings.toml` | `settings.toml` | — |
+| `⌘L` focusSearch | yes | — (no field) | — (no field) | — |
+| `⌘Z` | — | — | `z` undo edit | Undo |
+
+User-facing table: `docs/SHOWCASE.md` "Keyboard Reference" — update it with this one.
+
+### 2.4 Settings & Toggles
+
+| Setting | Read by | UI that writes it |
+|---|---|---|
+| `harper` (default on) | `WritingChecker`, `AppButton`, `LensApp` warm-up, `Lens doctor` | `Writing & AI ▸` + ⚙ `.writing` `Use Harper Grammar`, drawer `harperChip` |
+| `apple_ai` | `LocalAI.status`, Apple FM rows (enable / `— Unavailable`) | `Writing & AI ▸` + ⚙ `.writing` `Use Apple Intelligence` |
+| `grammar_badge` (live checking) + pause | orb, underlines, popover | `Live Grammar Checking`, `Pause for 1 Hour` / `Resume` (menu bar, ⚙ `.writing`, orb menu) |
+| `PersonalDictionary` (`dictionary.txt`) + session dismissals | `WritingChecker`, drawer, popover | `Writing & AI ▸ Dictionary`, ⚙ `.writing ▸ Personal Dictionary`, drawer `a`, popover; `Reset Dismissed Suggestions` (`addResetDismissed`, only when > 0) |
+| `ssh.ini`, `~/.ssh/config` | `SSHServers`, `PickSources` | `Edit Servers & Common Paths…`, `Edit Servers & Folders…`, `Edit SSH Config…` |
+| `settings.toml` (`hotkey`, `jira_url`, actions) | `ActionConfig`, `Hotkey` | `Open Settings…` `⌘,`, `Reload Settings` `⌘R`, ⚙ `.general` |
+| `AppVersion` | — | `Settings & Files ▸ Version …` (click copies) |
+
+No dead ends: a management menu row is either actionable or absent — never a greyed-out `Clear` / `Reset`.
+Status rows (`Harper: Ready`) and unusable engines (`— Unavailable` with a tooltip) are the only disabled rows.
+
+### 2.5 Visual & Accessibility Invariants
+
+| Invariant | Applies to |
+|---|---|
+| Regular glass (`lensGlass` → `LensGlass.panel`) | Palette, Review Drawer, Activity Panel, Diff Toast, Issue Popover |
+| Interactive glass (`lensGlassCapsule`) | Orb, Activity pip |
+| Header `WindowDragGesture` via `.windowDragArea()` + `isMovableByWindowBackground = true` (guarded) | Palette, Review Drawer, Activity Panel |
+| Honour `accessibilityReduceMotion` | Orb, pip, Review Drawer, Activity Panel |
+| Click targets ≥ 24 pt | every chip, close ×, row |
+| VM hit-test coordinates (`Tests/vm/cases/review.sh`) | drawer width `392`, batch CTA `dy + 69`, toast width `316`, Undo `tx + tw - 66, ty + 31` — change them with the layout |
+
+---
+
+## 3. Action Registry
+
+Machine-checked: every built-in action id in `DefaultActions.swift` must have a row here (and every row must exist).
+
+<!-- guard:actions:begin -->
+| Action id | App | Palette | Menu bar | Orb menu | Other surfaces |
+|---|---|---|---|---|---|
+| `fix-grammar-harper-email` | Email | #1 | group C #1, `Features by App ▸` | #1 | drawer `harperChip`, `menuQuickFixHarper` |
+| `fix-grammar-email` | Email | #2 | group C #2, `Features by App ▸` | #2 | drawer Apple FM chip |
+| `rewrite-email` | Email | #3 (ask, optional note) | group C `· Sonnet`, `Features by App ▸` | — | drawer Sonnet chip |
+| `draft-reply` | Email reply | reply threads only | group C, `Features by App ▸` | — | — |
+| `paste-md-outlook` | Outlook | Markdown clipboard only (ranks #1) | group C, `Features by App ▸` | — | — |
+| `strip-formatting` | Email | last | group C, `Features by App ▸` | yes | drawer Strip chip (email) |
+| `webex-fix-grammar-harper` | Webex | #1 | group C #1, `Features by App ▸` | #1 | drawer `harperChip` |
+| `webex-fix-grammar` | Webex | #2 | group C #2, `Features by App ▸` | #2 | drawer Apple FM chip |
+| `webex-rewrite` | Webex | #3 | group C `· Sonnet`, `Features by App ▸` | — | drawer Sonnet chip |
+| `webex-attach` | Webex | yes (`lens:recent-files`) | `Features by App ▸` | — | — |
+| `path-scp-up` | Terminals | `UPLOAD TO SERVER` | `Features by App ▸` | — | ⚙ `.scp`, `PickSources` |
+| `path-scp-down` | Terminals | `DOWNLOAD FROM SERVER` | `Features by App ▸` | — | ⚙ `.scp` |
+| `terminal-scp-down-saved` | Terminals | `Download from saved folder…` | `Features by App ▸`, `Directories & Paths ▸` | — | ⚙ `.scp` |
+| `finder-scp` | Finder | yes | `Features by App ▸` | — | ⚙ `.scp` |
+| `finder-eml` | Finder (`.md`) | yes | `Features by App ▸` | — | — |
+| `jira-open` | Anywhere (Jira key) | yes (`jira_url`) | `Features by App ▸` | — | — |
+<!-- guard:actions:end -->
+
+Screens and actions shown to people: `docs/SHOWCASE.md` (every `images/*.png` it links must exist — guarded).
