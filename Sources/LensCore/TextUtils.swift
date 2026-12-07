@@ -484,6 +484,36 @@ public enum HotkeyFormat {
         }
         return mods + key
     }
+
+    /// Menu key equivalent for a hotkey spec; `mods` are raw `NSEvent.ModifierFlags` bits (LensCore has no AppKit).
+    /// Usage: `HotkeyFormat.keyEquivalent("hyper+space")` → `(" ", ⌃⌥⇧⌘ bits)`; unknown key or modifier → `nil`.
+    public static func keyEquivalent(_ spec: String) -> (key: String, mods: UInt)? {
+        let shift: UInt = 1 << 17, control: UInt = 1 << 18, option: UInt = 1 << 19, command: UInt = 1 << 20
+        let parts = spec.lowercased().split(separator: "+").map { $0.trimmingCharacters(in: .whitespaces) }
+        guard let last = parts.last else { return nil }
+        var mods: UInt = 0
+        for p in parts.dropLast() {
+            switch p {
+            case "hyper": mods |= control | option | shift | command
+            case "ctrl", "control": mods |= control
+            case "opt", "option", "alt": mods |= option
+            case "shift": mods |= shift
+            case "cmd", "command": mods |= command
+            default: return nil
+            }
+        }
+        let key: String
+        switch last {
+        case "space": key = " "
+        case "return", "enter": key = "\r"
+        case "tab": key = "\t"
+        case "escape", "esc": key = "\u{1b}"
+        default:
+            guard last.count == 1 else { return nil }
+            key = last.lowercased()
+        }
+        return (key, mods)
+    }
 }
 
 /// MRU persistence model for rewrite instructions, SSH hosts, and per-host remote directories.

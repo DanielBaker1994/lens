@@ -30,14 +30,19 @@
 
 ## 1. Top macOS Menu Bar (Mission Control)
 
-Clicking the **Lens iris icon** in the top macOS menu bar surfaces every capability without hunting through config files or memorizing shortcuts:
+Clicking the **Lens iris icon** in the top macOS menu bar opens a short native menu that changes with what you are doing. Groups always appear in the same order, and a group with nothing to show is left out:
 
-- **Quick Actions (front app):** Run context-aware actions for whatever app is currently in front (e.g., all 5 email actions while writing in Outlook).
-- **All Features by App:** Built-in cheat sheet organized by *Email*, *Webex*, *Terminal*, *Finder*, and *Anywhere* so buried features stay discoverable.
-- **Writing & Checking:** Live toggles for **Live Grammar Checking**, **Pause for 1 Hour / Resume**, **Apple Intelligence (On-Device)** with live availability readout, **Personal Dictionary…** (`~/external/lens/dictionary.txt`), **Show Last Diff Card**, **Undo Last Edit (In-Place)**, and **Copy Last Pre-Edit Text**.
-- **Floating Orb In:** Per-app checkboxes to show or hide the floating orb in Outlook, Chrome, Webex, Ghostty, Terminal, and Finder independently.
-- **Recent History:** View and clear recent rewrite instructions and SSH hosts/folders.
-- **System & Config:** One-click access to `~/external/lens/ssh.ini`, `~/.ssh/config`, `~/external/lens/settings.toml`, hot-reload settings (`⌘R`), Accessibility permission status, and live logs.
+- **Health banner (only when something needs you):** **Allow Accessibility Access…** (raises the macOS prompt with Lens already listed), **Hotkey Not Registered**, **Settings Error** (opens `settings.toml`), or **Live Checking Paused Until 15:42 — Resume**.
+- **Open Lens** with the global hotkey (`⌃⌥⇧⌘Space`) right-aligned.
+- **Front-app section:** headed by the app in front. In Outlook, Outlook Web or Gmail: **Fix Grammar & Spelling · Apple FM**, **Fix & Polish Writing · Sonnet**, **Draft Reply from Notes · Sonnet**, **Paste Markdown as Formatted Email**, **Strip Formatting**; in Webex, the first two. An engine that can't run shows the row disabled (`— Unavailable` / `— Not Set Up`). Other apps get no section; their actions live in the palette.
+- **Last edit (after Lens edited text):** **Undo Last Edit** (`⌘Z`) and **Show Last Diff Card**.
+- **Activity:** **Activity…** (`⌘Y`), or a live block of running transfers (click shows the job, hold ⌥ to turn the row into **Cancel**) and unseen results.
+- **Five one-level submenus:**
+  - **Writing & AI:** Live Grammar Checking, Pause for 1 Hour / Resume, Use Apple Intelligence (On-Device), Apple FM and Sonnet readouts, Personal Dictionary…, Reset Dismissed Suggestions.
+  - **Floating Orb:** show or hide the orb per app (Outlook, Outlook Web / Gmail, Webex, Ghostty, Finder).
+  - **Recent History:** Copy Last Pre-Edit Text, recent rewrite instructions and servers, Clear Recent History.
+  - **Features by App:** reference list by *Email*, *Webex*, *Terminal*, *Finder* and *Anywhere*, each with a short how-to hint.
+  - **Settings & Files:** Open Settings… (`⌘,`), Reload Settings (`⌘R`), Edit Servers & Folders…, Edit SSH Config…, Accessibility status, Open Log.
 
 ![Top macOS Menu Bar](images/01-menubar.png)
 
@@ -52,9 +57,9 @@ Lens treats email as its primary writing surface — combining instant on-device
 While composing an email, Lens docks a translucent **Liquid Glass capsule** directly underneath the Subject line — close to your eyes and cursor instead of stranded at the far edge of the screen.
 
 - **Transparent surrounding margin:** Only the frosted capsule and its soft ambient shadow are visible — zero rectangular bounding box.
-- **Draggable with per-app memory:** Drag the orb anywhere (≥ 4 pt travel; clicks under 4 pt still open the Review Drawer or palette) and Lens remembers the offset per app (`orb.offsetX/Y.<bundleID>`), always clamped inside the visible screen. Right-click → **Reset orb position** snaps it right back to its default anchor.
+- **Draggable with per-app memory:** Drag the orb anywhere (≥ 4 pt travel; clicks under 4 pt still open the Review Drawer or palette) and Lens remembers the offset per app (`orb.offsetX/Y.<bundleID>`), always clamped inside the visible screen. Right-click → **Reset Orb Position** snaps it right back to its default anchor.
 - **Live issue counter:** Displays a compact red badge (`7`) while spelling/grammar issues are detected, shifting to a calm green checkmark (`✓`) once clean.
-- **Right-click quick controls:** Right-click the orb anytime to *Fix spelling & grammar*, *Strip formatting*, *Pause checking for 1 hour*, *Personal Dictionary…*, *Reset orb position* (when moved), *Hide orb in this app*, or open *Settings*.
+- **Right-click quick controls:** Right-click the orb for *Review N Issues…*, *Open Lens*, *Fix Grammar & Spelling · Apple FM* (email or Webex; disabled with *— Unavailable* when Apple FM can't run), *Strip Formatting* (email), *Pause for 1 Hour* / *Resume Live Checking*, *Reset Orb Position* (when moved), and *Hide Orb in ⟨app⟩*.
 
 ![Floating Orb Under Email Subject](images/02-email-orb.png)
 
@@ -111,7 +116,7 @@ Immediately after Lens applies grammar fixes, two things happen together:
 2. A compact **Liquid Glass diff card** pops up directly beneath the orb listing every exact `before → after` change (`scheduel → schedule`, `was → were`, `is → are`, etc.).
 
 - Dismiss with **`Esc`** (without stealing your draft) or click **`×`** — or click **`Undo`** to restore your exact pre-edit text **directly in place** (word-by-word so rich formatting survives!).
-- Reopen the card anytime from the top menu bar (**Writing & Checking → Show Last Diff Card**).
+- Reopen the card anytime from the top menu bar (**Show Last Diff Card**, right after an edit).
 
 ![Post-Apply Diff Toast and Clean Orb](images/05-email-diff-toast.png)
 
@@ -326,7 +331,7 @@ This roadmap tracks what is **already shipped** versus the remaining milestones 
 | **Milestone 2 — Inline Grammarly Experience** | **Done** | Unified local `WritingChecker` (spelling + deterministic grammar/clarity + tech false-positive filter), Anchored Review Drawer (`Fix all safe issues` + full keyboard nav + `Tab` to Actions), click-through-safe Hover Micro-Popover, `~/external/lens/dictionary.txt` + session dismiss, and true atomic in-place Undo |
 | **Milestone 3 — Event-Driven Tracking & Underlines** | **Done** | Event-driven `AXTracker` (`AXObserver` for app switch, focus, value, selection, window move/resize + 2.0 s watched-app safety fallback, zero idle work in other apps), 320 ms typing debounce, instant hide-on-scroll + 260 ms settle redraw, and strict-sanitized native + Chrome `AXStaticText`/marker underline geometry (`UnderlineLayout`) |
 | **Milestone 4 — Explicit Two-Engine Diff Workspace** | **Done** | Explicit **`Apple FM`** (fast on-device grammar/spelling with retained prewarmed session) vs. **`Sonnet`** (flexible grammar/writing polish) controls across Review Drawer, Action Palette, and Menu Bar—greying out whichever engine isn't available—plus per-paragraph accept/reject checkboxes (`DiffHunks`) in the diff preview with `All` / `None` controls |
-| **Top macOS Menu Bar** | **Done** | Custom iris template icon, front-app Quick Actions, All Features by App cheat sheet, live Writing & Checking controls, Personal Dictionary, per-app Floating Orb toggles, `ssh.ini` shortcut, Recent History |
+| **Top macOS Menu Bar** | **Done** | Custom iris template icon, health banner, front-app actions, Last edit, live Activity, Writing & AI, Floating Orb, Recent History, Features by App, Settings & Files |
 | **Apple On-Device `FoundationModels`** | **Done** | Offline ~0.7 s plain-text grammar engine + light Markdown fixes (broken backticks, links, bold), transparent `Lens check-ai` & `setup.sh` reporting, automatic `mdgen` fallback |
 | **Post-Apply Floating Diff Toast** | **Done** | Compact `before → after` card below the orb with true one-click atomic in-place Undo, `×` / `Esc` dismiss, and reopen from menu bar |
 | **Instant Strip Formatting** | **Done** | `lens:strip-formatting` (`⌥⇧⌘V` Paste & Match Style) clears bold/underlines/shadows/fonts back to email defaults while protecting signatures & quoted threads |

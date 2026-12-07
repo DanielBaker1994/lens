@@ -970,6 +970,20 @@ struct ReplyPromptTests {
         #expect(HotkeyFormat.display("cmd+shift+k") == "⌘⇧K")
     }
 
+    @Test func hotkeyKeyEquivalentMapsKeysAndModifiers() {
+        let shift: UInt = 1 << 17, control: UInt = 1 << 18, option: UInt = 1 << 19, command: UInt = 1 << 20
+        let hyper = HotkeyFormat.keyEquivalent("hyper+space")
+        #expect(hyper?.key == " ")
+        #expect(hyper?.mods == control | option | shift | command)
+        let k = HotkeyFormat.keyEquivalent("cmd+shift+k")
+        #expect(k?.key == "k")
+        #expect(k?.mods == command | shift)
+        let ret = HotkeyFormat.keyEquivalent("ctrl+return")
+        #expect(ret?.key == "\r")
+        #expect(ret?.mods == control)
+        #expect(HotkeyFormat.keyEquivalent("cmd+f13") == nil)
+    }
+
     @Test func plainTextCleanNormalizesNBSPZeroWidthAndCRLF() {
         let messy = "Hello\u{00A0}world\u{200B}\r\nLine\u{FEFF} 2\rLine 3"
         #expect(PlainTextClean.normalize(messy) == "Hello world\nLine 2\nLine 3")

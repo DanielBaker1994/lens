@@ -29,11 +29,11 @@ final class AppButton {
     var onApplySingleIssue: ((WritingIssue, String, WritingTargetSnapshot) -> Void)?
     var onDismissIssue: ((WritingIssue) -> Void)?
     var onAddWordToDictionary: ((WritingIssue) -> Void)?
-    var onOpenDictionary: (() -> Void)?
-    var onOpenSettings: (() -> Void)?
     var onVisibilityChanged: (() -> Void)?
     var isSuppressed: () -> Bool = { false }
     var configProvider: () -> Config = { Config.load() }
+    /// Whether Apple FM can run now (set by the app from `LocalAI.status`); greys out the orb's grammar row.
+    var fmUsableProvider: () -> Bool = { false }
 
     /// Apps the widget can appear in: menu title + bundle id (Chrome only on Outlook Web / Gmail).
     static let apps: [(name: String, id: String)] = [
@@ -69,6 +69,7 @@ final class AppButton {
     /// Current visual screen frame of the floating Lens pill (excluding transparent shadow margin, Cocoa coordinates).
     var currentFrame: NSRect? { panel.isVisible ? panel.frame.insetBy(dx: 10, dy: 10) : nil }
     var isCheckingPaused: Bool { pausedUntil.map { $0 > Date() } ?? false }
+    var checkingPausedUntil: Date? { isCheckingPaused ? pausedUntil : nil }
     private(set) var currentIssues: [WritingIssue] = []
     private(set) var activeTarget: WritingTargetSnapshot?
 
@@ -549,36 +550,44 @@ final class AppButton {
     private func buildContextMenu() -> NSMenu {
         let m = NSMenu()
         let cfg = configProvider()
-        func add(_ title: String, _ sel: Selector) {
-            let i = NSMenuItem(title: title, action: sel, keyEquivalent: "")
+        @discardableResult
+        func add(_ title: String, _ sel: Selector, enabled: Bool = true) -> NSMenuItem {
+            let i = NSMenuItem(title: title, action: enabled ? sel : nil, keyEquivalent: "")
             i.target = self
+            i.isEnabled = enabled
             m.addItem(i)
+            return i
         }
         if !currentIssues.isEmpty {
-            add("Review \(currentIssues.count) issue\(currentIssues.count == 1 ? "" : "s")…", #selector(ctxOpenReview))
+            add("Review \(currentIssues.count) Issue\(currentIssues.count == 1 ? "" : "s")…", #selector(ctxOpenReview))
         }
-        add("Open Lens (\(HotkeyFormat.display(cfg.hotkey)))", #selector(ctxOpen))
+        if let ke = HotkeyFormat.keyEquivalent(cfg.hotkey) {
+            let open = add("Open Lens", #selector(ctxOpen))
+            open.keyEquivalent = ke.key
+            open.keyEquivalentModifierMask = NSEvent.ModifierFlags(rawValue: ke.mods)
+        } else {
+            add("Open Lens (\(HotkeyFormat.display(cfg.hotkey)))", #selector(ctxOpen))
+        }
         if inComposeEmail || currentBundleID == "Cisco-Systems.Spark" {
-            add("Fix spelling & grammar", #selector(ctxFixGrammar))
+            let fm = fmUsableProvider()
+            add(fm ? "Fix Grammar & Spelling · Apple FM" : "Fix Grammar & Spelling · Apple FM — Unavailable",
+                #selector(ctxFixGrammar), enabled: fm)
         }
         if inComposeEmail {
-            add("Strip formatting", #selector(ctxStripFormatting))
+            add("Strip Formatting", #selector(ctxStripFormatting))
         }
         m.addItem(.separator())
-        let paused = pausedUntil.map { $0 > Date() } ?? false
-        if paused {
-            add("Resume live checking", #selector(ctxResumeChecking))
+        if isCheckingPaused {
+            add("Resume Live Checking", #selector(ctxResumeChecking))
         } else {
-            add("Pause live checking for 1 hour", #selector(ctxPauseChecking))
+            add("Pause for 1 Hour", #selector(ctxPauseChecking))
         }
-        add("Personal Dictionary…", #selector(ctxOpenDictionary))
         if !currentBundleID.isEmpty, !OrbLayout.isZero(Self.orbOffset(currentBundleID)) {
-            add("Reset orb position", #selector(ctxResetOrbPosition))
+            add("Reset Orb Position", #selector(ctxResetOrbPosition))
         }
         if !currentBundleID.isEmpty {
-            add("Hide Lens button in \(currentAppName)", #selector(ctxHideInApp))
+            add("Hide Orb in \(currentAppName)", #selector(ctxHideInApp))
         }
-        add("Open Settings…", #selector(ctxSettings))
         return m
     }
 
@@ -588,7 +597,6 @@ final class AppButton {
     @objc private func ctxStripFormatting() { onStripFormatting?() }
     @objc private func ctxPauseChecking() { pauseChecking(minutes: 60) }
     @objc private func ctxResumeChecking() { resumeChecking() }
-    @objc private func ctxOpenDictionary() { onOpenDictionary?() }
     @objc private func ctxHideInApp() {
         guard !currentBundleID.isEmpty else { return }
         Self.set(currentBundleID, false)
@@ -602,5 +610,4 @@ final class AppButton {
         Log.info("button", "orb position reset for \(currentBundleID)")
         requestTick()
     }
-    @objc private func ctxSettings() { onOpenSettings?() }
 }

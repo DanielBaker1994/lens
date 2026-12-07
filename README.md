@@ -40,7 +40,7 @@ Email text is never written to the history; recent-output path suggestions skip 
 
 ## Common servers and folders: `~/external/lens/ssh.ini`
 
-Written as a commented template the first time a server is picked (menu bar **Edit ~/.ssh/config…** or the picker's **Edit servers & folders** row open it with `~/.ssh/config`).
+Written as a commented template the first time a server is picked (menu bar **Settings & Files ▸ Edit SSH Config…** or the picker's **Edit servers & folders** row open it with `~/.ssh/config`).
 `[hosts]` lists hosts first in the picker; a `[host]` section lists the folders offered as that host's upload
 destination (you can still type any path).
 
@@ -73,4 +73,4 @@ pve-226
 
 ## Settings and custom prompts: `~/external/lens/settings.toml`
 
-Open from the menu bar (**Open Settings…**). Top-level keys: `hotkey` (`hyper+space`), `grammar_badge` (`true`), `apple_ai` (`true`: use Apple Foundation Models when available), and any `name = "value"` exposed as `$LENS_NAME` (e.g. `jira_url`). Add custom `[[action]]` entries with `prompt = "..."` (or `run = "..."`), override any built-in by `id`, or set `enabled = false` to hide it.
+Open from the menu bar (**Settings & Files ▸ Open Settings…** (⌘,)). Top-level keys: `hotkey` (`hyper+space`), `grammar_badge` (`true`), `apple_ai` (`true`: use Apple Foundation Models when available), and any `name = "value"` exposed as `$LENS_NAME` (e.g. `jira_url`). Add custom `[[action]]` entries with `prompt = "..."` (or `run = "..."`), override any built-in by `id`, or set `enabled = false` to hide it.

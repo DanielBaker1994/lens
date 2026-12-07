@@ -94,6 +94,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         setupJobs()
         button.isSuppressed = { [weak self] in (self?.panel.isVisible ?? false) || (self?.reviewDrawer.isVisible ?? false) }
         button.configProvider = { [weak self] in self?.model.config ?? Config.load() }
+        button.fmUsableProvider = { [weak self] in LocalAI.status(config: self?.model.config ?? Config.load()).isUsable }
         button.onClick = { [weak self] in self?.toggle() }
         button.onOpenReview = { [weak self] in self?.openReviewDrawer() }
         button.onFixGrammar = { [weak self] in self?.runActionDirectly(ids: ["fix-grammar-email", "webex-fix-grammar"], fallbackTitle: "Fix spelling & grammar") }
@@ -103,8 +104,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         button.onDismissIssue = { [weak self] issue in self?.dismissIssue(issue) }
         button.onAddWordToDictionary = { [weak self] issue in self?.addIssueWordToDictionary(issue) }
-        button.onOpenDictionary = { PersonalDictionary.shared.openFile() }
-        button.onOpenSettings = { [weak self] in self?.menuEdit() }
         button.onVisibilityChanged = { [weak self] in self?.status?.menu = self?.menu() }
         button.start()
         pip.orbFrame = { [weak self] in self?.button.currentFrame }
@@ -1280,192 +1279,289 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return m
     }
 
+    /// Builds the status menu in the PRD's fixed group order (docs/review/MENUBAR-PRD.md §3): A health, B Open Lens,
+    /// C front-app actions, D last edit, E activity, F submenus, G quit. Empty groups drop out with their separator.
     private func populate(menu m: NSMenu) {
         m.removeAllItems()
-        func add(_ title: String, _ sel: Selector?, key: String = "", to targetMenu: NSMenu = m, checked: Bool = false, symbol: String? = nil, object: Any? = nil) {
-            let i = NSMenuItem(title: title, action: sel, keyEquivalent: key)
-            i.target = self
-            i.state = checked ? .on : .off
-            i.representedObject = object
-            if let symbol, let img = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) {
-                i.image = img
-            }
-            if sel == nil { i.isEnabled = false }
-            targetMenu.addItem(i)
-        }
-        func submenu(_ title: String, symbol: String? = nil, build: (NSMenu) -> Void) {
-            let sub = NSMenu()
-            build(sub)
-            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-            if let symbol, let img = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) {
-                item.image = img
-            }
-            item.submenu = sub
-            m.addItem(item)
-        }
-
-        // Primary trigger
-        add("Open Lens (\(HotkeyFormat.display(model.config.hotkey)))", #selector(menuShow), symbol: "sparkle.magnifyingglass")
-
-        // Diagnostics (only if something needs attention)
-        if let e = hotkeyError { add("Hotkey error: \(e)", nil) }
-        for e in model.config.errors.prefix(5) { add("Settings error: \(e)", nil) }
-        if Executor.findExecutable("mdgen") == nil || Executor.findExecutable("herdr") == nil {
-            let missing = [
-                Executor.findExecutable("mdgen") == nil ? "mdgen" : nil,
-                Executor.findExecutable("herdr") == nil ? "herdr" : nil,
-            ].compactMap { $0 }.joined(separator: ", ")
-            add("Missing optional CLI tools: \(missing)", nil)
-        }
-
-        // Direct quick actions over the frontmost app (unavailable engines visibly greyed out)
-        m.addItem(.separator())
-        add("Quick Actions (front app)", nil)
-        let appleFMStatus = LocalAI.status(config: model.config)
-        let sonnetReady = Executor.isSonnetAvailable
-        add(appleFMStatus.isUsable ? "Fix grammar & spelling (Apple FM)" : "Fix grammar & spelling (Apple FM — unavailable)",
-            appleFMStatus.isUsable ? #selector(menuQuickFixGrammar) : nil, symbol: "cpu")
-        add(sonnetReady ? "Fix & polish writing (Sonnet)" : "Fix & polish writing (Sonnet — not set up)",
-            sonnetReady ? #selector(menuQuickRewrite) : nil, symbol: "sparkles")
-        add(sonnetReady ? "Draft reply from notes" : "Draft reply from notes (Sonnet not set up)",
-            sonnetReady ? #selector(menuQuickDraftReply) : nil, symbol: "arrowshape.turn.up.left")
-        add("Strip formatting", #selector(menuQuickStripFormatting), symbol: "eraser")
-        add("Paste Markdown as formatted email", #selector(menuQuickPasteMarkdown), symbol: "doc.on.clipboard")
-
-        // Complete discoverable feature map by app
-        m.addItem(.separator())
-        submenu("All Features by App", symbol: "square.grid.2x2") { sub in
-            func appSection(_ appTitle: String, _ rows: [(String, String)]) {
-                let s = NSMenu()
-                for (name, hint) in rows {
-                    let row = NSMenuItem(title: "\(name)  —  \(hint)", action: nil, keyEquivalent: "")
-                    row.isEnabled = false
-                    s.addItem(row)
-                }
-                let parent = NSMenuItem(title: appTitle, action: nil, keyEquivalent: "")
-                parent.submenu = s
-                sub.addItem(parent)
-            }
-            appSection("Email (Outlook & Gmail)", [
-                ("Fix spelling & grammar", "on-device AI + light Markdown; instant in new drafts"),
-                ("Polish or rewrite…", "⏎ alone = polish, or type tone/brevity instruction"),
-                ("Draft reply from notes", "appears automatically on reply threads"),
-                ("Paste Markdown as formatted email", "Outlook when clipboard holds Markdown"),
-                ("Strip formatting", "clears bold, underline, shadows, foreign fonts"),
-            ])
-            appSection("Webex (token-free)", [
-                ("Fix spelling & grammar", "keeps Webex Markdown intact"),
-                ("Polish or rewrite…", "⏎ alone = polish; no email greetings"),
-                ("Attach recent file to this chat…", "picks from files changed in last 14 days"),
-            ])
-            appSection("Terminal (Ghostty / Terminal / iTerm2)", [
-                ("Upload file to server…", "highlight or hover a local path or filename"),
-                ("Download file from server…", "highlight or hover a remote path"),
-            ])
-            appSection("Finder", [
-                ("Upload selected files to server…", "select files in Finder"),
-                ("Open Markdown as Outlook draft", "select .md / .markdown files"),
-            ])
-            appSection("Anywhere", [
-                ("Open Jira ticket", "highlight or hover KEY-123 (requires jira_url)"),
-            ])
-        }
-
-        // Writing, Apple Intelligence & Undo controls
-        submenu("Writing & Checking", symbol: "pencil.and.outline") { sub in
-            let liveOn = model.config.grammarBadge
-            add("Live Grammar Checking", #selector(menuToggleLiveChecking), to: sub, checked: liveOn)
-            if liveOn {
-                if button.isCheckingPaused {
-                    add("Resume Live Checking", #selector(menuResumeChecking), to: sub)
-                } else {
-                    add("Pause Checking for 1 Hour", #selector(menuPauseChecking), to: sub)
-                }
-            }
-            sub.addItem(.separator())
-            let aiStatus = LocalAI.status(config: model.config)
-            add("Apple Intelligence On-Device Grammar", #selector(menuToggleAppleAI), to: sub, checked: model.config.appleAI)
-            add("Status: \(aiStatus.summary)", nil, to: sub)
-            sub.addItem(.separator())
-            add("Personal Dictionary… (\(PersonalDictionary.shared.words.count) words)", #selector(menuOpenDictionary), to: sub, symbol: "text.book.closed")
-            if PersonalDictionary.shared.sessionDismissedCount > 0 {
-                add("Reset \(PersonalDictionary.shared.sessionDismissedCount) Dismissed Suggestion(s)", #selector(menuClearDismissals), to: sub)
-            }
-            sub.addItem(.separator())
-            if lastToastInfo != nil {
-                add("Show Last Diff Card", #selector(menuShowLastDiff), to: sub, symbol: "list.bullet.rectangle")
-            } else {
-                add("Show Last Diff Card (none yet)", nil, to: sub)
-            }
-            if lastUndoSnapshot != nil {
-                add("Undo Last Edit (In-Place)", #selector(menuUndoInPlace), to: sub, symbol: "arrow.uturn.backward")
-            }
-            if lastOriginalText != nil {
-                add("Copy Last Pre-Edit Text", #selector(menuCopyOriginal), to: sub, symbol: "doc.on.clipboard")
-            } else {
-                add("Copy Last Pre-Edit Text (none yet)", nil, to: sub)
-            }
-        }
-
-        // Per-app floating orb visibility
-        submenu("Floating Orb In", symbol: "circle.circle") { sub in
-            for a in AppButton.apps {
-                add(a.name, #selector(menuButtonApp(_:)), to: sub, checked: AppButton.isOn(a.id), object: a.id)
-            }
-        }
-
-        // Saved MRU history (rewrite instructions + SSH hosts)
-        submenu("Recent History", symbol: "clock.arrow.circlepath") { sub in
-            let rewrites = History.shared.rewriteSuggestions()
-            let hosts = History.shared.recentHosts()
-            if rewrites.isEmpty && hosts.isEmpty {
-                add("No recent instructions or servers yet", nil, to: sub)
-            } else {
-                if !rewrites.isEmpty {
-                    add("Rewrite Instructions", nil, to: sub)
-                    for r in rewrites { add("  \(r)", nil, to: sub) }
-                }
-                if !hosts.isEmpty {
-                    if !rewrites.isEmpty { sub.addItem(.separator()) }
-                    add("SSH Servers", nil, to: sub)
-                    for h in hosts {
-                        let dirs = History.shared.dirSuggestions(for: h).prefix(2).joined(separator: ", ")
-                        add("  \(h)  (\(dirs))", nil, to: sub)
-                    }
-                }
-                sub.addItem(.separator())
-                add("Clear Recent History", #selector(menuClearHistory), to: sub)
-            }
-        }
-
-        // Activity: what runs in the background, and the latest outcomes
+        let front = NSWorkspace.shared.frontmostApplication
+        let kind = FrontKind(bundleID: front?.bundleIdentifier)
         let jobs = JobCenter.shared
-        m.addItem(.separator())
         let running = jobs.backgroundActive
-        add(running.isEmpty ? "Activity…" : "Activity (\(running.count) running)…", #selector(menuActivity), symbol: "clock.arrow.circlepath")
-        for r in running.prefix(5) {
+        let unseen = jobs.store.records.filter { $0.state.isFinished && !$0.seen && $0.kind != .edit && !$0.foreground }
+        let hasLastEdit = lastUndoSnapshot != nil || lastToastInfo != nil
+
+        // Hard ceiling (§3.4): 20 visible rows. Trim the front-app header first, then unseen jobs, then running jobs;
+        // `Show All Activity (n More)…` always stays.
+        let fixedRows = healthRowCount + 1 + (hasLastEdit ? 2 : 0) + 6
+        let actionCount = kind == .email ? 5 : kind == .webex ? 2 : 0
+        var frontHeader = actionCount > 0
+        var room = 20 - fixedRows - actionCount - (frontHeader ? 1 : 0)
+        var shownRunning = min(running.count, 3)
+        var shownUnseen = min(unseen.count, 4 - shownRunning)
+        func activityRows() -> Int { shownRunning + shownUnseen == 0 ? 1 : shownRunning + shownUnseen + 2 }
+        if frontHeader && activityRows() > room { frontHeader = false; room += 1 }
+        while activityRows() > room && shownUnseen > 0 { shownUnseen -= 1 }
+        while activityRows() > room && shownRunning > 0 { shownRunning -= 1 }
+
+        func endGroup() { if let last = m.items.last, !last.isSeparatorItem { m.addItem(.separator()) } }
+        addHealth(to: m); endGroup()
+        addOpenLens(to: m); endGroup()
+        addFrontApp(to: m, kind: kind, name: front?.localizedName ?? "", header: frontHeader); endGroup()
+        if hasLastEdit { addLastEdit(to: m); endGroup() }
+        addActivity(to: m, running: running, unseen: unseen, shownRunning: shownRunning, shownUnseen: shownUnseen); endGroup()
+        addSubmenus(to: m); endGroup()
+        addItem("Quit Lens", #selector(menuQuit), to: m, key: "q")
+        #if DEBUG
+        assert(m.items.filter { !$0.isSeparatorItem && !$0.isAlternate }.count <= 20, "status menu over 20 rows")
+        #endif
+    }
+
+    /// Which front-app actions group C shows (Lens itself in front counts as `.other`).
+    private enum FrontKind {
+        case email, webex, other
+        init(bundleID: String?) {
+            guard let id = bundleID else { self = .other; return }
+            if (DefaultActions.mailAppIDs + DefaultActions.browserIDs).contains(id) { self = .email }
+            else if id == "Cisco-Systems.Spark" { self = .webex }
+            else { self = .other }
+        }
+    }
+
+    @discardableResult
+    private func addItem(_ title: String, _ sel: Selector?, to m: NSMenu, key: String = "", symbol: String? = nil,
+                         checked: Bool = false, object: Any? = nil, tip: String? = nil) -> NSMenuItem {
+        let i = NSMenuItem(title: title, action: sel, keyEquivalent: key)
+        i.target = self
+        i.state = checked ? .on : .off
+        i.representedObject = object
+        i.toolTip = tip
+        if let symbol { i.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) }
+        if sel == nil { i.isEnabled = false }
+        m.addItem(i)
+        return i
+    }
+
+    private func addSubmenu(_ title: String, to m: NSMenu, symbol: String? = nil, build: (NSMenu) -> Void) {
+        let sub = NSMenu()
+        build(sub)
+        let item = addItem(title, nil, to: m, symbol: symbol)
+        item.isEnabled = true
+        item.submenu = sub
+    }
+
+    /// `text` cut to `max` characters with a trailing `…` when longer.
+    private static func clip(_ text: String, _ max: Int) -> String {
+        text.count > max ? String(text.prefix(max - 1)) + "…" : text
+    }
+
+    private var healthRowCount: Int {
+        (Permissions.accessibility ? 0 : 1) + (hotkeyError == nil ? 0 : 1) + (model.config.errors.isEmpty ? 0 : 1)
+            + (model.config.grammarBadge && button.isCheckingPaused ? 1 : 0)
+    }
+
+    /// Group A: only what is broken or paused; every row is clickable.
+    private func addHealth(to m: NSMenu) {
+        let warn = "exclamationmark.triangle"
+        if !Permissions.accessibility {
+            addItem("Allow Accessibility Access…", #selector(menuPermissions), to: m, symbol: warn)
+        }
+        if let e = hotkeyError {
+            addItem("Hotkey Not Registered", #selector(menuEdit), to: m, symbol: warn, tip: e)
+        }
+        let errors = model.config.errors
+        if errors.count == 1 {
+            addItem("Settings Error: \(Self.clip(errors[0], 33))", #selector(menuEdit), to: m, symbol: warn, tip: errors[0])
+        } else if errors.count > 1 {
+            addSubmenu("\(errors.count) Settings Errors", to: m, symbol: warn) { sub in
+                for e in errors.prefix(5) { addItem(Self.clip(e, 60), nil, to: sub, tip: e) }
+                sub.addItem(.separator())
+                addItem("Open Settings…", #selector(menuEdit), to: sub)
+            }
+        }
+        if model.config.grammarBadge, let until = button.checkingPausedUntil {
+            let f = DateFormatter()
+            f.timeStyle = .short
+            f.dateStyle = .none
+            addItem("Live Checking Paused Until \(f.string(from: until)) — Resume", #selector(menuResumeChecking), to: m, symbol: "pause.circle")
+        }
+    }
+
+    /// Group B: Open Lens with the global hotkey right-aligned.
+    private func addOpenLens(to m: NSMenu) {
+        let hotkey = model.config.hotkey
+        guard let ke = HotkeyFormat.keyEquivalent(hotkey) else {
+            addItem("Open Lens (\(HotkeyFormat.display(hotkey)))", #selector(menuShow), to: m, symbol: "sparkle.magnifyingglass")
+            return
+        }
+        let i = addItem("Open Lens", #selector(menuShow), to: m, key: ke.key, symbol: "sparkle.magnifyingglass")
+        i.keyEquivalentModifierMask = NSEvent.ModifierFlags(rawValue: ke.mods)
+    }
+
+    /// Group C: actions for the email app / Webex in front; nothing for other apps.
+    private func addFrontApp(to m: NSMenu, kind: FrontKind, name: String, header: Bool) {
+        guard kind != .other else { return }
+        if header { m.addItem(.sectionHeader(title: name)) }
+        let fm = LocalAI.status(config: model.config)
+        let sonnet = Executor.isSonnetAvailable
+        let sonnetTip = sonnet ? nil : "mdgen / herdr not installed on PATH"
+        addItem("Fix Grammar & Spelling · Apple FM" + (fm.isUsable ? "" : " — Unavailable"),
+                fm.isUsable ? #selector(menuQuickFixGrammar) : nil, to: m, symbol: "checkmark.circle", tip: fm.isUsable ? nil : fm.summary)
+        addItem("Fix & Polish Writing · Sonnet" + (sonnet ? "" : " — Not Set Up"),
+                sonnet ? #selector(menuQuickRewrite) : nil, to: m, symbol: "sparkles", tip: sonnetTip)
+        guard kind == .email else { return }
+        addItem("Draft Reply from Notes · Sonnet" + (sonnet ? "" : " — Not Set Up"),
+                sonnet ? #selector(menuQuickDraftReply) : nil, to: m, symbol: "arrowshape.turn.up.left", tip: sonnetTip)
+        addItem("Paste Markdown as Formatted Email", #selector(menuQuickPasteMarkdown), to: m, symbol: "doc.richtext")
+        addItem("Strip Formatting", #selector(menuQuickStripFormatting), to: m, symbol: "eraser")
+    }
+
+    /// Group D: undo / diff for the last in-place edit.
+    private func addLastEdit(to m: NSMenu) {
+        addItem("Undo Last Edit", lastUndoSnapshot != nil ? #selector(menuUndoInPlace) : nil, to: m, key: "z", symbol: "arrow.uturn.backward")
+        addItem("Show Last Diff Card", lastToastInfo != nil ? #selector(menuShowLastDiff) : nil, to: m, symbol: "list.bullet.rectangle")
+    }
+
+    /// Group E: `Activity…`, or running jobs (click = show, ⌥-click = cancel) and unseen results.
+    private func addActivity(to m: NSMenu, running: [JobRecord], unseen: [JobRecord], shownRunning: Int, shownUnseen: Int) {
+        if running.isEmpty && unseen.isEmpty {
+            addItem("Activity…", #selector(menuActivity), to: m, key: "y")
+            return
+        }
+        if shownRunning + shownUnseen > 0 { m.addItem(.sectionHeader(title: "Activity")) }
+        for r in running.prefix(shownRunning) {
             let p = r.progress?.summary ?? ""
-            add("    \(r.title)\(p.isEmpty ? "" : "  ·  \(p)")  ·  Cancel", #selector(menuCancelJob(_:)), object: r.id)
+            let show = addItem(Self.clip(r.title + (p.isEmpty ? "" : " · \(p)"), 40), #selector(menuShowJob(_:)), to: m,
+                               symbol: "arrow.triangle.2.circlepath", object: r.id)
+            show.keyEquivalentModifierMask = []
+            let cancel = addItem("Cancel \(r.title)", #selector(menuCancelJob(_:)), to: m, symbol: "xmark.circle", object: r.id)
+            cancel.keyEquivalent = ""
+            cancel.keyEquivalentModifierMask = [.option]
+            cancel.isAlternate = true
         }
-        for r in jobs.store.records.filter({ $0.state.isFinished && !$0.seen && $0.kind != .edit && !$0.foreground }).prefix(3) {
-            add("    \(r.state == .done ? "✓" : r.state == .ready ? "●" : "✗") \(r.title)", #selector(menuShowJob(_:)), object: r.id)
-            m.items.last?.toolTip = r.message
+        for r in unseen.prefix(shownUnseen) {
+            let symbol = r.state == .done ? "checkmark.circle" : r.state == .ready ? "circle.inset.filled" : "xmark.octagon"
+            addItem(r.title, #selector(menuShowJob(_:)), to: m, symbol: symbol, object: r.id, tip: r.message)
         }
+        let more = running.count + unseen.count - shownRunning - shownUnseen
+        addItem(more > 0 ? "Show All Activity (\(more) More)…" : "Show All Activity…", #selector(menuActivity), to: m, key: "y")
+    }
 
+    /// Group F: the five one-level submenus.
+    private func addSubmenus(to m: NSMenu) {
+        addSubmenu("Writing & AI", to: m, build: buildWritingAI)
+        addSubmenu("Floating Orb", to: m) { sub in
+            sub.addItem(.sectionHeader(title: "Show Floating Orb In"))
+            for a in AppButton.apps {
+                addItem(a.name, #selector(menuButtonApp(_:)), to: sub, checked: AppButton.isOn(a.id), object: a.id)
+            }
+        }
+        addSubmenu("Recent History", to: m, build: buildRecentHistory)
+        addSubmenu("Features by App", to: m, build: buildFeatures)
+        addSubmenu("Settings & Files", to: m, build: buildSettingsFiles)
+    }
+
+    private func buildWritingAI(_ sub: NSMenu) {
+        let liveOn = model.config.grammarBadge
+        sub.addItem(.sectionHeader(title: "Live Checking"))
+        addItem("Live Grammar Checking", #selector(menuToggleLiveChecking), to: sub, checked: liveOn)
+        if button.isCheckingPaused {
+            addItem("Resume Live Checking", #selector(menuResumeChecking), to: sub)
+        } else {
+            addItem("Pause for 1 Hour", liveOn ? #selector(menuPauseChecking) : nil, to: sub)
+        }
+        sub.addItem(.sectionHeader(title: "Engines"))
+        addItem("Use Apple Intelligence (On-Device)", #selector(menuToggleAppleAI), to: sub, checked: model.config.appleAI)
+        let fm = LocalAI.status(config: model.config)
+        addItem("Apple FM: \(Self.shortStatus(fm))", nil, to: sub, tip: fm.summary)
+        let missing = ["mdgen", "herdr"].filter { Executor.findExecutable($0) == nil }
+        let sonnet = Executor.isSonnetAvailable
+        addItem("Sonnet: \(sonnet ? "Ready" : "Not Set Up")", nil, to: sub,
+                tip: sonnet || missing.isEmpty ? nil : "Missing on PATH: \(missing.joined(separator: ", "))")
+        sub.addItem(.sectionHeader(title: "Dictionary"))
+        let dict = PersonalDictionary.shared
+        addItem("Personal Dictionary… (\(dict.words.count) Words)", #selector(menuOpenDictionary), to: sub)
+        let dismissed = dict.sessionDismissedCount
+        addItem(dismissed > 0 ? "Reset Dismissed Suggestions (\(dismissed))" : "Reset Dismissed Suggestions",
+                dismissed > 0 ? #selector(menuClearDismissals) : nil, to: sub)
+    }
+
+    private static func shortStatus(_ s: LocalAI.Status) -> String {
+        switch s {
+        case .available: "Ready"
+        case .disabledByConfig: "Off"
+        case .unavailable: "Unavailable"
+        }
+    }
+
+    private func buildRecentHistory(_ sub: NSMenu) {
+        let history = History.shared
+        let rewrites = history.rewriteSuggestions()
+        let hosts = history.recentHosts()
+        addItem("Copy Last Pre-Edit Text", lastOriginalText != nil ? #selector(menuCopyOriginal) : nil, to: sub)
+        sub.addItem(.sectionHeader(title: "Rewrite Instructions"))
+        if rewrites.isEmpty { addItem("None Yet", nil, to: sub) }
+        for r in rewrites.prefix(5) { addItem(Self.clip(r, 48), nil, to: sub, tip: r) }
+        sub.addItem(.sectionHeader(title: "Servers"))
+        if hosts.isEmpty { addItem("None Yet", nil, to: sub) }
+        for h in hosts.prefix(5) {
+            let dirs = history.dirSuggestions(for: h).prefix(2).joined(separator: ", ")
+            let line = dirs.isEmpty ? h : "\(h) — \(dirs)"
+            addItem(Self.clip(line, 48), nil, to: sub, tip: line)
+        }
+        sub.addItem(.separator())
+        addItem("Clear Recent History", rewrites.isEmpty && hosts.isEmpty ? nil : #selector(menuClearHistory), to: sub)
+    }
+
+    /// Static reference of what Lens does where; must match DefaultActions.swift.
+    private func buildFeatures(_ sub: NSMenu) {
+        let sections: [(String, [(String, String)])] = [
+            ("Email (Outlook, Outlook Web, Gmail)", [
+                ("Fix Grammar & Spelling", "On-device Apple FM; keeps Markdown"),
+                ("Fix & Polish Writing…", "⏎ alone polishes, or type an instruction"),
+                ("Draft Reply from Notes", "Shown on reply threads"),
+                ("Paste Markdown as Formatted Email", "When the clipboard holds Markdown"),
+                ("Strip Formatting", "Clears bold, shadows, foreign fonts"),
+            ]),
+            ("Webex", [
+                ("Fix Grammar & Spelling", "Keeps Webex Markdown intact"),
+                ("Fix & Polish Writing…", "⏎ alone polishes; no email greetings"),
+                ("Attach Recent File to Chat…", "Files changed in the last 14 days"),
+            ]),
+            ("Terminal (Ghostty, Terminal, iTerm2)", [
+                ("Upload File to Server…", "Select or hover a local path"),
+                ("Download File from Server…", "Select or hover a remote path"),
+            ]),
+            ("Finder", [
+                ("Upload Selected Files to Server…", "Select files in Finder"),
+                ("Open Markdown as Outlook Draft", "Select .md files"),
+            ]),
+            ("Anywhere", [
+                ("Open Jira Ticket", "Select or hover KEY-123 (needs jira_url)"),
+            ]),
+        ]
+        for (header, rows) in sections {
+            sub.addItem(.sectionHeader(title: header))
+            for (name, hint) in rows { addItem(name, nil, to: sub).subtitle = hint }
+        }
+    }
+
+    private func buildSettingsFiles(_ sub: NSMenu) {
+        addItem("Open Settings…", #selector(menuEdit), to: sub, key: ",", tip: "~/external/lens/settings.toml")
+        addItem("Reload Settings", #selector(menuReload), to: sub, key: "r")
+        sub.addItem(.separator())
+        addItem("Edit Servers & Folders…", #selector(menuServersINI), to: sub, tip: "~/external/lens/ssh.ini")
+        addItem("Edit SSH Config…", #selector(menuSSHConfig), to: sub, tip: "~/.ssh/config")
+        sub.addItem(.separator())
+        if Permissions.accessibility {
+            addItem("Accessibility: Allowed", nil, to: sub)
+        } else {
+            addItem("Allow Accessibility Access…", #selector(menuPermissions), to: sub)
+        }
+        addItem("Open Log", #selector(menuLog), to: sub, tip: Log.url.path)
         if ProcessInfo.processInfo.environment["LENS_DEV"] == "1" {
-            m.addItem(.separator())
-            add("Show over front app in 3 s (dev)", #selector(menuShowDelayed))
+            sub.addItem(.sectionHeader(title: "Developer"))
+            addItem("Show Over Front App in 3 s", #selector(menuShowDelayed), to: sub)
         }
-
-        m.addItem(.separator())
-        add("Edit ~/external/lens/ssh.ini…", #selector(menuServersINI), symbol: "list.bullet.rectangle.portrait")
-        add("Edit ~/.ssh/config…", #selector(menuSSHConfig), symbol: "server.rack")
-        add("Open Settings…", #selector(menuEdit), symbol: "gearshape")
-        add("Reload Settings", #selector(menuReload), key: "r")
-        add(permissionsTitle, #selector(menuPermissions), symbol: Permissions.accessibility ? "checkmark.shield" : "exclamationmark.shield")
-        add("Open Log", #selector(menuLog), symbol: "doc.text")
-        m.addItem(.separator())
-        add("Quit Lens", #selector(menuQuit), key: "q")
     }
 
     @objc private func menuQuickFixGrammar() { runActionDirectly(ids: ["fix-grammar-email", "webex-fix-grammar"], fallbackTitle: "Fix spelling & grammar") }
@@ -1500,11 +1596,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func menuButtonApp(_ sender: NSMenuItem) {
         guard let id = sender.representedObject as? String else { return }
         AppButton.set(id, !AppButton.isOn(id))
-        status?.menu = menu()
-    }
-
-    private var permissionsTitle: String {
-        "Accessibility: \(Permissions.accessibility ? "✓" : "✗")"
     }
 
     @objc private func menuActivity() { showActivity(nil) }
@@ -1531,7 +1622,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func menuReload() { reload() }
     @objc private func menuServersINI() { History.openServersINI() }
     @objc private func menuSSHConfig() { History.openSSHConfig() }
-    @objc private func menuPermissions() { Permissions.request(openPane: true); status?.menu = menu() }
+    @objc private func menuPermissions() { Permissions.request(openPane: true) }
     @objc private func menuLog() { NSWorkspace.shared.open(Log.url) }
     @objc private func menuQuit() { NSApp.terminate(nil) }
 }
