@@ -206,7 +206,7 @@ import Testing
         s.prune(now: now)
         #expect(s.record(oldActive.id) != nil)
         #expect(s.record(oldQueued.id) != nil)
-        #expect(s.records.filter { $0.state == .done }.count == JobStore.maxCount - 0 || s.records.count <= JobStore.maxCount + 2)
+        #expect(s.records.filter { $0.state == .done }.count == JobStore.maxCount)
         #expect(s.records.filter { $0.state.isFinished }.count <= JobStore.maxCount)
     }
 
