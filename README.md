@@ -5,6 +5,8 @@ hyper+space                     # anywhere: popup with actions for the active ap
 make install                    # build, sign, install to /Applications via ~/.dotfiles/setup.sh apps
 Lens probe                      # inspect what Lens sees in the app in front (--json, --delay 2, --app ID, --at X,Y)
 Lens jobs                       # background jobs and recent activity (--json); Lens activity opens the panel
+Lens doctor [--bench] [--json]  # permissions, Apple FM, tools, settings, SSH (--bench times the warm model)
+Lens check-ai [--bench]         # Apple FM usable? exit 0/1 (--bench adds warm latency)
 ```
 
 An app-aware macOS command palette: press `⌃⌥⇧⌘Space` (`hyper+space`) or click the high-contrast right-edge Lens button, and Lens detects **which app** (and browser URL), **what you selected or are typing in**, and **what file path or Jira key is under your mouse** (via Accessibility + `herdr` terminal context — no OCR or Screen Recording permission required).
@@ -58,6 +60,7 @@ pve-226
 |---|---|
 | `~/external/lens/settings.toml` | settings and your own actions |
 | `~/external/lens/ssh.ini` | common SSH hosts and their folders |
+| `~/external/lens/dictionary.txt` | your personal spelling dictionary |
 | `~/.ssh/config` (+ `Include`s) | every SSH host alias (read only) |
 | `~/Library/Application Support/lens/history.json` | recent rewrite instructions, hosts, remote folders |
 | `~/Library/Application Support/lens/activity.json` | Activity history (newest 50 jobs, 7 days) |
