@@ -9,6 +9,7 @@ import LensCore
 //   Lens jobs [--json]                                         background jobs and recent activity (history)
 //   Lens activity                                              open the running app's Activity panel
 //   Lens doctor [--bench] [--json]                             check permissions, Apple FM, tools, settings & SSH
+//   Lens check-ai [--bench]                                    is Apple FM usable (exit 0/1); --bench adds warm latency
 //   Lens servers                                               hosts from ~/.ssh/config (MRU first)
 //   Lens permissions                                           the running app asks for Accessibility
 
@@ -22,7 +23,7 @@ Lens: app-aware popup (~/external/lens/settings.toml). No arguments = the menu b
   Lens activity                                          (open the Activity panel of the running app)
   Lens doctor [--bench] [--json]                         (diagnostics: permissions, Apple FM, tools, config, SSH)
   Lens servers                                           (hosts from ~/.ssh/config, MRU first)
-  Lens check-ai                                          (report Apple on-device Foundation Models status)
+  Lens check-ai [--bench]                                (report Apple on-device Foundation Models status)
   Lens permissions                                       (the running app asks for Accessibility)
 """
 
@@ -205,8 +206,19 @@ case "doctor":
 case "servers":
     for h in History.shared.sshHosts() { print(h) }
 case "check-ai":
-    let st = LocalAI.status(config: Config.load())
+    args.removeFirst()
+    let bench = flag("--bench")
+    let config = Config.load()
+    let st = LocalAI.status(config: config)
     print(st.summary)
+    if bench {
+        if st.isUsable {
+            let b = await Doctor.benchmarkWarm(config: config)
+            print("Apple FM warm benchmark: \(String(format: "%.1f", b.seconds))s · \(b.passed ? "pass" : "FAIL") · \(b.detail)")
+        } else {
+            print("Apple FM warm benchmark: skipped (unavailable)")
+        }
+    }
     exit(st.isUsable ? 0 : 1)
 case "dev-choose":   // test hook: pick an option / answer the ask step in the running app (LENS_DEV=1)
     DistributedNotificationCenter.default().postNotificationName(LensApp.devChooseNotification, object: nil,

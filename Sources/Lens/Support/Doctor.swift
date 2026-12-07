@@ -41,7 +41,7 @@ enum Doctor {
     static func formatText(_ report: Report) -> String { DoctorReport.formatText(report) }
 
     /// Times the retained prewarmed session on a short sentence (a second call would be warm too; one is enough).
-    private static func benchmarkWarm(config: Config) async -> Report.Benchmark {
+    static func benchmarkWarm(config: Config) async -> Report.Benchmark {
         LocalAI.prewarmIfAvailable(config: config)
         try? await Task.sleep(for: .milliseconds(500))
         let input = "Ths is a shrot test sentense with a few mistakes."
