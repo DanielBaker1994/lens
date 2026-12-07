@@ -229,12 +229,13 @@ enum Executor {
             return .failed(depError)
         }
 
-        // 2. command
+        // 2. command (unique per-run slug so concurrent background jobs of the same action never clobber {file}/{base})
+        let runSlug = "\(a.id)-\(UUID().uuidString.prefix(8))"
         var values = ["text": text, "url": ctx.url ?? "", "app": ctx.bundleID]
         if let e = item.entity { values["entity"] = e.value; values["target"] = e.target }
         if let pick { values["pick"] = pick.value; values["pick_title"] = pick.title }
         if let pick2 { values["pick2"] = pick2.value; values["pick2_title"] = pick2.title }
-        values["base"] = cache.appendingPathComponent(a.id).path
+        values["base"] = cache.appendingPathComponent(runSlug).path
         if let input { values["input"] = input }
         values["files"] = files.map(Template.quote).joined(separator: " ")
         var file: URL?
@@ -242,7 +243,7 @@ enum Executor {
         let fileInput = threadContext.map { ReplyPrompt.format(notes: text, thread: $0) } ?? text
         if Template.usesFile(a.run) {
             try? FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
-            let f = cache.appendingPathComponent("\(a.id).md")
+            let f = cache.appendingPathComponent("\(runSlug).md")
             do { try fileInput.write(to: f, atomically: true, encoding: .utf8) } catch { return .failed("Could not write temporary file: \(error.localizedDescription)") }
             values["file"] = f.path
             file = f
@@ -372,7 +373,8 @@ enum Executor {
     private static func outlookHTML(_ markdown: String, run: String, id: String, env: [String: String]) async -> String? {
         let dir = cache.appendingPathComponent("html", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let md = dir.appendingPathComponent("\(id).md"), base = dir.appendingPathComponent(id).path
+        let slug = "\(id)-\(UUID().uuidString.prefix(8))"
+        let md = dir.appendingPathComponent("\(slug).md"), base = dir.appendingPathComponent(slug).path
         defer {
             try? FileManager.default.removeItem(at: md)
             try? FileManager.default.removeItem(atPath: base + ".email.html")
@@ -491,19 +493,19 @@ enum Executor {
             guard let host = pick?.value, !host.isEmpty else { return .failed("No server chosen.") }
             let remote = (item.entity?.value ?? input ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             guard !remote.isEmpty else { return .failed("No remote path given.") }
-            return await scpDownload(host: host, remotePath: remote, env: config.environment)
+            return await scpDownload(host: host, remotePath: remote, env: config.environment, ctx: ctx)
         case "scp-up":
             guard let host = pick?.value, !host.isEmpty else { return .failed("No server chosen.") }
             let sources = !files.isEmpty ? files : item.entity.map { [$0.target] } ?? []
             guard !sources.isEmpty else { return .failed("No local files to send.") }
             let dest = (input ?? "~").trimmingCharacters(in: .whitespacesAndNewlines)
-            return await scpUpload(host: host, sources: sources, remoteDest: dest.isEmpty ? "~" : dest, env: config.environment)
+            return await scpUpload(host: host, sources: sources, remoteDest: dest.isEmpty ? "~" : dest, env: config.environment, ctx: ctx)
         default:
             return .failed("Unknown built-in lens:\(name)")
         }
     }
 
-    /// Set by the app: transfers run in the background (menu bar + notification). The CLI waits for them.
+    /// Set by the app: transfers run as background jobs (JobCenter). The CLI waits for them.
     static var backgroundTransfers = false
 
     /// scp options, after making sure a shared ssh connection to `host` is open. scp itself never opens one (it passes
@@ -511,7 +513,10 @@ enum Executor {
     /// reuses it. Uses the host's own ControlPath when your ssh config sets one, else Lens's. nil error = ready.
     private static func prepareConnection(host: String, env: [String: String]) async -> (options: String, error: String?) {
         let q = Template.quote(host)
-        let g = await Runner.run("ssh -G \(q)", env: env, timeout: 5)
+        // setup chatter (ssh's whole config, "no control socket") is not the job's output: say what happens instead
+        let say = JobOutput.sink
+        let quiet: @Sendable (String) -> Void = { _ in }
+        let g = await Runner.run("ssh -G \(q)", env: env, timeout: 5, onOutput: quiet)
         let configured = g.stdout.split(separator: "\n").first { $0.hasPrefix("controlpath ") }.map { String($0.dropFirst(12)) }
         var path = ""
         if configured == nil || configured == "none" {
@@ -520,8 +525,9 @@ enum Executor {
             path = " -o ControlPath=\(Template.quote(dir + "/%C"))"
         }
         let base = "-r -o ConnectTimeout=10\(path)"
-        if await Runner.run("ssh\(path) -O check \(q)", env: env, timeout: 5).status == 0 {
+        if await Runner.run("ssh\(path) -O check \(q)", env: env, timeout: 5, onOutput: quiet).status == 0 {
             Log.info("scp", "reusing the open connection to \(host)")
+            say?("Using the open connection to \(host)\n")
             return (base, nil)
         }
         let err = cache.appendingPathComponent("cm-\(UUID().uuidString.prefix(8)).err").path
@@ -529,7 +535,8 @@ enum Executor {
         // the master detaches after login; its output goes to files so Runner isn't left waiting on its pipes.
         // Bounded: the passphrase panel cancels itself after AskPass.timeout, Runner kills ssh soon after.
         let master = "ssh\(path) -o ControlMaster=yes -o ControlPersist=10m -o ConnectTimeout=10 -fN \(q)"
-        let r = await Runner.run("\(master) </dev/null >/dev/null 2>\(Template.quote(err))", env: env, timeout: AskPass.timeout + 30)
+        say?("Connecting to \(host)…\n")
+        let r = await Runner.run("\(master) </dev/null >/dev/null 2>\(Template.quote(err))", env: env, timeout: AskPass.timeout + 30, onOutput: quiet)
         if r.cancelled || Task.isCancelled { return (base, "cancelled") }
         guard r.status == 0 else {
             let msg = ((try? String(contentsOfFile: err, encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -537,6 +544,7 @@ enum Executor {
             return (base, "Couldn't connect to \(host).\n\(scpErrorHint(msg: msg, timedOut: r.timedOut))\(msg.isEmpty ? "" : "\n\(msg)")")
         }
         Log.info("scp", "opened a shared connection to \(host) (10 min)")
+        say?("Connected to \(host)\n")
         return (base, nil)
     }
 
@@ -549,11 +557,12 @@ enum Executor {
     private static func runSCP(_ cmd: String, env: [String: String], what: String, ok: String) async -> Outcome {
         Log.info("scp", "\(what) $ \(cmd)")
         let started = Date()
-        let r = await Runner.run(cmd, env: env, timeout: 6 * 3600)
+        // a pseudo-terminal, so scp prints its progress meter (Activity shows %, rate, time left)
+        let r = await Runner.run(cmd, env: env, timeout: 6 * 3600, pty: true)
         if r.cancelled || Task.isCancelled { return .done(nil) }
         let secs = String(format: "%.1f", Date().timeIntervalSince(started))
         guard r.status == 0 else {
-            let msg = [r.stderr, r.stdout].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.first { !$0.isEmpty } ?? ""
+            let msg = scpMessage([r.stderr, r.stdout].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.first { !$0.isEmpty } ?? "")
             let hint = scpErrorHint(msg: msg, timedOut: r.timedOut)
             Log.error("scp", "\(what) failed (\(r.timedOut ? "timeout" : "exit \(r.status)")) after \(secs)s: \(AppContext.short(msg, 400))")
             return .failed("scp \(what) failed.\n\(hint)\(msg.isEmpty ? "" : "\n\(msg)")\n\nLog: ~/Library/Logs/lens/lens.log")
@@ -562,22 +571,49 @@ enum Executor {
         return .result(text: ok, note: "", safetyWarning: nil, original: nil, html: nil, replace: nil)
     }
 
-    /// In the app: hand the transfer to Transfers and close the popup; in the CLI: wait for it.
-    private static func transfer(title: String, reveal: String?, _ work: @escaping @MainActor () async -> Outcome) async -> Outcome {
+    /// scp's output on a terminal holds its progress meter (`\r` updates): keep only the lines that say something.
+    private static func scpMessage(_ raw: String) -> String {
+        var acc = LineAccumulator()
+        var lines = acc.feed(raw)
+        if let rest = acc.flush() { lines.append(rest) }
+        return lines.map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && ProgressLine.parse($0) == nil }
+            .joined(separator: "\n")
+    }
+
+    /// In the app: a background job (Activity, orb segment, notification) and the popup closes; in the CLI: wait for it.
+    private static func transfer(_ record: JobRecord, _ work: @escaping @MainActor () async -> Outcome) async -> Outcome {
         guard backgroundTransfers else { return await work() }
-        Transfers.shared.start(title: title, reveal: reveal, work: work)
-        return .done("Started \(title) in the background.")
+        let (_, started) = JobCenter.shared.start(record, work: work)
+        return .done(started ? "Started \(record.title) in the background." : "Already running: \(record.title)\nSee Activity (⌘Y).")
+    }
+
+    /// Runs a transfer again from Activity (a job from an earlier session).
+    static func retry(_ spec: RetrySpec, config: Config, appName: String, bundleID: String) {
+        var ctx = AppContext()
+        ctx.appName = appName
+        ctx.bundleID = bundleID
+        Task { @MainActor in
+            switch spec {
+            case .scpUp(let host, let sources, let dest): _ = await scpUpload(host: host, sources: sources, remoteDest: dest, env: config.environment, ctx: ctx)
+            case .scpDown(let host, let remote): _ = await scpDownload(host: host, remotePath: remote, env: config.environment, ctx: ctx)
+            }
+        }
     }
 
     /// Downloads a remote file/folder via scp into ~/Downloads without ever overwriting an existing path.
-    private static func scpDownload(host: String, remotePath: String, env: [String: String]) async -> Outcome {
+    private static func scpDownload(host: String, remotePath: String, env: [String: String], ctx: AppContext) async -> Outcome {
         let downloads = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads").path
         let baseName = UniquePath.scpDownloadName(for: remotePath)
         let dest = UniquePath.next(in: downloads, name: baseName, exists: FileManager.default.fileExists(atPath:))
         let e = sshEnv(env)
         let display = dest.replacingOccurrences(of: NSHomeDirectory(), with: "~")
         let spec = scpRemoteSpec(host: host, path: remotePath)
-        return await transfer(title: "↓ \(host):\(remotePath)", reveal: dest) {
+        var rec = JobRecord(actionID: "path-scp-down", title: "↓ \(host):\(remotePath)", kind: .transfer, appName: ctx.appName,
+                            bundleID: ctx.bundleID, key: "scp-down:\(host):\(remotePath)", host: host,
+                            retry: .scpDown(host: host, remote: remotePath), reveal: dest)
+        rec.subject = remotePath
+        return await transfer(rec) {
             let c = await prepareConnection(host: host, env: e)
             if let err = c.error { return err == "cancelled" ? .done(nil) : .failed(err) }
             let res = await runSCP("scp \(c.options) -- \(spec) \(Template.quote(dest))", env: e, what: "download", ok: "Saved to \(display)")
@@ -587,12 +623,17 @@ enum Executor {
     }
 
     /// Uploads local file(s) via scp.
-    private static func scpUpload(host: String, sources: [String], remoteDest: String, env: [String: String]) async -> Outcome {
+    private static func scpUpload(host: String, sources: [String], remoteDest: String, env: [String: String], ctx: AppContext) async -> Outcome {
         let quotedSources = sources.map(Template.quote).joined(separator: " ")
         let e = sshEnv(env)
         let names = sources.count == 1 ? URL(fileURLWithPath: sources[0]).lastPathComponent : "\(sources.count) items"
         let spec = scpRemoteSpec(host: host, path: remoteDest)
-        return await transfer(title: "↑ \(names) → \(host):\(remoteDest)", reveal: nil) {
+        var rec = JobRecord(actionID: ctx.bundleID == "com.apple.finder" ? "finder-scp" : "path-scp-up",
+                            title: "↑ \(names) → \(host):\(remoteDest)", kind: .transfer, appName: ctx.appName, bundleID: ctx.bundleID,
+                            key: "scp-up:\(host):\(remoteDest):\(sources.joined(separator: "|"))", host: host,
+                            retry: .scpUp(host: host, sources: sources, dest: remoteDest))
+        rec.subject = sources.count == 1 ? sources[0] : nil
+        return await transfer(rec) {
             let c = await prepareConnection(host: host, env: e)
             if let err = c.error { return err == "cancelled" ? .done(nil) : .failed(err) }
             let res = await runSCP("scp \(c.options) -- \(quotedSources) \(spec)", env: e, what: "upload", ok: "Sent \(names) to \(host):\(remoteDest)")
@@ -633,7 +674,37 @@ enum Runner {
         private let lock = NSLock()
         private var data = Data()
         func set(_ d: Data) { lock.lock(); data = d; lock.unlock() }
+        func append(_ d: Data) { lock.lock(); data.append(d); lock.unlock() }
         func get() -> Data { lock.lock(); defer { lock.unlock() }; return data }
+    }
+
+    /// Reads `fd` to the end (EOF, or EIO when a pty's other side is closed), keeping everything in `box` and handing
+    /// each chunk to `onOutput` as it arrives (UTF-8 sequences split across reads are carried over).
+    private static func pump(_ fd: Int32, into box: OutputBox, onOutput: (@Sendable (String) -> Void)?) {
+        var buf = [UInt8](repeating: 0, count: 65536)
+        var carry: [UInt8] = []
+        while true {
+            let n = read(fd, &buf, buf.count)
+            if n < 0 && errno == EINTR { continue }
+            guard n > 0 else { break }
+            let chunk = Array(buf[0..<n])
+            box.append(Data(chunk))
+            guard let onOutput else { continue }
+            var bytes = carry + chunk
+            carry = []
+            // keep an unfinished multi-byte character for the next read
+            var cut = bytes.count
+            for back in 1...min(3, bytes.count) {
+                let b = bytes[bytes.count - back]
+                if b & 0xC0 == 0x80 { continue }                       // continuation byte
+                let need = b >= 0xF0 ? 4 : b >= 0xE0 ? 3 : b >= 0xC0 ? 2 : 1
+                if need > back { cut = bytes.count - back }
+                break
+            }
+            if cut < bytes.count { carry = Array(bytes[cut...]); bytes.removeSubrange(cut...) }
+            if !bytes.isEmpty { onOutput(String(decoding: bytes, as: UTF8.self)) }
+        }
+        if let onOutput, !carry.isEmpty { onOutput(String(decoding: carry, as: UTF8.self)) }
     }
 
     private final class Handle: @unchecked Sendable {
@@ -701,8 +772,21 @@ enum Runner {
         }
     }
 
-    static func run(_ command: String, env extra: [String: String], timeout: TimeInterval) async -> Result {
+    /// `onOutput`: each chunk of stdout/stderr as it arrives (background jobs show it live).
+    /// `pty`: the command runs on a pseudo-terminal that is its controlling terminal (via `script`), so tools that only
+    /// report progress there do (scp draws its meter only in the terminal's foreground process group); stdout and
+    /// stderr arrive merged in `stdout`, `\r` updates as they are. Cancel kills `script`: closing the terminal hangs
+    /// the command up.
+    /// `script`'s echo of the end of input ("^D" and two backspaces).
+    nonisolated static func dropEOT(_ s: String) -> String {
+        guard s.contains("^D") else { return s }
+        return s.replacingOccurrences(of: "^D\u{8}\u{8}", with: "").replacingOccurrences(of: "^D", with: "")
+    }
+
+    static func run(_ command: String, env extra: [String: String], timeout: TimeInterval,
+                    pty: Bool = false, onOutput: (@Sendable (String) -> Void)? = nil) async -> Result {
         let handle = Handle()
+        let onOutput = onOutput ?? JobOutput.sink   // inside a job: its output streams to Activity
         return await withTaskCancellationHandler {
             await withCheckedContinuation { cont in
                 DispatchQueue.global().async {
@@ -743,7 +827,7 @@ enum Runner {
                     posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK))
                     posix_spawnattr_setpgroup(&attr, 0)
 
-                    let args: [String] = ["/bin/bash", "-c", command]
+                    let args: [String] = pty ? ["/usr/bin/script", "-q", "/dev/null", "/bin/bash", "-c", command] : ["/bin/bash", "-c", command]
                     var argv: [UnsafeMutablePointer<CChar>?] = args.map { strdup($0) } + [nil]
                     var envp: [UnsafeMutablePointer<CChar>?] = env.map { strdup("\($0.key)=\($0.value)") } + [nil]
                     defer {
@@ -752,7 +836,7 @@ enum Runner {
                     }
 
                     var pid: pid_t = 0
-                    let rc = posix_spawn(&pid, "/bin/bash", &actions, &attr, &argv, &envp)
+                    let rc = posix_spawn(&pid, pty ? "/usr/bin/script" : "/bin/bash", &actions, &attr, &argv, &envp)
                     out.fileHandleForWriting.closeFile()
                     err.fileHandleForWriting.closeFile()
                     guard rc == 0 else {
@@ -772,14 +856,18 @@ enum Runner {
 
                     let outBox = OutputBox(), errBox = OutputBox()
                     let group = DispatchGroup()
+                    // script echoes the end of its (empty) stdin as "^D" + backspaces: not output
+                    var sink = onOutput
+                    if pty, let f = onOutput { sink = { (chunk: String) in f(Runner.dropEOT(chunk)) } }
+                    let streamTo = sink
                     group.enter()
                     DispatchQueue.global().async {
-                        outBox.set(out.fileHandleForReading.readDataToEndOfFile())
+                        pump(out.fileHandleForReading.fileDescriptor, into: outBox, onOutput: streamTo)
                         group.leave()
                     }
                     group.enter()
                     DispatchQueue.global().async {
-                        errBox.set(err.fileHandleForReading.readDataToEndOfFile())
+                        pump(err.fileHandleForReading.fileDescriptor, into: errBox, onOutput: streamTo)
                         group.leave()
                     }
 
@@ -796,13 +884,17 @@ enum Runner {
 
                     if finalState.cancelled || finalState.timedOut {
                         _ = group.wait(timeout: .now() + 0.5)
+                    } else if pty {
+                        // a background process the command left behind can keep the terminal open: don't wait on it
+                        if group.wait(timeout: .now() + 2) == .timedOut { Log.info("runner", "terminal output still open 2 s after exit") }
                     } else {
                         group.wait()
                     }
                     let sig = wstatus & 0x7f
                     let exitCode: Int32 = sig == 0 ? ((wstatus >> 8) & 0xff) : (128 + sig)
+                    let stdoutText = String(decoding: outBox.get(), as: UTF8.self)
                     cont.resume(returning: Result(status: exitCode,
-                                                  stdout: String(decoding: outBox.get(), as: UTF8.self),
+                                                  stdout: pty ? Runner.dropEOT(stdoutText) : stdoutText,
                                                   stderr: String(decoding: errBox.get(), as: UTF8.self),
                                                   timedOut: finalState.timedOut,
                                                   cancelled: finalState.cancelled))

@@ -4,6 +4,7 @@
 hyper+space                     # anywhere: popup with actions for the active app, field, selection, or item under the mouse
 make install                    # build, sign, install to /Applications via ~/.dotfiles/setup.sh apps
 Lens probe                      # inspect what Lens sees in the app in front (--json, --delay 2, --app ID, --at X,Y)
+Lens jobs                       # background jobs and recent activity (--json); Lens activity opens the panel
 ```
 
 An app-aware macOS command palette: press `⌃⌥⇧⌘Space` (`hyper+space`) or click the high-contrast right-edge Lens button, and Lens detects **which app** (and browser URL), **what you selected or are typing in**, and **what file path or Jira key is under your mouse** (via Accessibility + `herdr` terminal context — no OCR or Screen Recording permission required).
@@ -19,6 +20,21 @@ Every action belongs to the app in front. Nothing generic. See **[docs/SHOWCASE.
 | **Anywhere** | **Open Jira `{entity}`** when `jira_url` is set in settings |
 
 Keys in the popup: type to filter, `↑`/`↓`, `⏎` run, `Esc` close (in preview: `⏎` replace, `⌘C` copy, `⌘D` toggle Diff/Final, `Esc` back).
+
+## Activity: nothing blocks you
+
+Every action that takes a while runs as a job: transfers start in the background at once, and **Esc** while an action
+runs sends it to the background instead of throwing it away (**⌘.** cancels). The orb grows a small segment on its
+inner edge while jobs run (a fill when there is a percentage, a shimmer when not), then turns green (done), amber
+(ready to review) or red (failed) until you have looked; the menu bar icon mirrors it where there is no orb.
+
+**Activity** (click the segment, the menu bar, **⌘Y** in the popup, or `Lens activity`) lists running jobs with
+progress (scp's own meter: %, size, rate, time left), live output and **Cancel**, and the last 50 jobs / 7 days with
+Show in Finder, Open result, Retry, Undo (latest in-place edit) and Copy output. A preview finished in the background
+waits as *ready* and never pastes by itself: Replace checks the app, field and text are unchanged, otherwise the
+result goes to the clipboard. At most 2 transfers per host run at once (the rest wait); the same transfer twice is
+refused. Quitting with jobs running asks first. Your own actions run as jobs with `background = true`.
+Email text is never written to the history; recent-output path suggestions skip `~/.ssh`, keys and `.env` files.
 
 ## Common servers and folders: `~/external/lens/ssh.ini`
 
@@ -44,6 +60,8 @@ pve-226
 | `~/external/lens/ssh.ini` | common SSH hosts and their folders |
 | `~/.ssh/config` (+ `Include`s) | every SSH host alias (read only) |
 | `~/Library/Application Support/lens/history.json` | recent rewrite instructions, hosts, remote folders |
+| `~/Library/Application Support/lens/activity.json` | Activity history (newest 50 jobs, 7 days) |
+| `~/Library/Caches/lens/activity/<id>.log` | each job's output (last ~1 MB) |
 | `~/Library/Logs/lens/lens.log` | log |
 
 ## Settings and custom prompts: `~/external/lens/settings.toml`

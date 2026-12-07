@@ -38,6 +38,8 @@ public struct Action: Sendable, Equatable, Identifiable {
     public var prompt: String?
     public var output: Output = .none
     public var okExit: [Int32] = [0]
+    /// `background = true`: runs as a job in the background (popup closes; output in Activity), like transfers
+    public var background = false
     public var keywords: [String] = []
     public var enabled = true
     /// second step: pick one of these lines ({pick}); a shell command, or `lens:ssh-hosts`
@@ -194,6 +196,7 @@ public enum ActionConfig {
             }
             a.fileExtensions = (t["file_ext"]?.strings ?? []).map { $0.lowercased() }
             if let codes = t["ok_exit"]?.ints, !codes.isEmpty { a.okExit = codes.map { Int32($0) } }
+            if let v = t["background"]?.bool { a.background = v }
             out.append(a)
         }
         return out

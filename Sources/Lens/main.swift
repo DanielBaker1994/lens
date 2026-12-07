@@ -6,6 +6,9 @@ import LensCore
 //   Lens items [--delay N]                                     the palette rows it would show there
 //   Lens run ID [--entity V] [--pick V] [--input V] [--delay N] [--apply]   run one action there; --apply pastes back
 //   Lens show                                                  toggle the popup of the running app
+//   Lens jobs [--json]                                         background jobs and recent activity (history)
+//   Lens activity                                              open the running app's Activity panel
+//   Lens doctor [--bench] [--json]                             check permissions, Apple FM, tools, settings & SSH
 //   Lens servers                                               hosts from ~/.ssh/config (MRU first)
 //   Lens permissions                                           the running app asks for Accessibility
 
@@ -13,8 +16,11 @@ let usage = """
 Lens: app-aware popup (~/external/lens/settings.toml). No arguments = the menu bar app.
   Lens probe [--delay N] [--no-mouse] [--at X,Y] [--app BUNDLE_ID] [--json]
   Lens items [--delay N]
-  Lens run ID [--entity V] [--pick V] [--input V] [--delay N] [--apply]
+  Lens run ID [--entity V] [--pick V] [--input V] [--delay N] [--apply] [--live]
   Lens show
+  Lens jobs [--json]                                     (background jobs + recent activity)
+  Lens activity                                          (open the Activity panel of the running app)
+  Lens doctor [--bench] [--json]                         (diagnostics: permissions, Apple FM, tools, config, SSH)
   Lens servers                                           (hosts from ~/.ssh/config, MRU first)
   Lens check-ai                                          (report Apple on-device Foundation Models status)
   Lens permissions                                       (the running app asks for Accessibility)
@@ -60,6 +66,17 @@ func captureForCLI(mouse: Bool, config: Config? = nil) async -> AppContext {
     return ctx
 }
 
+/// Runs one action from the CLI; `live`: its output streams to stderr as it arrives (what Activity shows, e.g. scp's meter).
+@MainActor
+func performForCLI(_ item: PaletteItem, ctx: AppContext, config: Config, pick: PickOption?, pick2: PickOption?,
+                   input: String?, live: Bool) async -> Executor.Outcome {
+    var sink: (@Sendable (String) -> Void)?
+    if live { sink = { (chunk: String) in FileHandle.standardError.write(Data(chunk.utf8)) } }
+    return await JobOutput.$sink.withValue(sink) {
+        await Executor.perform(item, ctx: ctx, config: config, pick: pick, pick2: pick2, input: input)
+    }
+}
+
 func printJSON<T: Encodable>(_ v: T) {
     let enc = JSONEncoder()
     enc.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
@@ -89,6 +106,26 @@ case "probe":
         print("  entities  \(ctx.entities.map { "\($0.kind.rawValue):\($0.value)" }.joined(separator: "  "))")
         for n in ctx.notes { print("  note      \(n)") }
     }
+case "jobs":
+    args.removeFirst()
+    let store = JobCenter.savedStore()
+    if flag("--json") {
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        enc.dateEncodingStrategy = .iso8601
+        if let d = try? enc.encode(store.records) { print(String(decoding: d, as: UTF8.self)) }
+    } else if store.records.isEmpty {
+        print("no activity yet (\(JobCenter.file.path))")
+    } else {
+        for r in store.records {
+            let p = r.progress.map { "  \($0.summary)" } ?? ""
+            let when = r.started.formatted(date: .abbreviated, time: .shortened)
+            print("\(r.state.rawValue.padding(toLength: 11, withPad: " ", startingAt: 0)) \(when)  \(JobRecord.elapsed(r.duration()).padding(toLength: 10, withPad: " ", startingAt: 0)) \(r.title)\(p)")
+            if let m = r.message, !m.isEmpty, r.state != .running { print("            \(m.replacingOccurrences(of: "\n", with: " · "))") }
+        }
+    }
+case "activity":
+    DistributedNotificationCenter.default().postNotificationName(LensApp.showActivityNotification, object: nil, userInfo: nil, deliverImmediately: true)
 case "items":
     args.removeFirst()
     let ctx = await captureForCLI(mouse: true)
@@ -99,6 +136,7 @@ case "items":
 case "run":
     args.removeFirst()
     let apply = flag("--apply")
+    let live = flag("--live")
     let entity = option("--entity")
     let pickArg = option("--pick"), pick2Arg = option("--pick2"), inputArg = option("--input")
     guard let id = args.first else { print(usage); exit(2) }
@@ -130,7 +168,8 @@ case "run":
         for d in History.shared.dirSuggestions(for: host) { print("  \(d)") }
         exit(2)
     }
-    let out = await Executor.perform(item, ctx: ctx, config: config, pick: p1, pick2: p2, input: inputArg ?? (item.action.ask != nil ? item.action.askDefault : nil))
+    let out = await performForCLI(item, ctx: ctx, config: config, pick: p1, pick2: p2,
+                                  input: inputArg ?? (item.action.ask != nil ? item.action.askDefault : nil), live: live)
     switch out {
     case .done(let msg, _): print(msg ?? "done")
     case .failed(let msg): print(msg); exit(1)
@@ -156,6 +195,13 @@ case "permissions":
     // the running app asks macOS, so the prompt and the Settings list show Lens itself (not the terminal)
     DistributedNotificationCenter.default().postNotificationName(LensApp.permissionsNotification, object: nil, userInfo: nil, deliverImmediately: true)
     print("Asked Lens: turn on Accessibility in the window that opens (once per Mac; kept across updates).")
+case "doctor":
+    args.removeFirst()
+    let bench = flag("--bench")
+    let json = flag("--json")
+    let report = await Doctor.run(config: Config.load(), benchmarkAI: bench)
+    if json { printJSON(report) } else { print(Doctor.formatText(report)) }
+    exit(report.accessibility ? 0 : 1)
 case "servers":
     for h in History.shared.sshHosts() { print(h) }
 case "check-ai":
@@ -165,6 +211,10 @@ case "check-ai":
 case "dev-choose":   // test hook: pick an option / answer the ask step in the running app (LENS_DEV=1)
     DistributedNotificationCenter.default().postNotificationName(LensApp.devChooseNotification, object: nil,
         userInfo: ["text": args.dropFirst().joined(separator: " ")], deliverImmediately: true)
+case "dev-cancel":   // test hook: cancel every running job in the running app, as Activity's Cancel does (LENS_DEV=1)
+    DistributedNotificationCenter.default().postNotificationName(LensApp.devCancelNotification, object: nil, userInfo: nil, deliverImmediately: true)
+case "dev-open-ready":   // test hook: open the newest ready result, as Activity's Open result does (LENS_DEV=1)
+    DistributedNotificationCenter.default().postNotificationName(LensApp.devOpenReadyNotification, object: nil, userInfo: nil, deliverImmediately: true)
 case "dev-accept":   // test hook: press Replace on the preview showing in the running app (LENS_DEV=1)
     DistributedNotificationCenter.default().postNotificationName(LensApp.devAcceptNotification, object: nil, userInfo: nil, deliverImmediately: true)
 case "dev-run":   // test hook: the running app (launched with LENS_DEV=1) runs a row itself, so its keystrokes land
