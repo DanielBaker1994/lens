@@ -16,7 +16,12 @@ final class ActivityPanel {
     private var previousApp: NSRunningApplication?
 
     init() {
-        panel.contentView = NSHostingView(rootView: ActivityView(center: JobCenter.shared, state: state, close: { [weak self] in self?.hide() }))
+        let host = NSHostingView(rootView: ActivityView(center: JobCenter.shared, state: state, close: { [weak self] in self?.hide() }))
+        host.wantsLayer = true
+        host.layer?.cornerRadius = LensRadius.panel
+        host.layer?.masksToBounds = true
+        host.layer?.backgroundColor = NSColor.clear.cgColor
+        panel.contentView = host
         panel.onCancel = { [weak self] in self?.hide() }
         panel.onResign = { [weak self] in self?.hide(restoreFocus: false) }
     }
@@ -38,6 +43,7 @@ final class ActivityPanel {
         origin.x = max(screen.minX + 8, min(origin.x, screen.maxX - size.width - 8))
         origin.y = max(screen.minY + 8, min(origin.y, screen.maxY - size.height - 8))
         panel.setFrame(NSRect(origin: origin, size: size), display: true)
+        panel.invalidateShadow()
         if !panel.isVisible {
             let front = NSWorkspace.shared.frontmostApplication
             previousApp = front?.processIdentifier == getpid() ? previousApp : front

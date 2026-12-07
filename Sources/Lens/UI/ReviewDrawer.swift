@@ -389,7 +389,7 @@ private struct ReviewDrawerView: View {
                 .frame(maxWidth: .infinity, minHeight: 74)
             } else {
                 ScrollViewReader { proxy in
-                    ScrollView {
+                    ScrollView(.vertical, showsIndicators: false) {
                         VStack(spacing: 6) {
                             ForEach(Array(model.issues.enumerated()), id: \.element.id) { idx, issue in
                                 IssueCardRow(
@@ -406,7 +406,7 @@ private struct ReviewDrawerView: View {
                         }
                         .padding(.vertical, 1)
                     }
-                    .scrollIndicators(.hidden)
+                    .scrollIndicators(.never)
                     .onChange(of: model.selectedIndex) { _, newIdx in
                         if newIdx >= 0 && newIdx < model.issues.count {
                             withAnimation(.easeOut(duration: 0.12)) {

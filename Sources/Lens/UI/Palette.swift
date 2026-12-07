@@ -21,6 +21,16 @@ final class LensPanel: NSPanel {
         becomesKeyOnlyIfNeeded = false
     }
 
+    override var contentView: NSView? {
+        didSet {
+            guard let v = contentView else { return }
+            v.wantsLayer = true
+            v.layer?.cornerRadius = LensRadius.panel
+            v.layer?.masksToBounds = true
+            v.layer?.backgroundColor = NSColor.clear.cgColor
+        }
+    }
+
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
     override func resignKey() {
@@ -62,6 +72,7 @@ final class LensPanel: NSPanel {
             f.origin.y = max(v.minY + 8, min(f.origin.y, v.maxY - f.height - 8))
         }
         setFrame(f, display: true, animate: false)
+        invalidateShadow()
     }
 
     /// The size each mode wants: list fits its rows; preview takes most of the window so a whole reply fits.

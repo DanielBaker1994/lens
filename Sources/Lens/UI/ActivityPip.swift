@@ -27,7 +27,7 @@ final class ActivityPip {
 
     func start() {
         panel.onClick = { [weak self] in self?.onClick?() }
-        panel.contentView = NSHostingView(rootView: PipView(model: model, click: { [weak self] in self?.onClick?() }))
+        panel.contentView = NSHostingView(rootView: PipView(model: model))
         JobCenter.shared.observe { [weak self] in self?.refresh() }
         refresh()
     }
@@ -137,7 +137,6 @@ final class PipModel {
 struct PipView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Bindable var model: PipModel
-    var click: () -> Void
     @State private var grown = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 

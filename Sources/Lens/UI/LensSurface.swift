@@ -76,8 +76,9 @@ struct LensGlassSurface<S: InsettableShape>: ViewModifier {
     func body(content: Content) -> some View {
         content
             .glassEffect(LensGlass.surface(colorScheme), in: shape)
-            .overlay(shape.strokeBorder(LensGlass.rimHighlight(colorScheme, boost: boost), lineWidth: 0.75))
-            .overlay(shape.stroke(LensGlass.rimShadow(colorScheme), lineWidth: 0.5))
+            .overlay(shape.inset(by: 0.5).strokeBorder(LensGlass.rimHighlight(colorScheme, boost: boost), lineWidth: 0.75))
+            .overlay(shape.strokeBorder(LensGlass.rimShadow(colorScheme), lineWidth: 0.5))
+            .clipShape(shape)
     }
 }
 

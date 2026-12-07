@@ -51,6 +51,7 @@ final class BadgePanel: NSPanel {
     init() {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 54, height: 48),
                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        isFloatingPanel = true
         level = .statusBar
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
         isOpaque = false

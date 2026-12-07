@@ -209,7 +209,7 @@ private struct ChangeToastView: View {
 
             if !changes.isEmpty {
                 Divider().opacity(0.35)
-                ScrollView(.vertical) {
+                ScrollView(.vertical, showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 4) {
                         ForEach(changes) { pair in
                             HStack(alignment: .firstTextBaseline, spacing: 5) {
@@ -240,7 +240,7 @@ private struct ChangeToastView: View {
                         }
                     }
                 }
-                .scrollIndicators(.hidden)
+                .scrollIndicators(.never)
             }
         }
         .padding(.horizontal, 12)
