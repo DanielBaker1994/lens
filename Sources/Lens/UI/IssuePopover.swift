@@ -40,7 +40,7 @@ final class IssuePopover {
         )
 
         let width: CGFloat = 296 // 272 visual + 12 pt transparent margin per side
-        let height: CGFloat = issue.suggestions.isEmpty ? 94 : 110
+        let height: CGFloat = issue.suggestions.isEmpty ? 100 : 116 // incl. divider + capsule action row
 
         let p: IssuePopoverPanel
         if let existing = panel {
@@ -142,10 +142,7 @@ private struct IssuePopoverView: View {
 
     /// Category dot + struck-through original; lighter in Dark Mode so it reads on dark glass.
     private var accentColor: Color {
-        if issue.category == .clarity {
-            return colorScheme == .dark ? Color(red: 0.50, green: 0.72, blue: 1.00) : Color(red: 0.16, green: 0.48, blue: 0.92)
-        }
-        return colorScheme == .dark ? DiffInk.removed(.dark) : Color(red: 0.90, green: 0.26, blue: 0.24)
+        issue.category == .clarity ? DiffInk.clarity(colorScheme) : DiffInk.correctness(colorScheme)
     }
 
     var body: some View {
@@ -176,12 +173,13 @@ private struct IssuePopoverView: View {
                                 .padding(.vertical, 4)
                                 .background(
                                     idx == 0
-                                        ? AnyShapeStyle(Color(red: 0.12, green: 0.62, blue: 0.38))
+                                        ? AnyShapeStyle(DiffInk.fixGreen)
                                         : AnyShapeStyle(Color.primary.opacity(0.09)),
                                     in: Capsule()
                                 )
                         }
                         .buttonStyle(.plain)
+                        .focusEffectDisabled()
                         .lineLimit(1)
                     }
                     Spacer(minLength: 0)
@@ -193,33 +191,37 @@ private struct IssuePopoverView: View {
                     .lineLimit(1)
             }
 
-            HStack(spacing: 10) {
-                Button(action: onDismiss) {
-                    Text("Dismiss")
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
+            HStack(spacing: 6) {
+                Button(action: onDismiss) { secondaryPill("Dismiss") }
+                    .buttonStyle(.plain)
+                    .focusEffectDisabled()
 
                 if issue.category == .spelling {
-                    Button(action: onAddDict) {
-                        Text("Add to dictionary")
-                            .font(.system(size: 10.5, weight: .medium))
-                            .foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.plain)
+                    Button(action: onAddDict) { secondaryPill("Add to dictionary") }
+                        .buttonStyle(.plain)
+                        .focusEffectDisabled()
                 }
                 Spacer()
             }
+            .padding(.top, 5)
+            .overlay(alignment: .top) { Divider().opacity(0.35) }
         }
         .padding(.horizontal, 11)
         .padding(.vertical, 9)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .glassEffect(DiffInk.glass(colorScheme), in: .rect(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.18 : 0.35), lineWidth: 0.75))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.black.opacity(0.20), lineWidth: 0.5))
-        .shadow(color: .black.opacity(0.18), radius: 6, y: 2.5)
+        .lensGlass(cornerRadius: LensRadius.card)
+        .shadow(color: .black.opacity(0.16), radius: 4.5, y: 1.5)
         .padding(12)
         .background(Color.clear)
+    }
+
+    private func secondaryPill(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: 10.5, weight: .medium))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
+            .background(Color.primary.opacity(colorScheme == .dark ? 0.09 : 0.06), in: Capsule())
+            .contentShape(Capsule())
     }
 }
