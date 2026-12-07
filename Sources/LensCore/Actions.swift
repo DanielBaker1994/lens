@@ -336,8 +336,9 @@ public enum SSHHosts {
                             depth: Int = 0) -> [String] {
         var out: [String] = []
         for raw in configText.components(separatedBy: "\n") {
-            let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-            if line.hasPrefix("#") { continue }
+            let noComment = raw.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? raw
+            let line = noComment.trimmingCharacters(in: .whitespacesAndNewlines)
+            if line.isEmpty { continue }
             let parts = line.split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "=" }).map(String.init)
             guard parts.count >= 2 else { continue }
             switch parts[0].lowercased() {

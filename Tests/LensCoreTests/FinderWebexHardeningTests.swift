@@ -117,7 +117,7 @@ private func file(_ path: String, daysAgo: Double = 1, size: Int = 1000) -> Rece
 
     @Test func sshConfigCRLFAndIncludes() {
         let files = ["/h/.ssh/extra": "Host inc1\r\nHost inc2\r\n"]
-        let cfg = "Include extra\r\nHost main\r\n"
+        let cfg = "Include extra\r\nHost main # primary server\r\n"
         #expect(SSHHosts.list(configText: cfg, home: "/h", read: { files[$0] }, expand: { [$0] }) == ["inc1", "inc2", "main"])
     }
 }
