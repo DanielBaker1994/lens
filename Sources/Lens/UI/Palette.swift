@@ -80,8 +80,10 @@ final class LensPanel: NSPanel {
         let w: CGFloat = 600, chrome: CGFloat = 120, row: CGFloat = 33
         switch model.mode {
         case .list:
-            let n = model.items.count
-            return NSSize(width: w, height: n == 0 ? 240 : chrome + CGFloat(min(n, 10)) * row)
+            let sections = model.sections
+            let n = sections.reduce(0) { $0 + $1.items.count }
+            let headers = CGFloat(PaletteSections.headerCount(sections, within: 10)) * PaletteView.sectionHeaderStep
+            return NSSize(width: w, height: n == 0 ? 240 : chrome + CGFloat(min(n, 10)) * row + headers)
         case .pick:
             return NSSize(width: w, height: chrome + 20 + CGFloat(max(1, min(model.pickOptions.count, 10))) * row)
         case .ask(_, _, _, _, let suggestions):
@@ -113,7 +115,7 @@ final class PaletteModel {
     var ctx = AppContext() {
         didSet {
             guard modeIsList else { return }
-            let prev = ActionMatcher.filter(ActionMatcher.items(config.actions, for: oldValue), query: query)
+            let prev = PaletteSections.build(ActionMatcher.filter(ActionMatcher.items(config.actions, for: oldValue), query: query)).flatMap(\.items)
             let prevID = prev.indices.contains(selected) ? prev[selected].id : nil
             let next = items
             if let prevID, let idx = next.firstIndex(where: { $0.id == prevID }) {
@@ -151,7 +153,10 @@ final class PaletteModel {
     }
 
     var allItems: [PaletteItem] { ActionMatcher.items(config.actions, for: ctx) }
-    var items: [PaletteItem] { ActionMatcher.filter(allItems, query: query) }
+    /// The list as shown: filtered, path rows of one action gathered under a header. `items` is the same rows flat
+    /// (in display order), so `selected` indexes both.
+    var sections: [PaletteSection] { PaletteSections.build(ActionMatcher.filter(allItems, query: query)) }
+    var items: [PaletteItem] { sections.flatMap(\.items) }
 
     /// Rows of the pick step, fuzzy-filtered by the search field.
     var pickOptions: [PickOption] {
@@ -288,23 +293,38 @@ struct PaletteView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(spacing: 2) {
-                        let items = model.items
-                        ForEach(items.indices, id: \.self) { i in
-                            let reason = model.disabledReason(for: items[i])
-                            row(items[i], selected: i == model.selected && reason == nil, disabledReason: reason)
-                                .onTapGesture {
-                                    guard reason == nil else { return }
-                                    model.selected = i
-                                    run(items[i])
-                                }
+                        let sections = model.sections
+                        let starts = Self.sectionStarts(sections)
+                        ForEach(sections.indices, id: \.self) { si in
+                            let section = sections[si]
+                            if let header = section.header {
+                                sectionHeader(header).id("h\(starts[si])")
+                            }
+                            ForEach(section.items.indices, id: \.self) { j in
+                                let i = starts[si] + j, item = section.items[j]
+                                let reason = model.disabledReason(for: item)
+                                row(item, selected: i == model.selected && reason == nil, disabledReason: reason,
+                                    grouped: section.header != nil && section.header != PaletteSections.more)
+                                    .id(i)
+                                    .onTapGesture {
+                                        guard reason == nil else { return }
+                                        model.selected = i
+                                        run(item)
+                                    }
+                            }
                         }
-                        if model.items.isEmpty {
+                        if sections.isEmpty {
                             emptyState
                         }
                     }
                     .padding(8)
                 }
-                .onChange(of: model.selected) { _, s in withAnimation(nil) { proxy.scrollTo(s) } }
+                .onChange(of: model.selected) { _, s in
+                    // the first row of a group scrolls its header into view too
+                    let sections = model.sections
+                    let header = zip(Self.sectionStarts(sections), sections).contains { $0 == s && $1.header != nil }
+                    withAnimation(nil) { if header { proxy.scrollTo("h\(s)") } else { proxy.scrollTo(s) } }
+                }
             }
         case .pick(let item, let all, let first, let spec):
             ScrollViewReader { proxy in
@@ -629,13 +649,53 @@ struct PaletteView: View {
         .contentShape(Rectangle())
     }
 
-    private func row(_ item: PaletteItem, selected: Bool, disabledReason: String?) -> some View {
+    /// Height of a section header row, plus the stack spacing after it (LensPanel.size adds this per header).
+    static let sectionHeaderStep: CGFloat = 24
+
+    /// Index in `model.items` of each section's first row.
+    static func sectionStarts(_ sections: [PaletteSection]) -> [Int] {
+        var at = 0
+        return sections.map { s in defer { at += s.items.count }; return at }
+    }
+
+    /// Quiet small-caps label over a group of path rows: says once what ⏎ does ("UPLOAD TO SERVER").
+    private func sectionHeader(_ title: String) -> some View {
+        Text(title.uppercased())
+            .font(.system(size: 10.5, weight: .semibold))
+            .tracking(0.6)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .padding(.horizontal, 10).padding(.bottom, 3)
+            .frame(maxWidth: .infinity, minHeight: Self.sectionHeaderStep - 2, maxHeight: Self.sectionHeaderStep - 2, alignment: .bottomLeading)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    /// Row label: the action title, or, for a path row under its action's header, name (strong) + folder (muted).
+    @ViewBuilder private func rowLabel(_ item: PaletteItem, selected: Bool, disabled: Bool, grouped: Bool) -> some View {
+        if grouped, let path = item.path {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(path.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
+                    .layoutPriority(1)
+                if !path.directory.isEmpty {
+                    Text(path.directory)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(disabled ? AnyShapeStyle(.tertiary) : selected ? AnyShapeStyle(.white.opacity(0.78)) : AnyShapeStyle(.secondary))
+                        .lineLimit(1).truncationMode(.head)
+                }
+            }
+        } else {
+            Text(item.title).lineLimit(1).truncationMode(.middle)
+        }
+    }
+
+    private func row(_ item: PaletteItem, selected: Bool, disabledReason: String?, grouped: Bool) -> some View {
         let disabled = disabledReason != nil
+        let fullPath = item.path?.full
         return HStack(spacing: 10) {
             Image(systemName: symbol(item)).frame(width: 18)
                 .foregroundStyle(disabled ? AnyShapeStyle(.tertiary) : (selected ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary)))
-            Text(item.title).lineLimit(1).truncationMode(.middle)
-            Spacer()
+            rowLabel(item, selected: selected, disabled: disabled, grouped: grouped)
+            Spacer(minLength: 8)
             if let reason = disabledReason {
                 let short = reason.lowercased().contains("not installed") ? "Not set up" : "Unavailable"
                 Text(short)
@@ -657,7 +717,7 @@ struct PaletteView: View {
         .padding(.horizontal, 10).padding(.vertical, 7)
         .background((!disabled && selected) ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 7))
         .contentShape(Rectangle())
-        .help(disabledReason ?? "")
+        .help([disabledReason, fullPath].compactMap { $0 }.joined(separator: "\n"))
     }
 
     private func rowBadge(_ item: PaletteItem) -> String? {

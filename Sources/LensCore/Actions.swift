@@ -81,10 +81,11 @@ public struct Action: Sendable, Equatable, Identifiable {
         self.run = run
     }
 
-    /// The action applied to one entity: its title with {entity} filled in.
-    public func titled(for entity: Entity?) -> String {
+    /// The action applied to one entity: its title with {entity} filled in (paths: `~`, shortened on whole folders).
+    public func titled(for entity: Entity?, home: String = NSHomeDirectory()) -> String {
         guard let entity else { return title }
-        return title.replacingOccurrences(of: "{entity}", with: AppContext.short(entity.value, 40))
+        let value = entity.kind == .path ? PathDisplay(entity.value, home: home).compact(40) : AppContext.short(entity.value, 40)
+        return title.replacingOccurrences(of: "{entity}", with: value)
     }
 }
 
@@ -95,6 +96,8 @@ public struct PaletteItem: Sendable, Equatable, Identifiable {
     public let score: Int
     public var id: String { action.id + "|" + (entity?.value ?? "") }
     public var title: String { action.titled(for: entity) }
+    /// Path rows: name + folder for the two-part row, full path for the tooltip; nil for other entities.
+    public var path: PathDisplay? { entity?.kind == .path ? PathDisplay(entity!.value) : nil }
 }
 
 public enum ActionConfig {
@@ -280,9 +283,29 @@ public enum ActionMatcher {
         return r.range(of: re, options: .regularExpression) != nil
     }
 
-    /// Multi-token fuzzy match over title + keywords; empty query keeps everything in original order.
+    /// Multi-token match: each word fuzzy-matches the title + keywords, or is a plain substring of the whole entity
+    /// (untrimmed path, also with ~ expanded), so `LaunchAgents` or `Users` finds a row whose title shows only
+    /// `~/…/x` without loose subsequence hits across long paths. Empty query keeps the original order.
     public static func filter(_ items: [PaletteItem], query: String) -> [PaletteItem] {
-        FuzzyMatch.filter(items, query: query) { $0.title + " " + $0.action.keywords.joined(separator: " ") }
+        let tokens = query.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
+        guard !tokens.isEmpty else { return items }
+        var ranked: [(index: Int, score: Int, item: PaletteItem)] = []
+        for (i, item) in items.enumerated() {
+            let base = item.title + " " + item.action.keywords.joined(separator: " ")
+            let whole = entityText(item).lowercased()
+            var total = 0
+            for t in tokens {
+                guard let s = FuzzyMatch.score(t, in: base) ?? (whole.contains(t) ? 60 : nil) else { total = -1; break }
+                total += s
+            }
+            if total >= 0 { ranked.append((i, total, item)) }
+        }
+        return ranked.sorted { l, r in l.score != r.score ? l.score > r.score : l.index < r.index }.map(\.item)
+    }
+
+    static func entityText(_ item: PaletteItem) -> String {
+        guard let e = item.entity else { return "" }
+        return e.kind == .path && e.target != e.value ? e.value + " " + e.target : e.value
     }
 }
 
