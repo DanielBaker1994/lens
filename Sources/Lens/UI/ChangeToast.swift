@@ -6,7 +6,7 @@ import SwiftUI
 /// Non-activating by default so typing in Outlook/Webex continues uninterrupted:
 /// - Click × (or Undo) with a single click (acceptsFirstMouse, no focus theft)
 /// - Auto-dismisses after 9 s (pauses while hovering over the card)
-/// - Click the card + Esc also dismisses cleanly without Outlook ever receiving Esc
+/// - Click the card + Esc (or ⌃[) also dismisses cleanly without Outlook ever receiving Esc; ⌘Z undoes the edit
 @MainActor
 final class ChangeToast {
     var onUndo: (() -> Void)?
@@ -38,6 +38,12 @@ final class ChangeToast {
 
         let p = ToastPanel(contentRect: NSRect(x: 0, y: 0, width: width, height: height))
         p.onEscape = { [weak self] in self?.hide(restoreFocus: true) }
+        if canUndo {
+            p.onUndo = { [weak self] in
+                self?.onUndo?()
+                self?.hide()
+            }
+        }
         let host = ToastHost(rootView: view)
         host.wantsLayer = true
         host.layer?.backgroundColor = NSColor.clear.cgColor
@@ -127,6 +133,8 @@ final class ChangeToast {
 
 private final class ToastPanel: NSPanel {
     var onEscape: (() -> Void)?
+    /// ⌘Z (set only when the edit can be undone)
+    var onUndo: (() -> Void)?
 
     init(contentRect: NSRect) {
         super.init(contentRect: contentRect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -147,8 +155,14 @@ private final class ToastPanel: NSPanel {
     }
 
     override func keyDown(with event: NSEvent) {
-        if event.keyCode == 53 { onEscape?(); return }
+        if NavigationKey.classify(KeyStroke(event)) == .escape { onEscape?(); return }
         super.keyDown(with: event)
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let k = KeyStroke(event)
+        if k.cmdOnly, k.characters.lowercased() == "z", let onUndo { onUndo(); return true }
+        return super.performKeyEquivalent(with: event)
     }
 }
 
@@ -196,12 +210,12 @@ private struct ChangeToastView: View {
                     }
                     .buttonStyle(.plain)
                     .focusEffectDisabled()
-                    .help("Undo this edit")
+                    .help("Undo this edit (⌘Z)")
                 }
                 Button(action: onClose) { LensCloseChip(size: 18) }
                     .buttonStyle(.plain)
                     .focusEffectDisabled()
-                    .help("Close")
+                    .help("Close (Esc)")
             }
 
             if let subtitle, !subtitle.isEmpty {

@@ -5,6 +5,8 @@ import SwiftUI
 /// Activity: what Lens is doing in the background and what it did (transfers, background commands, previews waiting
 /// for review, edits applied in place). Running jobs show progress, live output and Cancel; finished ones Reveal,
 /// Open result, Retry, Undo, Copy output. Opened from the orb's activity segment, the menu bar, or ⌘Y in the popup.
+/// Keys: ↑↓ ⌃N⌃P j k Tab move, ⌥↑↓ / PageUp/Down page, ⌘↑↓ / Home/End ends, ⌘1–⌘9 pick, ⏎ primary action,
+/// ⌘. cancel, ⌘C copy output, ⌘R retry, ⌘Z undo, ⌘, settings, Esc close.
 /// Usage: `activity.show(selecting: id, near: orbFrame)`
 @MainActor
 final class ActivityPanel {
@@ -13,7 +15,10 @@ final class ActivityPanel {
     var isVisible: Bool { panel.isVisible }
     /// called after the panel closed (focus goes back to the app that was in front)
     var onHide: (() -> Void)?
+    /// ⌘,: settings.toml
+    var onOpenSettings: (() -> Void)?
     private var previousApp: NSRunningApplication?
+    private var keyMonitor: Any?
 
     init() {
         let host = NSHostingView(rootView: ActivityView(center: JobCenter.shared, state: state, close: { [weak self] in self?.hide() }))
@@ -51,15 +56,108 @@ final class ActivityPanel {
         panel.ignoreResignUntil = Date().addingTimeInterval(0.45)
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
+        installKeyMonitor()
         c.markAllSeen()
         Log.info("activity", "shown: \(c.store.records.count) jobs, \(c.store.active.count) active")
     }
 
     func hide(restoreFocus: Bool = true) {
+        removeKeyMonitor()
         guard panel.isVisible else { return }
         panel.orderOut(nil)
         if restoreFocus, NSApp.isActive { previousApp?.activate() }
         onHide?()
+    }
+
+    isolated deinit { removeKeyMonitor() }
+
+    // MARK: keys
+
+    private var records: [JobRecord] { JobCenter.shared.store.records.filter { !$0.foreground } }
+
+    private func installKeyMonitor() {
+        if keyMonitor != nil { return }
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
+            let key = KeyStroke(e)
+            let consumed = MainActor.assumeIsolated { () -> Bool in
+                guard let self, self.panel.isKeyWindow else { return false }
+                return self.handle(key)
+            }
+            return consumed ? nil : e
+        }
+    }
+
+    private func removeKeyMonitor() {
+        if let m = keyMonitor { NSEvent.removeMonitor(m); keyMonitor = nil }
+    }
+
+    private func handle(_ k: KeyStroke) -> Bool {
+        let c = JobCenter.shared, list = records
+        let current = state.selected.flatMap { id in list.firstIndex { $0.id == id } }
+        let record = current.map { list[$0] }
+        if k.cmdOnly {
+            switch k.characters.lowercased() {
+            case ".":
+                if let r = record, r.state.isActive { c.cancel(r.id) }
+                return true
+            case "c":
+                if let r = record, r.kind != .edit { Self.copyOutput(r, center: c) }
+                return true
+            case "r":
+                if let r = record, c.canRetry(r.id) { c.retry(r.id) }
+                return true
+            case "z":
+                if let r = record, r.kind == .edit, r.canUndo { c.undoLatestEdit?() }
+                return true
+            default: break
+            }
+        }
+        switch NavigationKey.classify(k, allowBareVimKeys: true, allowTabCycle: true) {
+        case .escape:
+            hide()
+            return true
+        case .accept:
+            if let r = record { primaryAction(r, center: c) }
+            return true
+        case .openSettings:
+            hide(restoreFocus: false)
+            onOpenSettings?()
+            return true
+        case .quickSelect(let n):
+            if list.indices.contains(n) { state.selected = list[n].id }
+            return true
+        case let i?:
+            // nothing selected yet: down-ish lands on the first job, up-ish on the last
+            let upward = [.moveUp, .wrapUp, .pageUp, .jumpLast].contains(i)
+            guard let t = ListCursor.index(for: i, from: current ?? (upward ? list.count : -1), count: list.count) else { return false }
+            state.selected = list[t].id
+            return true
+        case nil:
+            return false
+        }
+    }
+
+    /// ⏎: Open result (ready), Show in Finder (finished transfer with a file), Retry (failed / interrupted).
+    private func primaryAction(_ r: JobRecord, center c: JobCenter) {
+        if r.state == .ready, c.readyResult(r.id) != nil {
+            c.open(r.id)
+        } else if r.state == .done, let p = r.reveal, FileManager.default.fileExists(atPath: p) {
+            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: p)])
+        } else if r.state == .failed || r.state == .interrupted, c.canRetry(r.id) {
+            c.retry(r.id)
+        }
+    }
+
+    /// A running job's live output tail.
+    static func liveText(_ r: JobRecord, center c: JobCenter) -> String {
+        (c.tails[r.id] ?? []).map { $0.hasPrefix(JobCenter.livePrefix) ? String($0.dropFirst()) : $0 }.joined(separator: "\n")
+    }
+
+    /// ⌘C / "Copy output": the job's output (its live tail while it runs).
+    static func copyOutput(_ r: JobRecord, center c: JobCenter) {
+        let text = r.state.isActive ? liveText(r, center: c) : c.output(r.id)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
     }
 
     private final class Panel: NSPanel {
@@ -98,6 +196,7 @@ final class ActivityViewState {
 
 struct ActivityView: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let center: JobCenter
     @Bindable var state: ActivityViewState
     var close: () -> Void
@@ -146,16 +245,23 @@ struct ActivityView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 HStack(spacing: 0) {
-                    ScrollView {
-                        LazyVStack(spacing: 2) {
-                            ForEach(records) { r in
-                                JobRow(record: r, selected: r.id == state.selected)
-                                    .onTapGesture { state.selected = r.id }
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            LazyVStack(spacing: 2) {
+                                ForEach(records) { r in
+                                    JobRow(record: r, selected: r.id == state.selected)
+                                        .id(r.id)
+                                        .onTapGesture { state.selected = r.id }
+                                }
                             }
+                            .padding(6)
                         }
-                        .padding(6)
+                        .scrollIndicators(.automatic)
+                        .onChange(of: state.selected) { _, id in   // keyboard moves keep the job in view
+                            guard let id else { return }
+                            if reduceMotion { proxy.scrollTo(id) } else { withAnimation(.easeOut(duration: 0.12)) { proxy.scrollTo(id) } }
+                        }
                     }
-                    .scrollIndicators(.automatic)
                     .frame(width: 300)
                     .background(Color.primary.opacity(colorScheme == .dark ? 0.04 : 0.025))
                     Divider().opacity(0.4)
@@ -336,10 +442,7 @@ struct JobDetail: View {
                 Button("Retry") { center.retry(record.id) }
             }
             if record.kind != .edit {
-                Button("Copy output") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(record.state.isActive ? liveText : center.output(record.id), forType: .string)
-                }
+                Button("Copy output") { ActivityPanel.copyOutput(record, center: center) }
             }
             Spacer()
             if record.state.isFinished {
@@ -352,9 +455,7 @@ struct JobDetail: View {
         .controlSize(.small)
     }
 
-    private var liveText: String {
-        (center.tails[record.id] ?? []).map { $0.hasPrefix(JobCenter.livePrefix) ? String($0.dropFirst()) : $0 }.joined(separator: "\n")
-    }
+    private var liveText: String { ActivityPanel.liveText(record, center: center) }
 
     private var output: some View {
         let text = record.state.isActive ? liveText : savedOutput
