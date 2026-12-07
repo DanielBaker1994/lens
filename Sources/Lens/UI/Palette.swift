@@ -236,6 +236,8 @@ struct PaletteView: View {
     var copy: () -> Void
     var requestPermissions: () -> Void
     var openActivity: () -> Void = {}
+    /// ⚙ in the header: the action settings menu for the app in front.
+    var openSettingsMenu: () -> Void = {}
     @FocusState private var searchFocused: Bool
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -290,6 +292,11 @@ struct PaletteView: View {
                     .focusEffectDisabled()
                     .help("Click to request Accessibility permission")
                 }
+                Button(action: openSettingsMenu) { LensIconChip(symbol: "gearshape", label: "Action settings") }
+                    .buttonStyle(.plain)
+                    .focusEffectDisabled()
+                    .frame(height: 18)   // the 20 pt chip may overhang the 18 pt row: the header height stays the same
+                    .help("Settings for \(model.ctx.appName.isEmpty ? "this app" : model.ctx.appName)")
             }
             if showsSearch {
                 TextField(placeholder, text: $model.query)

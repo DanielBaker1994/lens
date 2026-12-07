@@ -63,8 +63,11 @@ final class History {
     var pinnedDirectories: [DirectoryEntry] { store.pinnedDirectories }
     func frequentDirectories(limit: Int = 10) -> [DirectoryEntry] { store.frequentDirectories(limit: limit) }
     var recentFiles: [RecentFileEntry] { store.recentFiles }
-    func savedRemoteDirectories() -> [DirectoryEntry] { store.savedRemoteDirectories() }
-    var hasSavedRemoteDirs: Bool { !store.savedRemoteDirectories(limit: 1).isEmpty }
+    /// "Download from saved folder…": pinned and frequent server folders, then the `[host]` folders in ssh.ini.
+    func savedRemoteDirectories() -> [DirectoryEntry] {
+        HistoryStore.mergedRemoteDirectories(saved: store.savedRemoteDirectories(), configured: Self.servers())
+    }
+    var hasSavedRemoteDirs: Bool { !savedRemoteDirectories().isEmpty }
 
     private func mutate(_ change: (inout HistoryStore) -> Void) {
         let before = store
@@ -104,6 +107,11 @@ final class History {
     /// Opens ~/external/lens/ssh.ini (template if new) and ~/.ssh/config (created if missing).
     static func openSSHConfig() {
         openServersINI()
+        openSSHConfigFile()
+    }
+
+    /// Opens ~/.ssh/config (created if missing).
+    static func openSSHConfigFile() {
         let fm = FileManager.default
         if !fm.fileExists(atPath: sshConfig.path) {
             try? fm.createDirectory(at: sshConfig.deletingLastPathComponent(), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])

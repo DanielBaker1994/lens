@@ -199,6 +199,29 @@ extension HistoryStore {
         return Array((pinned + frequent).prefix(limit))
     }
 
+    /// Saved server folders (pinned, then frequent, from `savedRemoteDirectories`) followed by the `[host]` folders in
+    /// ssh.ini (`ini.hosts` order, then any other host sorted). Each `(host, folder)` once, the saved entry winning;
+    /// `/dev/null` and secret folders dropped. A folder only in ssh.ini comes back with `count: 0, pinned: false`.
+    public static func mergedRemoteDirectories(saved: [DirectoryEntry], configured ini: SSHServersINI,
+                                               limit: Int = 20) -> [DirectoryEntry] {
+        let hosts = ini.hosts + ini.paths.keys.filter { !ini.hosts.contains($0) }.sorted()
+        let fromINI = hosts.flatMap { host in
+            (ini.paths[host] ?? []).map { DirectoryEntry(kind: .remote(host: host), path: $0, lastUsed: .distantPast) }
+        }
+        var seen = Set<String>()
+        var merged: [DirectoryEntry] = []
+        for var e in saved + fromINI {
+            guard let host = e.kind.host?.trimmingCharacters(in: .whitespaces), !host.isEmpty,
+                  !e.path.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
+            e.path = TransferPaths.cleanRemote(e.path)
+            guard e.path != "/dev/null", !TransferPaths.isSensitiveFolderOrFile(e.path),
+                  seen.insert(host.lowercased() + ":" + e.path).inserted else { continue }
+            merged.append(e)
+            if merged.count == limit { break }
+        }
+        return merged
+    }
+
     /// Forgets unpinned folders and recent files; pinned folders stay.
     public mutating func clearRecentDirectoriesAndPaths() {
         directories.removeAll { !$0.pinned }

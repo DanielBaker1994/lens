@@ -155,3 +155,20 @@ struct LensCloseChip: View {
             .accessibilityLabel("Close")
     }
 }
+
+/// The 20×20 circular icon chip beside `LensCloseChip` (⚙ action settings), with a 28 pt hit area that doesn't
+/// change layout. Usage: `Button(action: open) { LensIconChip(symbol: "gearshape", label: "Action settings") }`
+struct LensIconChip: View {
+    let symbol: String
+    let label: String
+    var size: CGFloat = 20
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 10.5, weight: .medium))
+            .foregroundStyle(.secondary)
+            .frame(width: size, height: size)
+            .background(LensGlass.chipFill, in: Circle())
+            .padding(4).contentShape(Rectangle()).padding(-4)
+            .accessibilityLabel(label)
+    }
+}

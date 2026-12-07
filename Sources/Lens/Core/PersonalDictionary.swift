@@ -43,15 +43,22 @@ final class PersonalDictionary {
         Log.info("dict", "added '\(clean)' to \(Self.fileURL.path)")
     }
 
-    /// Removes a word from the file (case-insensitive) and from the spell checker.
+    /// Removes a word from the file (case- and `'`/`’`-insensitive) and every spelling of it from the spell checker.
     func remove(_ word: String) {
         var file = currentFile()
         let clean = word.trimmingCharacters(in: .whitespacesAndNewlines)
-        let stored = file.words.first { $0.lowercased() == clean.lowercased() }
+        let stored = file.words.first { DictionaryFile(words: [$0]).contains(clean) } ?? clean
         guard file.remove(clean), write(file) else { return }
         words = file.keys
-        NSSpellChecker.shared.unlearnWord(stored ?? clean)
+        let checker = NSSpellChecker.shared
+        let spellings: Set = [stored, stored.replacingOccurrences(of: "’", with: "'"), stored.replacingOccurrences(of: "'", with: "’")]
+        for s in spellings where checker.hasLearnedWord(s) { checker.unlearnWord(s) }
         Log.info("dict", "removed '\(clean)' from \(Self.fileURL.path)")
+    }
+
+    /// The saved words as written in dictionary.txt, sorted case-insensitively.
+    var sortedWords: [String] {
+        currentFile().words.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
     }
 
     func dismissForSession(_ issue: WritingIssue) {

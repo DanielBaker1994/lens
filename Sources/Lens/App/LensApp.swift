@@ -48,6 +48,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var busyHidden = false
     /// Grace window right after opening `LensPanel` so a trailing focus event from Chrome doesn't slam it shut.
     private var ignoreResignUntil: Date = .distantPast
+    /// True while the ⚙ menu or its Add Word… alert is up: the palette and the drawer stay open.
+    private var isPresentingMenu = false
     private let button = AppButton()
     private let changeToast = ChangeToast()
     private let reviewDrawer = ReviewDrawer()
@@ -71,7 +73,11 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             accept: { [weak self] in self?.accept() },
             copy: { [weak self] in self?.copyResult() },
             requestPermissions: { [weak self] in self?.requestPermissionsFromUI() },
-            openActivity: { [weak self] in self?.showActivity(nil) }
+            openActivity: { [weak self] in self?.showActivity(nil) },
+            openSettingsMenu: { [weak self] in
+                guard let self else { return }
+                self.showActionSettingsMenu(ActionSettingsScope(bundleID: self.model.ctx.bundleID, url: self.model.ctx.url))
+            }
         ))
         panel.contentView = host
         model.onLayout = { [weak self] in
@@ -79,7 +85,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.panel.resize(to: LensPanel.size(for: self.model, window: self.model.ctx.windowFrame))
         }
         panel.onResignKey = { [weak self] in
-            guard let self, !self.busyHidden, self.panel.isVisible else { return }
+            guard let self, !self.busyHidden, !self.isPresentingMenu, self.panel.isVisible else { return }
             if case .running = self.model.mode { return }   // keep a running action visible
             if Date() < self.ignoreResignUntil {
                 NSApp.activate(ignoringOtherApps: true)
@@ -123,6 +129,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         reviewDrawer.onAddToDictionary = { [weak self] issue in self?.addIssueWordToDictionary(issue) }
         reviewDrawer.onSwitchToActions = { [weak self] in self?.openPaletteFromDrawer() }
         reviewDrawer.onOpenDictionary = { PersonalDictionary.shared.openFile() }
+        reviewDrawer.onOpenSettingsMenu = { [weak self] in self?.showActionSettingsMenu(.writing) }
         reviewDrawer.onRunAppleFM = { [weak self] in
             self?.leaveDrawer { anchor in
                 self?.runActionDirectly(ids: ["fix-grammar-email", "webex-fix-grammar"], fallbackTitle: "Fix grammar & spelling (Apple FM)", anchor: anchor)
@@ -1099,25 +1106,20 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func dismissIssue(_ issue: WritingIssue) {
         PersonalDictionary.shared.dismissForSession(issue)
-        if let target = reviewTarget ?? button.activeTarget {
-            let remaining = refreshReviewState(pid: target.pid, template: target, keepDrawerOpen: reviewDrawer.isVisible)
-            if reviewDrawer.isVisible && remaining.isEmpty {
-                reviewDrawer.hide(restoreFocus: true)
-            }
-        } else {
-            button.forceRecheck()
-        }
+        refreshLiveIssues(closeWhenClear: true)
     }
 
     private func addIssueWordToDictionary(_ issue: WritingIssue) {
         PersonalDictionary.shared.add(issue.original)
-        if let target = reviewTarget ?? button.activeTarget {
-            let remaining = refreshReviewState(pid: target.pid, template: target, keepDrawerOpen: reviewDrawer.isVisible)
-            if reviewDrawer.isVisible && remaining.isEmpty {
-                reviewDrawer.hide(restoreFocus: true)
-            }
-        } else {
-            button.forceRecheck()
+        refreshLiveIssues(closeWhenClear: true)
+    }
+
+    /// Re-checks the text under review (drawer + orb) after the dictionary or the dismissed suggestions changed.
+    private func refreshLiveIssues(closeWhenClear: Bool) {
+        guard let target = reviewTarget ?? button.activeTarget else { button.forceRecheck(); return }
+        let remaining = refreshReviewState(pid: target.pid, template: target, keepDrawerOpen: reviewDrawer.isVisible)
+        if closeWhenClear && reviewDrawer.isVisible && remaining.isEmpty {
+            reviewDrawer.hide(restoreFocus: true)
         }
     }
 
@@ -1411,12 +1413,14 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return i
     }
 
-    private func addSubmenu(_ title: String, to m: NSMenu, symbol: String? = nil, build: (NSMenu) -> Void) {
+    @discardableResult
+    private func addSubmenu(_ title: String, to m: NSMenu, symbol: String? = nil, build: (NSMenu) -> Void) -> NSMenuItem {
         let sub = NSMenu()
         build(sub)
         let item = addItem(title, nil, to: m, symbol: symbol)
         item.isEnabled = true
         item.submenu = sub
+        return item
     }
 
     /// `text` cut to `max` characters with a trailing `…` when longer.
@@ -1532,14 +1536,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func buildWritingAI(_ sub: NSMenu) {
-        let liveOn = model.config.grammarBadge
         sub.addItem(.sectionHeader(title: "Live Checking"))
-        addItem("Live Grammar Checking", #selector(menuToggleLiveChecking), to: sub, checked: liveOn)
-        if button.isCheckingPaused {
-            addItem("Resume Live Checking", #selector(menuResumeChecking), to: sub)
-        } else {
-            addItem("Pause for 1 Hour", liveOn ? #selector(menuPauseChecking) : nil, to: sub)
-        }
+        addLiveChecking(to: sub)
         sub.addItem(.sectionHeader(title: "Engines"))
         addItem("Use Apple Intelligence (On-Device)", #selector(menuToggleAppleAI), to: sub, checked: model.config.appleAI)
         let fm = LocalAI.status(config: model.config)
@@ -1551,9 +1549,24 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         sub.addItem(.sectionHeader(title: "Dictionary"))
         let dict = PersonalDictionary.shared
         addItem("Personal Dictionary… (\(dict.words.count) Words)", #selector(menuOpenDictionary), to: sub)
-        let dismissed = dict.sessionDismissedCount
+        addResetDismissed(to: sub)
+    }
+
+    /// Live Grammar Checking (checkmark), then Pause for 1 Hour / Resume Live Checking.
+    private func addLiveChecking(to m: NSMenu) {
+        let liveOn = model.config.grammarBadge
+        addItem("Live Grammar Checking", #selector(menuToggleLiveChecking), to: m, checked: liveOn)
+        if button.isCheckingPaused {
+            addItem("Resume Live Checking", #selector(menuResumeChecking), to: m)
+        } else {
+            addItem("Pause for 1 Hour", liveOn ? #selector(menuPauseChecking) : nil, to: m)
+        }
+    }
+
+    private func addResetDismissed(to m: NSMenu) {
+        let dismissed = PersonalDictionary.shared.sessionDismissedCount
         addItem(dismissed > 0 ? "Reset Dismissed Suggestions (\(dismissed))" : "Reset Dismissed Suggestions",
-                dismissed > 0 ? #selector(menuClearDismissals) : nil, to: sub)
+                dismissed > 0 ? #selector(menuClearDismissals) : nil, to: m)
     }
 
     private static func shortStatus(_ s: LocalAI.Status) -> String {
@@ -1594,10 +1607,15 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
         sub.addItem(.separator())
-        let hasRecent = !frequent.isEmpty || !files.isEmpty
-        addItem("Clear Recent Directories & Paths", hasRecent ? #selector(menuClearRecentDirectories) : nil, to: sub,
+        addClearDirectories(to: sub)
+    }
+
+    private func addClearDirectories(to m: NSMenu) {
+        let history = History.shared
+        let hasRecent = !history.frequentDirectories(limit: 1).isEmpty || !history.recentFiles.isEmpty
+        addItem("Clear Recent Directories & Paths", hasRecent ? #selector(menuClearRecentDirectories) : nil, to: m,
                 tip: "Pinned directories are kept")
-        addItem("Clear Pinned Directories", pinned.isEmpty ? nil : #selector(menuClearPinnedDirectories), to: sub)
+        addItem("Clear Pinned Directories", history.pinnedDirectories.isEmpty ? nil : #selector(menuClearPinnedDirectories), to: m)
     }
 
     /// One folder row plus its ⌥ alternate (Pin / Unpin). Local: click reveals it in Finder; remote: click lists its files.
@@ -1621,11 +1639,13 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             action = #selector(menuDownloadFromDirectory(_:))
         }
         let usage = d.count > 0 ? "Used \(d.count) time\(d.count == 1 ? "" : "s")" : nil
-        let hint = d.pinned ? "Hold ⌥ to unpin" : "Hold ⌥ to pin"
+        let fromHistory = d.pinned || d.count > 0   // false: a folder only listed in ssh.ini (nothing to pin)
+        let hint = !fromHistory ? "From ssh.ini" : d.pinned ? "Hold ⌥ to unpin" : "Hold ⌥ to pin"
         let tip = [full, note, [usage, hint].compactMap { $0 }.joined(separator: " · ")].compactMap { $0 }.joined(separator: "\n")
         let row = addItem(Self.clip(label, 48), action, to: sub, object: d, tip: tip)
         row.subtitle = subtitle
         row.keyEquivalentModifierMask = []
+        guard fromHistory else { return }
         let alt = addItem("\(d.pinned ? "Unpin" : "Pin") \(Self.clip(label, 44))", #selector(menuTogglePin(_:)), to: sub, object: d, tip: full)
         alt.keyEquivalent = ""
         alt.keyEquivalentModifierMask = [.option]
@@ -1686,8 +1706,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func buildSettingsFiles(_ sub: NSMenu) {
-        addItem("Open Settings…", #selector(menuEdit), to: sub, key: ",", tip: "~/external/lens/settings.toml")
-        addItem("Reload Settings", #selector(menuReload), to: sub, key: "r")
+        addSettingsFile(to: sub)
         sub.addItem(.separator())
         addItem("Edit Servers & Folders…", #selector(menuServersINI), to: sub, tip: "~/external/lens/ssh.ini")
         addItem("Edit SSH Config…", #selector(menuSSHConfig), to: sub, tip: "~/.ssh/config")
@@ -1702,6 +1721,117 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             sub.addItem(.sectionHeader(title: "Developer"))
             addItem("Show Over Front App in 3 s", #selector(menuShowDelayed), to: sub)
         }
+    }
+
+    private func addSettingsFile(to m: NSMenu) {
+        addItem("Open Settings…", #selector(menuEdit), to: m, key: ",", tip: "~/external/lens/settings.toml")
+        addItem("Reload Settings", #selector(menuReload), to: m, key: "r")
+    }
+
+    // MARK: ⚙ action settings (Palette and Review drawer headers)
+
+    /// The ⚙ menu for the app in front, at the mouse; the palette and the drawer stay open while it is up.
+    private func showActionSettingsMenu(_ scope: ActionSettingsScope) {
+        let m = NSMenu()
+        switch scope {
+        case .scp: buildFolderSettings(m)
+        case .writing: buildWritingSettings(m)
+        case .general: addSettingsFile(to: m)
+        }
+        whilePresenting { _ = m.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil) }
+        // a pin, a clear or an ssh.ini edit can add or remove "Download from saved folder…"
+        let saved = History.shared.hasSavedRemoteDirs
+        if panel.isVisible, model.ctx.hasSavedRemoteDirs != saved { model.ctx.hasSavedRemoteDirs = saved }
+    }
+
+    /// Terminal / Finder: pinned, frequent and ssh.ini folders (click: reveal / list files; ⌥: pin), the server
+    /// files, clearing.
+    private func buildFolderSettings(_ m: NSMenu) {
+        let history = History.shared
+        let configured = history.savedRemoteDirectories().filter { !$0.pinned && $0.count == 0 }
+        var seen = Set<String>()
+        let folders = (history.pinnedDirectories + history.frequentDirectories(limit: 10) + configured)
+            .filter { seen.insert($0.id).inserted }.prefix(10)
+        if !folders.isEmpty {
+            m.addItem(.sectionHeader(title: "Common & Saved Folders"))
+            for d in folders { addDirectory(d, to: m) }
+            m.addItem(.separator())
+        }
+        addItem("Edit Servers & Common Paths…", #selector(menuServersINI), to: m, tip: "~/external/lens/ssh.ini")
+        addItem("Edit SSH Config…", #selector(menuSSHConfig), to: m, tip: "~/.ssh/config")
+        m.addItem(.separator())
+        addClearDirectories(to: m)
+    }
+
+    /// Review drawer, email and Webex: personal dictionary, dismissed suggestions, live checking, engine.
+    private func buildWritingSettings(_ m: NSMenu) {
+        let words = PersonalDictionary.shared.sortedWords
+        let dict = addSubmenu("Personal Dictionary", to: m) { sub in
+            addItem("Add Word…", #selector(menuAddDictionaryWord), to: sub)
+            addItem("Edit dictionary.txt…", #selector(menuOpenDictionary), to: sub, tip: PersonalDictionary.fileURL.path)
+            guard !words.isEmpty else { return }
+            sub.addItem(.separator())
+            sub.addItem(.sectionHeader(title: "Saved Words — Click to Remove"))
+            for w in words.prefix(20) { addItem(Self.clip(w, 40), #selector(menuRemoveDictionaryWord(_:)), to: sub, object: w) }
+        }
+        dict.subtitle = words.isEmpty ? nil : "\(words.count) word\(words.count == 1 ? "" : "s")"
+        addResetDismissed(to: m)
+        m.addItem(.separator())
+        addLiveChecking(to: m)
+        addItem("Use Apple Intelligence (On-Device)", #selector(menuToggleAppleAI), to: m, checked: model.config.appleAI)
+        m.addItem(.separator())
+        addItem("Open Settings…", #selector(menuEdit), to: m, tip: "~/external/lens/settings.toml")
+    }
+
+    /// Runs a menu or alert of Lens's own over the palette / drawer: losing key doesn't close them, their keys pause.
+    private func whilePresenting(_ body: () -> Void) {
+        let outer = isPresentingMenu
+        isPresentingMenu = true
+        reviewDrawer.isPresentingMenu = true
+        defer {
+            isPresentingMenu = outer
+            reviewDrawer.isPresentingMenu = outer
+        }
+        body()
+    }
+
+    /// Before a file opens in its editor from the ⚙ menu: close the palette and the drawer, leaving focus to the editor.
+    private func closeSurfaces() {
+        if panel.isVisible { hide(restoreFocus: false) }
+        reviewDrawer.hide(restoreFocus: false)
+    }
+
+    @objc private func menuAddDictionaryWord() {
+        let alert = NSAlert()
+        alert.messageText = "Add to Personal Dictionary"
+        alert.informativeText = "Lens and the spell checker stop flagging this word."
+        alert.addButton(withTitle: "Add")
+        alert.addButton(withTitle: "Cancel")
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+        field.placeholderString = "Word"
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+        alert.window.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)   // above the panels
+        var response = NSApplication.ModalResponse.cancel
+        whilePresenting {
+            NSApp.activate(ignoringOtherApps: true)
+            response = alert.runModal()
+        }
+        if reviewDrawer.isVisible {
+            reviewDrawer.refocus()
+        } else if panel.isVisible {
+            ignoreResignUntil = Date().addingTimeInterval(0.3)
+            panel.makeKeyAndOrderFront(nil)
+        }
+        let word = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard response == .alertFirstButtonReturn, !word.isEmpty else { return }
+        PersonalDictionary.shared.add(word)
+        refreshLiveIssues(closeWhenClear: false)
+    }
+    @objc private func menuRemoveDictionaryWord(_ sender: NSMenuItem) {
+        guard let word = sender.representedObject as? String else { return }
+        PersonalDictionary.shared.remove(word)
+        refreshLiveIssues(closeWhenClear: false)
     }
 
     @objc private func menuQuickFixGrammar() { runActionDirectly(ids: ["fix-grammar-email", "webex-fix-grammar"], fallbackTitle: "Fix spelling & grammar") }
@@ -1734,6 +1864,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func menuRevealDirectory(_ sender: NSMenuItem) {
         guard let d = sender.representedObject as? DirectoryEntry else { return }
+        closeSurfaces()
         NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: d.path)])
     }
     @objc private func menuDownloadFromDirectory(_ sender: NSMenuItem) {
@@ -1774,10 +1905,10 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func menuShowDelayed() {
         Task { try? await Task.sleep(for: .seconds(3)); toggle() }
     }
-    @objc private func menuOpenDictionary() { PersonalDictionary.shared.openFile() }
+    @objc private func menuOpenDictionary() { closeSurfaces(); PersonalDictionary.shared.openFile() }
     @objc private func menuClearDismissals() {
         PersonalDictionary.shared.clearSessionDismissals()
-        button.forceRecheck()
+        refreshLiveIssues(closeWhenClear: false)
     }
     @objc private func menuUndoInPlace() { performUndo() }
     @objc private func menuCopyOriginal() {
@@ -1785,10 +1916,10 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         TextIO.setClipboard(orig)
         Log.info("undo", "copied pre-edit text (\(orig.count) chars) to clipboard")
     }
-    @objc private func menuEdit() { Config.ensureFile(); NSWorkspace.shared.open(Config.url) }
+    @objc private func menuEdit() { closeSurfaces(); Config.ensureFile(); NSWorkspace.shared.open(Config.url) }
     @objc private func menuReload() { reload() }
-    @objc private func menuServersINI() { History.openServersINI() }
-    @objc private func menuSSHConfig() { History.openSSHConfig() }
+    @objc private func menuServersINI() { closeSurfaces(); History.openServersINI() }
+    @objc private func menuSSHConfig() { closeSurfaces(); History.openSSHConfigFile() }
     @objc private func menuPermissions() { Permissions.request(openPane: true) }
     @objc private func menuLog() { NSWorkspace.shared.open(Log.url) }
     @objc private func menuQuit() { NSApp.terminate(nil) }

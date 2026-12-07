@@ -37,10 +37,11 @@ enum PickSources {
             let now = Date()
             return files.map { PickOption(title: "\($0.url.lastPathComponent)  ·  \(RecentFiles.subtitle($0, now: now))", value: $0.url.path) }
         case "lens:remote-dirs":
-            return History.shared.savedRemoteDirectories().map { d in
+            let dirs = History.shared.savedRemoteDirectories().map { d in
                 let host = d.kind.host ?? ""
                 return PickOption(title: "\(host):\(d.path)", value: remoteDirValue(host: host, dir: d.path))
             }
+            return dirs.isEmpty ? [] : dirs + [editSSHConfig]   // empty: emptyMessage says where folders come from
         case "lens:remote-files":
             let value = String(expanded.dropFirst(name.count)).trimmingCharacters(in: .whitespaces)
             guard let folder = parseRemoteDir(value) else { return [] }
@@ -56,7 +57,7 @@ enum PickSources {
         switch spec?.split(separator: " ").first.map(String.init) {
         case "lens:recent-files": return "No recent files found in Downloads, Desktop, or Documents (last 14 days)."
         case "lens:ssh-hosts": return "No SSH hosts found in ~/external/lens/ssh.ini or ~/.ssh/config."
-        case "lens:remote-dirs": return "No saved server folders yet: upload or download a file first."
+        case "lens:remote-dirs": return "No saved server folders yet: upload or download a file first, or add folders to ~/external/lens/ssh.ini."
         default: return "No options available."
         }
     }

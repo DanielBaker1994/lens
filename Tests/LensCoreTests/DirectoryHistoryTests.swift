@@ -176,6 +176,79 @@ struct DirectoryHistoryTests {
         #expect(HistoryStore().savedRemoteDirectories().isEmpty)
     }
 
+    // MARK: saved + ssh.ini folders ("Download from saved folder…")
+
+    func ids(_ entries: [DirectoryEntry]) -> [String] { entries.map { "\($0.kind.host ?? ""):\($0.path)" } }
+
+    @Test func mergedRemoteDirectoriesArePinnedThenFrequentThenSSHINI() {
+        var h = HistoryStore()
+        h.recordRemoteTransfer(host: "media", remotePath: "/frequent", isDirectory: true, now: t0)
+        h.pinDirectory(kind: .remote(host: "pve"), path: "/pinned", now: t0)
+        let ini = SSHServersINI.parse("""
+        [hosts]
+        pve
+        [media]
+        /srv/media
+        [pve]
+        /etc/pve
+        """)
+        let merged = HistoryStore.mergedRemoteDirectories(saved: h.savedRemoteDirectories(now: t0), configured: ini)
+        // ssh.ini hosts in file order: [hosts] first (pve), then sections (media)
+        #expect(ids(merged) == ["pve:/pinned", "media:/frequent", "pve:/etc/pve", "media:/srv/media"])
+        #expect(merged[0].pinned && merged[1].count == 1)
+        #expect(merged[2...].allSatisfy { !$0.pinned && $0.count == 0 })
+    }
+
+    @Test func mergedRemoteDirectoriesListUnorderedHostsSortedAfterListedOnes() {
+        let ini = SSHServersINI(hosts: ["b"], paths: ["z": ["/z"], "a": ["/a"], "b": ["/b"]])
+        #expect(ids(HistoryStore.mergedRemoteDirectories(saved: [], configured: ini)) == ["b:/b", "a:/a", "z:/z"])
+    }
+
+    @Test func mergedRemoteDirectoriesKeepTheSavedEntryForAFolderInBoth() {
+        var h = HistoryStore()
+        h.recordRemoteTransfer(host: "media", remotePath: "/srv/media/", isDirectory: true, now: t0)
+        h.recordRemoteTransfer(host: "media", remotePath: "/srv/media", isDirectory: true, now: later(5))
+        h.pinDirectory(kind: .remote(host: "pve"), path: "/etc/pve", now: t0)
+        let ini = SSHServersINI(hosts: ["media", "PVE"], paths: ["media": ["/srv/media/"], "PVE": ["/etc/pve", "/tmp"]])
+        let merged = HistoryStore.mergedRemoteDirectories(saved: h.savedRemoteDirectories(now: later(5)), configured: ini)
+        #expect(ids(merged) == ["pve:/etc/pve", "media:/srv/media", "PVE:/tmp"])
+        #expect(merged[0].pinned)
+        #expect(merged[1].count == 2 && merged[1].lastUsed == later(5))
+    }
+
+    @Test func mergedRemoteDirectoriesDropDevNullSecretsAndEmptyPaths() {
+        let saved = [DirectoryEntry(kind: .remote(host: "m"), path: "  ", count: 1),
+                     DirectoryEntry(kind: .remote(host: ""), path: "/srv", count: 1),
+                     DirectoryEntry(kind: .local, path: "/Users/me", count: 1)]
+        let ini = SSHServersINI(hosts: ["m"], paths: ["m": ["/dev/null", "~/.ssh", "/root/.aws", "/srv/ok"]])
+        #expect(ids(HistoryStore.mergedRemoteDirectories(saved: saved, configured: ini)) == ["m:/srv/ok"])
+    }
+
+    @Test func mergedRemoteDirectoriesFromSSHINIAloneEnableTheSavedFolderRow() {
+        let ini = SSHServersINI.parse("[mediaserver]\n/srv/media\n/root/scripts/\n")
+        let merged = HistoryStore.mergedRemoteDirectories(saved: HistoryStore().savedRemoteDirectories(), configured: ini)
+        #expect(ids(merged) == ["mediaserver:/srv/media", "mediaserver:/root/scripts"])
+        #expect(HistoryStore.mergedRemoteDirectories(saved: [], configured: SSHServersINI.parse(SSHServersINI.template)).isEmpty)
+    }
+
+    @Test func mergedRemoteDirectoriesStopAtTheLimit() {
+        let ini = SSHServersINI(hosts: ["m"], paths: ["m": (0..<30).map { "/d\($0)" }])
+        #expect(HistoryStore.mergedRemoteDirectories(saved: [], configured: ini, limit: 5).count == 5)
+        #expect(HistoryStore.mergedRemoteDirectories(saved: [], configured: ini).count == 20)
+    }
+
+    // MARK: ⚙ action settings scope
+
+    @Test func actionSettingsScopeFollowsTheAppInFront() {
+        #expect(ActionSettingsScope(bundleID: "com.mitchellh.ghostty", url: nil) == .scp)
+        #expect(ActionSettingsScope(bundleID: "com.apple.finder", url: nil) == .scp)
+        #expect(ActionSettingsScope(bundleID: "com.microsoft.Outlook", url: nil) == .writing)
+        #expect(ActionSettingsScope(bundleID: "Cisco-Systems.Spark", url: nil) == .writing)
+        #expect(ActionSettingsScope(bundleID: "com.google.Chrome", url: "https://mail.google.com/mail/u/0/") == .writing)
+        #expect(ActionSettingsScope(bundleID: "com.google.Chrome", url: "https://github.com/") == .general)
+        #expect(ActionSettingsScope(bundleID: "com.apple.TextEdit", url: nil) == .general)
+    }
+
     // MARK: clearing
 
     @Test func clearRecentKeepsPinned() {

@@ -57,7 +57,10 @@ final class ReviewDrawer {
     var onStripFormatting: (() -> Void)?
     var onSwitchToActions: (() -> Void)?
     var onOpenDictionary: (() -> Void)?
+    var onOpenSettingsMenu: (() -> Void)?
     var onClose: (() -> Void)?
+    /// True while Lens shows a menu or alert over the drawer: losing key then must not close it, and keys go to the alert.
+    var isPresentingMenu = false
 
     let model = ReviewDrawerModel()
     private var panel: ReviewDrawerPanel?
@@ -94,7 +97,7 @@ final class ReviewDrawer {
         if panel == nil {
             let p = ReviewDrawerPanel()
             p.onResignKey = { [weak self] in
-                guard let self, self.isVisible, !self.model.isApplying else { return }
+                guard let self, self.isVisible, !self.model.isApplying, !self.isPresentingMenu else { return }
                 self.hide(restoreFocus: false)
             }
             let view = ReviewDrawerView(
@@ -112,6 +115,7 @@ final class ReviewDrawer {
                 onSonnet: { [weak self] in self?.onRunSonnet?() },
                 onStrip: { [weak self] in self?.onStripFormatting?() },
                 onSwitchActions: { [weak self] in self?.onSwitchToActions?() },
+                onSettings: { [weak self] in self?.onOpenSettingsMenu?() },
                 onClose: { [weak self] in self?.hide(restoreFocus: true) }
             )
             let host = ReviewDrawerHost(rootView: view)
@@ -209,7 +213,7 @@ final class ReviewDrawer {
     private func installKeyMonitor() {
         removeKeyMonitor()
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, self.isVisible else { return event }
+            guard let self, self.isVisible, !self.isPresentingMenu else { return event }
             let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
             switch event.keyCode {
             case 53: // Esc
@@ -301,6 +305,7 @@ private struct ReviewDrawerView: View {
     let onSonnet: () -> Void
     let onStrip: () -> Void
     let onSwitchActions: () -> Void
+    let onSettings: () -> Void
     let onClose: () -> Void
 
     var body: some View {
@@ -342,6 +347,11 @@ private struct ReviewDrawerView: View {
                 .buttonStyle(.plain)
                 .focusEffectDisabled()
                 .help("Open all Lens actions (Tab)")
+
+                Button(action: onSettings) { LensIconChip(symbol: "gearshape", label: "Action settings") }
+                .buttonStyle(.plain)
+                .focusEffectDisabled()
+                .help("Dictionary & live checking")
 
                 Button(action: onClose) { LensCloseChip(size: 20) }
                 .buttonStyle(.plain)
