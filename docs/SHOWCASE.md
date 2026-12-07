@@ -22,7 +22,7 @@
 | **Email** *(Replies)* | Typing above a quoted thread | **Draft reply from notes** (reads thread as read-only context) | Word-level diff preview before applying; never auto-sends |
 | **Email** *(Outlook + Markdown clipboard)* | Clipboard contains Markdown | **Paste Markdown as formatted email** *(auto-ranked #1)* | Local `mdgen email` HTML conversion (no AI) |
 | **Webex** *(100% token-free)* | Typing in chat / any chat | **Fix spelling & grammar** · **Polish or rewrite…** · **Attach recent file to this chat…** | Keeps valid Webex Markdown; 14-day recent file picker; never auto-sends |
-| **Terminal** *(Ghostty, Terminal, iTerm2)* | Local or remote path selected, hovered, or cwd-resolved | **Upload `{file}` to server…** · **Download `{path}` from server…** | Hosts from active `ssh` + `~/external/lens/ssh.ini` + MRU + `~/.ssh/config`; per-host folders from `ssh.ini` + MRU; `ControlMaster` passphrase reuse; never overwrites downloads; `⌃C` copies the full path; in an `ssh` pane the header names the server (**Download from mediaserver**); **Download from saved folder…** lists a pinned or recent server folder |
+| **Terminal** *(Ghostty, Terminal, iTerm2)* | Local or remote path selected, hovered, or cwd-resolved | **Upload `{file}` to server…** · **Download `{path}` from server…** · **Download from saved folder…** | Hosts from active `ssh` + `~/external/lens/ssh.ini` + MRU + `~/.ssh/config`; per-host folders from `ssh.ini` + pinned/recent transfers; `ControlMaster` passphrase reuse; never overwrites downloads; `⌃C` copies the full path; in an `ssh` pane the header names the server (**Download from mediaserver**); header `⚙` menu for saved/common folders, `ssh.ini`, and `~/.ssh/config` |
 | **Finder** | One or more files selected | **Upload selected files to server…** · **Open Markdown as Outlook draft** *(for `.md`)* | Background `scp` upload; local `mdgen email --open` `.eml` draft |
 | **Anywhere** | Jira key (`PROJ-123`) selected or hovered | **Open Jira `{key}`** *(when `jira_url` is configured)* | Opens directly in default browser |
 
@@ -76,6 +76,7 @@ Clicking the orb when issues are present opens the **Anchored Review Drawer** di
   - **One-click batch fix (`⇧⏎`):** **`Fix N spelling & grammar issues`** applies all deterministic correctness fixes in reverse-offset order directly in place, preserving bold text, hyperlinks, fonts, signatures, and quoted threads.
   - **Keyboard-first stepping:** `↑`/`↓` (`J`/`K`) selects issues, `⏎` fixes one word in place while advancing to the next, `⌫`/`D` dismisses for the session, `A` adds to `~/external/lens/dictionary.txt`, and **`Tab`** switches straight to the full **Actions** palette.
 - **Explicit AI & Formatting bar:** Direct buttons for **`Apple FM`** (fast on-device grammar/spelling + light broken-Markdown fix), **`Sonnet`** (more flexible grammar/writing polish), and **`Strip format`** (instant, no AI). Whichever AI engine isn't available on the Mac is visibly **greyed out** with its reason.
+- **In-context settings (`⚙` in header):** Click `⚙` beside `×` for **Personal Dictionary ▸** (`Add Word…`, click any saved word to remove it, `Edit dictionary.txt…`), **Reset Dismissed Suggestions**, **Live Grammar Checking** / **Pause for 1 Hour**, **Use Apple Intelligence**, and **Open Settings…** — without leaving the drawer.
 - **Hover micro-popover:** Hovering over an underlined word opens a click-through-safe Liquid Glass card for 1-click fix, Dismiss, or Add to Dictionary without stealing focus.
 
 ![Anchored Review Drawer](images/02c-review-drawer.png)
@@ -311,7 +312,7 @@ Lens doctor [--bench] [--json]# Full diagnostic report (permissions, Apple FM, t
 Lens jobs                     # Background jobs + recent activity (--json); Lens activity opens the panel
 Lens run path-scp-up … --live # Run an action from a terminal, streaming its output (scp's meter)
 make install                  # Build, sign, and install to /Applications
-make test                     # Run all Swift Testing unit tests (369 tests across 56 suites)
+make test                     # Run all Swift Testing unit tests (376 tests across 56 suites)
 Tests/vm/lens-vm run popup    # Run headless macOS VM GUI verification suite
 Tests/vm/lens-vm run review   # Run headless macOS VM Milestone 2 Review Drawer & Undo suite
 Tests/vm/lens-vm run darkmode # Run headless macOS VM Dark Mode + orb drag/reset suite
