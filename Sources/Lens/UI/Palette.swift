@@ -4,7 +4,7 @@ import SwiftUI
 
 /// The popup: a borderless floating panel. Lens activates while the popup is visible (so apps like Webex
 /// don't steal keyboard focus) and hands focus back to the previous app on close.
-final class LensPanel: NSPanel {
+final class LensPanel: LensMovablePanel {
     var onResignKey: (() -> Void)?
 
     init() {
@@ -45,6 +45,7 @@ final class LensPanel: NSPanel {
     /// Over the app in front: anchored near the Lens pill (just below it for in-compose email pills, or to its left on right-edge pills),
     /// always kept inside the window and screen.
     func place(window axFrame: CGRect?, pill: NSRect? = nil, size: NSSize) {
+        markPlaced()
         window = axFrame.map { GrammarBadge.cocoa($0) }
         if let pill, let w = window, pill.maxX < w.maxX - 40 {
             // Email compose pill sits right under the subject box: open the popup directly below it, right-aligned to it
@@ -60,7 +61,13 @@ final class LensPanel: NSPanel {
     }
 
     /// Resize anchored to the right edge (beside the Lens button), moved only as far as needed to stay inside the window & screen.
+    /// Once the user dragged the popup, it keeps its top-right corner where they put it instead.
     func resize(to size: NSSize) {
+        if userMoved {
+            setFrameProgrammatically(WindowFrameMath.resize(keepingTopRightOf: frame, to: size, in: currentVisibleFrame))
+            invalidateShadow()
+            return
+        }
         var f = NSRect(x: anchorRight.x - size.width, y: anchorRight.y - size.height, width: size.width, height: size.height)
         if let w = window?.insetBy(dx: 8, dy: 8), w.width >= f.width, w.height >= f.height {
             f.origin.x = max(w.minX, min(f.origin.x, w.maxX - f.width))
@@ -71,7 +78,7 @@ final class LensPanel: NSPanel {
             f.origin.x = max(v.minX + 8, min(f.origin.x, v.maxX - f.width - 8))
             f.origin.y = max(v.minY + 8, min(f.origin.y, v.maxY - f.height - 8))
         }
-        setFrame(f, display: true, animate: false)
+        setFrameProgrammatically(f)
         invalidateShadow()
     }
 
@@ -231,6 +238,7 @@ struct PaletteView: View {
     var openActivity: () -> Void = {}
     @FocusState private var searchFocused: Bool
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 0) {
@@ -291,6 +299,7 @@ struct PaletteView: View {
             }
         }
         .padding(.horizontal, 16).padding(.vertical, 12)
+        .windowDragArea()
     }
 
     @ViewBuilder private var content: some View {
@@ -525,7 +534,8 @@ struct PaletteView: View {
                 .foregroundStyle(active ? .primary : .secondary)
                 .padding(.horizontal, 8).padding(.vertical, 2)
                 .background(active ? Color.primary.opacity(0.10) : .clear, in: Capsule())
-                .contentShape(Capsule())
+                // ≥ 24 pt hit area (text + 2×2 pt padding is ~17 pt) without moving anything around it
+                .padding(.vertical, 5).contentShape(Rectangle()).padding(.vertical, -5)
         }
         .buttonStyle(.plain)
         .focusEffectDisabled()
@@ -580,7 +590,7 @@ struct PaletteView: View {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .strokeBorder(hunk.accepted ? Color.accentColor.opacity(0.22) : Color.primary.opacity(0.08), lineWidth: 0.8)
         )
-        .animation(.easeOut(duration: 0.12), value: hunk.accepted)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hunk.accepted)
     }
 
     private static func trimmedNewlines(_ s: String) -> String {
@@ -753,6 +763,7 @@ struct PaletteView: View {
             .foregroundStyle(.secondary)
         }
         .padding(.horizontal, 16).padding(.vertical, 8)
+        .windowDragArea()
     }
 
     /// "⏎ Run   ↑↓ Select" with the key glyphs (⏎, ↑↓, ⌘Y, Esc) set medium so they scan before the words.

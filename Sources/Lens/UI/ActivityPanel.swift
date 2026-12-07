@@ -134,6 +134,7 @@ struct ActivityView: View {
                     .buttonStyle(.plain).focusable(false).focusEffectDisabled().help("Close (Esc)")
             }
             .padding(.horizontal, 14).padding(.vertical, 10)
+            .windowDragArea()
             Divider().opacity(0.4)
             if records.isEmpty {
                 VStack(spacing: 8) {

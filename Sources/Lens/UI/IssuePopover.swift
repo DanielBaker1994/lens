@@ -222,6 +222,6 @@ private struct IssuePopoverView: View {
             .padding(.horizontal, 7)
             .padding(.vertical, 2)
             .background(Color.primary.opacity(colorScheme == .dark ? 0.09 : 0.06), in: Capsule())
-            .contentShape(Capsule())
+            .padding(.vertical, 5).contentShape(Rectangle()).padding(.vertical, -5)   // ≥ 24 pt hit area, same layout
     }
 }

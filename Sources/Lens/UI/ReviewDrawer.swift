@@ -80,6 +80,7 @@ final class ReviewDrawer {
         targetPID: pid_t
     ) {
         self.targetPID = targetPID
+        panel?.markPlaced()
         self.anchorPill = anchorPill
         self.windowFrame = windowFrame
         model.issues = issues
@@ -183,6 +184,13 @@ final class ReviewDrawer {
             : min(CGFloat(model.issues.count) * cardHeight + 8, maxCardsArea)
         let height = chromeHeight + cardsArea
 
+        // Dragged by the user: keep its top-left corner, change only the height
+        if p.userMoved {
+            p.setFrameProgrammatically(WindowFrameMath.resize(keepingTopLeftOf: p.frame, to: NSSize(width: width, height: height),
+                                                              in: p.currentVisibleFrame))
+            return
+        }
+
         var x: CGFloat
         var y: CGFloat
         if isInComposePill {
@@ -195,7 +203,7 @@ final class ReviewDrawer {
         }
         x = max(screen.minX + 8, min(x, screen.maxX - width - 8))
         y = max(screen.minY + 8, min(y, screen.maxY - height - 8))
-        p.setFrame(NSRect(x: x, y: y, width: width, height: height), display: true)
+        p.setFrameProgrammatically(NSRect(x: x, y: y, width: width, height: height))
     }
 
     private func installKeyMonitor() {
@@ -255,7 +263,7 @@ final class ReviewDrawer {
     }
 }
 
-private final class ReviewDrawerPanel: NSPanel {
+private final class ReviewDrawerPanel: LensMovablePanel {
     var onResignKey: (() -> Void)?
 
     init() {
@@ -269,6 +277,7 @@ private final class ReviewDrawerPanel: NSPanel {
         hasShadow = false
         hidesOnDeactivate = false
         becomesKeyOnlyIfNeeded = false
+        isMovableByWindowBackground = true
     }
 
     override var canBecomeKey: Bool { true }
@@ -282,6 +291,7 @@ private final class ReviewDrawerHost: NSHostingView<ReviewDrawerView> {
 
 private struct ReviewDrawerView: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let model: ReviewDrawerModel
     let onFix: (WritingIssue, String) -> Void
     let onFixAll: () -> Void
@@ -338,6 +348,7 @@ private struct ReviewDrawerView: View {
                 .focusEffectDisabled()
                 .help("Close (Esc)")
             }
+            .windowDragArea()
 
             // Primary local Batch Fix CTA (keeps dy + 69 stable)
             let safeCount = model.safeIssues.count
@@ -409,8 +420,11 @@ private struct ReviewDrawerView: View {
                     .scrollIndicators(.never)
                     .onChange(of: model.selectedIndex) { _, newIdx in
                         if newIdx >= 0 && newIdx < model.issues.count {
-                            withAnimation(.easeOut(duration: 0.12)) {
-                                proxy.scrollTo(model.issues[newIdx].id, anchor: .center)
+                            let id = model.issues[newIdx].id
+                            if reduceMotion {
+                                proxy.scrollTo(id, anchor: .center)
+                            } else {
+                                withAnimation(.easeOut(duration: 0.12)) { proxy.scrollTo(id, anchor: .center) }
                             }
                         }
                     }
@@ -538,6 +552,7 @@ private struct IssueCardRow: View {
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
                             .background(Color.primary.opacity(0.07), in: Capsule())
+                            .padding(.vertical, 5).contentShape(Rectangle()).padding(.vertical, -5)   // ≥ 24 pt hit area, same layout
                     }
                     .buttonStyle(.plain)
                     .focusEffectDisabled()
@@ -550,6 +565,7 @@ private struct IssueCardRow: View {
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
                         .background(Color.primary.opacity(0.07), in: Capsule())
+                        .padding(.vertical, 5).contentShape(Rectangle()).padding(.vertical, -5)   // ≥ 24 pt hit area, same layout
                 }
                 .buttonStyle(.plain)
                 .focusEffectDisabled()

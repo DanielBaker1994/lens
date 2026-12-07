@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// One Tahoe Liquid Glass system for every floating Lens surface: semantic ink, glass tint, specular rim, radii.
@@ -54,7 +55,12 @@ enum DiffInk {
 
 /// Specular rim + quiet chip fills shared by all surfaces.
 enum LensGlass {
+    /// Interactive glass: only for real controls (orb, activity pip) that should flex and highlight on press.
     static func surface(_ scheme: ColorScheme) -> Glass { DiffInk.glass(scheme) }
+    /// Regular, non-interactive glass for panels and cards (Palette, Activity, Review drawer, toast, issue popover).
+    static func panel(_ scheme: ColorScheme) -> Glass {
+        scheme == .dark ? .regular.tint(.black.opacity(0.30)) : .regular
+    }
     /// Inner light catch (0.75 pt strokeBorder).
     static func rimHighlight(_ scheme: ColorScheme, boost: Bool = false) -> Color {
         Color.white.opacity((scheme == .dark ? 0.18 : 0.38) + (boost ? 0.12 : 0))
@@ -72,10 +78,11 @@ struct LensGlassSurface<S: InsettableShape>: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
     let shape: S
     var boost = false
+    var interactive = false
 
     func body(content: Content) -> some View {
         content
-            .glassEffect(LensGlass.surface(colorScheme), in: shape)
+            .glassEffect(interactive ? LensGlass.surface(colorScheme) : LensGlass.panel(colorScheme), in: shape)
             .overlay(shape.inset(by: 0.5).strokeBorder(LensGlass.rimHighlight(colorScheme, boost: boost), lineWidth: 0.75))
             .overlay(shape.strokeBorder(LensGlass.rimShadow(colorScheme), lineWidth: 0.5))
             .clipShape(shape)
@@ -90,7 +97,48 @@ extension View {
 
     /// Liquid Glass capsule (orb, activity segment); `boost` brightens the rim (hover).
     func lensGlassCapsule(boost: Bool = false) -> some View {
-        modifier(LensGlassSurface(shape: Capsule(), boost: boost))
+        modifier(LensGlassSurface(shape: Capsule(), boost: boost, interactive: true))
+    }
+
+    /// Drags the hosting window from this view's empty background area.
+    /// Uses SwiftUI's WindowDragGesture so dragging still works when macOS 27's
+    /// isMovableByWindowBackground path fails on borderless floating panels,
+    /// without stealing clicks from foreground buttons.
+    func windowDragArea() -> some View {
+        background(Color.white.opacity(0.001).gesture(WindowDragGesture()))
+    }
+}
+
+/// Borderless panel that knows whether the user dragged it since Lens last placed it, so a resize can keep the
+/// user's spot instead of snapping back to the anchor.
+/// Usage: `markPlaced()` on a fresh open · `setFrameProgrammatically(f)` for every Lens-made move · read `userMoved`
+class LensMovablePanel: NSPanel {
+    /// True once the panel moved without Lens asking (a drag) since the last `markPlaced()`.
+    private(set) var userMoved = false
+    private var isProgrammaticMove = false
+
+    override init(contentRect: NSRect, styleMask style: NSWindow.StyleMask, backing: NSWindow.BackingStoreType, defer flag: Bool) {
+        super.init(contentRect: contentRect, styleMask: style, backing: backing, defer: flag)
+        NotificationCenter.default.addObserver(self, selector: #selector(didMove(_:)), name: NSWindow.didMoveNotification, object: self)
+    }
+
+    deinit { NotificationCenter.default.removeObserver(self) }
+
+    /// A fresh open: forget the last drag.
+    func markPlaced() { userMoved = false }
+
+    /// Moves/resizes without counting as a user drag.
+    func setFrameProgrammatically(_ frame: NSRect) {
+        isProgrammaticMove = true
+        defer { isProgrammaticMove = false }
+        setFrame(frame, display: true, animate: false)
+    }
+
+    /// The visible frame of the screen the panel is on (or the main screen).
+    var currentVisibleFrame: NSRect? { screen?.visibleFrame ?? NSScreen.main?.visibleFrame }
+
+    @objc private func didMove(_ note: Notification) {
+        if !isProgrammaticMove { userMoved = true }
     }
 }
 
@@ -104,5 +152,6 @@ struct LensCloseChip: View {
             .frame(width: size, height: size)
             .background(LensGlass.chipFill, in: Circle())
             .contentShape(Circle())
+            .accessibilityLabel("Close")
     }
 }

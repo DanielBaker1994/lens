@@ -185,15 +185,18 @@ private struct ChangeToastView: View {
                     .lineLimit(1)
                 Spacer()
                 if canUndo {
-                    Button("Undo", action: onUndo)
-                        .buttonStyle(.plain)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.primary.opacity(colorScheme == .dark ? 0.88 : 0.78))
-                        .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(Color.primary.opacity(colorScheme == .dark ? 0.11 : 0.07), in: Capsule())
-                        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
-                        .focusEffectDisabled()
-                        .help("Undo this edit")
+                    Button(action: onUndo) {
+                        Text("Undo")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(.primary.opacity(colorScheme == .dark ? 0.88 : 0.78))
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(Color.primary.opacity(colorScheme == .dark ? 0.11 : 0.07), in: Capsule())
+                            .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
+                            .padding(.vertical, 5).contentShape(Rectangle()).padding(.vertical, -5)   // ≥ 24 pt hit area, same layout
+                    }
+                    .buttonStyle(.plain)
+                    .focusEffectDisabled()
+                    .help("Undo this edit")
                 }
                 Button(action: onClose) { LensCloseChip(size: 18) }
                     .buttonStyle(.plain)

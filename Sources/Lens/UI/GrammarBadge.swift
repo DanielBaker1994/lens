@@ -177,6 +177,7 @@ final class BadgeHost: NSHostingView<WidgetPillView> {
 /// Adaptive neutral Liquid Glass pill: never uses opaque saturated fill; semantic color appears only in the compact status dot/count.
 struct WidgetPillView: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let state: WidgetVisualState
     let compact: Bool
     let hovering: Bool
@@ -226,8 +227,8 @@ struct WidgetPillView: View {
         .lensGlassCapsule(boost: hovering)
         .shadow(color: .black.opacity(colorScheme == .dark ? 0.26 : 0.16), radius: 4, y: 1.5)
         .opacity(hovering ? 1.0 : restOpacity)
-        .scaleEffect(hovering ? 1.04 : 1.0)
-        .animation(.easeOut(duration: 0.16), value: hovering)
+        .scaleEffect(hovering && !reduceMotion ? 1.04 : 1.0)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: hovering)
         .padding(10)
         .background(Color.clear)
     }
