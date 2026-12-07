@@ -1,6 +1,6 @@
 # popup: the unified adaptive Liquid Glass Lens pill on the window's right edge (~38% down, showing the iris icon + live
 # spelling/grammar issue count pill when typing in email; never covers left-edge herdr tabs); clicking opens the list to its
-# left sized to its rows; ⏎ shows the preview over most of the window without a search field.
+# left sized to its rows; ⏎ on row 0 (Harper) shows the preview over most of the window without a search field.
 # Usage: Tests/vm/lens-vm run popup 120
 . ~/lens/bin/g.sh
 printf '' | pbcopy
@@ -38,8 +38,10 @@ check "list over the app" '[ $px -ge $wx ] && [ $py -ge $wy ] && [ $((px + pw)) 
 check "list covers under a third of the window" '[ $((pw * ph * 3)) -le $((ww * wh)) ]'
 check "list has its search field" '[ $(~/lens/bin/axcount $(pgrep -x Lens) AXTextField) -ge 1 ]'
 
-# In the Tart VM Apple FM is unavailable (greyed out), so the first enabled row is Sonnet (ask_optional -> ⏎ opens ask, ⏎ submits polish)
-~/lens/bin/keytap 36; sleep 0.6; ~/lens/bin/keytap 36; waitlog "exit 0|word edits|result in|failed" 30; sleep 1.5
+# Row 0 is Fix grammar & spelling · Harper (offline, no ask step): on this OWA reply one ⏎ opens the word-level diff preview
+check "Harper is row 0 of the list" 'grep "show: " $LOG | tail -1 | grep -q "→ fix-grammar-harper-email "'
+~/lens/bin/keytap 36; waitlog "harper-grammar completed|word edits|result in|failed" 15; sleep 1.5
+check "Harper ran from one Enter" 'tail -20 $LOG | grep -q "fix-grammar-harper-email harper-grammar completed"'
 read px py pw ph <<< "$(lens 1)"; shot popup-preview
 echo "preview $px,$py ${pw}x$ph"
 check "preview over most of the window ($(( pw * ph * 100 / (ww * wh) )) %)" '[ $((pw * ph * 100 / (ww * wh))) -ge 60 ] && [ $px -ge $wx ] && [ $py -ge $wy ] && [ $((px + pw)) -le $((wx + ww)) ] && [ $((py + ph)) -le $((wy + wh)) ]'

@@ -18,10 +18,10 @@
 
 | Surface | Trigger Context | Supported Actions | Engine / Safety |
 |---|---|---|---|
-| **Email** *(Outlook Desktop, Outlook Web, Gmail)* | Typing in message body | **Fix spelling & grammar** · **Polish or rewrite…** · **Strip formatting** | Apple on-device `FoundationModels` (~0.7 s offline) → `mdgen polish` fallback; signatures & quoted threads untouched |
+| **Email** *(Outlook Desktop, Outlook Web, Gmail)* | Typing in message body | **Fix grammar & spelling · Harper** *(always #1)* · **Fix spelling & grammar · Apple FM** · **Polish or rewrite…** · **Strip formatting** | Embedded Harper (~2 ms offline, always available); Apple on-device `FoundationModels` (~0.7 s) or `mdgen polish` on request; signatures & quoted threads untouched |
 | **Email** *(Replies)* | Typing above a quoted thread | **Draft reply from notes** (reads thread as read-only context) | Word-level diff preview before applying; never auto-sends |
 | **Email** *(Outlook + Markdown clipboard)* | Clipboard contains Markdown | **Paste Markdown as formatted email** *(auto-ranked #1)* | Local `mdgen email` HTML conversion (no AI) |
-| **Webex** *(100% token-free)* | Typing in chat / any chat | **Fix spelling & grammar** · **Polish or rewrite…** · **Attach recent file to this chat…** | Keeps valid Webex Markdown; 14-day recent file picker; never auto-sends |
+| **Webex** *(100% token-free)* | Typing in chat / any chat | **Fix grammar & spelling · Harper** *(always #1)* · **Fix spelling & grammar · Apple FM** · **Polish or rewrite…** · **Attach recent file to this chat…** | Keeps valid Webex Markdown; 14-day recent file picker; never auto-sends |
 | **Terminal** *(Ghostty, Terminal, iTerm2)* | Local or remote path selected, hovered, or cwd-resolved | **Upload `{file}` to server…** · **Download `{path}` from server…** · **Download from saved folder…** | Hosts from active `ssh` + `~/external/lens/ssh.ini` + MRU + `~/.ssh/config`; per-host folders from `ssh.ini` + pinned/recent transfers; `ControlMaster` passphrase reuse; never overwrites downloads; `⌃C` copies the full path; in an `ssh` pane the header names the server (**Download from mediaserver**); header `⚙` menu for saved/common folders, `ssh.ini`, and `~/.ssh/config` |
 | **Finder** | One or more files selected | **Upload selected files to server…** · **Open Markdown as Outlook draft** *(for `.md`)* | Background `scp` upload; local `mdgen email --open` `.eml` draft |
 | **Anywhere** | Jira key (`PROJ-123`) selected or hovered | **Open Jira `{key}`** *(when `jira_url` is configured)* | Opens directly in default browser |
@@ -34,7 +34,7 @@ Clicking the **Lens iris icon** in the top macOS menu bar opens a short native m
 
 - **Health banner (only when something needs you):** **Allow Accessibility Access…** (raises the macOS prompt with Lens already listed), **Hotkey Not Registered**, **Settings Error** (opens `settings.toml`), or **Live Checking Paused Until 15:42 — Resume**.
 - **Open Lens** with the global hotkey (`⌃⌥⇧⌘Space`) right-aligned.
-- **Front-app section:** headed by the app in front. In Outlook, Outlook Web or Gmail: **Fix Grammar & Spelling · Apple FM**, **Fix & Polish Writing · Sonnet**, **Draft Reply from Notes · Sonnet**, **Paste Markdown as Formatted Email**, **Strip Formatting**; in Webex, the first two. An engine that can't run shows the row disabled (`— Unavailable` / `— Not Set Up`). Other apps get no section; their actions live in the palette.
+- **Front-app section:** headed by the app in front. In Outlook, Outlook Web or Gmail: **Fix Grammar & Spelling · Harper** (always first, always enabled), **Fix Grammar & Spelling · Apple FM**, **Fix & Polish Writing · Sonnet**, **Draft Reply from Notes · Sonnet**, **Paste Markdown as Formatted Email**, **Strip Formatting**; in Webex, the first three. An engine that can't run shows the row disabled (`— Unavailable` / `— Not Set Up`). Other apps get no section; their actions live in the palette.
 - **Last edit (after Lens edited text):** **Undo Last Edit** (`⌘Z`) and **Show Last Diff Card**.
 - **Activity:** **Activity…** (`⌘Y`), or a live block of running transfers (click shows the job, hold ⌥ to turn the row into **Cancel**) and unseen results.
 - **Six one-level submenus:**
@@ -60,7 +60,7 @@ While composing an email, Lens docks a translucent **Liquid Glass capsule** dire
 - **Transparent surrounding margin:** Only the frosted capsule and its soft ambient shadow are visible — zero rectangular bounding box.
 - **Draggable with per-app memory:** Drag the orb anywhere (≥ 4 pt travel; clicks under 4 pt still open the Review Drawer or palette) and Lens remembers the offset per app (`orb.offsetX/Y.<bundleID>`), always clamped inside the visible screen. Right-click → **Reset Orb Position** snaps it right back to its default anchor.
 - **Live issue counter:** Displays a compact red badge (`7`) while spelling/grammar issues are detected, shifting to a calm green checkmark (`✓`) once clean.
-- **Right-click quick controls:** Right-click the orb for *Review N Issues…*, *Open Lens*, *Fix Grammar & Spelling · Apple FM* (email or Webex; disabled with *— Unavailable* when Apple FM can't run), *Strip Formatting* (email), *Pause for 1 Hour* / *Resume Live Checking*, *Reset Orb Position* (when moved), and *Hide Orb in ⟨app⟩*.
+- **Right-click quick controls:** Right-click the orb for *Review N Issues…*, *Open Lens*, *Fix Grammar & Spelling · Harper* (email or Webex; always enabled), *Fix Grammar & Spelling · Apple FM* (email or Webex; disabled with *— Unavailable* when Apple FM can't run), *Strip Formatting* (email), *Pause for 1 Hour* / *Resume Live Checking*, *Reset Orb Position* (when moved), and *Hide Orb in ⟨app⟩*.
 
 ![Floating Orb Under Email Subject](images/02-email-orb.png)
 
@@ -88,12 +88,13 @@ Clicking the orb when issues are present opens the **Anchored Review Drawer** di
 Clicking the orb or pressing `⌃⌥⇧⌘Space` opens a compact command palette anchored right below the orb. Only actions relevant to the exact draft state appear:
 
 1. **Paste Markdown as formatted email** *(Instant)* — Automatically promoted to **#1** whenever your clipboard holds Markdown in Outlook Desktop or Outlook Web. Converts Markdown cleanly to Outlook-safe HTML locally with no AI call.
-2. **Fix spelling & grammar** *(Instant on new drafts / Preview on replies)* — Fixes spelling, grammar, and light Markdown issues in your message body only.
-3. **Polish or rewrite…** — Press `⏎` to polish, pick a recent rewrite style, or type a custom instruction.
-4. **Draft reply from notes** *(Replies only)* — Turns rough bullet points into a complete reply using the quoted thread below as read-only context.
-5. **Strip formatting** *(Instant, no AI)* — Strips pasted bold, underline, shadows, highlights, and mismatched fonts/sizes (via `⌥⇧⌘V` Paste & Match Style) so text resets cleanly to your email client's default body font (e.g., Aptos 12).
+2. **Fix grammar & spelling · Harper** *(Instant on new drafts / Preview on replies; the #1 row whenever no Markdown is on the clipboard)* — Embedded offline harper-core + Lens rules + macOS spelling in ~2 ms; never greyed out, no ask step, so one `⏎` runs it. Only your message body changes; signatures, links, bold and the quoted thread stay untouched.
+3. **Fix spelling & grammar · Apple FM** — On-device Foundation Models pass (greyed out when Apple FM can't run); also fixes light Markdown issues.
+4. **Polish or rewrite…** — Press `⏎` to polish, pick a recent rewrite style, or type a custom instruction.
+5. **Draft reply from notes** *(Replies only)* — Turns rough bullet points into a complete reply using the quoted thread below as read-only context.
+6. **Strip formatting** *(Instant, no AI)* — Strips pasted bold, underline, shadows, highlights, and mismatched fonts/sizes (via `⌥⇧⌘V` Paste & Match Style) so text resets cleanly to your email client's default body font (e.g., Aptos 12).
 
-![Email Action Palette with All 5 Actions](images/03-email-palette.png)
+![Email Action Palette](images/03-email-palette.png)
 
 ---
 
@@ -174,7 +175,8 @@ Run `Lens check-ai` (or `~/.dotfiles/setup.sh check`) anytime for an explicit, t
 
 Lens supports **Cisco Webex** without requiring any API tokens or bots:
 
-- **Fix spelling & grammar:** Cleans up typos and grammar while preserving valid Webex Markdown (inline code, bold, bullet lists) and line breaks.
+- **Fix grammar & spelling · Harper** *(first row)*: instant offline fixes that keep Webex Markdown.
+- **Fix spelling & grammar · Apple FM:** Cleans up typos and grammar while preserving valid Webex Markdown (inline code, bold, bullet lists) and line breaks.
 - **Polish or rewrite…:** Rewrites messages in chat voice — never adds email greetings (`Hi Sarah,`) or sign-offs (`Best, Daniel`).
 - **Attach recent file to this chat…:** Opens a fuzzy-searchable picker of files modified in the last **14 days** across `~/Downloads`, `~/Desktop`, and `~/Documents`. Selecting a file pastes the attachment directly into the open Webex composer — **never auto-sends**.
 

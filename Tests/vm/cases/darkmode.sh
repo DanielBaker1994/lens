@@ -84,14 +84,15 @@ read dx dy dw dh <<< "$(big)"
 check "click opens the Review Drawer in Dark Mode" '[ -n "$dx" ] && [ $dw -ge 340 ] && [ $dw -le 430 ]'
 shot dark-03-review
 
-# 5. Tab → Actions Palette (Apple FM greyed in the VM, Sonnet enabled)
+# 5. Tab → Actions Palette (row 0 = Fix grammar & spelling · Harper, always enabled; Apple FM greyed in the VM)
 ~/lens/bin/keytap 48; sleep 1.5
 read px py pw ph <<< "$(big)"
 check "palette opens in Dark Mode" '[ -n "$px" ] && since "show: "'
 shot dark-04-palette
 
-# 6. ⏎ ⏎ → word-diff preview with per-paragraph checkboxes
-~/lens/bin/keytap 36; sleep 0.6; ~/lens/bin/keytap 36; waitlog "exit 0|word edits|result in|failed" 30; sleep 1.5
+# 6. ⏎ on Harper (no ask step) → word-diff preview with per-paragraph checkboxes (a reply, so it previews first)
+~/lens/bin/keytap 36; waitlog "harper-grammar completed|word edits|result in|failed" 15; sleep 1.5
+check "Harper ran from one Enter in Dark Mode" 'since "fix-grammar-harper-email harper-grammar completed"'
 read vx vy vw vh <<< "$(big)"
 check "diff preview opens in Dark Mode" '[ -n "$vx" ] && [ $vw -ge 500 ]'
 shot dark-05-diff

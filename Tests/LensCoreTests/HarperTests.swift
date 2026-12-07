@@ -191,3 +191,88 @@ struct WritingRulesConfusableTests {
         #expect(fixes("The app and its settings. Each team has its own plan. It shows its important-items list.").isEmpty)
     }
 }
+
+/// Harper is the #1 grammar action in every entry point that lists Email / Webex rows (palette, menu bar, orb menu):
+/// they all run these default actions, so the order here is the order everywhere.
+@Suite("Harper first everywhere")
+struct HarperFirstTests {
+    let actions = ActionConfig.load(user: nil).actions
+
+    func ctx(_ f: (inout AppContext) -> Void) -> AppContext {
+        var c = AppContext()
+        f(&c)
+        c.refreshEntities()
+        return c
+    }
+
+    func ids(_ c: AppContext) -> [String] { ActionMatcher.items(actions, for: c).map(\.action.id) }
+
+    @Test func harperActionsAreOfflineInstantAndClean() {
+        for id in ["fix-grammar-harper-email", "webex-fix-grammar-harper"] {
+            let a = actions.first { $0.id == id }
+            #expect(a != nil, "missing \(id)")
+            #expect(a?.title == "Fix grammar & spelling · Harper")
+            #expect(a?.run == "lens:harper-grammar")
+            #expect(a?.output == .replace)
+            #expect(a?.input == .selectionOrField)
+            #expect(a?.keepLines == true)
+            #expect(a?.instantUnlessReply == true, "\(id): pastes at once on a new message, diff preview on a reply")
+            #expect(a?.preview == true)
+            #expect(a?.askOptional == false, "\(id): no ask step, one Enter runs it")
+            #expect(a?.ask == nil)
+            #expect(a?.keywords.contains("harper") == true)
+            #expect(a?.htmlRun == nil, "\(id): no mdgen dependency")
+        }
+        #expect(actions.first { $0.id == "fix-grammar-harper-email" }?.mineOnly == true)
+        #expect(actions.first { $0.id == "fix-grammar-harper-email" }?.role == "AXTextArea")
+    }
+
+    @Test func harperDeclaredBeforeEveryOtherGrammarRow() {
+        let order = actions.map(\.id)
+        let i = { (id: String) in order.firstIndex(of: id) ?? -1 }
+        #expect(i("fix-grammar-harper-email") >= 0 && i("fix-grammar-harper-email") < i("fix-grammar-email"))
+        #expect(i("webex-fix-grammar-harper") >= 0 && i("webex-fix-grammar-harper") < i("webex-fix-grammar"))
+        // nothing else runs Harper, and every grammar row family has its Harper twin first
+        #expect(actions.filter { $0.run == "lens:harper-grammar" }.map(\.id) == ["fix-grammar-harper-email", "webex-fix-grammar-harper"])
+    }
+
+    @Test func harperIsFirstInEveryEmailPalette() {
+        let urls = ["https://outlook.live.com/mail/0/", "https://outlook.office.com/mail/0/", "https://outlook.office365.com/mail/0/",
+                    "https://outlook.office365.us/mail/0/", "https://outlook.cloud.microsoft/mail/0/", "https://mail.google.com/mail/u/0/"]
+        var contexts: [(String, AppContext)] = []
+        for url in urls {
+            for reply in [false, true] {
+                contexts.append(("\(url) reply=\(reply)", ctx {
+                    $0.bundleID = "com.google.Chrome"; $0.url = url; $0.focusedEditable = true; $0.focusedRole = "AXTextArea"
+                    $0.selectionReliable = true; $0.hasQuotedThread = reply
+                }))
+            }
+        }
+        for reply in [false, true] {
+            contexts.append(("Outlook desktop reply=\(reply)", ctx {
+                $0.bundleID = "com.microsoft.Outlook"; $0.focusedEditable = true; $0.focusedRole = "AXTextArea"
+                $0.selectionReliable = true; $0.hasQuotedThread = reply
+            }))
+        }
+        for (name, c) in contexts {
+            let list = ids(c)
+            #expect(list.first == "fix-grammar-harper-email", "\(name): \(list)")
+            #expect(Array(list.prefix(3)) == ["fix-grammar-harper-email", "fix-grammar-email", "rewrite-email"], "\(name): \(list)")
+            #expect(list.last == "strip-formatting", "\(name): \(list)")
+            #expect(list.contains("draft-reply") == c.hasQuotedThread, "\(name): \(list)")
+        }
+    }
+
+    @Test func markdownPasteStillOutranksHarperThenHarperLeads() {
+        let c = ctx {
+            $0.bundleID = "com.google.Chrome"; $0.url = "https://outlook.office.com/mail/0/"; $0.focusedEditable = true
+            $0.focusedRole = "AXTextArea"; $0.selectionReliable = true; $0.clipboardHasMarkdown = true
+        }
+        let list = ids(c)
+        #expect(Array(list.prefix(3)) == ["paste-md-outlook", "fix-grammar-harper-email", "fix-grammar-email"], "\(list)")
+    }
+
+    @Test func harperIsFirstInWebex() {
+        #expect(ids(ctx { $0.bundleID = "Cisco-Systems.Spark" }) == ["webex-fix-grammar-harper", "webex-fix-grammar", "webex-rewrite", "webex-attach"])
+    }
+}

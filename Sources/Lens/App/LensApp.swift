@@ -106,6 +106,9 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         button.onClick = { [weak self] in self?.toggle() }
         button.onOpenReview = { [weak self] in self?.openReviewDrawer() }
         button.onFixGrammar = { [weak self] in self?.runActionDirectly(ids: ["fix-grammar-email", "webex-fix-grammar"], fallbackTitle: "Fix spelling & grammar") }
+        button.onFixGrammarHarper = { [weak self] in
+            self?.runActionDirectly(ids: ["fix-grammar-harper-email", "webex-fix-grammar-harper"], fallbackTitle: "Fix grammar & spelling · Harper")
+        }
         button.onStripFormatting = { [weak self] in self?.runActionDirectly(ids: ["strip-formatting"], fallbackTitle: "Strip formatting") }
         button.onApplySingleIssue = { [weak self] issue, rep, snap in
             self?.applySingleIssue(issue, replacement: rep, target: snap, keepDrawerOpen: false)
@@ -1432,7 +1435,10 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Hard ceiling (§3.4): 20 visible rows. Trim the front-app header first, then unseen jobs, then running jobs;
         // `Show All Activity (n More)…` always stays.
         let fixedRows = healthRowCount + 1 + (hasLastEdit ? 2 : 0) + 7
-        let actionCount = kind == .email ? 5 : kind == .webex ? 2 : 0
+        var actionCount = kind == .email ? 6 : kind == .webex ? 3 : 0
+        // Harper is always row 1; when even a 1-row activity group would not fit, the Apple FM row goes first
+        let showAppleFM = actionCount == 0 || fixedRows + actionCount + 1 <= 20
+        if !showAppleFM { actionCount -= 1 }
         var frontHeader = actionCount > 0
         var room = 20 - fixedRows - actionCount - (frontHeader ? 1 : 0)
         var shownRunning = min(running.count, 3)
@@ -1445,7 +1451,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         func endGroup() { if let last = m.items.last, !last.isSeparatorItem { m.addItem(.separator()) } }
         addHealth(to: m); endGroup()
         addOpenLens(to: m); endGroup()
-        addFrontApp(to: m, kind: kind, name: front?.localizedName ?? "", header: frontHeader); endGroup()
+        addFrontApp(to: m, kind: kind, name: front?.localizedName ?? "", header: frontHeader, appleFM: showAppleFM); endGroup()
         if hasLastEdit { addLastEdit(to: m); endGroup() }
         addActivity(to: m, running: running, unseen: unseen, shownRunning: shownRunning, shownUnseen: shownUnseen); endGroup()
         addSubmenus(to: m); endGroup()
@@ -1538,15 +1544,19 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         i.keyEquivalentModifierMask = NSEvent.ModifierFlags(rawValue: ke.mods)
     }
 
-    /// Group C: actions for the email app / Webex in front; nothing for other apps.
-    private func addFrontApp(to m: NSMenu, kind: FrontKind, name: String, header: Bool) {
+    /// Group C: actions for the email app / Webex in front; nothing for other apps. Harper is always first.
+    private func addFrontApp(to m: NSMenu, kind: FrontKind, name: String, header: Bool, appleFM: Bool = true) {
         guard kind != .other else { return }
         if header { m.addItem(.sectionHeader(title: name)) }
         let fm = LocalAI.status(config: model.config)
         let sonnet = Executor.isSonnetAvailable
         let sonnetTip = sonnet ? nil : "mdgen / herdr not installed on PATH"
-        addItem("Fix Grammar & Spelling · Apple FM" + (fm.isUsable ? "" : " — Unavailable"),
-                fm.isUsable ? #selector(menuQuickFixGrammar) : nil, to: m, symbol: "checkmark.circle", tip: fm.isUsable ? nil : fm.summary)
+        addItem("Fix Grammar & Spelling · Harper", #selector(menuQuickFixHarper), to: m, symbol: "checkmark.circle",
+                tip: "Fast offline grammar & spelling (~2 ms)")
+        if appleFM {
+            addItem("Fix Grammar & Spelling · Apple FM" + (fm.isUsable ? "" : " — Unavailable"),
+                    fm.isUsable ? #selector(menuQuickFixGrammar) : nil, to: m, symbol: "checkmark.circle", tip: fm.isUsable ? nil : fm.summary)
+        }
         addItem("Fix & Polish Writing · Sonnet" + (sonnet ? "" : " — Not Set Up"),
                 sonnet ? #selector(menuQuickRewrite) : nil, to: m, symbol: "sparkles", tip: sonnetTip)
         guard kind == .email else { return }
@@ -1791,14 +1801,16 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func buildFeatures(_ sub: NSMenu) {
         let sections: [(String, [(String, String)])] = [
             ("Email (Outlook, Outlook Web, Gmail)", [
-                ("Fix Grammar & Spelling", "On-device Apple FM; keeps Markdown"),
+                ("Fix Grammar & Spelling · Harper", "Instant offline (~2 ms), default"),
+                ("Fix Grammar & Spelling · Apple FM", "On-device Apple FM; keeps Markdown"),
                 ("Fix & Polish Writing…", "⏎ alone polishes, or type an instruction"),
                 ("Draft Reply from Notes", "Shown on reply threads"),
                 ("Paste Markdown as Formatted Email", "When the clipboard holds Markdown"),
                 ("Strip Formatting", "Clears bold, shadows, foreign fonts"),
             ]),
             ("Webex", [
-                ("Fix Grammar & Spelling", "Keeps Webex Markdown intact"),
+                ("Fix Grammar & Spelling · Harper", "Instant offline (~2 ms), keeps Markdown"),
+                ("Fix Grammar & Spelling · Apple FM", "Keeps Webex Markdown intact"),
                 ("Fix & Polish Writing…", "⏎ alone polishes; no email greetings"),
                 ("Attach Recent File to Chat…", "Files changed in the last 14 days"),
             ]),
@@ -2019,6 +2031,9 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refreshLiveIssues(closeWhenClear: false)
     }
 
+    @objc private func menuQuickFixHarper() {
+        runActionDirectly(ids: ["fix-grammar-harper-email", "webex-fix-grammar-harper"], fallbackTitle: "Fix grammar & spelling · Harper")
+    }
     @objc private func menuQuickFixGrammar() { runActionDirectly(ids: ["fix-grammar-email", "webex-fix-grammar"], fallbackTitle: "Fix spelling & grammar") }
     @objc private func menuQuickRewrite() { runActionDirectly(ids: ["rewrite-email", "webex-rewrite"], fallbackTitle: "Polish or rewrite…") }
     @objc private func menuQuickDraftReply() { runActionDirectly(ids: ["draft-reply"], fallbackTitle: "Draft reply from notes") }
