@@ -454,7 +454,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .list:
             if cmd && chars.lowercased() == "y" { showActivity(nil); return true }   // ⌘Y: Activity
             // ⌃C (always) or ⌘C (empty search field, so copying typed text still works): copy a path row's full path
-            if chars.lowercased() == "c" && (ctrl || (cmd && model.query.isEmpty)),
+            if (chars.lowercased() == "c" || (ctrl && code == 8)) && (ctrl || (cmd && model.query.isEmpty)),
                let item = model.selectedItem, item.entity?.kind == .path {
                 copyAbsolutePath(item)
                 return true
@@ -489,7 +489,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return true
         case .pick:
             switch code {
-            case 53: stepBack(); return true
+            case 53: if navStack.isEmpty { hide() } else { stepBack() }; return true
             case 125: model.move(1); return true
             case 126: model.move(-1); return true
             case 36, 76:
