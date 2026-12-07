@@ -470,6 +470,12 @@ enum Executor {
             guard !sources.isEmpty else { return .failed("No local files to send.") }
             let dest = (input ?? "~").trimmingCharacters(in: .whitespacesAndNewlines)
             return await scpUpload(host: host, sources: sources, remoteDest: dest.isEmpty ? "~" : dest, env: config.environment, ctx: ctx)
+        case "remote-download":
+            // a saved server folder (pick) + a file listed in it (pick2) or a typed name / path (input)
+            guard let folder = pick.flatMap({ PickSources.parseRemoteDir($0.value) }) else { return .failed("No server folder chosen.") }
+            let name = (pick2?.value ?? input ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty, name != PickSources.typeFilename else { return .failed("No file name given.") }
+            return await scpDownload(host: folder.host, remotePath: TransferPaths.remoteJoin(folder.dir, name), env: config.environment, ctx: ctx)
         default:
             return .failed("Unknown built-in lens:\(name)")
         }
@@ -516,6 +522,26 @@ enum Executor {
         Log.info("scp", "opened a shared connection to \(host) (10 min)")
         say?("Connected to \(host)\n")
         return (base, nil)
+    }
+
+    /// Files (not folders) in `directory` on `host`, newest first, at most 60, secrets left out; [] when the folder
+    /// can't be listed. Reuses the shared ssh connection (`prepareConnection`), so a passphrase / PIN is asked once.
+    /// Usage: `await Executor.listRemoteFiles(host: "mediaserver", directory: "~/builds", env: config.environment)`
+    @MainActor static func listRemoteFiles(host: String, directory: String, env: [String: String]) async -> [String] {
+        let e = sshEnv(env)
+        let c = await prepareConnection(host: host, env: e)
+        if let err = c.error {
+            Log.error("ssh", "listing \(host):\(directory) skipped: \(AppContext.short(err, 200))")
+            return []
+        }
+        // prepareConnection's options are scp's: drop -r, which ssh doesn't take
+        let opts = c.options.split(separator: " ").filter { $0 != "-r" }.joined(separator: " ")
+        let remote = TransferPaths.remoteListCommand(directory)
+        let cmd = "ssh \(opts) \(Template.quote(host)) \(Template.quote(remote))"
+        let r = await Runner.run(cmd, env: e, timeout: 20, onOutput: { _ in })
+        let files = TransferPaths.parseListing(r.stdout, dir: directory)
+        Log.info("ssh", "listed \(host):\(directory): \(files.count) files (exit \(r.status)\(r.timedOut ? ", timed out" : ""))")
+        return files
     }
 
     /// The environment for ssh/scp: Lens answers passphrase, PIN and touch prompts in a native dialog (no terminal).
@@ -587,7 +613,10 @@ enum Executor {
             let c = await prepareConnection(host: host, env: e)
             if let err = c.error { return err == "cancelled" ? .done(nil) : .failed(err) }
             let res = await runSCP("scp \(c.options) -- \(spec) \(Template.quote(dest))", env: e, what: "download", ok: "Saved to \(display)")
-            if case .result = res { History.shared.recordSSH(host: host) }
+            if case .result = res {
+                History.shared.recordSSH(host: host)
+                History.shared.recordRemoteTransfer(host: host, remotePath: remotePath, isDirectory: false)
+            }
             return res
         }
     }
@@ -607,7 +636,11 @@ enum Executor {
             let c = await prepareConnection(host: host, env: e)
             if let err = c.error { return err == "cancelled" ? .done(nil) : .failed(err) }
             let res = await runSCP("scp \(c.options) -- \(quotedSources) \(spec)", env: e, what: "upload", ok: "Sent \(names) to \(host):\(remoteDest)")
-            if case .result = res { History.shared.recordSSH(host: host, remoteDir: remoteDest) }
+            if case .result = res {
+                History.shared.recordSSH(host: host, remoteDir: remoteDest)
+                for source in sources { History.shared.recordLocalTransfer(filePath: source) }
+                History.shared.recordRemoteTransfer(host: host, remotePath: remoteDest, isDirectory: true)
+            }
             return res
         }
     }

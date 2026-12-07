@@ -2,7 +2,8 @@ import AppKit
 import Foundation
 import LensCore
 
-/// Persistent MRU history (rewrite instructions, SSH hosts, per-host remote folders) at ~/Library/Application Support/lens/history.json,
+/// Persistent MRU history (rewrite instructions, SSH hosts, per-host remote folders, pinned / frequent folders and
+/// recently moved files) at ~/Library/Application Support/lens/history.json,
 /// plus direct `~/.ssh/config` reading (with Include glob expansion) and `~/external/lens/ssh.ini` (common hosts + folders).
 @MainActor
 final class History {
@@ -44,9 +45,31 @@ final class History {
     }
     func recentHosts() -> [String] { store.sshHosts }
 
+    /// Recent History ▸ Clear Recent History: rewrite instructions and servers (folders and files stay).
     func clear() {
-        store = HistoryStore()
-        save()
+        mutate { $0.clearRecentHistory() }
+    }
+
+    // MARK: folders and files moved (Directories & Paths ▸, "Download from saved folder…")
+
+    func recordLocalTransfer(filePath: String) { mutate { $0.recordLocalTransfer(filePath: filePath) } }
+    func recordRemoteTransfer(host: String, remotePath: String, isDirectory: Bool) {
+        mutate { $0.recordRemoteTransfer(host: host, remotePath: remotePath, isDirectory: isDirectory) }
+    }
+    func togglePin(id: String) { mutate { $0.togglePin(id: id) } }
+    func clearRecentDirectoriesAndPaths() { mutate { $0.clearRecentDirectoriesAndPaths() } }
+    func clearPinnedDirectories() { mutate { $0.clearPinnedDirectories() } }
+
+    var pinnedDirectories: [DirectoryEntry] { store.pinnedDirectories }
+    func frequentDirectories(limit: Int = 10) -> [DirectoryEntry] { store.frequentDirectories(limit: limit) }
+    var recentFiles: [RecentFileEntry] { store.recentFiles }
+    func savedRemoteDirectories() -> [DirectoryEntry] { store.savedRemoteDirectories() }
+    var hasSavedRemoteDirs: Bool { !store.savedRemoteDirectories(limit: 1).isEmpty }
+
+    private func mutate(_ change: (inout HistoryStore) -> Void) {
+        let before = store
+        change(&store)
+        if store != before { save() }
     }
 
     /// SSH hosts for the pick step: the terminal's active ssh host, ssh.ini hosts, recently used, then every

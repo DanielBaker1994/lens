@@ -55,6 +55,17 @@ public struct AppContext: Sendable, Codable, Equatable {
 
     public var hasSelection: Bool { !(selection ?? "").isEmpty }
 
+    /// `capabilities` entry set when Lens has pinned or recent server folders (gates `needs = "saved-remote-dirs"`).
+    public static let savedRemoteDirsCapability = "saved-remote-dirs"
+    /// True when "Download from saved folder…" has folders to offer; keeps the terminal palette clear until then.
+    public var hasSavedRemoteDirs: Bool {
+        get { capabilities.contains(Self.savedRemoteDirsCapability) }
+        set {
+            capabilities.removeAll { $0 == Self.savedRemoteDirsCapability }
+            if newValue { capabilities.append(Self.savedRemoteDirsCapability) }
+        }
+    }
+
     /// True in a terminal whose focused pane runs `ssh`: paths there are on the server, not this Mac.
     public var inRemoteShell: Bool {
         DefaultActions.terminalIDs.contains(bundleID) && !(terminalSSHHost ?? "").isEmpty

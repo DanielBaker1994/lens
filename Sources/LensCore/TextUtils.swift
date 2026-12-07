@@ -516,16 +516,44 @@ public enum HotkeyFormat {
     }
 }
 
-/// MRU persistence model for rewrite instructions, SSH hosts, and per-host remote directories.
+/// MRU persistence model for rewrite instructions, SSH hosts, per-host remote directories, and the folders / files
+/// Lens moved (`directories`, `recentFiles`; see DirectoryHistory.swift). Every field may be missing in the JSON, so an
+/// older history.json decodes with nothing lost.
 public struct HistoryStore: Sendable, Codable, Equatable {
     public var rewriteInstructions: [String] = []
     public var sshHosts: [String] = []
     public var remoteDirs: [String: [String]] = [:]
+    public var directories: [DirectoryEntry] = []
+    public var recentFiles: [RecentFileEntry] = []
 
-    public init(rewriteInstructions: [String] = [], sshHosts: [String] = [], remoteDirs: [String: [String]] = [:]) {
+    public init(rewriteInstructions: [String] = [], sshHosts: [String] = [], remoteDirs: [String: [String]] = [:],
+                directories: [DirectoryEntry] = [], recentFiles: [RecentFileEntry] = []) {
         self.rewriteInstructions = rewriteInstructions
         self.sshHosts = sshHosts
         self.remoteDirs = remoteDirs
+        self.directories = directories
+        self.recentFiles = recentFiles
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case rewriteInstructions, sshHosts, remoteDirs, directories, recentFiles
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        rewriteInstructions = try c.decodeIfPresent([String].self, forKey: .rewriteInstructions) ?? []
+        sshHosts = try c.decodeIfPresent([String].self, forKey: .sshHosts) ?? []
+        remoteDirs = try c.decodeIfPresent([String: [String]].self, forKey: .remoteDirs) ?? [:]
+        directories = (try? c.decodeIfPresent([DirectoryEntry].self, forKey: .directories)) ?? []
+        recentFiles = (try? c.decodeIfPresent([RecentFileEntry].self, forKey: .recentFiles)) ?? []
+    }
+
+    /// Forgets rewrite instructions and servers (menu: Recent History ▸ Clear Recent History); folders and files
+    /// have their own Clear rows under Directories & Paths.
+    public mutating func clearRecentHistory() {
+        rewriteInstructions = []
+        sshHosts = []
+        remoteDirs = [:]
     }
 
     public mutating func recordRewrite(_ instruction: String, limit: Int = 6) {

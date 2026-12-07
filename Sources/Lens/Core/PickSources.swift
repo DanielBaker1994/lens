@@ -8,6 +8,22 @@ enum PickSources {
     /// Opens ~/external/lens/ssh.ini (common hosts + folders) and ~/.ssh/config.
     static let editSSHConfig = PickOption(title: "Edit servers & folders (ssh.ini, ~/.ssh/config)…", value: "lens:edit-ssh-config")
     nonisolated static let errorMarker = "lens:error"
+    /// Last row of a server folder listing: type a name instead (hidden or nested files, or an empty listing).
+    nonisolated static let typeFilename = "lens:type-filename"
+
+    /// `host:dir` as a pick value (and back): the host is everything before the first `:`.
+    nonisolated static func remoteDirValue(host: String, dir: String) -> String { "\(host):\(dir)" }
+    nonisolated static func parseRemoteDir(_ value: String) -> (host: String, dir: String)? {
+        guard let cut = value.firstIndex(of: ":") else { return nil }
+        let host = String(value[..<cut]), dir = String(value[value.index(after: cut)...])
+        return host.isEmpty ? nil : (host, TransferPaths.cleanRemote(dir))
+    }
+
+    /// The line above a pick list: "Upload … › mediaserver", or "Download from mediaserver:/srv" for a folder listing.
+    static func title(item: PaletteItem, first: PickOption?, spec: String) -> String {
+        if spec.hasPrefix("lens:remote-files"), let first { return "Download from \(first.title)" }
+        return first.map { "\(item.title)  ›  \($0.title)" } ?? item.title
+    }
 
     static func options(_ spec: String, config: Config, ctx: AppContext, pick: PickOption?) async throws -> [PickOption] {
         let expanded = pick.map { spec.replacingOccurrences(of: "{pick}", with: $0.value) } ?? spec
@@ -20,6 +36,16 @@ enum PickSources {
             let files = await Task.detached { recentFiles() }.value   // up to 12,000 entries: never on the main thread
             let now = Date()
             return files.map { PickOption(title: "\($0.url.lastPathComponent)  ·  \(RecentFiles.subtitle($0, now: now))", value: $0.url.path) }
+        case "lens:remote-dirs":
+            return History.shared.savedRemoteDirectories().map { d in
+                let host = d.kind.host ?? ""
+                return PickOption(title: "\(host):\(d.path)", value: remoteDirValue(host: host, dir: d.path))
+            }
+        case "lens:remote-files":
+            let value = String(expanded.dropFirst(name.count)).trimmingCharacters(in: .whitespaces)
+            guard let folder = parseRemoteDir(value) else { return [] }
+            let files = await Executor.listRemoteFiles(host: folder.host, directory: folder.dir, env: config.environment)
+            return files.map { PickOption(title: $0) } + [PickOption(title: "Type a filename in \(folder.dir)…", value: typeFilename)]
         default:
             let r = await Runner.run(expanded, env: config.environment, timeout: 15)
             return r.stdout.split(separator: "\n").map { PickOption.parse(String($0)) }
@@ -30,6 +56,7 @@ enum PickSources {
         switch spec?.split(separator: " ").first.map(String.init) {
         case "lens:recent-files": return "No recent files found in Downloads, Desktop, or Documents (last 14 days)."
         case "lens:ssh-hosts": return "No SSH hosts found in ~/external/lens/ssh.ini or ~/.ssh/config."
+        case "lens:remote-dirs": return "No saved server folders yet: upload or download a file first."
         default: return "No options available."
         }
     }

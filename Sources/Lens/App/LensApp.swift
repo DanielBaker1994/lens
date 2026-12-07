@@ -300,7 +300,9 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         reviewDrawer.hide(restoreFocus: false)
         button.hidePopover()
         if panel.isVisible { hide(); return }
-        model.ctx = ContextCapture.capture(config: model.config)
+        var ctx = ContextCapture.capture(config: model.config)
+        ctx.hasSavedRemoteDirs = History.shared.hasSavedRemoteDirs
+        model.ctx = ctx
         model.query = ""
         model.selected = model.firstEnabledIndex()
         model.showDiff = true
@@ -438,18 +440,25 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if keyMonitor != nil { return }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
             let code = e.keyCode, cmd = e.modifierFlags.contains(.command), chars = e.charactersIgnoringModifiers ?? ""
+            let ctrl = e.modifierFlags.contains(.control)
             let consumed = MainActor.assumeIsolated { () -> Bool in
                 guard let self, self.panel.isKeyWindow else { return false }
-                return self.handle(code: code, cmd: cmd, chars: chars)
+                return self.handle(code: code, cmd: cmd, ctrl: ctrl, chars: chars)
             }
             return consumed ? nil : e
         }
     }
 
-    private func handle(code: UInt16, cmd: Bool, chars: String) -> Bool {
+    private func handle(code: UInt16, cmd: Bool, ctrl: Bool, chars: String) -> Bool {
         switch model.mode {
         case .list:
             if cmd && chars.lowercased() == "y" { showActivity(nil); return true }   // ⌘Y: Activity
+            // ⌃C (always) or ⌘C (empty search field, so copying typed text still works): copy a path row's full path
+            if chars.lowercased() == "c" && (ctrl || (cmd && model.query.isEmpty)),
+               let item = model.selectedItem, item.entity?.kind == .path {
+                copyAbsolutePath(item)
+                return true
+            }
             switch code {
             case 53: hide(); return true                                   // esc
             case 125: model.move(1); return true                           // down
@@ -582,6 +591,14 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             History.openSSHConfig()
             return
         }
+        if option.value == PickSources.typeFilename, let first {
+            // a server folder listing's last row: type the name (hidden / nested files, or nothing was listed)
+            navStack.append((model.mode, model.query))
+            model.mode = .ask(item, first, nil, "File name in \(first.title), or a full path", suggestions: [])
+            model.query = ""
+            model.focusTick += 1
+            return
+        }
         if first == nil, let spec2 = item.action.pick2 {
             navStack.append((model.mode, model.query))
             return loadPick(item, spec: spec2, first: option)
@@ -594,6 +611,59 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             navStack.append((model.mode, model.query))
             proceed(item, pick: p1, pick2: p2, input: nil)
         }
+    }
+
+    /// ⌃C / ⌘C on a path row: the full path on the clipboard (local: expanded, absolute; in an ssh pane or for a
+    /// remote row: the server path as written), a short confirmation, then the popup closes.
+    private func copyAbsolutePath(_ item: PaletteItem) {
+        guard let e = item.entity, e.kind == .path else { return }
+        let remote = model.ctx.inRemoteShell || item.action.pathScope == .remote
+        let path = TransferPaths.copyable(e.value, remote: remote)
+        guard !path.isEmpty else { return }
+        TextIO.setClipboard(path)
+        Log.info("copy", "copied absolute path: \(path)")
+        runTask?.cancel()
+        runID &+= 1
+        let myRunID = runID
+        model.mode = .message("Copied \(path)", error: false)
+        runTask = Task {
+            do { try await Task.sleep(for: .milliseconds(900)) } catch { return }
+            guard self.runID == myRunID, case .message = self.model.mode else { return }
+            self.hide()
+        }
+    }
+
+    /// The row behind "Download from <host>:<dir>": a saved server folder's files, then a background scp download.
+    private static let remoteDownloadAction: Action = {
+        var a = Action(id: "terminal-scp-down-saved", title: "Download from saved folder…", run: "lens:remote-download")
+        a.pick = "lens:remote-dirs"
+        a.pick2 = "lens:remote-files {pick}"
+        a.output = .show
+        return a
+    }()
+
+    /// Opens the popup on the files in `directory` on `host` (newest first, plus "Type a filename in <dir>…");
+    /// choosing one downloads it to ~/Downloads as a background job (Activity, orb segment).
+    func openRemoteDownload(host: String, directory: String) {
+        changeToast.hide()
+        reviewDrawer.hide(restoreFocus: false)
+        button.hidePopover()
+        if panel.isVisible { hide(restoreFocus: false) }
+        model.ctx = ContextCapture.capture(mouse: false, config: model.config)
+        let dir = TransferPaths.cleanRemote(directory)
+        let item = PaletteItem(action: Self.remoteDownloadAction, entity: nil, score: 0)
+        let folder = PickSources.remoteDirValue(host: host, dir: dir)
+        Log.info("ssh", "download from \(folder): listing")
+        navStack.removeAll()
+        model.query = ""
+        model.selected = 0
+        model.mode = .running("Listing \(folder)…")
+        panel.place(window: model.ctx.windowFrame, size: LensPanel.size(for: model, window: model.ctx.windowFrame))
+        ignoreResignUntil = Date().addingTimeInterval(0.45)
+        NSApp.activate(ignoringOtherApps: true)
+        panel.makeKeyAndOrderFront(nil)
+        installKeyMonitor()
+        loadPick(item, spec: Self.remoteDownloadAction.pick2!, first: PickOption(title: folder, value: folder))
     }
 
     /// Menu / context menu shortcut: open popup and run a matching action directly (or show a helpful notice if it doesn't fit here).
@@ -1292,7 +1362,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         // Hard ceiling (§3.4): 20 visible rows. Trim the front-app header first, then unseen jobs, then running jobs;
         // `Show All Activity (n More)…` always stays.
-        let fixedRows = healthRowCount + 1 + (hasLastEdit ? 2 : 0) + 6
+        let fixedRows = healthRowCount + 1 + (hasLastEdit ? 2 : 0) + 7
         let actionCount = kind == .email ? 5 : kind == .webex ? 2 : 0
         var frontHeader = actionCount > 0
         var room = 20 - fixedRows - actionCount - (frontHeader ? 1 : 0)
@@ -1446,7 +1516,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         addItem(more > 0 ? "Show All Activity (\(more) More)…" : "Show All Activity…", #selector(menuActivity), to: m, key: "y")
     }
 
-    /// Group F: the five one-level submenus.
+    /// Group F: the six one-level submenus.
     private func addSubmenus(to m: NSMenu) {
         addSubmenu("Writing & AI", to: m, build: buildWritingAI)
         addSubmenu("Floating Orb", to: m) { sub in
@@ -1455,6 +1525,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 addItem(a.name, #selector(menuButtonApp(_:)), to: sub, checked: AppButton.isOn(a.id), object: a.id)
             }
         }
+        addSubmenu("Directories & Paths", to: m, build: buildDirectories)
         addSubmenu("Recent History", to: m, build: buildRecentHistory)
         addSubmenu("Features by App", to: m, build: buildFeatures)
         addSubmenu("Settings & Files", to: m, build: buildSettingsFiles)
@@ -1491,6 +1562,74 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .disabledByConfig: "Off"
         case .unavailable: "Unavailable"
         }
+    }
+
+    /// Pinned and frequent folders (click: reveal / download from; ⌥: pin or unpin), recent files (click: copy path).
+    private func buildDirectories(_ sub: NSMenu) {
+        let history = History.shared
+        let pinned = history.pinnedDirectories
+        let frequent = history.frequentDirectories(limit: 8)
+        let files = history.recentFiles
+        sub.addItem(.sectionHeader(title: "Pinned Directories"))
+        if pinned.isEmpty { addItem("None Yet", nil, to: sub) }
+        for d in pinned { addDirectory(d, to: sub) }
+        sub.addItem(.sectionHeader(title: "Frequent & Recent Directories"))
+        if frequent.isEmpty { addItem("None Yet", nil, to: sub) }
+        for d in frequent { addDirectory(d, to: sub) }
+        sub.addItem(.sectionHeader(title: "Recent File Paths"))
+        if files.isEmpty { addItem("None Yet", nil, to: sub) }
+        for f in files.prefix(8) {
+            let item: NSMenuItem
+            switch f.kind {
+            case .local:
+                let d = PathDisplay(f.path)
+                item = addItem(Self.clip(d.name, 48), #selector(menuCopyRecentPath(_:)), to: sub, object: f.path,
+                               tip: "\(f.path)\nClick to copy the full path")
+                item.subtitle = d.directory.isEmpty ? nil : d.directory
+            case .remote(let host):
+                let d = PathDisplay(f.path, home: "")
+                item = addItem(Self.clip(d.name, 48), #selector(menuCopyRecentPath(_:)), to: sub, object: f.path,
+                               tip: "\(host):\(f.path)\nClick to copy the full path")
+                item.subtitle = "\(host):\(TransferPaths.remoteParent(f.path))"
+            }
+        }
+        sub.addItem(.separator())
+        let hasRecent = !frequent.isEmpty || !files.isEmpty
+        addItem("Clear Recent Directories & Paths", hasRecent ? #selector(menuClearRecentDirectories) : nil, to: sub,
+                tip: "Pinned directories are kept")
+        addItem("Clear Pinned Directories", pinned.isEmpty ? nil : #selector(menuClearPinnedDirectories), to: sub)
+    }
+
+    /// One folder row plus its ⌥ alternate (Pin / Unpin). Local: click reveals it in Finder; remote: click lists its files.
+    private func addDirectory(_ d: DirectoryEntry, to sub: NSMenu) {
+        let label: String, subtitle: String?, full: String, action: Selector?
+        var note: String?
+        switch d.kind {
+        case .local:
+            let p = PathDisplay(d.path)
+            label = p.name
+            subtitle = p.directory.isEmpty ? nil : p.directory
+            full = d.path
+            let exists = FileManager.default.fileExists(atPath: d.path)
+            action = exists ? #selector(menuRevealDirectory(_:)) : nil
+            if !exists { note = "Folder no longer exists" }
+        case .remote(let host):
+            let p = PathDisplay(d.path, home: "")
+            label = "\(host) · \(p.name)"
+            subtitle = p.full == p.name ? nil : p.full
+            full = "\(host):\(d.path)"
+            action = #selector(menuDownloadFromDirectory(_:))
+        }
+        let usage = d.count > 0 ? "Used \(d.count) time\(d.count == 1 ? "" : "s")" : nil
+        let hint = d.pinned ? "Hold ⌥ to unpin" : "Hold ⌥ to pin"
+        let tip = [full, note, [usage, hint].compactMap { $0 }.joined(separator: " · ")].compactMap { $0 }.joined(separator: "\n")
+        let row = addItem(Self.clip(label, 48), action, to: sub, object: d, tip: tip)
+        row.subtitle = subtitle
+        row.keyEquivalentModifierMask = []
+        let alt = addItem("\(d.pinned ? "Unpin" : "Pin") \(Self.clip(label, 44))", #selector(menuTogglePin(_:)), to: sub, object: d, tip: full)
+        alt.keyEquivalent = ""
+        alt.keyEquivalentModifierMask = [.option]
+        alt.isAlternate = true
     }
 
     private func buildRecentHistory(_ sub: NSMenu) {
@@ -1530,6 +1669,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             ("Terminal (Ghostty, Terminal, iTerm2)", [
                 ("Upload File to Server…", "Select or hover a local path"),
                 ("Download File from Server…", "Select or hover a remote path"),
+                ("Download from Saved Folder…", "Lists a pinned or recent server folder"),
             ]),
             ("Finder", [
                 ("Upload Selected Files to Server…", "Select files in Finder"),
@@ -1590,6 +1730,33 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func menuClearHistory() {
         History.shared.clear()
         Log.info("history", "cleared recent history")
+    }
+
+    @objc private func menuRevealDirectory(_ sender: NSMenuItem) {
+        guard let d = sender.representedObject as? DirectoryEntry else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: d.path)])
+    }
+    @objc private func menuDownloadFromDirectory(_ sender: NSMenuItem) {
+        guard let d = sender.representedObject as? DirectoryEntry, let host = d.kind.host else { return }
+        openRemoteDownload(host: host, directory: d.path)
+    }
+    @objc private func menuTogglePin(_ sender: NSMenuItem) {
+        guard let d = sender.representedObject as? DirectoryEntry else { return }
+        History.shared.togglePin(id: d.id)
+        Log.info("history", "\(d.pinned ? "unpinned" : "pinned") \(d.id)")
+    }
+    @objc private func menuCopyRecentPath(_ sender: NSMenuItem) {
+        guard let path = sender.representedObject as? String else { return }
+        TextIO.setClipboard(path)
+        Log.info("copy", "copied absolute path: \(path)")
+    }
+    @objc private func menuClearRecentDirectories() {
+        History.shared.clearRecentDirectoriesAndPaths()
+        Log.info("history", "cleared recent directories and file paths (pinned kept)")
+    }
+    @objc private func menuClearPinnedDirectories() {
+        History.shared.clearPinnedDirectories()
+        Log.info("history", "cleared pinned directories")
     }
 
     /// Menu: show or hide the Lens button in one app.

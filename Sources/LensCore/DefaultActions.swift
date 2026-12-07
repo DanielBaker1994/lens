@@ -171,6 +171,17 @@ public enum DefaultActions {
     run = "lens:scp-down"
     output = "show"
 
+    [[action]]
+    id = "terminal-scp-down-saved"
+    title = "Download from saved folder…"
+    keywords = ["scp", "ssh", "fetch", "download", "server", "folder", "pinned", "recent"]
+    apps = \(terminals)
+    needs = "saved-remote-dirs"
+    pick = "lens:remote-dirs"
+    pick2 = "lens:remote-files {pick}"
+    run = "lens:remote-download"
+    output = "show"
+
     # ---- Finder (selected files) ----
 
     [[action]]

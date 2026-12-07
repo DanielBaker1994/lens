@@ -59,7 +59,7 @@ B  Primary action         Open Lens
 C  Front-app actions      (only when the front app is an email app or Webex; section header = app name)
 D  Last edit              (only after Lens edited text this session)
 E  Activity               (one "Activity…" row, or a live block when jobs are running or unseen)
-F  Submenus               Writing & AI ▸, Floating Orb ▸, Recent History ▸, Features by App ▸, Settings & Files ▸
+F  Submenus               Writing & AI ▸, Floating Orb ▸, Directories & Paths ▸, Recent History ▸, Features by App ▸, Settings & Files ▸
 G  Quit                   Quit Lens ⌘Q
 ```
 
@@ -204,7 +204,7 @@ handles it. This is deliberate; don't add AX probing.
 
 #### Group F: Submenus (always, in this order; parent rows have no symbol)
 
-`Writing & AI ▸` · `Floating Orb ▸` · `Recent History ▸` · `Features by App ▸` · `Settings & Files ▸`
+`Writing & AI ▸` · `Floating Orb ▸` · `Directories & Paths ▸` · `Recent History ▸` · `Features by App ▸` · `Settings & Files ▸`
 
 #### Group G: Quit (always)
 
@@ -242,6 +242,26 @@ engine is in use and why one is greyed out in group C.
 
 Reset orb position stays on the orb's right-click menu (it applies to the app under the orb). Don't add it here.
 
+**`Directories & Paths ▸`** (added after this PRD; folders and files Lens moved by scp, kept in history.json)
+
+```
+[header] Pinned Directories
+  ⟨name⟩ (subtitle: parent folder)  |  ⟨host · name⟩ (subtitle: server path)
+                                             local: menuRevealDirectory (disabled when the folder is gone);
+                                             remote: menuDownloadFromDirectory (lists the folder in the popup)
+  ⌥ alternate: Unpin ⟨label⟩                 menuTogglePin
+[header] Frequent & Recent Directories
+  same rows, max 8, ranked by use count halved every 2 weeks; ⌥ alternate: Pin ⟨label⟩
+[header] Recent File Paths
+  ⟨file name⟩ (subtitle: parent folder or host:folder)   menuCopyRecentPath (copies the full path); max 8
+  ─────
+  Clear Recent Directories & Paths           menuClearRecentDirectories; keeps pinned; disabled when nothing to clear
+  Clear Pinned Directories                   menuClearPinnedDirectories; disabled when none are pinned
+```
+
+Every empty list shows `None Yet`. Tooltips hold the full path, the use count and the ⌥ hint. Titles never show a
+raw `~/` path: remote rows read `host · name`, the path goes in the subtitle and tooltip.
+
 **`Recent History ▸`**
 
 ```
@@ -276,6 +296,7 @@ is the short "how to trigger" hint (≤ 44 chars). No `—` hint text goes in ti
 [header] Terminal (Ghostty, Terminal, iTerm2)
   Upload File to Server…            subtitle: Select or hover a local path
   Download File from Server…        subtitle: Select or hover a remote path
+  Download from Saved Folder…       subtitle: Lists a pinned or recent server folder
 [header] Finder
   Upload Selected Files to Server…  subtitle: Select files in Finder
   Open Markdown as Outlook Draft    subtitle: Select .md files
@@ -318,6 +339,7 @@ Activity…                             ⌘Y
 ──
 Writing & AI                           ▸
 Floating Orb                           ▸
+Directories & Paths                    ▸
 Recent History                         ▸
 Features by App                        ▸
 Settings & Files                       ▸
@@ -337,7 +359,7 @@ Strip Formatting
 ──
 Activity…                             ⌘Y
 ──
-Writing & AI ▸ · Floating Orb ▸ · Recent History ▸ · Features by App ▸ · Settings & Files ▸
+Writing & AI ▸ · Floating Orb ▸ · Directories & Paths ▸ · Recent History ▸ · Features by App ▸ · Settings & Files ▸
 ──
 Quit Lens                             ⌘Q
 ```
@@ -436,7 +458,7 @@ Changes from today:
 - **Permissions:** the only Accessibility affordance is a row that calls `Permissions.request(openPane: true)`. No
   text anywhere mentions System Settings, Privacy & Security, "+", or dragging.
 - **Native `NSMenu` only.** No SwiftUI `MenuBarExtra(.window)`, no popover, no `NSMenuItem.view`.
-- **One level of submenus.** The only submenu parents allowed are the 5 group-F rows and the conditional
+- **One level of submenus.** The only submenu parents allowed are the 6 group-F rows and the conditional
   `⟨n⟩ Settings Errors` banner row. No row inside them has a `submenu`.
 - **No generic rows** (project rule): every action row in group C is tied to the front app.
 - Don't change the menu bar icon, `JobCenter`, the palette or the Activity panel.

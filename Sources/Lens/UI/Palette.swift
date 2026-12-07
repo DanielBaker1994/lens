@@ -115,7 +115,8 @@ final class PaletteModel {
     var ctx = AppContext() {
         didSet {
             guard modeIsList else { return }
-            let prev = PaletteSections.build(ActionMatcher.filter(ActionMatcher.items(config.actions, for: oldValue), query: query)).flatMap(\.items)
+            let prev = PaletteSections.build(ActionMatcher.filter(ActionMatcher.items(config.actions, for: oldValue), query: query),
+                                             sshHost: oldValue.terminalSSHHost).flatMap(\.items)
             let prevID = prev.indices.contains(selected) ? prev[selected].id : nil
             let next = items
             if let prevID, let idx = next.firstIndex(where: { $0.id == prevID }) {
@@ -155,8 +156,13 @@ final class PaletteModel {
     var allItems: [PaletteItem] { ActionMatcher.items(config.actions, for: ctx) }
     /// The list as shown: filtered, path rows of one action gathered under a header. `items` is the same rows flat
     /// (in display order), so `selected` indexes both.
-    var sections: [PaletteSection] { PaletteSections.build(ActionMatcher.filter(allItems, query: query)) }
+    var sections: [PaletteSection] { PaletteSections.build(ActionMatcher.filter(allItems, query: query), sshHost: ctx.terminalSSHHost) }
     var items: [PaletteItem] { sections.flatMap(\.items) }
+    /// The highlighted list row, if any.
+    var selectedItem: PaletteItem? {
+        let list = items
+        return list.indices.contains(selected) ? list[selected] : nil
+    }
 
     /// Rows of the pick step, fuzzy-filtered by the search field.
     var pickOptions: [PickOption] {
@@ -330,7 +336,7 @@ struct PaletteView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(first.map { "\(item.title)  ›  \($0.title)" } ?? item.title).font(.system(size: 11)).foregroundStyle(.secondary).padding(.horizontal, 10).padding(.bottom, 4)
+                        Text(PickSources.title(item: item, first: first, spec: spec)).font(.system(size: 11)).foregroundStyle(.secondary).padding(.horizontal, 10).padding(.bottom, 4)
                         let options = model.pickOptions
                         ForEach(options.indices, id: \.self) { i in
                             pickRow(options[i], selected: i == model.selected)
@@ -769,7 +775,10 @@ struct PaletteView: View {
 
     private var footerText: String {
         switch model.mode {
-        case .list: "⏎ Run   ↑↓ Select   ⌘Y Activity   Esc Close"
+        case .list:
+            model.selectedItem?.entity?.kind == .path
+                ? "⏎ Run   ⌃C Copy path   ↑↓ Select   ⌘Y Activity   Esc Close"
+                : "⏎ Run   ↑↓ Select   ⌘Y Activity   Esc Close"
         case .pick: "Type to filter   ⏎ Choose   Esc Back"
         case .ask(let item, _, _, _, _):
             item.action.askOptional ? "⏎ Polish (or run instruction)   Esc Back" : "⏎ Run   Esc Back"

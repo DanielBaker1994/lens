@@ -94,7 +94,17 @@ public enum PaletteSections {
     public static let more = "More"
 
     /// The header for a path row's action ("Upload {entity} to server…" → "Upload to server"), or nil if
-    /// the row is shown with its full title (no path entity, or a title without `{entity}`).
+    /// the row is shown with its full title (no path entity, or a title without `{entity}`). In an ssh pane
+    /// (`sshHost`), downloads name the server they come from: "Download from mediaserver".
+    public static func header(for item: PaletteItem, sshHost: String?) -> String? {
+        guard var t = header(for: item) else { return nil }
+        let host = (sshHost ?? "").trimmingCharacters(in: .whitespaces)
+        if item.action.id == "path-scp-down", !host.isEmpty, t.lowercased().hasSuffix(" server") {
+            t = String(t.dropLast("server".count)) + host
+        }
+        return t
+    }
+
     public static func header(for item: PaletteItem) -> String? {
         guard item.entity?.kind == .path, item.action.title.contains("{entity}") else { return nil }
         var t = item.action.title.replacingOccurrences(of: "{entity}", with: " ")
@@ -107,11 +117,11 @@ public enum PaletteSections {
 
     /// Stable grouping: rows of one path action gather at the place of their best row; other rows keep their order.
     /// Plain rows that follow a header get a `more` header so they don't read as part of the group above.
-    public static func build(_ items: [PaletteItem]) -> [PaletteSection] {
+    public static func build(_ items: [PaletteItem], sshHost: String? = nil) -> [PaletteSection] {
         var order: [String] = []
         var groups: [String: (header: String?, items: [PaletteItem])] = [:]
         for (i, item) in items.enumerated() {
-            let h = header(for: item)
+            let h = header(for: item, sshHost: sshHost)
             let key = h == nil ? "p:\(i)" : "a:" + item.action.id
             if groups[key] == nil { order.append(key); groups[key] = (h, []) }
             groups[key]!.items.append(item)

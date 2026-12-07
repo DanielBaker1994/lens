@@ -94,6 +94,7 @@ public struct PaletteItem: Sendable, Equatable, Identifiable {
     public let action: Action
     public let entity: Entity?
     public let score: Int
+    public init(action: Action, entity: Entity?, score: Int) { self.action = action; self.entity = entity; self.score = score }
     public var id: String { action.id + "|" + (entity?.value ?? "") }
     public var title: String { action.titled(for: entity) }
     /// Path rows: name + folder for the two-part row, full path for the tooltip; nil for other entities.

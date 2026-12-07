@@ -276,7 +276,7 @@ struct MatcherTests {
         }
         #expect(ids == Set(["fix-grammar-email", "rewrite-email", "draft-reply", "paste-md-outlook", "strip-formatting",
                             "webex-fix-grammar", "webex-rewrite", "webex-attach",
-                            "path-scp-up", "path-scp-down", "finder-scp", "finder-eml", "jira-open"]))
+                            "path-scp-up", "path-scp-down", "terminal-scp-down-saved", "finder-scp", "finder-eml", "jira-open"]))
     }
 
     @Test func sshHostsFollowIncludesAndGlobs() {
