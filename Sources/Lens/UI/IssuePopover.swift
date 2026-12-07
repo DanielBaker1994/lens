@@ -15,13 +15,18 @@ final class IssuePopover {
     private(set) var isPointerInside = false
     private var dismissTimer: Timer?
 
+    /// The underlined word the popover belongs to (Cocoa); nil once hidden.
+    private(set) var anchorRect: NSRect?
+
     var isVisible: Bool { panel?.isVisible ?? false }
+    var currentFrame: NSRect? { isVisible ? panel?.frame : nil }
 
     func show(issue: WritingIssue, wordRect: NSRect) {
         dismissTimer?.invalidate()
         dismissTimer = nil
         if currentIssue?.id == issue.id, isVisible { return }
         currentIssue = issue
+        anchorRect = wordRect
 
         let view = IssuePopoverView(
             issue: issue,
@@ -39,8 +44,9 @@ final class IssuePopover {
             }
         )
 
-        let width: CGFloat = 296 // 272 visual + 12 pt transparent margin per side
-        let height: CGFloat = issue.suggestions.isEmpty ? 100 : 116 // incl. divider + capsule action row
+        // 272 × 92/76 visual card + transparent shadow margin (8 pt sides, 4 top, 6 bottom: see IssuePopoverView)
+        let width: CGFloat = 288
+        let height: CGFloat = issue.suggestions.isEmpty ? 86 : 102
 
         let p: IssuePopoverPanel
         if let existing = panel {
@@ -68,15 +74,9 @@ final class IssuePopover {
         let screen = NSScreen.screens.first { $0.frame.intersects(wordRect) }?.visibleFrame
             ?? NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1200, height: 800)
 
-        var x = wordRect.minX - 12
-        var y = wordRect.minY - height + 8
-        if y < screen.minY + 8 {
-            y = wordRect.maxY - 6
-        }
-        x = max(screen.minX + 8, min(x, screen.maxX - width - 8))
-        y = max(screen.minY + 8, min(y, screen.maxY - height - 8))
-
-        p.setFrame(NSRect(x: x, y: y, width: width, height: height), display: true)
+        // Never on top of the word: a window under the pointer swaps the app's I-beam for an arrow on every move.
+        let frame = PopoverLayout.frame(forWordRect: wordRect, size: NSSize(width: width, height: height), screenVisibleFrame: screen)
+        p.setFrame(frame, display: true)
         p.orderFrontRegardless()
     }
 
@@ -100,6 +100,7 @@ final class IssuePopover {
         dismissTimer = nil
         panel?.orderOut(nil)
         currentIssue = nil
+        anchorRect = nil
         isPointerInside = false
     }
 }
@@ -211,7 +212,7 @@ private struct IssuePopoverView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .lensGlass(cornerRadius: LensRadius.card)
         .shadow(color: .black.opacity(0.16), radius: 4.5, y: 1.5)
-        .padding(12)
+        .padding(EdgeInsets(top: 4, leading: 8, bottom: 6, trailing: 8))   // room for the soft shadow, card stays snug
         .background(Color.clear)
     }
 

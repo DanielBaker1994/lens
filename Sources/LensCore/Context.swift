@@ -283,8 +283,20 @@ public enum EmailSplit {
 
     private struct Line {
         let range: NSRange      // without the line terminator
-        let trimmed: String
+        let trimmed: String     // invisible characters removed, whitespace trimmed
+        /// Only invisible characters (an Outlook inline logo `\u{FFFC}`, zero-width spaces): blank, but no paragraph gap.
+        let isFiller: Bool
         var isBlank: Bool { trimmed.isEmpty }
+    }
+
+    /// Characters Outlook HTML signatures leave in plain text: inline images, zero-width marks, soft hyphens.
+    private static let invisibles = CharacterSet(charactersIn: "\u{FFFC}\u{200B}\u{200C}\u{200D}\u{2060}\u{FEFF}\u{00AD}")
+
+    /// Line text without invisible characters, non-breaking spaces as spaces, trimmed.
+    static func cleanLine(_ s: String) -> String {
+        var scalars = String.UnicodeScalarView()
+        for u in s.unicodeScalars where !invisibles.contains(u) { scalars.append(u == "\u{00A0}" ? " " : u) }
+        return String(scalars).trimmingCharacters(in: .whitespaces)
     }
 
     private static func lines(_ ns: NSString) -> [Line] {
@@ -294,14 +306,16 @@ public enum EmailSplit {
             var start = 0, end = 0, contentsEnd = 0
             ns.getLineStart(&start, end: &end, contentsEnd: &contentsEnd, for: NSRange(location: loc, length: 0))
             let r = NSRange(location: start, length: contentsEnd - start)
-            out.append(Line(range: r, trimmed: ns.substring(with: r).trimmingCharacters(in: .whitespaces)))
+            let raw = ns.substring(with: r)
+            let trimmed = cleanLine(raw)
+            out.append(Line(range: r, trimmed: trimmed, isFiller: trimmed.isEmpty && !raw.trimmingCharacters(in: .whitespaces).isEmpty))
             loc = max(end, loc + 1)
         }
         return out
     }
 
     private static let closing = try! NSRegularExpression(
-        pattern: #"^(?:Best|Best regards|Best wishes|Kind regards|Kindest regards|Warm regards|Warmest regards|Warm wishes|Regards|Many thanks|Thanks|Thank you|Thanks again|Thanks so much|Thanks a lot|Thx|Cheers|Sincerely|Yours sincerely|Yours truly|Yours|All the best|Respectfully|Talk soon|Take care)[ \t]*[,.!]?$"#,
+        pattern: #"^(?:Best|Best regards|Best wishes|Kind regards|Kindest regards|Warm regards|Warmest regards|Warm wishes|Regards|Many thanks|Thanks|Thank you|Thanks again|Thanks so much|Thanks a lot|Thx|Cheers|Sincerely|Yours sincerely|Yours truly|Yours|All the best|Respectfully|Respectfully yours|Sincerely yours|Talk soon|Take care|Thanks in advance|Thank you in advance|Thanks and regards|Thank you so much|Appreciate it|Much appreciated|With gratitude|With thanks|With best regards|Kindest|Warmly|Warmest|Cordially|See you soon|Talk to you soon|Speak soon)[ \t]*[,.!]?$"#,
         options: [.caseInsensitive])
     private static let appFooter = try! NSRegularExpression(
         pattern: #"^(?:Sent from my [^\r\n]{2,60}|Sent from (?:Outlook|Mail|Yahoo Mail|Gmail|Samsung|Proton ?Mail|Spark|Superhuman|Windows Mail)\b[^\r\n]{0,60}|Get (?:<[^>\r\n]+>[ \t]*)?Outlook for (?:iOS|Android|Mac|Windows)\b[^\r\n]{0,80}|Sent via [^\r\n]{2,40}|Please consider the environment before printing[^\r\n]{0,80})$"#,
@@ -328,6 +342,17 @@ public enum EmailSplit {
         pattern: #"(?:https?://|www\.)\S+|\b[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.(?:com|org|net|io|dev|co|uk|de|fr|nl|eu|edu|gov|ai|app|us|ca|au)\b(?:/\S*)?"#,
         options: [.caseInsensitive])
     private static let contactPhone = try! NSRegularExpression(pattern: #"\+?\(?\d[\d \t().\-]{5,}\d(?:[ \t]*(?:x|ext\.?)[ \t]*\d{1,5})?"#)
+    /// "M: +1 555 0100", "Tel. 020 7946 0958", "LinkedIn: /in/dbaker": a short contact label and a value.
+    private static let labeledContact = try! NSRegularExpression(
+        pattern: #"^(?:P|T|M|C|F|O|E|W|Ph|Tel|Phone|Mob|Mobile|Cell|Direct|Office|Fax|Email|E-mail|Mail|Web|Website|LinkedIn|Twitter|X)\.?[ \t]*[:|][ \t]*(\S[^\r\n]{0,59})$"#,
+        options: [.caseInsensitive])
+    /// Postal address lines: "123 King St W, Suite 400", "Toronto, ON M5V 2T6", "New York, NY 10001", "London EC2N 4AY".
+    private static let addressLines = [
+        #"^\d{1,6}[A-Za-z]?[ \t]+(?:[A-Z][A-Za-z.'\-]*[ \t]+){0,5}(?:St|Street|Ave|Avenue|Rd|Road|Blvd|Boulevard|Dr|Drive|Ln|Lane|Way|Ct|Court|Pl|Place|Pkwy|Parkway|Sq|Square|Ter|Terrace|Hwy|Highway|Cres|Crescent|Row|Wharf)\b\.?(?:[ \t]+(?:N|S|E|W|NE|NW|SE|SW)\b\.?)?(?:,?[ \t]*(?:Suite|Ste\.?|Floor|Fl\.?|Level|Unit|#)[ \t]*[A-Za-z0-9\-]+)?[ \t]*$"#,
+        #"^[A-Z][A-Za-z.' \-]{1,40},[ \t]*[A-Z]{2}[ \t]+\d{5}(?:-\d{4})?$"#,
+        #"^[A-Z][A-Za-z.' \-]{1,40},[ \t]*[A-Z]{2}[ \t]+[A-Z]\d[A-Z][ \t]?\d[A-Z]\d$"#,
+        #"^[A-Z][A-Za-z.'\-]+(?:[ \t][A-Z][A-Za-z.'\-]+){0,2},?[ \t]+[A-Z]{1,2}\d[A-Z\d]?[ \t]?\d[A-Z]{2}$"#,
+    ].map { try! NSRegularExpression(pattern: $0) }
     private static let pronounLine = try! NSRegularExpression(
         pattern: #"^\(?(?:he|she|they)/(?:him|her|them)(?:/(?:his|hers|theirs))?\)?$"#, options: [.caseInsensitive])
     private static let greeting = try! NSRegularExpression(
@@ -341,22 +366,43 @@ public enum EmailSplit {
         re.firstMatch(in: s, range: NSRange(location: 0, length: (s as NSString).length)) != nil
     }
 
-    /// Email, URL, or a phone number with at most a short label ("M: +1 555 123 4567").
-    static func isContactLine(_ t: String) -> Bool {
-        if matches(contactEmail, t) || matches(contactURL, t) { return true }
+    private static func wordCount(_ s: String) -> Int {
+        s.split(whereSeparator: { $0.isWhitespace || "|·•,:;/()–—".contains($0) }).filter { $0.contains(where: \.isLetter) }.count
+    }
+
+    /// Email, URL, phone number or labeled contact ("M: +1 555 123 4567", "E: dan@x.com") with at most a few
+    /// other words: "Please cc bob@corp.com on the invite tomorrow." is prose, not contact.
+    static func isContactLine(_ raw: String) -> Bool {
+        let t = cleanLine(raw)
         let ns = t as NSString
-        guard let m = contactPhone.firstMatch(in: t, range: NSRange(location: 0, length: ns.length)) else { return false }
+        let all = NSRange(location: 0, length: ns.length)
+        if matches(contactEmail, t) || matches(contactURL, t) {
+            var rest = contactEmail.stringByReplacingMatches(in: t, range: all, withTemplate: " ")
+            rest = contactURL.stringByReplacingMatches(in: rest, range: NSRange(location: 0, length: (rest as NSString).length), withTemplate: " ")
+            return wordCount(rest) <= 4
+        }
+        if let m = labeledContact.firstMatch(in: t, range: all), m.numberOfRanges > 1 {
+            let value = ns.substring(with: m.range(at: 1))
+            if value.filter(\.isNumber).count >= 3 || value.contains("/") { return true }
+        }
+        guard let m = contactPhone.firstMatch(in: t, range: all) else { return false }
         let digits = ns.substring(with: m.range).filter(\.isNumber).count
         let letters = t.filter(\.isLetter).count
-        return digits >= 7 && letters <= 25
+        return digits >= 7 && letters <= 25 && wordCount(t) <= 5
+    }
+
+    /// A street, city/region/postcode line of a postal address.
+    static func isAddressLine(_ raw: String) -> Bool {
+        let t = cleanLine(raw)
+        return (t as NSString).length <= 60 && addressLines.contains { matches($0, t) }
     }
 
     /// A line that looks like a signature: name, title, company, phone, email, URL or pronouns (not a sentence).
     static func isSignatureLine(_ raw: String) -> Bool {
-        let t = raw.trimmingCharacters(in: .whitespaces)
+        let t = cleanLine(raw)
         let len = (t as NSString).length
         guard len > 0, len <= 80 else { return false }
-        if isContactLine(t) || matches(pronounLine, t) { return true }
+        if isContactLine(t) || isAddressLine(t) || matches(pronounLine, t) { return true }
         guard len <= 60, let last = t.last, !"?!:;,".contains(last), !matches(greeting, t) else { return false }
         let bare = t.replacingOccurrences(of: #"\((?:he|she|they)/[a-z/]+\)"#, with: "", options: [.regularExpression, .caseInsensitive])
         let words = bare.split(whereSeparator: { $0.isWhitespace || "|·•,/–—()".contains($0) }).filter { $0.contains(where: \.isLetter) }
@@ -373,6 +419,9 @@ public enum EmailSplit {
     }
 
     private static func isDash(_ t: String) -> Bool { t == "--" || t == "—" || t == "-- " }
+    private static let ruleLine = try! NSRegularExpression(pattern: #"^(?:-{3,40}|_{2,40}|[—–─━]{2,40})$"#)
+    /// A short horizontal rule ("---", "___", "———") that sits above a signature block.
+    private static func isRule(_ t: String) -> Bool { matches(ruleLine, t) }
 
     private static func cueCount(_ s: String) -> Int {
         disclaimerCues.filter { matches($0, s) }.count
@@ -416,40 +465,73 @@ public enum EmailSplit {
             footerCut = j; end = j; j -= 1
         }
 
-        // 3. sign-off block ending at `end`
+        // 3. sign-off block ending at `end`: a `-- ` / rule line or a closing above signature-like lines (≤ 12 lines),
+        //    or a name + contact block (2–10 lines) that starts after a blank line. A name block may hold one blank
+        //    line, only when the part below it is all contact/address lines and the part above has 2+ lines.
         var signOff: Int?
+        var substantial = false    // clearly a signature (not "Best,\nDan"), so a body-less draft may skip it
         var after = 0              // non-blank lines between the candidate and `end`
         var allSig = true          // all of them look like signature lines
         var contactSeen = false
-        var blankInside = false
+        var gaps = 0               // blank runs between non-blank lines seen so far
+        var group = 0              // non-blank lines in the topmost paragraph so far
+        var firstGroupAllContact = true
+        var pendingGap = false
         j = end - 1
-        while j >= 0 && after <= 8 {
+        while j >= 0 && after <= 12 {
             let line = ls[j]
-            if line.isBlank { if after > 0 { blankInside = true }; j -= 1; continue }
+            if line.isBlank {
+                if after > 0 && !line.isFiller { pendingGap = true }
+                j -= 1
+                continue
+            }
+            if pendingGap { gaps += 1; group = 0; pendingGap = false }
             let t = line.trimmed
-            if isDash(t) && after >= 1 { signOff = j; break }
-            if matches(closing, t) && allSig && (1...6).contains(after) { signOff = j; break }
-            let sigLike = isSignatureLine(t)
-            // name + contact block with no closing: whole last paragraph, 2–6 lines, starts with a name
-            if sigLike && allSig && !blankInside && contactSeen && (1...5).contains(after) && !isContactLine(t),
-               j > 0, ls[j - 1].isBlank {
+            if isDash(t) && after >= 1 { signOff = j; substantial = true; break }
+            if isRule(t) && allSig && after >= 1 { signOff = j; substantial = true; break }
+            if matches(closing, t) && allSig && (1...11).contains(after) {
                 signOff = j
+                substantial = contactSeen || after >= 3
+                break
+            }
+            let sigLike = isSignatureLine(t)
+            let contact = isContactLine(t)
+            group += 1
+            let gapOK = gaps == 0 || (gaps == 1 && group >= 2 && firstGroupAllContact)
+            if sigLike && allSig && contactSeen && !contact && gapOK && (1...9).contains(after),
+               j == 0 || ls[j - 1].isBlank {
+                signOff = j
+                substantial = true
             }
             if !sigLike { allSig = false }
-            if isContactLine(t) { contactSeen = true }
+            if contact { contactSeen = true }
+            if gaps == 0 && !contact && !isAddressLine(t) { firstGroupAllContact = false }
             after += 1
             j -= 1
         }
 
-        func cutAt(_ i: Int) -> (body: String, signature: String)? {
-            let loc = ls[i].range.location
+        /// Cut before line `i`, taking any logo-only lines right above it into the signature (nothing is lost).
+        func cutAt(_ i: Int) -> (body: String, signature: String) {
+            var start = i
+            var k = i - 1
+            while k >= 0 && ls[k].isBlank {
+                if ls[k].isFiller { start = k }
+                k -= 1
+            }
+            let loc = ls[start].range.location
             var body = ns.substring(to: loc)
             while let last = body.unicodeScalars.last, CharacterSet.whitespacesAndNewlines.contains(last) { body.unicodeScalars.removeLast() }
-            return body.isEmpty ? nil : (body, ns.substring(from: loc))
+            return (body, ns.substring(from: loc))
         }
-        if let s = signOff, let r = cutAt(s) { return r }
+        if let s = signOff {
+            let r = cutAt(s)
+            if !r.body.isEmpty { return r }
+            // Draft holding only Outlook's auto-inserted signature: nothing of yours to check or rewrite.
+            if substantial { return ("", text) }
+        }
         if let f = footerCut {
-            if let r = cutAt(f) { return r }
+            let r = cutAt(f)
+            if !r.body.isEmpty { return r }
             return ("", text)       // nothing but footers: never rewrite them
         }
         return (text, "")

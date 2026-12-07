@@ -89,3 +89,45 @@ public enum UnderlineLayout {
         return nil
     }
 }
+
+/// Pure placement for the hover micro-popover under an underlined word (Cocoa, bottom-left origin).
+/// Usage: `let f = PopoverLayout.frame(forWordRect: w, size: s, screenVisibleFrame: vf)`;
+/// `PopoverLayout.isInHoverZone(point: mouse, wordRect: w, popoverFrame: f)` keeps it open while the pointer travels.
+public enum PopoverLayout {
+    public static let screenInset: CGFloat = 8
+    /// Transparent padding left of the card, so the card's visual left edge lines up with the word.
+    public static let leadingPadding: CGFloat = 8
+
+    /// Below `wordRect` with `gap` between them; flipped above when there's no room below. The frame never overlaps
+    /// the word (it would sit under the pointer and fight the app's I-beam) unless neither side has room.
+    public static func frame(forWordRect w: CGRect, size: CGSize, screenVisibleFrame s: CGRect, gap: CGFloat = 2) -> CGRect {
+        let area = s.insetBy(dx: screenInset, dy: screenInset)
+        var x = w.minX - leadingPadding
+        x = max(area.minX, min(x, area.maxX - size.width))
+        let below = w.minY - gap - size.height
+        let above = w.maxY + gap
+        var y: CGFloat
+        if below >= area.minY {
+            y = min(below, area.maxY - size.height)       // word above the visible area: still below it
+        } else if above + size.height <= area.maxY {
+            y = max(above, area.minY)
+        } else {
+            // No room either side: the side with more space, clamped on screen.
+            y = (w.minY - area.minY) >= (area.maxY - w.maxY) ? area.minY : area.maxY - size.height
+        }
+        y = max(area.minY, min(y, area.maxY - size.height))
+        return CGRect(x: x, y: y, width: size.width, height: size.height)
+    }
+
+    /// Inside the word, the popover, or the corridor across the gap between them (the word's columns that the
+    /// popover also spans), so moving the pointer from the word into the popover never hides it.
+    public static func isInHoverZone(point p: CGPoint, wordRect w: CGRect, popoverFrame f: CGRect) -> Bool {
+        func inside(_ r: CGRect) -> Bool { p.x >= r.minX && p.x <= r.maxX && p.y >= r.minY && p.y <= r.maxY }
+        if inside(w) || inside(f) { return true }
+        let lo = max(w.minX, f.minX), hi = min(w.maxX, f.maxX)
+        let (x0, x1) = lo <= hi ? (lo, hi) : (w.minX, w.maxX)
+        let (y0, y1) = f.maxY <= w.minY ? (f.maxY, w.minY) : f.minY >= w.maxY ? (w.maxY, f.minY) : (0, -1)
+        guard y0 <= y1 else { return false }
+        return p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1
+    }
+}

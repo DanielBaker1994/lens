@@ -415,7 +415,7 @@ final class AppButton {
             lines.show(items: underlineItems, fieldFrame: vf)
             issueScreenRects = cachedBounds.compactMap { entry in
                 guard UnderlineLayout.localRect(entry.axRect, inAXField: vf) != nil else { return nil }
-                return (entry.issue, GrammarBadge.cocoa(entry.axRect).insetBy(dx: -2, dy: -3))
+                return (entry.issue, GrammarBadge.cocoa(entry.axRect).insetBy(dx: -1, dy: -1))
             }
             if !issueScreenRects.isEmpty { startHoverMonitor() } else { stopHoverMonitor() }
             if lines.isVisible { startScrollMonitor() } else { stopScrollMonitor() }
@@ -504,6 +504,9 @@ final class AppButton {
         }
     }
 
+    /// Word rect of the visible popover's issue; nil once it hides (by timer, button or `popover.hide()`).
+    private var currentHoverWordRect: NSRect? { popover.isVisible ? popover.anchorRect : nil }
+
     private func handleMouseMoved() {
         guard !isSuppressed(), !issueScreenRects.isEmpty else {
             popover.hide()
@@ -511,6 +514,12 @@ final class AppButton {
         }
         let mouse = NSEvent.mouseLocation
         if popover.isPointerInside {
+            popover.cancelScheduledHide()
+            return
+        }
+        // On the word, in the popover or crossing the gap between them: keep it, restart nothing.
+        if popover.isVisible, let word = currentHoverWordRect, let frame = popover.currentFrame,
+           PopoverLayout.isInHoverZone(point: mouse, wordRect: word, popoverFrame: frame) {
             popover.cancelScheduledHide()
             return
         }
