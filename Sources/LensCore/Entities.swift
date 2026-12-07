@@ -31,7 +31,8 @@ public struct Entity: Sendable, Equatable, Codable, Hashable {
 }
 
 public enum Entities {
-    private static let url = try! NSRegularExpression(pattern: #"(?:https?|file|smb)://[^\s<>"'`)\]}]+"#)
+    /// Balanced "(…)" stays in the URL (Wikipedia's `Swift_(programming_language)`); a closing one alone ends it.
+    private static let url = try! NSRegularExpression(pattern: #"(?:https?|file|smb)://(?:[^\s<>"'`()\]}]|\([^\s<>"'`()]*\))+"#)
     private static let email = try! NSRegularExpression(pattern: #"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"#)
     private static let unc = try! NSRegularExpression(pattern: #"\\\\[\w.$-]+(?:\\[^\\\s<>"|?*]+)+"#)
     /// ~/x or /a/b (two segments or more), not preceded by a word char, ':' or '/' (so not inside a URL or "and/or").
