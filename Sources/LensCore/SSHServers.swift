@@ -13,7 +13,9 @@ public struct SSHServersINI: Sendable, Equatable {
         self.paths = paths
     }
 
-    /// Bare lines are values; `#`/`;` start comments; `key = value` takes the value; quotes are stripped.
+    /// Bare lines are values; `#`/`;` start comments (whole-line, or after whitespace); `key = value` takes the value
+    /// (only when the key is a plain word, so `/srv/a=b` stays a path); quotes are stripped; CRLF is fine.
+    /// Hosts and section names are case-insensitive (first spelling wins); folders are trimmed and lose a trailing `/`.
     public static func parse(_ text: String) -> SSHServersINI {
         var listed: [String] = [], sections: [String] = []
         var paths: [String: [String]] = [:]
@@ -21,24 +23,40 @@ public struct SSHServersINI: Sendable, Equatable {
         for raw in text.components(separatedBy: .newlines) {
             var line = raw.trimmingCharacters(in: .whitespaces)
             if line.isEmpty || line.hasPrefix("#") || line.hasPrefix(";") { continue }
-            if line.hasPrefix("["), line.hasSuffix("]") {
+            if let c = line.range(of: #"[ \t][#;]"#, options: .regularExpression) { line = line[..<c.lowerBound].trimmingCharacters(in: .whitespaces) }
+            if line.hasPrefix("[") {
+                guard line.hasSuffix("]") else { section = nil; continue }   // malformed header: drop its lines, not the previous section's
                 let name = line.dropFirst().dropLast().trimmingCharacters(in: .whitespaces)
                 section = name.isEmpty ? nil : name
-                if let s = section, s.lowercased() != "hosts", !sections.contains(s) { sections.append(s) }
+                if let s = section, s.lowercased() != "hosts", !sections.contains(where: { same($0, s) }) { sections.append(s) }
                 continue
             }
-            if let hash = line.range(of: " #") ?? line.range(of: "\t#") { line = line[..<hash.lowerBound].trimmingCharacters(in: .whitespaces) }
-            if let eq = line.firstIndex(of: "=") { line = line[line.index(after: eq)...].trimmingCharacters(in: .whitespaces) }
-            if line.count >= 2, let f = line.first, f == line.last, f == "\"" || f == "'" { line = String(line.dropFirst().dropLast()) }
+            if let eq = line.firstIndex(of: "=") {
+                let key = line[..<eq].trimmingCharacters(in: .whitespaces)
+                if !key.isEmpty, !key.contains(where: { $0 == "/" || $0 == "~" || $0 == " " || $0 == "\t" }) {
+                    line = line[line.index(after: eq)...].trimmingCharacters(in: .whitespaces)
+                }
+            }
+            if line.count >= 2, let f = line.first, f == line.last, f == "\"" || f == "'" { line = String(line.dropFirst().dropLast()).trimmingCharacters(in: .whitespaces) }
             guard !line.isEmpty, let s = section else { continue }
             if s.lowercased() == "hosts" {
-                if !listed.contains(line) { listed.append(line) }
-            } else if !(paths[s] ?? []).contains(line) {
-                paths[s, default: []].append(line)
+                if !listed.contains(where: { same($0, line) }) { listed.append(line) }
+            } else {
+                let key = sections.first { same($0, s) } ?? s
+                let dir = normalizedDir(line)
+                if !(paths[key] ?? []).contains(dir) { paths[key, default: []].append(dir) }
             }
         }
-        var seen = Set<String>()
-        return SSHServersINI(hosts: (listed + sections).filter { seen.insert($0).inserted }, paths: paths)
+        return SSHServersINI(hosts: SSHChoices.unique(listed + sections), paths: paths)
+    }
+
+    private static func same(_ a: String, _ b: String) -> Bool { a.caseInsensitiveCompare(b) == .orderedSame }
+
+    /// `/srv/media/` → `/srv/media`; `/` and `~/` keep meaning.
+    static func normalizedDir(_ d: String) -> String {
+        var d = d.trimmingCharacters(in: .whitespaces)
+        while d.count > 1, d.hasSuffix("/"), d != "~/" { d.removeLast() }
+        return d == "~/" ? "~" : d
     }
 
     /// The file Lens writes when there is none yet.
@@ -64,18 +82,21 @@ public struct SSHServersINI: Sendable, Equatable {
 
 /// Ordering for the SSH host and remote-folder pick steps. Usage: `SSHChoices.hosts(active: "pve", configured: ini.hosts, recent: mru, sshConfig: cfg)`
 public enum SSHChoices {
-    /// Active terminal ssh host, then ssh.ini hosts, then recently used, then ~/.ssh/config: each host once.
+    /// Active terminal ssh host, then ssh.ini hosts, then recently used, then ~/.ssh/config: each host once (case-insensitive).
     public static func hosts(active: String?, configured: [String], recent: [String], sshConfig: [String]) -> [String] {
-        var seen = Set<String>()
-        return ([active].compactMap { $0 } + configured + recent + sshConfig)
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty && seen.insert($0).inserted }
+        unique(([active].compactMap { $0 } + configured + recent + sshConfig).map { $0.trimmingCharacters(in: .whitespaces) })
     }
 
-    /// Recently used folders on `host`, then its ssh.ini folders, then `~`: each once.
+    /// Recently used folders on `host`, then its ssh.ini folders, then `~`: each once (`/srv/x/` = `/srv/x`).
     public static func dirs(recent: [String], configured: [String]) -> [String] {
         var seen = Set<String>()
-        return (recent + configured + ["~"]).filter { !$0.isEmpty && seen.insert($0).inserted }
+        return (recent + configured + ["~"]).map(SSHServersINI.normalizedDir).filter { !$0.isEmpty && seen.insert($0).inserted }
+    }
+
+    /// Non-empty entries, first spelling of each (case-insensitive) kept.
+    static func unique(_ items: [String]) -> [String] {
+        var seen = Set<String>()
+        return items.filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
     }
 }
 

@@ -18,7 +18,8 @@ enum PickSources {
             return hosts.map { PickOption(title: $0) } + [editSSHConfig]
         case "lens:recent-files":
             let files = await Task.detached { recentFiles() }.value   // up to 12,000 entries: never on the main thread
-            return files.map { PickOption(title: "\($0.lastPathComponent)  ·  \($0.deletingLastPathComponent().lastPathComponent)", value: $0.path) }
+            let now = Date()
+            return files.map { PickOption(title: "\($0.url.lastPathComponent)  ·  \(RecentFiles.subtitle($0, now: now))", value: $0.url.path) }
         default:
             let r = await Runner.run(expanded, env: config.environment, timeout: 15)
             return r.stdout.split(separator: "\n").map { PickOption.parse(String($0)) }
@@ -33,25 +34,26 @@ enum PickSources {
         }
     }
 
-    /// Files changed in the last 14 days in Downloads, Desktop, Documents (newest first, 40).
-    nonisolated static func recentFiles() -> [URL] {
+    /// Files changed in the last 14 days in Downloads, Desktop, Documents (newest first, 40); see `RecentFiles`.
+    nonisolated static func recentFiles() -> [RecentFiles.Candidate] {
         let fm = FileManager.default
         let home = fm.homeDirectoryForCurrentUser
-        let cutoff = Date().addingTimeInterval(-14 * 86400)
-        var found: [(URL, Date)] = []
+        let keys: [URLResourceKey] = [.contentModificationDateKey, .isRegularFileKey, .fileSizeKey]
+        var found: [RecentFiles.Candidate] = []
         for dir in ["Downloads", "Desktop", "Documents"] {
-            guard let e = fm.enumerator(at: home.appendingPathComponent(dir), includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey],
+            let root = home.appendingPathComponent(dir)
+            guard let e = fm.enumerator(at: root, includingPropertiesForKeys: keys,
                                         options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { continue }
             var n = 0
             for case let u as URL in e {
                 n += 1
                 if n > 4000 { break }
                 if e.level > 3 { e.skipDescendants(); continue }
-                guard let v = try? u.resourceValues(forKeys: [.contentModificationDateKey, .isRegularFileKey]), v.isRegularFile == true,
-                      let d = v.contentModificationDate, d > cutoff else { continue }
-                found.append((u, d))
+                guard let v = try? u.resourceValues(forKeys: Set(keys)), v.isRegularFile == true,
+                      let d = v.contentModificationDate else { continue }
+                found.append(.init(url: u, modified: d, size: v.fileSize ?? 0))
             }
         }
-        return found.sorted { $0.1 > $1.1 }.prefix(40).map(\.0)
+        return RecentFiles.pick(found, root: home)
     }
 }
