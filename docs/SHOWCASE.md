@@ -299,16 +299,17 @@ prompt = "Summarize this message into 3 concise bullet points."
 Lens probe --delay 2          # Inspect exactly what app, field, selection, and entities Lens sees
 Lens probe --app com.apple.finder --no-mouse   # Read Finder's selection without bringing it forward
 Lens probe --at 1036,300      # Read "under the mouse" at a screen point (mouse not moved)
-Lens check-ai                 # Transparently report Apple Foundation Models availability & engine tier
+Lens check-ai [--bench]       # Transparently report Apple Foundation Models status (--bench times warm FM)
 Lens doctor [--bench] [--json]# Full diagnostic report (permissions, Apple FM, tools, settings, SSH)
 Lens jobs                     # Background jobs + recent activity (--json); Lens activity opens the panel
 Lens run path-scp-up … --live # Run an action from a terminal, streaming its output (scp's meter)
 make install                  # Build, sign, and install to /Applications
-make test                     # Run all Swift Testing unit tests
+make test                     # Run all Swift Testing unit tests (290 tests across 51 suites)
 Tests/vm/lens-vm run popup    # Run headless macOS VM GUI verification suite
 Tests/vm/lens-vm run review   # Run headless macOS VM Milestone 2 Review Drawer & Undo suite
 Tests/vm/lens-vm run darkmode # Run headless macOS VM Dark Mode + orb drag/reset suite
 Tests/vm/lens-vm run activity 360   # Background jobs: upload progress, Cancel, queue, ready results
+Tests/vm/lens-vm run scp-transfer   # End-to-end scp upload/download, collision numbering & ControlMaster reuse
 ```
 
 ---
@@ -330,9 +331,9 @@ This roadmap tracks what is **already shipped** versus the remaining milestones 
 | **Post-Apply Floating Diff Toast** | **Done** | Compact `before → after` card below the orb with true one-click atomic in-place Undo, `×` / `Esc` dismiss, and reopen from menu bar |
 | **Instant Strip Formatting** | **Done** | `lens:strip-formatting` (`⌥⇧⌘V` Paste & Match Style) clears bold/underlines/shadows/fonts back to email defaults while protecting signatures & quoted threads |
 | **Signature & Thread Safety** | **Done** | Hardened `EmailSplit` isolates corporate legal disclaimers, `Get Outlook for iOS` / `Sent from my…` app footers, multi-line signatures, and multilingual/flattened reply headers with exact UTF-16 `mineLength`; pre-paste verification + clipboard preservation; never auto-sends |
-| **Draggable Orb & Dark Mode Polish** | **Done** | Drag the floating orb anywhere with clamped per-app offset persistence (`OrbLayout`) + right-click *Reset orb position*; smoky Dark Mode Liquid Glass + high-contrast pastel red/green `DiffInk` across Review Drawer, Popover, Palette Diff Preview, and Diff Toast (`darkmode` VM suite verified) |
-| **Hardened Local Grammar & Broken Markdown** | **Done** | Clause-aware deterministic subject–verb agreement rules, light broken-Markdown fixes (`` `cmd' ``, `**word*`, unclosed links) outside fenced code, cached regexes (<10 ms), and atomic sorted `DictionaryFile` persistence |
-| **Activity — Background Jobs** | **Done** | Every action as a job: Esc-to-background, orb activity segment + menu bar mirror, Activity panel (live output, scp progress via `script(1)`, Cancel, Retry, Undo, Open result), 2 transfers per host, ready results never auto-paste, email output redacted from disk, 50 jobs / 7 days history |
+| **Unified Tahoe Liquid Glass Design & Dark Mode** | **Done** | Single cohesive Tahoe Liquid Glass system (`LensSurface.swift`) across all 6 floating surfaces (Orb + Activity Pip, Activity Panel, Review Drawer, Issue Popover, Actions Palette + Diff Preview, Diff Toast) with adaptive dual-hairline specular rims, thin-spaced high-contrast `DiffInk` in Light & Dark Mode, crescent optical iris, zero-clipping rounded shadows, hidden compact scrollbars, and draggable per-app orb offsets (`OrbLayout`) |
+| **Hardened Local Grammar, Reply & Recent-File Fidelity** | **Done** | Clause-aware deterministic subject–verb agreement rules, light broken-Markdown fixes outside fenced code (`<10 ms`), `ReplyTidy` preamble/fence/thread stripping, GFM table detection, `RecentFiles` junk/lockfile/partial-download filtering, quoted/escaped path entity detection, and atomic sorted `DictionaryFile` persistence |
+| **Activity — Background Jobs & Diagnostics** | **Done** | Every action as a job: Esc-to-background, orb activity segment + menu bar mirror, Activity panel (live output, real `scp` progress via `script(1)`, Cancel, Retry, Undo, Open result), 2 transfers per host, ready results never auto-paste, email output redacted from disk, `Lens doctor [--bench] [--json]`, `Lens check-ai --bench`, and 5 automated headless VM suites (`popup`, `review`, `darkmode`, `activity`, `scp-transfer`) |
 | **Finder, Terminal SCP & Jira** | **Done** | `ssh.ini` + `~/.ssh/config` + MRU host/folder picker, `ControlMaster` reuse, Ghostty split-pane/prompt/`herdr` path detection, macOS 26 Finder file-reference URL resolution, Finder `.md` → Outlook `.eml`, cross-app Jira quick-open |
 
 ---

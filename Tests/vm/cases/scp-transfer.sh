@@ -8,9 +8,10 @@ export LENS_CONFIG=~/lens/test.toml
 fails=0
 check() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; fails=$((fails+1)); fi; }
 D=/tmp/lens-scp-test
+R=~/lens-scp-dl
 DL=~/Downloads
 sum() { cksum < "$1" 2>/dev/null; }
-cleanup_files() { rm -rf $D "$DL/src.txt" "$DL/src (2).txt" "$DL/src (3).txt"; osascript -e 'tell application "Terminal" to quit' >/dev/null 2>&1; }
+cleanup_files() { rm -rf $D $R "$DL/src.txt" "$DL/src (2).txt" "$DL/src (3).txt"; pkill -x Terminal 2>/dev/null || true; }
 
 if ! ssh -o BatchMode=yes -o ConnectTimeout=5 selftest true 2>/dev/null; then
   echo "FAIL ssh alias 'selftest' missing or not reachable (setup: Tests/vm/README.md)"; echo "FAIL (1)"; exit 1
@@ -40,9 +41,12 @@ check "second upload reuses the open connection" \
 check "first upload did not overwrite"   '[ "$(sum $D/up.txt)" = "$want" ]'
 
 # b. download twice: collision auto-numbering, first file untouched
-L run path-scp-down --entity "$D/src.txt" --pick selftest --live > /tmp/scp-dn1.out 2>&1
+# Put the remote source under ~/lens-scp-dl and run from /tmp so the relative path is treated as remote by Lens,
+# while scp resolves it against admin's $HOME on selftest.
+rm -rf $R; mkdir -p $R; cp $D/src.txt $R/src.txt
+( cd /tmp && L run path-scp-down --entity "lens-scp-dl/src.txt" --pick selftest --live ) > /tmp/scp-dn1.out 2>&1
 check "download 1 lands as src.txt"      '[ "$(sum "$DL/src.txt")" = "$want" ]'
-L run path-scp-down --entity "$D/src.txt" --pick selftest --live > /tmp/scp-dn2.out 2>&1
+( cd /tmp && L run path-scp-down --entity "lens-scp-dl/src.txt" --pick selftest --live ) > /tmp/scp-dn2.out 2>&1
 check "download 2 lands as src (2).txt"  '[ "$(sum "$DL/src (2).txt")" = "$want" ]'
 check "download 2 did not overwrite 1"   '[ "$(sum "$DL/src.txt")" = "$want" ]'
 check "no stray src-2 / extra copies"    '[ ! -e "$DL/src (3).txt" ] && [ ! -e "$DL/src-2.txt" ]'
