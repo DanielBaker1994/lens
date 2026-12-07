@@ -203,8 +203,8 @@ Relative names (`CLAUDE.md`, `docs/a.md`) resolve against the folder of the prom
 `/Users/you/src/lens/CLAUDE.md`, offered only when it exists on this Mac. In a pane running `ssh` (herdr reports the
 foreground process), paths are on the server: they resolve against the remote prompt's folder and only **Download** is offered.
 
-- **Local file detected** → **Upload `{path}` to server…**
-- **Remote path detected** → **Download `{path}` from server…** (lands safely in `~/Downloads`, auto-numbering if a file already exists so nothing is ever overwritten).
+- **Local file(s) detected** → grouped under a single **`UPLOAD TO SERVER`** section header, with bold filename-first rows (`setup.sh`) and whole-folder `~`-abbreviated parent paths (`~/…/Lens.app/Contents/Resources`) — zero repeated `"Upload … to server…"` boilerplate and zero mid-folder truncation; full path stays searchable and visible on hover.
+- **Remote path(s) detected** → grouped under **`DOWNLOAD FROM SERVER`** (lands safely in `~/Downloads`, auto-numbering if a file already exists so nothing is ever overwritten).
 
 ![Terminal Path Detection and Upload Action](images/08-terminal-scp.png)
 
@@ -309,7 +309,7 @@ Lens doctor [--bench] [--json]# Full diagnostic report (permissions, Apple FM, t
 Lens jobs                     # Background jobs + recent activity (--json); Lens activity opens the panel
 Lens run path-scp-up … --live # Run an action from a terminal, streaming its output (scp's meter)
 make install                  # Build, sign, and install to /Applications
-make test                     # Run all Swift Testing unit tests (290 tests across 51 suites)
+make test                     # Run all Swift Testing unit tests (307 tests across 52 suites)
 Tests/vm/lens-vm run popup    # Run headless macOS VM GUI verification suite
 Tests/vm/lens-vm run review   # Run headless macOS VM Milestone 2 Review Drawer & Undo suite
 Tests/vm/lens-vm run darkmode # Run headless macOS VM Dark Mode + orb drag/reset suite
