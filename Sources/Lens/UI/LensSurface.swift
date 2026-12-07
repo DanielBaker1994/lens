@@ -1,0 +1,107 @@
+import SwiftUI
+
+/// One Tahoe Liquid Glass system for every floating Lens surface: semantic ink, glass tint, specular rim, radii.
+/// Usage: `.lensGlass(cornerRadius: LensRadius.panel)` · `.lensGlassCapsule()` · `.foregroundStyle(DiffInk.added(colorScheme))`
+
+/// Corner radius scale: panels (Palette, Activity, Review drawer), compact cards (toast, issue popover), inner cards.
+enum LensRadius {
+    static let panel: CGFloat = 14
+    static let card: CGFloat = 12
+    static let row: CGFloat = 9
+}
+
+/// Red/green ink for removed/added words that stays legible on light glass and on dark frosted glass
+/// (dark glass over a page is mid-grey, where the light-mode reds/greens fall under 2:1 contrast), plus the
+/// category and confirmation colours every surface shares.
+/// Usage: `.foregroundStyle(DiffInk.removed(colorScheme))`
+enum DiffInk {
+    static func removed(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 1.00, green: 0.66, blue: 0.64) : Color(red: 0.80, green: 0.20, blue: 0.19)
+    }
+    static func added(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 0.52, green: 0.96, blue: 0.66) : Color(red: 0.07, green: 0.52, blue: 0.30)
+    }
+    static func removedFill(_ scheme: ColorScheme) -> Color {
+        Color(red: 0.95, green: 0.30, blue: 0.28).opacity(scheme == .dark ? 0.20 : 0.11)
+    }
+    static func addedFill(_ scheme: ColorScheme) -> Color {
+        Color(red: 0.20, green: 0.78, blue: 0.45).opacity(scheme == .dark ? 0.17 : 0.13)
+    }
+
+    /// Spelling / grammar ink (dots, struck originals).
+    static func correctness(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? removed(.dark) : Color(red: 0.84, green: 0.20, blue: 0.18)
+    }
+    /// Clarity / style ink.
+    static func clarity(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 0.46, green: 0.72, blue: 1.00) : Color(red: 0.15, green: 0.46, blue: 0.91)
+    }
+    /// Solid badge fills behind white counts.
+    static let correctnessBadge = Color(red: 0.90, green: 0.26, blue: 0.24)
+    static let clarityBadge = Color(red: 0.16, green: 0.48, blue: 0.92)
+    /// Solid fill of the primary "apply this fix" pill (white text on it).
+    static let fixGreen = Color(red: 0.12, green: 0.62, blue: 0.38)
+    /// Confirmation glyphs (checkmarks): the same green family as added text.
+    static func confirm(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 0.40, green: 0.88, blue: 0.56) : Color(red: 0.11, green: 0.64, blue: 0.40)
+    }
+
+    /// Dark glass gets a light smoky tint so coloured text has a calmer, darker base than the page behind it.
+    static func glass(_ scheme: ColorScheme) -> Glass {
+        scheme == .dark ? .regular.tint(.black.opacity(0.30)).interactive() : .regular.interactive()
+    }
+}
+
+/// Specular rim + quiet chip fills shared by all surfaces.
+enum LensGlass {
+    static func surface(_ scheme: ColorScheme) -> Glass { DiffInk.glass(scheme) }
+    /// Inner light catch (0.75 pt strokeBorder).
+    static func rimHighlight(_ scheme: ColorScheme, boost: Bool = false) -> Color {
+        Color.white.opacity((scheme == .dark ? 0.18 : 0.38) + (boost ? 0.12 : 0))
+    }
+    /// Outer separation line (0.5 pt stroke) against busy content behind the glass.
+    static func rimShadow(_ scheme: ColorScheme) -> Color {
+        Color.black.opacity(scheme == .dark ? 0.30 : 0.16)
+    }
+    /// Fill of small round/capsule controls (close ×, secondary pills).
+    static let chipFill = Color.primary.opacity(0.08)
+}
+
+/// Glass + dual hairline rim on any insettable shape.
+struct LensGlassSurface<S: InsettableShape>: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
+    let shape: S
+    var boost = false
+
+    func body(content: Content) -> some View {
+        content
+            .glassEffect(LensGlass.surface(colorScheme), in: shape)
+            .overlay(shape.strokeBorder(LensGlass.rimHighlight(colorScheme, boost: boost), lineWidth: 0.75))
+            .overlay(shape.stroke(LensGlass.rimShadow(colorScheme), lineWidth: 0.5))
+    }
+}
+
+extension View {
+    /// Liquid Glass rounded-rect surface with the shared dual rim.
+    func lensGlass(cornerRadius: CGFloat) -> some View {
+        modifier(LensGlassSurface(shape: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)))
+    }
+
+    /// Liquid Glass capsule (orb, activity segment); `boost` brightens the rim (hover).
+    func lensGlassCapsule(boost: Bool = false) -> some View {
+        modifier(LensGlassSurface(shape: Capsule(), boost: boost))
+    }
+}
+
+/// The 20×20 circular close chip used by every surface's ×.
+struct LensCloseChip: View {
+    var size: CGFloat = 20
+    var body: some View {
+        Image(systemName: "xmark")
+            .font(.system(size: 9, weight: .bold))
+            .foregroundStyle(.secondary)
+            .frame(width: size, height: size)
+            .background(LensGlass.chipFill, in: Circle())
+            .contentShape(Circle())
+    }
+}

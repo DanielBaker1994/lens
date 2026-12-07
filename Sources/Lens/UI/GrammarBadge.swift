@@ -11,13 +11,16 @@ struct LensIrisIcon: View {
             Circle()
                 .strokeBorder(lineWidth: 1.5)
                 .frame(width: size, height: size)
+            // upper-left specular crescent on the glass element (reads as an optical lens, not a smile)
             Circle()
-                .trim(from: 0.08, to: 0.42)
-                .stroke(style: StrokeStyle(lineWidth: 1.25, lineCap: .round))
+                .trim(from: 0.58, to: 0.85)
+                .stroke(style: StrokeStyle(lineWidth: 1.1, lineCap: .round))
                 .frame(width: size * 0.62, height: size * 0.62)
+                .opacity(0.8)
             Circle()
                 .fill(.primary)
                 .frame(width: size * 0.24, height: size * 0.24)
+                .opacity(0.9)
         }
         .frame(width: size, height: size)
     }
@@ -172,6 +175,7 @@ final class BadgeHost: NSHostingView<WidgetPillView> {
 
 /// Adaptive neutral Liquid Glass pill: never uses opaque saturated fill; semantic color appears only in the compact status dot/count.
 struct WidgetPillView: View {
+    @Environment(\.colorScheme) private var colorScheme
     let state: WidgetVisualState
     let compact: Bool
     let hovering: Bool
@@ -192,9 +196,7 @@ struct WidgetPillView: View {
             switch state {
             case .issues(let corr, let clar):
                 let n = corr + clar
-                let badgeColor = corr > 0
-                    ? Color(red: 0.90, green: 0.26, blue: 0.24)
-                    : Color(red: 0.16, green: 0.48, blue: 0.92)
+                let badgeColor = corr > 0 ? DiffInk.correctnessBadge : DiffInk.clarityBadge
                 Text(n > 99 ? "99+" : "\(n)")
                     .font(.system(size: 11, weight: .bold, design: .rounded))
                     .foregroundStyle(.white)
@@ -206,7 +208,7 @@ struct WidgetPillView: View {
                     .font(.system(size: 8, weight: .bold))
                     .foregroundStyle(.white)
                     .frame(width: 14, height: 14)
-                    .background(Color(red: 0.12, green: 0.70, blue: 0.44), in: Circle())
+                    .background(DiffInk.confirm(.light), in: Circle())
             case .paused:
                 Image(systemName: "pause.fill")
                     .font(.system(size: 7, weight: .bold))
@@ -215,13 +217,13 @@ struct WidgetPillView: View {
                 EmptyView()
             }
         }
-        .padding(.horizontal, hasAccessory ? 7 : 0)
+        // the 18 pt count circle nests concentrically in the 28 pt endcap: 5 pt trailing inset = (28 - 18) / 2
+        .padding(.leading, hasAccessory ? 7 : 0)
+        .padding(.trailing, hasAccessory ? (state.totalIssues > 0 ? 5 : 7) : 0)
         .frame(minWidth: 28, minHeight: 28)
         .frame(height: 28)
-        .glassEffect(.regular.interactive(), in: .capsule)
-        .overlay(Capsule().strokeBorder(Color.white.opacity(hovering ? 0.45 : 0.28), lineWidth: 0.75))
-        .overlay(Capsule().stroke(Color.black.opacity(0.20), lineWidth: 0.5))
-        .shadow(color: .black.opacity(0.18), radius: 4, y: 1.5)
+        .lensGlassCapsule(boost: hovering)
+        .shadow(color: .black.opacity(colorScheme == .dark ? 0.26 : 0.16), radius: 4, y: 1.5)
         .opacity(hovering ? 1.0 : restOpacity)
         .scaleEffect(hovering ? 1.04 : 1.0)
         .animation(.easeOut(duration: 0.16), value: hovering)

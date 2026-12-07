@@ -219,8 +219,8 @@ struct PaletteView: View {
             footer
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.white.opacity(0.12)))
+        .clipShape(RoundedRectangle(cornerRadius: LensRadius.panel, style: .continuous))
+        .lensGlass(cornerRadius: LensRadius.panel)
         .onAppear { searchFocused = true }
         .onChange(of: model.focusTick) { searchFocused = true }
     }
@@ -243,6 +243,7 @@ struct PaletteView: View {
                         .background(Color.primary.opacity(0.07), in: Capsule())
                     }
                     .buttonStyle(.plain)
+                    .focusEffectDisabled()
                     .help("Activity (⌘Y)")
                 }
                 if !model.ctx.axTrusted {
@@ -256,13 +257,14 @@ struct PaletteView: View {
                         .background(Color.orange.opacity(0.14), in: Capsule())
                     }
                     .buttonStyle(.plain)
+                    .focusEffectDisabled()
                     .help("Click to request Accessibility permission")
                 }
             }
             if showsSearch {
                 TextField(placeholder, text: $model.query)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 20))
+                    .font(.system(size: 18))
                     .focused($searchFocused)
             }
         }
@@ -381,13 +383,13 @@ struct PaletteView: View {
                         hunkCounter
                     }
                     if original != nil {
-                        Picker("", selection: $model.showDiff) {
-                            Text("Diff").tag(true)
-                            Text("Final").tag(false)
+                        HStack(spacing: 0) {
+                            hunkBulkButton("Diff", active: model.showDiff) { model.showDiff = true }
+                            hunkBulkButton("Final", active: !model.showDiff) { model.showDiff = false }
                         }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        .frame(width: 120)
+                        .padding(1)
+                        .background(Color.primary.opacity(0.06), in: Capsule())
+                        .help("⌘D Toggle diff")
                     }
                 }
                 ScrollView {
@@ -397,15 +399,19 @@ struct PaletteView: View {
                         } else {
                             Text(diffAttributed(original: original, revised: text))
                                 .font(.system(size: 13))
+                                .lineSpacing(4)
                                 .textSelection(.enabled)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     } else {
                         Text(model.effectiveResultText(default: text))
                             .font(.system(size: 13, design: (replace || original != nil) ? .default : .monospaced))
+                            .lineSpacing(3)
                             .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
+                .scrollIndicators(.automatic)
+                Divider().opacity(0.35)
                 HStack {
                     Spacer()
                     Button("Copy  ⌘C", action: copy)
@@ -470,6 +476,7 @@ struct PaletteView: View {
                 hunkBulkButton("All", active: kept == total) { model.setAllHunks(true) }
                 hunkBulkButton("None", active: kept == 0) { model.setAllHunks(false) }
             }
+            .padding(1)
             .background(Color.primary.opacity(0.06), in: Capsule())
         }
     }
@@ -521,6 +528,7 @@ struct PaletteView: View {
             let blankOnly = before.allSatisfy(\.isWhitespace) && after.allSatisfy(\.isWhitespace)
             Text(blankOnly ? AttributedString("Line break change") : hunkAttributed(original: before, revised: after, rejected: !hunk.accepted))
                 .font(.system(size: 13))
+                .lineSpacing(4)
                 .italic(blankOnly)
                 .textSelection(.enabled)
                 .opacity(hunk.accepted ? 1 : 0.55)
@@ -562,24 +570,30 @@ struct PaletteView: View {
         return out
     }
 
+    /// Display-only word diff (Replace/Copy use `effectiveResultText`, never this). A thin space separates a
+    /// removed run from the added run right after it so the words don't jam ("isare" → "is are").
     private func diffAttributed(original: String, revised: String) -> AttributedString {
         var out = AttributedString()
+        var previousWasRemoved = false
         for seg in TextDiff.diff(original: original, revised: revised) {
             switch seg {
             case .same(let s):
                 out.append(AttributedString(s))
+                previousWasRemoved = false
             case .removed(let s):
-                // Dark Mode: pastel ink (system red/green on dark frosted glass fell under 2:1 contrast)
                 var part = AttributedString(s)
-                part.foregroundColor = colorScheme == .dark ? DiffInk.removed(.dark) : .red
+                part.foregroundColor = DiffInk.removed(colorScheme)
                 part.strikethroughStyle = .single
                 part.backgroundColor = DiffInk.removedFill(colorScheme)
                 out.append(part)
+                previousWasRemoved = true
             case .added(let s):
+                if previousWasRemoved { out.append(AttributedString("\u{2009}")) }
                 var part = AttributedString(s)
-                part.foregroundColor = colorScheme == .dark ? DiffInk.added(.dark) : .green
+                part.foregroundColor = DiffInk.added(colorScheme)
                 part.backgroundColor = DiffInk.addedFill(colorScheme)
                 out.append(part)
+                previousWasRemoved = false
             }
         }
         return out
@@ -627,8 +641,8 @@ struct PaletteView: View {
             }
         }
         .font(.system(size: 14))
-        .foregroundStyle(disabled ? AnyShapeStyle(.tertiary) : (selected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary)))
-        .opacity(disabled ? 0.58 : 1.0)
+        // one dimming step only (secondary ink), so a disabled row reads as disabled without vanishing
+        .foregroundStyle(disabled ? AnyShapeStyle(.secondary) : (selected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary)))
         .padding(.horizontal, 10).padding(.vertical, 7)
         .background((!disabled && selected) ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 7))
         .contentShape(Rectangle())
@@ -653,11 +667,33 @@ struct PaletteView: View {
 
     private var footer: some View {
         HStack {
-            Text(footerText).font(.system(size: 11)).foregroundStyle(.tertiary)
+            footerShortcuts
             Spacer()
-            Text("Lens").font(.system(size: 11, weight: .semibold)).foregroundStyle(.tertiary)
+            HStack(spacing: 4) {
+                LensIrisIcon(size: 11)
+                Text("Lens").font(.system(size: 11, weight: .semibold))
+            }
+            .foregroundStyle(.secondary)
         }
         .padding(.horizontal, 16).padding(.vertical, 8)
+    }
+
+    /// "⏎ Run   ↑↓ Select" with the key glyphs (⏎, ↑↓, ⌘Y, Esc) set medium so they scan before the words.
+    private var footerShortcuts: some View {
+        var out = AttributedString()
+        for (i, group) in footerText.components(separatedBy: "   ").enumerated() {
+            if i > 0 { out.append(AttributedString("   ")) }
+            let parts = group.split(separator: " ", maxSplits: 1).map(String.init)
+            if parts.count == 2, parts[0].count <= 3 {
+                var key = AttributedString(parts[0])
+                key.font = .system(size: 11, weight: .medium)
+                out.append(key)
+                out.append(AttributedString(" " + parts[1]))
+            } else {
+                out.append(AttributedString(group))
+            }
+        }
+        return Text(out).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
     }
 
     private var footerText: String {

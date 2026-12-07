@@ -305,11 +305,14 @@ private struct ReviewDrawerView: View {
                 } else {
                     Text("\(model.issues.count) issue\(model.issues.count == 1 ? "" : "s")")
                         .font(.system(size: 13, weight: .semibold))
-                    if model.correctnessCount > 0 {
-                        countPill(model.correctnessCount, color: Color(red: 0.90, green: 0.26, blue: 0.24))
-                    }
-                    if model.clarityCount > 0 {
-                        countPill(model.clarityCount, color: Color(red: 0.16, green: 0.48, blue: 0.92))
+                    if model.correctnessCount > 0 && model.clarityCount > 0 {
+                        // Two categories: split counts. One category: the total already says it, so just a dot.
+                        countPill(model.correctnessCount, color: DiffInk.correctnessBadge)
+                        countPill(model.clarityCount, color: DiffInk.clarityBadge)
+                    } else {
+                        Circle()
+                            .fill(model.clarityCount > 0 ? DiffInk.clarity(colorScheme) : DiffInk.correctness(colorScheme))
+                            .frame(width: 7, height: 7)
                     }
                 }
                 Spacer()
@@ -323,19 +326,14 @@ private struct ReviewDrawerView: View {
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
-                    .background(Color.primary.opacity(0.08), in: Capsule())
+                    .background(LensGlass.chipFill, in: Capsule())
+                    .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
                 }
                 .buttonStyle(.plain)
                 .focusEffectDisabled()
                 .help("Open all Lens actions (Tab)")
 
-                Button(action: onClose) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 20, height: 20)
-                        .background(Color.primary.opacity(0.08), in: Circle())
-                }
+                Button(action: onClose) { LensCloseChip(size: 20) }
                 .buttonStyle(.plain)
                 .focusEffectDisabled()
                 .help("Close (Esc)")
@@ -352,13 +350,25 @@ private struct ReviewDrawerView: View {
                             .font(.system(size: 12, weight: .semibold))
                         Spacer()
                         Text("⇧⏎")
-                            .font(.system(size: 10, weight: .medium, design: .rounded))
-                            .opacity(0.85)
+                            .font(.system(size: 10, weight: .semibold, design: .rounded))
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(Color.white.opacity(0.20), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Color.white.opacity(0.28), lineWidth: 0.5))
+                            .opacity(0.95)
                     }
                     .foregroundStyle(.white)
                     .padding(.horizontal, 11)
                     .padding(.vertical, 7)
-                    .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .background {
+                        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        shape.fill(Color.accentColor)
+                            // top specular highlight: lit from above like the glass around it
+                            .overlay(shape.fill(LinearGradient(colors: [.white.opacity(0.22), .white.opacity(0)],
+                                                               startPoint: .top, endPoint: .center)))
+                            .overlay(shape.strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5))
+                    }
+                    .shadow(color: Color.accentColor.opacity(0.28), radius: 3, y: 1)
                 }
                 .buttonStyle(.plain)
                 .focusEffectDisabled()
@@ -372,7 +382,7 @@ private struct ReviewDrawerView: View {
                 VStack(spacing: 6) {
                     Image(systemName: "checkmark.seal.fill")
                         .font(.system(size: 22))
-                        .foregroundStyle(Color(red: 0.12, green: 0.70, blue: 0.44))
+                        .foregroundStyle(DiffInk.confirm(colorScheme))
                     Text("No local spelling or grammar issues")
                         .font(.system(size: 12, weight: .medium))
                 }
@@ -396,6 +406,7 @@ private struct ReviewDrawerView: View {
                         }
                         .padding(.vertical, 1)
                     }
+                    .scrollIndicators(.hidden)
                     .onChange(of: model.selectedIndex) { _, newIdx in
                         if newIdx >= 0 && newIdx < model.issues.count {
                             withAnimation(.easeOut(duration: 0.12)) {
@@ -442,17 +453,15 @@ private struct ReviewDrawerView: View {
                     .lineLimit(1)
                 Spacer()
                 Text("Esc")
-                    .font(.system(size: 10))
-                    .foregroundStyle(.tertiary)
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.secondary)
             }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 11)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .glassEffect(DiffInk.glass(colorScheme), in: .rect(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.18 : 0.35), lineWidth: 0.75))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.black.opacity(0.20), lineWidth: 0.5))
-        .shadow(color: .black.opacity(0.18), radius: 6, y: 2.5)
+        .lensGlass(cornerRadius: LensRadius.panel)
+        .shadow(color: .black.opacity(0.16), radius: 5.5, y: 2)
         .padding(14)
         .background(Color.clear)
     }
@@ -473,13 +482,13 @@ private struct ReviewDrawerView: View {
                     .font(.system(size: 11, weight: .medium))
                     .lineLimit(1)
             }
-            .foregroundStyle(disabled ? .tertiary : .primary)
+            // one dimming step only: muted ink on a quieter chip (no stacked .tertiary + opacity)
+            .foregroundStyle(.primary.opacity(disabled ? (colorScheme == .dark ? 0.42 : 0.38) : 0.92))
             .frame(maxWidth: .infinity)
             .padding(.vertical, 5)
             .padding(.horizontal, 7)
-            .background(Color.primary.opacity(disabled ? 0.03 : 0.08), in: Capsule())
-            .overlay(Capsule().strokeBorder(Color.primary.opacity(disabled ? 0.05 : 0.12), lineWidth: 0.6))
-            .opacity(disabled ? 0.52 : 1.0)
+            .background(Color.primary.opacity(disabled ? 0.035 : 0.08), in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.primary.opacity(disabled ? 0.07 : 0.12), lineWidth: 0.6))
         }
         .buttonStyle(.plain)
         .focusEffectDisabled()
@@ -508,14 +517,7 @@ private struct IssueCardRow: View {
     let onAddDict: () -> Void
 
     private var dotColor: Color {
-        if issue.category == .clarity {
-            return colorScheme == .dark
-                ? Color(red: 0.42, green: 0.72, blue: 1.0)
-                : Color(red: 0.14, green: 0.46, blue: 0.90)
-        }
-        return colorScheme == .dark
-            ? DiffInk.removed(.dark)
-            : Color(red: 0.84, green: 0.18, blue: 0.16)
+        issue.category == .clarity ? DiffInk.clarity(colorScheme) : DiffInk.correctness(colorScheme)
     }
 
     var body: some View {
@@ -575,7 +577,7 @@ private struct IssueCardRow: View {
                                 .padding(.vertical, 3)
                                 .background(
                                     idx == 0
-                                        ? AnyShapeStyle(Color(red: 0.12, green: 0.62, blue: 0.38))
+                                        ? AnyShapeStyle(DiffInk.fixGreen)
                                         : AnyShapeStyle(Color.primary.opacity(0.10)),
                                     in: Capsule()
                                 )
@@ -597,11 +599,11 @@ private struct IssueCardRow: View {
         .padding(.horizontal, 9)
         .padding(.vertical, 7)
         .background(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
+            RoundedRectangle(cornerRadius: LensRadius.row, style: .continuous)
                 .fill(selected ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.05))
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
+            RoundedRectangle(cornerRadius: LensRadius.row, style: .continuous)
                 .strokeBorder(selected ? Color.accentColor.opacity(0.50) : Color.primary.opacity(0.08), lineWidth: 0.8)
         )
         .contentShape(Rectangle())

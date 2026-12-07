@@ -91,6 +91,7 @@ final class ActivityViewState {
 }
 
 struct ActivityView: View {
+    @Environment(\.colorScheme) private var colorScheme
     let center: JobCenter
     @Bindable var state: ActivityViewState
     var close: () -> Void
@@ -104,17 +105,27 @@ struct ActivityView: View {
                 Image(systemName: "clock.arrow.circlepath").foregroundStyle(.secondary)
                 Text("Activity").font(.system(size: 13, weight: .semibold))
                 let n = records.filter { $0.state.isActive }.count
-                if n > 0 { Text("\(n) running").font(.system(size: 11)).foregroundStyle(.secondary) }
+                if n > 0 {
+                    Text("\(n) running")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.accentColor)
+                        .padding(.horizontal, 7).padding(.vertical, 2)
+                        .background(Color.accentColor.opacity(colorScheme == .dark ? 0.20 : 0.12), in: Capsule())
+                }
                 Spacer()
                 if records.contains(where: { $0.state.isFinished }) {
                     Button("Clear finished") {
                         center.clearFinished()
                         if selectedRecord == nil { state.selected = records.first?.id }
                     }
-                    .buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(.secondary).focusable(false)
+                    .buttonStyle(.plain).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(LensGlass.chipFill, in: Capsule())
+                    .focusable(false).focusEffectDisabled()
                 }
-                Button(action: close) { Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)) }
-                    .buttonStyle(.plain).foregroundStyle(.secondary).focusEffectDisabled().help("Close (Esc)")
+                Button(action: close) { LensCloseChip(size: 20) }
+                    .buttonStyle(.plain).focusable(false).focusEffectDisabled().help("Close (Esc)")
             }
             .padding(.horizontal, 14).padding(.vertical, 10)
             Divider().opacity(0.4)
@@ -137,7 +148,9 @@ struct ActivityView: View {
                         }
                         .padding(6)
                     }
+                    .scrollIndicators(.automatic)
                     .frame(width: 300)
+                    .background(Color.primary.opacity(colorScheme == .dark ? 0.04 : 0.025))
                     Divider().opacity(0.4)
                     Group {
                         if let r = selectedRecord {
@@ -151,8 +164,8 @@ struct ActivityView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.white.opacity(0.12)))
+        .clipShape(RoundedRectangle(cornerRadius: LensRadius.panel, style: .continuous))
+        .lensGlass(cornerRadius: LensRadius.panel)
     }
 }
 
@@ -206,8 +219,14 @@ struct JobRow: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 8).padding(.vertical, 7)
-            .background(selected ? Color.accentColor.opacity(0.18) : (!record.seen && record.state.isFinished ? Color.primary.opacity(0.05) : .clear),
-                        in: RoundedRectangle(cornerRadius: 7))
+            .background(selected ? Color.accentColor.opacity(0.14) : (!record.seen && record.state.isFinished ? Color.primary.opacity(0.05) : .clear),
+                        in: RoundedRectangle(cornerRadius: LensRadius.row, style: .continuous))
+            .overlay {
+                if selected {
+                    RoundedRectangle(cornerRadius: LensRadius.row, style: .continuous)
+                        .strokeBorder(Color.accentColor.opacity(0.50), lineWidth: 0.8)
+                }
+            }
             .contentShape(Rectangle())
         }
     }
@@ -238,6 +257,7 @@ struct JobRow: View {
 }
 
 struct JobDetail: View {
+    @Environment(\.colorScheme) private var colorScheme
     let center: JobCenter
     let record: JobRecord
     @State private var savedOutput = ""
@@ -266,8 +286,11 @@ struct JobDetail: View {
             }
             actions
             if record.kind != .edit {
-                Text("Output").font(.system(size: 11, weight: .medium)).foregroundStyle(.tertiary)
-                output
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("Output").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+                    output
+                }
+                .padding(.top, 2)
             } else {
                 Spacer()
             }
@@ -313,10 +336,12 @@ struct JobDetail: View {
             }
             Spacer()
             if record.state.isFinished {
-                Button { center.remove(record.id) } label: { Image(systemName: "trash") }
-                    .buttonStyle(.borderless).help("Remove from history")
+                Button { center.remove(record.id) } label: { Image(systemName: "trash").font(.system(size: 11)) }
+                    .buttonStyle(.borderless).foregroundStyle(.secondary).help("Remove from history")
             }
         }
+        .buttonStyle(.glass)
+        .buttonBorderShape(.capsule)
         .controlSize(.small)
     }
 
@@ -331,14 +356,18 @@ struct JobDetail: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(text.isEmpty ? (record.state.isActive ? "Waiting for output…" : "(no output)") : text)
                         .font(.system(size: 11, design: .monospaced))
+                        .lineSpacing(2)
                         .foregroundStyle(text.isEmpty ? .tertiary : .primary)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Color.clear.frame(height: 1).id("end")
                 }
-                .padding(8)
+                .padding(10)
             }
-            .background(Color.black.opacity(0.18), in: RoundedRectangle(cornerRadius: 8))
+            .scrollIndicators(.automatic)
+            .background(colorScheme == .dark ? Color.black.opacity(0.28) : Color.black.opacity(0.045),
+                        in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.75))
             .onChange(of: text) { proxy.scrollTo("end", anchor: .bottom) }
             .onAppear { proxy.scrollTo("end", anchor: .bottom) }
         }

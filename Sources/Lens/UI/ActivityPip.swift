@@ -20,8 +20,10 @@ final class ActivityPip {
     private var collapse: DispatchWorkItem?
     private var lastIndicator: ActivityIndicator = .idle
 
-    static let expandedSize = NSSize(width: 132, height: 26)
-    static let dotSize = NSSize(width: 16, height: 16)
+    /// Panels carry a transparent `inset` margin so the glass capsule's soft shadow never clips.
+    static let inset: CGFloat = 5
+    static let expandedSize = NSSize(width: 132 + 2 * inset, height: 36)   // 26 pt capsule, beside the 28 pt orb
+    static let dotSize = NSSize(width: 22, height: 22)
 
     func start() {
         panel.onClick = { [weak self] in self?.onClick?() }
@@ -66,10 +68,11 @@ final class ActivityPip {
         guard model.indicator != .idle, let orb = orbFrame(), !suppressed() else { panel.orderOut(nil); return }
         let size = model.expanded ? Self.expandedSize : Self.dotSize
         let screen = (NSScreen.screens.first { $0.frame.intersects(orb) } ?? NSScreen.main)?.visibleFrame
-        let leftX = orb.minX - size.width - 6
+        let gap = 6 - Self.inset   // same visible gap as before the shadow margin
+        let leftX = orb.minX - size.width - gap
         let flipRight = screen.map { leftX < $0.minX + 6 } ?? false
         model.onRight = flipRight
-        var x = flipRight ? orb.maxX + 6 : leftX
+        var x = flipRight ? orb.maxX + gap : leftX
         var y = orb.midY - size.height / 2
         if let v = screen {
             x = max(v.minX + 6, min(x, v.maxX - size.width - 6))
@@ -132,6 +135,7 @@ final class PipModel {
 }
 
 struct PipView: View {
+    @Environment(\.colorScheme) private var colorScheme
     @Bindable var model: PipModel
     var click: () -> Void
     @State private var grown = false
@@ -148,15 +152,17 @@ struct PipView: View {
         Group {
             if model.expanded { capsule } else { dot }
         }
+        .padding(ActivityPip.inset)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: model.onRight ? .leading : .trailing)
         .contentShape(Rectangle())
         .help(model.help)
     }
 
     private var dot: some View {
-        Circle().fill(tint).frame(width: 10, height: 10)
-            .overlay(Circle().strokeBorder(.white.opacity(0.6), lineWidth: 1))
-            .shadow(color: tint.opacity(0.5), radius: 3)
+        Circle().fill(tint).frame(width: 9, height: 9)
+            .padding(2.5)
+            .lensGlassCapsule()
+            .shadow(color: tint.opacity(0.35), radius: 2.5)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -166,13 +172,12 @@ struct PipView: View {
             Text(model.label).font(.system(size: 11, weight: .semibold, design: .rounded)).lineLimit(1).monospacedDigit()
         }
         .foregroundStyle(.primary)
-        .padding(.horizontal, 9)
-        .frame(height: 22)
-        .background { fill }
-        .background(.ultraThinMaterial, in: Capsule())
-        .overlay(Capsule().strokeBorder(tint.opacity(0.7), lineWidth: 1))
-        .clipShape(Capsule())
-        .scaleEffect(x: grown || reduceMotion ? 1 : 0.15, y: 1, anchor: .trailing)
+        .padding(.horizontal, 10)
+        .frame(height: 26)
+        .background { fill.clipShape(Capsule()) }
+        .lensGlassCapsule()
+        .shadow(color: .black.opacity(colorScheme == .dark ? 0.24 : 0.14), radius: 3, y: 1)
+        .scaleEffect(x: grown || reduceMotion ? 1 : 0.15, y: 1, anchor: model.onRight ? .leading : .trailing)
         .opacity(grown || reduceMotion ? 1 : 0)
         .onAppear { withAnimation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.8)) { grown = true } }
         .onDisappear { grown = false }
@@ -188,13 +193,21 @@ struct PipView: View {
         }
     }
 
-    /// Progress fill (known fraction), a slow shimmer (unknown), or a soft tint (finished).
+    /// Inset bottom progress bar (known fraction), a soft feathered shimmer (unknown), or a soft tint (finished).
+    /// Nothing cuts vertically through the spinner or label.
     @ViewBuilder private var fill: some View {
         switch model.indicator {
         case .running(_, let fraction?):
             GeometryReader { g in
-                Rectangle().fill(tint.opacity(0.32)).frame(width: g.size.width * fraction)
-                    .animation(reduceMotion ? nil : .easeOut(duration: 0.4), value: fraction)
+                let track = g.size.width - 20
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.primary.opacity(0.10))
+                    Capsule().fill(tint)
+                        .frame(width: max(2.5, track * fraction))
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.4), value: fraction)
+                }
+                .frame(width: track, height: 2.5)
+                .position(x: g.size.width / 2, y: g.size.height - 3.5)
             }
         case .running:
             if reduceMotion {
@@ -203,14 +216,15 @@ struct PipView: View {
                 TimelineView(.animation(minimumInterval: 1.0 / 20)) { t in
                     GeometryReader { g in
                         let phase = t.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.6) / 1.6
-                        LinearGradient(colors: [.clear, tint.opacity(0.35), .clear], startPoint: .leading, endPoint: .trailing)
-                            .frame(width: g.size.width * 0.5)
+                        LinearGradient(colors: [.clear, tint.opacity(0.10), tint.opacity(0.22), tint.opacity(0.10), .clear],
+                                       startPoint: .leading, endPoint: .trailing)
+                            .frame(width: g.size.width * 0.6)
                             .offset(x: (g.size.width * 1.5) * phase - g.size.width * 0.5)
                     }
                 }
             }
         case .finished:
-            tint.opacity(0.2)
+            tint.opacity(colorScheme == .dark ? 0.22 : 0.16)
         case .idle:
             Color.clear
         }

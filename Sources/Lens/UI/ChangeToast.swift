@@ -164,24 +164,6 @@ private final class ToastHost: NSHostingView<ChangeToastView> {
     override func mouseExited(with event: NSEvent) { onHover?(false) }
 }
 
-/// Red/green ink for removed/added words that stays legible on light glass and on dark frosted glass
-/// (dark glass over a page is mid-grey, where the light-mode reds/greens fall under 2:1 contrast).
-/// Usage: `.foregroundStyle(DiffInk.removed(colorScheme))`
-enum DiffInk {
-    static func removed(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 1.00, green: 0.66, blue: 0.64) : Color(red: 0.85, green: 0.24, blue: 0.22)
-    }
-    static func added(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 0.52, green: 0.96, blue: 0.66) : Color(red: 0.10, green: 0.60, blue: 0.36)
-    }
-    static func removedFill(_ scheme: ColorScheme) -> Color { Color.red.opacity(scheme == .dark ? 0.18 : 0.14) }
-    static func addedFill(_ scheme: ColorScheme) -> Color { Color.green.opacity(scheme == .dark ? 0.15 : 0.16) }
-    /// Dark glass gets a light smoky tint so coloured text has a calmer, darker base than the page behind it.
-    static func glass(_ scheme: ColorScheme) -> Glass {
-        scheme == .dark ? .regular.tint(.black.opacity(0.30)).interactive() : .regular.interactive()
-    }
-}
-
 private struct ChangeToastView: View {
     @Environment(\.colorScheme) private var colorScheme
     let title: String
@@ -196,7 +178,7 @@ private struct ChangeToastView: View {
             HStack(spacing: 6) {
                 Image(systemName: "checkmark.circle.fill")
                     .font(.system(size: 13))
-                    .foregroundStyle(Color(red: 0.12, green: 0.70, blue: 0.44))
+                    .foregroundStyle(DiffInk.confirm(colorScheme))
                 Text(title)
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.primary)
@@ -206,19 +188,17 @@ private struct ChangeToastView: View {
                     Button("Undo", action: onUndo)
                         .buttonStyle(.plain)
                         .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.primary.opacity(colorScheme == .dark ? 0.88 : 0.78))
                         .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(Color.primary.opacity(0.07), in: Capsule())
+                        .background(Color.primary.opacity(colorScheme == .dark ? 0.11 : 0.07), in: Capsule())
+                        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
+                        .focusEffectDisabled()
+                        .help("Undo this edit")
                 }
-                Button(action: onClose) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 18, height: 18)
-                        .background(Color.primary.opacity(0.07), in: Circle())
-                }
-                .buttonStyle(.plain)
-                .help("Close")
+                Button(action: onClose) { LensCloseChip(size: 18) }
+                    .buttonStyle(.plain)
+                    .focusEffectDisabled()
+                    .help("Close")
             }
 
             if let subtitle, !subtitle.isEmpty {
@@ -229,7 +209,7 @@ private struct ChangeToastView: View {
 
             if !changes.isEmpty {
                 Divider().opacity(0.35)
-                ScrollView {
+                ScrollView(.vertical) {
                     VStack(alignment: .leading, spacing: 4) {
                         ForEach(changes) { pair in
                             HStack(alignment: .firstTextBaseline, spacing: 5) {
@@ -242,7 +222,7 @@ private struct ChangeToastView: View {
                                 }
                                 Image(systemName: "arrow.right")
                                     .font(.system(size: 9, weight: .semibold))
-                                    .foregroundStyle(.tertiary)
+                                    .foregroundStyle(.secondary)
                                 if !pair.after.isEmpty {
                                     Text(pair.after)
                                         .font(.system(size: 12, weight: colorScheme == .dark ? .semibold : .medium))
@@ -260,15 +240,14 @@ private struct ChangeToastView: View {
                         }
                     }
                 }
+                .scrollIndicators(.hidden)
             }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .glassEffect(DiffInk.glass(colorScheme), in: .rect(cornerRadius: 13))
-        .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.18 : 0.35), lineWidth: 0.75))
-        .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(Color.black.opacity(0.20), lineWidth: 0.5))
-        .shadow(color: .black.opacity(0.18), radius: 7, y: 3)
+        .lensGlass(cornerRadius: LensRadius.card)
+        .shadow(color: .black.opacity(0.16), radius: 5.5, y: 2)
         .padding(14)
         .background(Color.clear)
     }
