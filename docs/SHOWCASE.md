@@ -276,6 +276,7 @@ Set `jira_url = "https://your-org.atlassian.net"` in `~/external/lens/settings.t
 | Action list / Picker | Type text | Fuzzy-filter rows (`word prefix` ranked above subsequence) |
 | Action list / Picker | `↑` / `↓` · `⏎` | Select row · Run / pick |
 | Action list / Picker | `Esc` | Go back one step, or close palette |
+| Action list | `⌃C` (or `⌘C` empty search) | Copy the full expanded absolute path of the selected file row |
 | Action list | `⌘Y` | Open Activity (background jobs & history) |
 | Running action | `Esc` · `⌘.` | Keep it going in the background · Cancel it |
 | Activity | `⌘.` · `⏎` · `Esc` | Cancel the selected job · Open its ready result · Close |
@@ -310,7 +311,7 @@ Lens doctor [--bench] [--json]# Full diagnostic report (permissions, Apple FM, t
 Lens jobs                     # Background jobs + recent activity (--json); Lens activity opens the panel
 Lens run path-scp-up … --live # Run an action from a terminal, streaming its output (scp's meter)
 make install                  # Build, sign, and install to /Applications
-make test                     # Run all Swift Testing unit tests (307 tests across 52 suites)
+make test                     # Run all Swift Testing unit tests (369 tests across 56 suites)
 Tests/vm/lens-vm run popup    # Run headless macOS VM GUI verification suite
 Tests/vm/lens-vm run review   # Run headless macOS VM Milestone 2 Review Drawer & Undo suite
 Tests/vm/lens-vm run darkmode # Run headless macOS VM Dark Mode + orb drag/reset suite
@@ -337,8 +338,8 @@ This roadmap tracks what is **already shipped** versus the remaining milestones 
 | **Post-Apply Floating Diff Toast** | **Done** | Compact `before → after` card below the orb with true one-click atomic in-place Undo, `×` / `Esc` dismiss, and reopen from menu bar |
 | **Instant Strip Formatting** | **Done** | `lens:strip-formatting` (`⌥⇧⌘V` Paste & Match Style) clears bold/underlines/shadows/fonts back to email defaults while protecting signatures & quoted threads |
 | **Signature & Thread Safety** | **Done** | Hardened `EmailSplit` isolates corporate legal disclaimers, `Get Outlook for iOS` / `Sent from my…` app footers, multi-line signatures, and multilingual/flattened reply headers with exact UTF-16 `mineLength`; pre-paste verification + clipboard preservation; never auto-sends |
-| **Unified Tahoe Liquid Glass Design & Dark Mode** | **Done** | Single cohesive Tahoe Liquid Glass system (`LensSurface.swift`) across all 6 floating surfaces (Orb + Activity Pip, Activity Panel, Review Drawer, Issue Popover, Actions Palette + Diff Preview, Diff Toast) with adaptive dual-hairline specular rims, thin-spaced high-contrast `DiffInk` in Light & Dark Mode, crescent optical iris, zero-clipping rounded shadows, hidden compact scrollbars, and draggable per-app orb offsets (`OrbLayout`) |
-| **Hardened Local Grammar, Reply & Recent-File Fidelity** | **Done** | Clause-aware deterministic subject–verb agreement rules, light broken-Markdown fixes outside fenced code (`<10 ms`), `ReplyTidy` preamble/fence/thread stripping, GFM table detection, `RecentFiles` junk/lockfile/partial-download filtering, quoted/escaped path entity detection, and atomic sorted `DictionaryFile` persistence |
+| **Unified Tahoe Liquid Glass Design & Dark Mode** | **Done** | Single cohesive Tahoe Liquid Glass system (`LensSurface.swift`) across all 6 floating surfaces: regular non-interactive Liquid Glass for panels (`ActivityPanel`, `Palette`, `ReviewDrawer`, `ChangeToast`, `IssuePopover`) and interactive capsules for controls (`Orb`, `ActivityPip`), reliable header `WindowDragGesture` dragging on macOS 26 & 27 with dragged-position memory on resize (`WindowFrameMath`), Reduce Motion honored across all surfaces, ≥ 24 pt hit areas without layout shift, adaptive dual-hairline specular rims, thin-spaced high-contrast `DiffInk` in Light & Dark Mode, crescent optical iris, zero-clipping rounded shadows, hidden compact scrollbars, and draggable per-app orb offsets (`OrbLayout`) |
+| **Hardened Local Grammar, Reply & Recent-File Fidelity** | **Done** | Clause-aware deterministic subject–verb agreement rules (including object `"you"` and `i.e.` / `(i)` / hyphenated-compound / NBSP / U-initialism protections from 21 competitor-regression tests), light broken-Markdown fixes outside fenced code (`<10 ms`), `ReplyTidy` preamble/fence/thread stripping, GFM table detection, `RecentFiles` junk/lockfile/partial-download filtering, balanced-paren URLs + quoted/escaped path entity detection, and BOM/curly-apostrophe-safe sorted `DictionaryFile` persistence |
 | **Activity — Background Jobs & Diagnostics** | **Done** | Every action as a job: Esc-to-background, orb activity segment + menu bar mirror, Activity panel (live output, real `scp` progress via `script(1)`, Cancel, Retry, Undo, Open result), 2 transfers per host, ready results never auto-paste, email output redacted from disk, `Lens doctor [--bench] [--json]`, `Lens check-ai --bench`, and 5 automated headless VM suites (`popup`, `review`, `darkmode`, `activity`, `scp-transfer`) |
 | **Finder, Terminal SCP & Jira** | **Done** | `ssh.ini` + `~/.ssh/config` + MRU host/folder picker, `ControlMaster` reuse, Ghostty split-pane/prompt/`herdr` path detection, macOS 26 Finder file-reference URL resolution, Finder `.md` → Outlook `.eml`, cross-app Jira quick-open |
 
