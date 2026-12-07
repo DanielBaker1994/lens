@@ -277,7 +277,7 @@ public enum MarkdownDetect {
         options: [.anchorsMatchLines]
     )
     private static let tableSeparator = try! NSRegularExpression(
-        pattern: #"^[ \t]*\|?[ \t]*:?-{3,}:?[ \t]*(?:\|[ \t]*:?-{3,}:?[ \t]*)+\|?[ \t]*$"#,
+        pattern: #"^[ \t]*\|?[ \t]*:?-{2,}:?[ \t]*(?:\|[ \t]*:?-{2,}:?[ \t]*)+\|?[ \t]*$"#,
         options: [.anchorsMatchLines]
     )
 
@@ -593,5 +593,69 @@ public enum BlankCount {
             }
         }
         return seen == n && startOfNext ? pos : nil
+    }
+}
+
+/// Removes what a model wraps around a drafted reply: a whole-reply code fence, a "Here is a draft reply:" lead-in, a
+/// bare `Subject:` line, and an echoed `---` + `From:` / `On … wrote:` thread tail. Anything else comes back untouched.
+/// Usage: `ReplyTidy.tidy("Here's your reply:\n\nHi Sarah,\n…")` → "Hi Sarah,\n…"
+public enum ReplyTidy {
+    private static let preamble = try! NSRegularExpression(
+        pattern: #"^[*_ \t]*(?:(?:sure|certainly|of course)[!,.]?\s+)?(?:here(?:'s|’s| is| are)\s+(?:a |an |your |the |my )?(?:[a-z]+ ){0,2}(?:draft|reply|response)(?: [a-z]+){0,2}|(?:draft|suggested|proposed) (?:reply|response|email))[ \t]*:[*_ \t]*$"#,
+        options: [.caseInsensitive]
+    )
+    private static let subject = try! NSRegularExpression(pattern: #"^Subject:[ \t]*\S.*$"#, options: [.caseInsensitive])
+    private static let fence = try! NSRegularExpression(pattern: #"^[ \t]{0,3}(`{3,})[ \t]*([A-Za-z]*)[ \t]*$"#)
+    private static let rule = try! NSRegularExpression(pattern: #"^[ \t]*(?:-{3,}|_{3,})[ \t]*$"#)
+    private static let threadHead = try! NSRegularExpression(pattern: #"^(?:From:[ \t]*\S|On .{0,200}wrote:[ \t]*$)"#)
+
+    private static func matches(_ re: NSRegularExpression, _ s: String) -> NSTextCheckingResult? {
+        re.firstMatch(in: s, range: NSRange(location: 0, length: (s as NSString).length))
+    }
+
+    public static func tidy(_ text: String) -> String {
+        var lines = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
+        var changed = false
+        func trimBlank() {
+            while let f = lines.first, f.trimmingCharacters(in: .whitespaces).isEmpty { lines.removeFirst() }
+            while let l = lines.last, l.trimmingCharacters(in: .whitespaces).isEmpty { lines.removeLast() }
+        }
+        trimBlank()
+        guard lines.count > 1 else { return text }
+
+        if matches(preamble, lines[0].trimmingCharacters(in: .whitespaces)) != nil {
+            lines.removeFirst(); changed = true; trimBlank()
+        }
+        if lines.count > 2, matches(subject, lines[0]) != nil,
+           lines[1].trimmingCharacters(in: .whitespaces).isEmpty {
+            lines.removeFirst(); changed = true; trimBlank()
+        }
+        if let inner = unwrapped(lines) { lines = inner; changed = true; trimBlank() }
+        // leaked thread: a rule line, then (after blanks) From: / On … wrote:
+        for i in lines.indices.dropFirst() where matches(rule, lines[i]) != nil {
+            var j = i + 1
+            while j < lines.count, lines[j].trimmingCharacters(in: .whitespaces).isEmpty { j += 1 }
+            guard j < lines.count else { break }
+            let head = lines[j] + (lines[j].hasPrefix("On ") && !lines[j].contains("wrote:") && j + 1 < lines.count ? " " + lines[j + 1] : "")
+            if matches(threadHead, head) != nil {
+                lines = Array(lines[..<i]); changed = true; trimBlank(); break
+            }
+        }
+        return changed ? lines.joined(separator: "\n") : text
+    }
+
+    /// The lines inside one fence that wraps the whole reply, nil when the fence is a genuine code block.
+    private static func unwrapped(_ lines: [String]) -> [String]? {
+        guard lines.count >= 3, let open = matches(fence, lines[0]), let close = matches(fence, lines[lines.count - 1]) else { return nil }
+        let ns0 = lines[0] as NSString, ns1 = lines[lines.count - 1] as NSString
+        let n = open.range(at: 1).length, lang = ns0.substring(with: open.range(at: 2)).lowercased()
+        guard ns1.substring(with: close.range(at: 2)).isEmpty, close.range(at: 1).length >= n else { return nil }
+        let inner = Array(lines[1..<(lines.count - 1)])
+        let interior = inner.compactMap { matches(fence, $0)?.range(at: 1).length }
+        if ["markdown", "md", "email", "plaintext"].contains(lang) {
+            return interior.count % 2 == 0 ? inner : nil     // ```bash … ``` pairs inside are kept
+        }
+        guard lang.isEmpty || lang == "text" || lang == "plain" else { return nil }
+        return interior.contains { $0 >= n } ? nil : inner
     }
 }
