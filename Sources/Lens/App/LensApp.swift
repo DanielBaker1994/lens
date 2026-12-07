@@ -1060,7 +1060,9 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return []
         }
         let liveMine = template.isEmail ? EmailSplit.split(liveFull).mine : liveFull
-        let updated = WritingChecker.check(liveMine, caretLocation: nil, tag: NSSpellChecker.uniqueSpellDocumentTag())
+        let tag = NSSpellChecker.uniqueSpellDocumentTag()
+        defer { NSSpellChecker.shared.closeSpellDocument(withTag: tag) }
+        let updated = WritingChecker.check(liveMine, caretLocation: nil, tag: tag)
         reviewTarget = WritingTargetSnapshot(
             pid: pid,
             bundleID: template.bundleID,

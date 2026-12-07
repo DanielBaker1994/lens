@@ -242,14 +242,6 @@ enum ContextCapture {
         return (role, editable, AX.string(f, kAXValueAttribute))
     }
 
-    /// Page URL of the focused element (or the focused window's web area) for a browser process.
-    static func focusedWebURL(pid: pid_t) -> String? {
-        let app = AX.app(pid)
-        if let f = AX.element(app, kAXFocusedUIElementAttribute), let u = webURL(from: f) { return u }
-        if let w = AX.element(app, kAXFocusedWindowAttribute) { return findWebArea(in: w).flatMap { AX.string($0, "AXURL") } }
-        return nil
-    }
-
     /// Chrome's own marker for the selection seen when the popup opened (web fields: offsets don't round-trip).
     nonisolated(unsafe) static var lastWebSelection: CFTypeRef?
 

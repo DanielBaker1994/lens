@@ -14,14 +14,6 @@ enum LocalAI {
 
         var isUsable: Bool { self == .available }
 
-        var shortBadge: String {
-            switch self {
-            case .available: return "On-device"
-            case .disabledByConfig: return "Off"
-            case .unavailable: return "Unavailable"
-            }
-        }
-
         var summary: String {
             switch self {
             case .available:

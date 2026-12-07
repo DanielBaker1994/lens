@@ -8,7 +8,11 @@ enum Log {
     static func info(_ component: String, _ message: String) { write("INFO", component, message) }
     static func error(_ component: String, _ message: String) { write("ERROR", component, message) }
 
+    private static let lock = NSLock()
+
     private static func write(_ level: String, _ component: String, _ message: String) {
+        lock.lock()
+        defer { lock.unlock() }
         let fm = FileManager.default
         try? fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         if let size = (try? fm.attributesOfItem(atPath: url.path))?[.size] as? Int, size > 1_000_000 {

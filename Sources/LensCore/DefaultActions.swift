@@ -14,8 +14,6 @@ public enum DefaultActions {
     static let outlookWebURLTOML = outlookWebURLPattern.replacingOccurrences(of: "\\", with: "\\\\")
     static let webmailURLTOML = webmailURLPattern.replacingOccurrences(of: "\\", with: "\\\\")
     public static let emailHTMLRun = "mdgen email {file} {base} --no-clipboard"
-    static let grammar = #"mdgen polish {file} --note 'fix spelling, grammar and punctuation only; keep the wording, tone, length and every line break exactly as they are (plain text: add no Markdown, headings, bold or blank lines); body only, no front matter or subject'"#
-    static let grammarWebex = #"mdgen polish {file} --note 'fix spelling, grammar and punctuation only; keep the wording, tone, length, Markdown, and every line break exactly as they are; body only, no front matter or subject'"#
     static let rewriteEmail = #"mdgen polish {file} --note 'fix spelling, grammar, and light phrasing/clarity as asked (no instruction = fix grammar & spelling and lightly polish clarity while preserving meaning and voice): '{input}'; goes back into an email/message box: body only, no front matter or subject'"#
     static let rewriteWebex = #"mdgen polish {file} --note 'fix spelling, grammar, and light phrasing/clarity as asked (no instruction = fix grammar & spelling and lightly polish clarity): '{input}'; a Webex chat message, not an email: keep the markdown valid in Webex (lists, **bold**, `code`, ```blocks```, links); no greeting or sign-off added; body only, no front matter or subject'"#
     static let rewriteAsk = "Press ⏎ to fix & polish, or add an optional note"
