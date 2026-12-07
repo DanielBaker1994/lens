@@ -13,7 +13,8 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd -P)
 TART=${TART:-$(command -v tart || echo "$HOME/.local/bin/tart")}
 VM=${LENS_VM:-lens-test}
 GUSER=admin; GPASS=admin
-STATE=$HOME/Library/Caches/LensBuild/vm
+# lens-test keeps its folder; any other VM (LENS_VM=lens-jobs) gets its own build, key and log
+STATE=$HOME/Library/Caches/LensBuild/vm; [ "$VM" = lens-test ] || STATE=$HOME/Library/Caches/LensBuild/vm-$VM
 KEY=$STATE/id_ed25519
 G=/Users/$GUSER/lens
 # the system ssh: Local Network privacy blocks Homebrew's openssh from the VM subnet

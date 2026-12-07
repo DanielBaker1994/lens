@@ -326,7 +326,7 @@ struct PaletteView: View {
             VStack(spacing: 12) {
                 ProgressView()
                 Text(title).foregroundStyle(.secondary)
-                Text("Esc keeps it going in the background (Activity)  ·  ⌘. cancels").font(.system(size: 11)).foregroundStyle(.tertiary)
+                Text("You can close this: it keeps running in Activity (⌘Y).").font(.system(size: 11)).foregroundStyle(.tertiary)
             }
         case .result(let text, let note, let safetyWarning, let original, let html, let replaceInfo):
             let replace = replaceInfo != nil

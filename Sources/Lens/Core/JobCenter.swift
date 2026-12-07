@@ -165,9 +165,15 @@ final class JobCenter: NSObject, UNUserNotificationCenterDelegate {
 
     // MARK: output
 
+    /// scp pads its meter to the terminal's width: runs of spaces squeezed so it fits the output view.
+    static func compact(_ line: String) -> String {
+        guard line.contains("   ") else { return line }
+        return line.replacingOccurrences(of: #" {3,}"#, with: "  ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+    }
+
     func append(_ id: UUID, _ chunk: String) {
         guard let rt = runtimes[id] else { return }
-        let lines = rt.acc.feed(chunk)
+        let lines = rt.acc.feed(chunk).map(Self.compact)
         if !lines.isEmpty, let log = rt.log {
             let data = Data((lines.joined(separator: "\n") + "\n").utf8)
             log.write(data)
@@ -177,7 +183,7 @@ final class JobCenter: NSObject, UNUserNotificationCenterDelegate {
         var tail = tails[id] ?? []
         if tail.last?.hasPrefix(Self.livePrefix) == true { tail.removeLast() }   // the line being rewritten: replaced
         tail += lines
-        if !rt.acc.current.isEmpty { tail.append(Self.livePrefix + rt.acc.current) }
+        if !rt.acc.current.isEmpty { tail.append(Self.livePrefix + Self.compact(rt.acc.current)) }
         tails[id] = Array(tail.suffix(400))
         let newest = rt.acc.current.isEmpty ? lines.last(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) : rt.acc.current
         if let newest {
@@ -189,6 +195,7 @@ final class JobCenter: NSObject, UNUserNotificationCenterDelegate {
         if !rt.dirty {
             rt.dirty = true
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { MainActor.assumeIsolated { rt.dirty = false; JobCenter.shared.changed() } }
+            if store.record(id)?.foreground == false { scheduleSave() }   // `Lens jobs` sees the progress too
         }
     }
 
@@ -246,7 +253,9 @@ final class JobCenter: NSObject, UNUserNotificationCenterDelegate {
             case .failed(let m): return (.failed, m)
             case .result(let text, _, _, _, _, let replace):
                 if replace != nil, ready != nil { return (.ready, "Result ready: open it to review and apply.") }
-                return (.done, text)
+                // a command's output: its last lines say how it ended (all of it is in the log)
+                let lines = text.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+                return (.done, lines.suffix(2).joined(separator: "\n"))
             }
         }()
         rt.ready = state == .ready ? ready : nil
@@ -258,7 +267,8 @@ final class JobCenter: NSObject, UNUserNotificationCenterDelegate {
         let shortMessage = message.map { $0.components(separatedBy: "\n").filter { !$0.isEmpty }.prefix(4).joined(separator: "\n") }
         store.finish(id, state: state, message: shortMessage)
         if state == .ready { store.update(id) { if $0.progress?.fraction != nil { $0.progress?.fraction = 1 } } }
-        Log.info("jobs", "\(state.rawValue) after \(JobRecord.elapsed(before.duration())): \(before.title)\(state == .failed ? ": \(AppContext.short(message ?? "", 200))" : "")")
+        let oneLine = (message ?? "").split(whereSeparator: \.isNewline).joined(separator: " · ")
+        Log.info("jobs", "\(state.rawValue) after \(JobRecord.elapsed(before.duration())): \(before.title)\(state == .failed ? ": \(AppContext.short(oneLine, 200))" : "")")
         let long = before.duration() >= Self.notifyAfter
         if state != .cancelled, state == .failed || long, !activityVisible() {
             notify(title: state == .failed ? "Lens: \(before.title) failed" : state == .ready ? "Lens: ready to review" : "Lens: done",
@@ -270,7 +280,10 @@ final class JobCenter: NSObject, UNUserNotificationCenterDelegate {
     }
 
     private func startQueued() {
-        while let next = store.nextQueued() { launch(next.id) }
+        while let next = store.nextQueued() {
+            Log.info("jobs", "start: \(next.title) (was waiting for a slot on \(next.host ?? "?"))")
+            launch(next.id)
+        }
     }
 
     func cancel(_ id: UUID) {

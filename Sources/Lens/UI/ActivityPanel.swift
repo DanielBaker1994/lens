@@ -105,7 +105,7 @@ struct ActivityView: View {
                         center.clearFinished()
                         if selectedRecord == nil { state.selected = records.first?.id }
                     }
-                    .buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(.secondary)
+                    .buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(.secondary).focusable(false)
                 }
                 Button(action: close) { Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)) }
                     .buttonStyle(.plain).foregroundStyle(.secondary).help("Close (Esc)")

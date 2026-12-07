@@ -509,7 +509,10 @@ enum Executor {
     /// reuses it. Uses the host's own ControlPath when your ssh config sets one, else Lens's. nil error = ready.
     private static func prepareConnection(host: String, env: [String: String]) async -> (options: String, error: String?) {
         let q = Template.quote(host)
-        let g = await Runner.run("ssh -G \(q)", env: env, timeout: 5)
+        // setup chatter (ssh's whole config, "no control socket") is not the job's output: say what happens instead
+        let say = JobOutput.sink
+        let quiet: @Sendable (String) -> Void = { _ in }
+        let g = await Runner.run("ssh -G \(q)", env: env, timeout: 5, onOutput: quiet)
         let configured = g.stdout.split(separator: "\n").first { $0.hasPrefix("controlpath ") }.map { String($0.dropFirst(12)) }
         var path = ""
         if configured == nil || configured == "none" {
@@ -518,8 +521,9 @@ enum Executor {
             path = " -o ControlPath=\(Template.quote(dir + "/%C"))"
         }
         let base = "-r -o ConnectTimeout=10\(path)"
-        if await Runner.run("ssh\(path) -O check \(q)", env: env, timeout: 5).status == 0 {
+        if await Runner.run("ssh\(path) -O check \(q)", env: env, timeout: 5, onOutput: quiet).status == 0 {
             Log.info("scp", "reusing the open connection to \(host)")
+            say?("Using the open connection to \(host)\n")
             return (base, nil)
         }
         let err = cache.appendingPathComponent("cm-\(UUID().uuidString.prefix(8)).err").path
@@ -527,7 +531,8 @@ enum Executor {
         // the master detaches after login; its output goes to files so Runner isn't left waiting on its pipes.
         // Bounded: the passphrase panel cancels itself after AskPass.timeout, Runner kills ssh soon after.
         let master = "ssh\(path) -o ControlMaster=yes -o ControlPersist=10m -o ConnectTimeout=10 -fN \(q)"
-        let r = await Runner.run("\(master) </dev/null >/dev/null 2>\(Template.quote(err))", env: env, timeout: AskPass.timeout + 30)
+        say?("Connecting to \(host)…\n")
+        let r = await Runner.run("\(master) </dev/null >/dev/null 2>\(Template.quote(err))", env: env, timeout: AskPass.timeout + 30, onOutput: quiet)
         if r.cancelled || Task.isCancelled { return (base, "cancelled") }
         guard r.status == 0 else {
             let msg = ((try? String(contentsOfFile: err, encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -535,6 +540,7 @@ enum Executor {
             return (base, "Couldn't connect to \(host).\n\(scpErrorHint(msg: msg, timedOut: r.timedOut))\(msg.isEmpty ? "" : "\n\(msg)")")
         }
         Log.info("scp", "opened a shared connection to \(host) (10 min)")
+        say?("Connected to \(host)\n")
         return (base, nil)
     }
 
@@ -763,8 +769,16 @@ enum Runner {
     }
 
     /// `onOutput`: each chunk of stdout/stderr as it arrives (background jobs show it live).
-    /// `pty`: stdout and stderr go to a pseudo-terminal (merged into `stdout`), so tools that only report progress to
-    /// a terminal (scp's meter) do; its `\r` updates come through as they are.
+    /// `pty`: the command runs on a pseudo-terminal that is its controlling terminal (via `script`), so tools that only
+    /// report progress there do (scp draws its meter only in the terminal's foreground process group); stdout and
+    /// stderr arrive merged in `stdout`, `\r` updates as they are. Cancel kills `script`: closing the terminal hangs
+    /// the command up.
+    /// `script`'s echo of the end of input ("^D" and two backspaces).
+    nonisolated static func dropEOT(_ s: String) -> String {
+        guard s.contains("^D") else { return s }
+        return s.replacingOccurrences(of: "^D\u{8}\u{8}", with: "").replacingOccurrences(of: "^D", with: "")
+    }
+
     static func run(_ command: String, env extra: [String: String], timeout: TimeInterval,
                     pty: Bool = false, onOutput: (@Sendable (String) -> Void)? = nil) async -> Result {
         let handle = Handle()
@@ -782,15 +796,6 @@ enum Runner {
                     for (k, v) in extra { env[k] = v }
 
                     let out = Pipe(), err = Pipe()
-                    var ptyMaster: Int32 = -1, ptySlave: Int32 = -1
-                    if pty {
-                        var ws = winsize(ws_row: 40, ws_col: 140, ws_xpixel: 0, ws_ypixel: 0)
-                        if openpty(&ptyMaster, &ptySlave, nil, nil, &ws) != 0 {
-                            cont.resume(returning: Result(status: 127, stdout: "", stderr: "Failed to open a pseudo-terminal"))
-                            return
-                        }
-                    }
-                    defer { if ptySlave >= 0 { close(ptySlave) } }
                     let devNull = open("/dev/null", O_RDONLY)
                     guard devNull >= 0 else {
                         cont.resume(returning: Result(status: 127, stdout: "", stderr: "Failed to open /dev/null"))
@@ -802,8 +807,8 @@ enum Runner {
                     posix_spawn_file_actions_init(&actions)
                     defer { posix_spawn_file_actions_destroy(&actions) }
                     posix_spawn_file_actions_adddup2(&actions, devNull, STDIN_FILENO)
-                    posix_spawn_file_actions_adddup2(&actions, pty ? ptySlave : out.fileHandleForWriting.fileDescriptor, STDOUT_FILENO)
-                    posix_spawn_file_actions_adddup2(&actions, pty ? ptySlave : err.fileHandleForWriting.fileDescriptor, STDERR_FILENO)
+                    posix_spawn_file_actions_adddup2(&actions, out.fileHandleForWriting.fileDescriptor, STDOUT_FILENO)
+                    posix_spawn_file_actions_adddup2(&actions, err.fileHandleForWriting.fileDescriptor, STDERR_FILENO)
                     posix_spawn_file_actions_addchdir(&actions, home)
 
                     var attr: posix_spawnattr_t?
@@ -818,7 +823,7 @@ enum Runner {
                     posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK))
                     posix_spawnattr_setpgroup(&attr, 0)
 
-                    let args: [String] = ["/bin/bash", "-c", command]
+                    let args: [String] = pty ? ["/usr/bin/script", "-q", "/dev/null", "/bin/bash", "-c", command] : ["/bin/bash", "-c", command]
                     var argv: [UnsafeMutablePointer<CChar>?] = args.map { strdup($0) } + [nil]
                     var envp: [UnsafeMutablePointer<CChar>?] = env.map { strdup("\($0.key)=\($0.value)") } + [nil]
                     defer {
@@ -827,12 +832,10 @@ enum Runner {
                     }
 
                     var pid: pid_t = 0
-                    let rc = posix_spawn(&pid, "/bin/bash", &actions, &attr, &argv, &envp)
+                    let rc = posix_spawn(&pid, pty ? "/usr/bin/script" : "/bin/bash", &actions, &attr, &argv, &envp)
                     out.fileHandleForWriting.closeFile()
                     err.fileHandleForWriting.closeFile()
-                    if ptySlave >= 0 { close(ptySlave); ptySlave = -1 }   // only the child holds it now: EIO at its end
                     guard rc == 0 else {
-                        if ptyMaster >= 0 { close(ptyMaster) }
                         _ = handle.markFinished()
                         out.fileHandleForReading.closeFile()
                         err.fileHandleForReading.closeFile()
@@ -849,16 +852,18 @@ enum Runner {
 
                     let outBox = OutputBox(), errBox = OutputBox()
                     let group = DispatchGroup()
-                    let outFD = pty ? ptyMaster : out.fileHandleForReading.fileDescriptor
+                    // script echoes the end of its (empty) stdin as "^D" + backspaces: not output
+                    var sink = onOutput
+                    if pty, let f = onOutput { sink = { (chunk: String) in f(Runner.dropEOT(chunk)) } }
+                    let streamTo = sink
                     group.enter()
                     DispatchQueue.global().async {
-                        pump(outFD, into: outBox, onOutput: onOutput)
-                        if pty { close(outFD) }   // the reader owns the pty: never closed under a pending read
+                        pump(out.fileHandleForReading.fileDescriptor, into: outBox, onOutput: streamTo)
                         group.leave()
                     }
                     group.enter()
                     DispatchQueue.global().async {
-                        if !pty { pump(err.fileHandleForReading.fileDescriptor, into: errBox, onOutput: onOutput) }
+                        pump(err.fileHandleForReading.fileDescriptor, into: errBox, onOutput: streamTo)
                         group.leave()
                     }
 
@@ -877,14 +882,15 @@ enum Runner {
                         _ = group.wait(timeout: .now() + 0.5)
                     } else if pty {
                         // a background process the command left behind can keep the terminal open: don't wait on it
-                        if group.wait(timeout: .now() + 2) == .timedOut { Log.info("runner", "pty output still open 2 s after exit: closing it") }
+                        if group.wait(timeout: .now() + 2) == .timedOut { Log.info("runner", "terminal output still open 2 s after exit") }
                     } else {
                         group.wait()
                     }
                     let sig = wstatus & 0x7f
                     let exitCode: Int32 = sig == 0 ? ((wstatus >> 8) & 0xff) : (128 + sig)
+                    let stdoutText = String(decoding: outBox.get(), as: UTF8.self)
                     cont.resume(returning: Result(status: exitCode,
-                                                  stdout: String(decoding: outBox.get(), as: UTF8.self),
+                                                  stdout: pty ? Runner.dropEOT(stdoutText) : stdoutText,
                                                   stderr: String(decoding: errBox.get(), as: UTF8.self),
                                                   timedOut: finalState.timedOut,
                                                   cancelled: finalState.cancelled))

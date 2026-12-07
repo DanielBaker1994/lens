@@ -15,7 +15,7 @@ let usage = """
 Lens: app-aware popup (~/external/lens/settings.toml). No arguments = the menu bar app.
   Lens probe [--delay N] [--no-mouse] [--at X,Y] [--app BUNDLE_ID] [--json]
   Lens items [--delay N]
-  Lens run ID [--entity V] [--pick V] [--input V] [--delay N] [--apply]
+  Lens run ID [--entity V] [--pick V] [--input V] [--delay N] [--apply] [--live]
   Lens show
   Lens jobs [--json]                                     (background jobs + recent activity)
   Lens activity                                          (open the Activity panel of the running app)
@@ -62,6 +62,17 @@ func captureForCLI(mouse: Bool, config: Config? = nil) async -> AppContext {
         ctx = await ContextCapture.enrichTerminal(ctx, env: cfg.environment)
     }
     return ctx
+}
+
+/// Runs one action from the CLI; `live`: its output streams to stderr as it arrives (what Activity shows, e.g. scp's meter).
+@MainActor
+func performForCLI(_ item: PaletteItem, ctx: AppContext, config: Config, pick: PickOption?, pick2: PickOption?,
+                   input: String?, live: Bool) async -> Executor.Outcome {
+    var sink: (@Sendable (String) -> Void)?
+    if live { sink = { (chunk: String) in FileHandle.standardError.write(Data(chunk.utf8)) } }
+    return await JobOutput.$sink.withValue(sink) {
+        await Executor.perform(item, ctx: ctx, config: config, pick: pick, pick2: pick2, input: input)
+    }
 }
 
 func printJSON<T: Encodable>(_ v: T) {
@@ -123,6 +134,7 @@ case "items":
 case "run":
     args.removeFirst()
     let apply = flag("--apply")
+    let live = flag("--live")
     let entity = option("--entity")
     let pickArg = option("--pick"), pick2Arg = option("--pick2"), inputArg = option("--input")
     guard let id = args.first else { print(usage); exit(2) }
@@ -154,7 +166,8 @@ case "run":
         for d in History.shared.dirSuggestions(for: host) { print("  \(d)") }
         exit(2)
     }
-    let out = await Executor.perform(item, ctx: ctx, config: config, pick: p1, pick2: p2, input: inputArg ?? (item.action.ask != nil ? item.action.askDefault : nil))
+    let out = await performForCLI(item, ctx: ctx, config: config, pick: p1, pick2: p2,
+                                  input: inputArg ?? (item.action.ask != nil ? item.action.askDefault : nil), live: live)
     switch out {
     case .done(let msg, _): print(msg ?? "done")
     case .failed(let msg): print(msg); exit(1)
@@ -189,6 +202,10 @@ case "check-ai":
 case "dev-choose":   // test hook: pick an option / answer the ask step in the running app (LENS_DEV=1)
     DistributedNotificationCenter.default().postNotificationName(LensApp.devChooseNotification, object: nil,
         userInfo: ["text": args.dropFirst().joined(separator: " ")], deliverImmediately: true)
+case "dev-cancel":   // test hook: cancel every running job in the running app, as Activity's Cancel does (LENS_DEV=1)
+    DistributedNotificationCenter.default().postNotificationName(LensApp.devCancelNotification, object: nil, userInfo: nil, deliverImmediately: true)
+case "dev-open-ready":   // test hook: open the newest ready result, as Activity's Open result does (LENS_DEV=1)
+    DistributedNotificationCenter.default().postNotificationName(LensApp.devOpenReadyNotification, object: nil, userInfo: nil, deliverImmediately: true)
 case "dev-accept":   // test hook: press Replace on the preview showing in the running app (LENS_DEV=1)
     DistributedNotificationCenter.default().postNotificationName(LensApp.devAcceptNotification, object: nil, userInfo: nil, deliverImmediately: true)
 case "dev-run":   // test hook: the running app (launched with LENS_DEV=1) runs a row itself, so its keystrokes land

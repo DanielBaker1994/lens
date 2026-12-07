@@ -171,6 +171,16 @@ import Testing
         #expect(back.records.first?.title == r.title)
     }
 
+    @Test func decodesOlderOrNewerHistoryLeniently() throws {
+        let json = #"{"records":[{"id":"5C4F2A53-19BC-4D49-A12D-7F4F6C570723","title":"↑ a → b","started":"2026-12-06T10:00:00Z","state":"someday","extra":1}]}"#
+        let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601
+        let s = try dec.decode(JobStore.self, from: Data(json.utf8))
+        #expect(s.records.count == 1)
+        #expect(s.records[0].state == .interrupted)      // unknown state: shown as interrupted, never lost
+        #expect(s.records[0].kind == .command)
+        #expect(s.records[0].seen)
+    }
+
     @Test func elapsedWording() {
         #expect(JobRecord.elapsed(8) == "8 s")
         #expect(JobRecord.elapsed(125) == "2 min 05 s")

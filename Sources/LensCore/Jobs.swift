@@ -107,6 +107,37 @@ public struct JobRecord: Sendable, Codable, Equatable, Identifiable {
         self.seen = false; self.canUndo = false; self.foreground = false
     }
 
+    private enum CodingKeys: String, CodingKey {
+        case id, actionID, title, kind, appName, bundleID, state, started, ended, progress, lastLine, message, reveal, key
+        case host, retry, logPath, seen, canUndo, subject, foreground
+    }
+
+    /// Tolerant: a history written by another Lens version keeps every job (missing fields get their defaults).
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        title = try c.decode(String.self, forKey: .title)
+        started = try c.decode(Date.self, forKey: .started)
+        actionID = try c.decodeIfPresent(String.self, forKey: .actionID) ?? ""
+        kind = (try? c.decodeIfPresent(JobKind.self, forKey: .kind)) ?? .command
+        state = (try? c.decodeIfPresent(JobState.self, forKey: .state)) ?? .interrupted
+        appName = try c.decodeIfPresent(String.self, forKey: .appName) ?? ""
+        bundleID = try c.decodeIfPresent(String.self, forKey: .bundleID) ?? ""
+        ended = try c.decodeIfPresent(Date.self, forKey: .ended)
+        progress = try? c.decodeIfPresent(JobProgress.self, forKey: .progress)
+        lastLine = try c.decodeIfPresent(String.self, forKey: .lastLine)
+        message = try c.decodeIfPresent(String.self, forKey: .message)
+        reveal = try c.decodeIfPresent(String.self, forKey: .reveal)
+        key = try c.decodeIfPresent(String.self, forKey: .key)
+        host = try c.decodeIfPresent(String.self, forKey: .host)
+        retry = try? c.decodeIfPresent(RetrySpec.self, forKey: .retry)
+        logPath = try c.decodeIfPresent(String.self, forKey: .logPath)
+        seen = try c.decodeIfPresent(Bool.self, forKey: .seen) ?? true
+        canUndo = try c.decodeIfPresent(Bool.self, forKey: .canUndo) ?? false
+        subject = try c.decodeIfPresent(String.self, forKey: .subject)
+        foreground = try c.decodeIfPresent(Bool.self, forKey: .foreground) ?? false
+    }
+
     public func duration(now: Date = Date()) -> TimeInterval { (ended ?? now).timeIntervalSince(started) }
 
     /// "8 s", "2 min 05 s", "1 h 02 min"

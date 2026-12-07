@@ -205,13 +205,37 @@ pve-226
 
 
 - **Shared `ControlMaster` connections:** Passphrase-protected SSH keys prompt once via Lens's native panel and reuse the open control socket for subsequent transfers.
-- **Non-blocking background transfers:** Active transfers show an animated up/down badge in the top macOS menu bar.
+- **Non-blocking background transfers:** the popup closes at once; the orb's activity segment shows `↑ 43%` and Activity
+  has scp's live meter (size, rate, time left), output and Cancel (see §6).
 
 ![SSH Host Picker in Terminal](images/08b-ssh-picker.png)
 
 ---
 
-## 6. Anywhere — Cross-App Jira Quick-Open
+## 6. Activity — Background Jobs Everywhere
+
+Nothing Lens does blocks you. Transfers start in the background; **Esc** while any action runs sends it to the
+background (**⌘.** cancels); your own actions can be `background = true`.
+
+![Orb activity segment](images/10b-orb-activity.png)
+
+- **Orb activity segment:** grows out of the orb's inner edge while jobs run: a fill with the percentage when known, a
+  slow shimmer when not, `2 running` with several. Then green **Done**, amber **Review** (a preview is ready) or red
+  **Failed**, shrinking to a dot that stays until you have looked. Where there is no orb, the menu bar icon carries the
+  same state.
+- **Activity panel** (click the segment, the menu bar, `⌘Y` in the popup, or `Lens activity`): running jobs with
+  progress, live output and **Cancel**; finished ones with **Show in Finder**, **Open result**, **Retry** (a download
+  retried picks a new name), **Undo** (latest in-place edit) and **Copy output**. History: newest 50 jobs, 7 days.
+- **Ready, never auto-pasted:** a rewrite finished in the background waits as *ready*. Opening it shows the usual
+  preview; Replace re-checks the app, field and text, and if anything changed the result goes to the clipboard instead.
+- **Fair transfers:** 2 at a time per host (the rest wait their turn); starting the same transfer twice is refused;
+  quitting with jobs running asks first and they show as *interrupted* (with Retry) next time.
+
+![Activity panel with a running upload](images/10-activity-panel.png)
+
+---
+
+## 7. Anywhere — Cross-App Jira Quick-Open
 
 Set `jira_url = "https://your-org.atlassian.net"` in `~/external/lens/settings.toml`. Whenever a Jira ticket key (e.g., `OPS-421`) is selected or hovered under your cursor in **any app**, Lens offers **Open Jira `OPS-421`** to jump straight to the issue in your browser.
 
@@ -219,7 +243,7 @@ Set `jira_url = "https://your-org.atlassian.net"` in `~/external/lens/settings.t
 
 ---
 
-## 7. Keyboard Shortcuts, Configuration & CLI
+## 8. Keyboard Shortcuts, Configuration & CLI
 
 ### Keyboard Reference
 
@@ -233,6 +257,9 @@ Set `jira_url = "https://your-org.atlassian.net"` in `~/external/lens/settings.t
 | Action list / Picker | Type text | Fuzzy-filter rows (`word prefix` ranked above subsequence) |
 | Action list / Picker | `↑` / `↓` · `⏎` | Select row · Run / pick |
 | Action list / Picker | `Esc` | Go back one step, or close palette |
+| Action list | `⌘Y` | Open Activity (background jobs & history) |
+| Running action | `Esc` · `⌘.` | Keep it going in the background · Cancel it |
+| Activity | `⌘.` · `⏎` · `Esc` | Cancel the selected job · Open its ready result · Close |
 | Diff preview | `⏎` | Replace text in app |
 | Diff preview | `⌘D` | Toggle **Diff** vs. **Final** view |
 | Diff preview | `⌘C` | Copy result to clipboard |
@@ -260,15 +287,18 @@ Lens probe --delay 2          # Inspect exactly what app, field, selection, and 
 Lens probe --app com.apple.finder --no-mouse   # Read Finder's selection without bringing it forward
 Lens probe --at 1036,300      # Read "under the mouse" at a screen point (mouse not moved)
 Lens check-ai                 # Transparently report Apple Foundation Models availability & engine tier
+Lens jobs                     # Background jobs + recent activity (--json); Lens activity opens the panel
+Lens run path-scp-up … --live # Run an action from a terminal, streaming its output (scp's meter)
 make install                  # Build, sign, and install to /Applications
 make test                     # Run all Swift Testing unit tests
 Tests/vm/lens-vm run popup    # Run headless macOS VM GUI verification suite
 Tests/vm/lens-vm run review   # Run headless macOS VM Milestone 2 Review Drawer & Undo suite
+LENS_VM=lens-jobs Tests/vm/lens-vm run activity 360   # Background jobs: upload progress, Cancel, queue, ready results
 ```
 
 ---
 
-## 8. Product Roadmap
+## 9. Product Roadmap
 
 This roadmap tracks what is **already shipped** versus the remaining milestones from [`docs/review/GRAMMARLY-PRD.md`](review/GRAMMARLY-PRD.md) so we share one clear view of product priorities.
 
@@ -285,6 +315,7 @@ This roadmap tracks what is **already shipped** versus the remaining milestones 
 | **Post-Apply Floating Diff Toast** | **Done** | Compact `before → after` card below the orb with true one-click atomic in-place Undo, `×` / `Esc` dismiss, and reopen from menu bar |
 | **Instant Strip Formatting** | **Done** | `lens:strip-formatting` (`⌥⇧⌘V` Paste & Match Style) clears bold/underlines/shadows/fonts back to email defaults while protecting signatures & quoted threads |
 | **Signature & Thread Safety** | **Done** | `EmailSplit` isolates signatures and quoted threads; pre-paste verification + clipboard preservation; never auto-sends |
+| **Activity — background jobs** | **Done** | Every action as a job: Esc-to-background, orb activity segment + menu bar mirror, Activity panel (live output, scp progress via a real terminal, Cancel, Retry, Undo, Open result), 2 transfers per host, ready results never auto-paste, 50 jobs / 7 days history |
 | **Finder, Terminal SCP & Jira** | **Done** | `ssh.ini` + `~/.ssh/config` + MRU host/folder picker, `ControlMaster` reuse, Ghostty split-pane/prompt/`herdr` path detection, macOS 26 Finder file-reference URL resolution, Finder `.md` → Outlook `.eml`, cross-app Jira quick-open |
 
 ---

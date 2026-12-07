@@ -1,3 +1,38 @@
 # Lens settings for the VM tests (LENS_CONFIG): OCR off, the rest default.
 hotkey = "hyper+space"
 ocr = false
+
+# Activity tests (Tests/vm/cases/activity.sh): a slow background command with a percentage, and a slow foreground one
+[[action]]
+id = "test-slow-bg"
+title = "Slow count (background test)"
+apps = ["com.apple.finder"]
+input = "none"
+run = "for i in 1 2 3 4 5 6 7 8 9 10; do echo \"step $i of 10: $((i*10))%\"; sleep 0.7; done"
+output = "show"
+background = true
+
+[[action]]
+id = "test-slow-fg"
+title = "Slow count (foreground test)"
+apps = ["com.apple.finder"]
+input = "none"
+run = "for i in 1 2 3 4 5 6; do echo \"line $i\"; sleep 0.7; done; echo finished"
+output = "show"
+
+[[action]]
+id = "test-fails"
+title = "Failing command (test)"
+apps = ["com.apple.finder"]
+input = "none"
+run = "echo 'about to fail'; sleep 1; echo 'boom: no such host' >&2; exit 3"
+output = "show"
+background = true
+
+[[action]]
+id = "test-slow-upper"
+title = "Uppercase slowly (preview test)"
+apps = ["com.apple.TextEdit"]
+input = "field"
+run = "sleep 4; tr a-z A-Z < {file} > {file}.u && mv {file}.u {file}"
+output = "replace"

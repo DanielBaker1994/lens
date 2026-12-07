@@ -13,6 +13,10 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Test hook: `Lens dev-choose TEXT` picks the option containing TEXT, or answers the ask step with TEXT.
     static let devChooseNotification = Notification.Name("dev.danielbaker.lens.dev-choose")
     static let permissionsNotification = Notification.Name("dev.danielbaker.lens.permissions")
+    /// Test hook: `Lens dev-cancel` cancels every running job.
+    static let devCancelNotification = Notification.Name("dev.danielbaker.lens.dev-cancel")
+    /// Test hook: `Lens dev-open-ready` opens the newest ready result.
+    static let devOpenReadyNotification = Notification.Name("dev.danielbaker.lens.dev-open-ready")
     /// `Lens activity`: open the Activity panel.
     static let showActivityNotification = Notification.Name("dev.danielbaker.lens.activity")
 
@@ -143,6 +147,15 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 let text = n.userInfo?["text"] as? String ?? ""
                 MainActor.assumeIsolated { self?.devChoose(text) }
             }
+            DistributedNotificationCenter.default().addObserver(forName: Self.devCancelNotification, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { for j in JobCenter.shared.store.active { JobCenter.shared.cancel(j.id) } }
+            }
+            DistributedNotificationCenter.default().addObserver(forName: Self.devOpenReadyNotification, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated {
+                    if let r = JobCenter.shared.store.records.first(where: { $0.state == .ready }) { JobCenter.shared.open(r.id) }
+                    else { Log.error("dev", "dev-open-ready: no ready result") }
+                }
+            }
             Log.info("dev", "dev-run hook on (LENS_DEV=1)")
         }
         DistributedNotificationCenter.default().addObserver(forName: Self.showActivityNotification, object: nil, queue: .main) { [weak self] _ in
@@ -191,7 +204,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             case .failed, .interrupted: ("exclamationmark.circle.fill", .systemRed)
             default: ("checkmark.circle.fill", .systemGreen)
             }
-            let cfg = NSImage.SymbolConfiguration(paletteColors: [color])
+            let cfg = NSImage.SymbolConfiguration(paletteColors: [.white, color])   // white mark on the coloured disc
             b.image = NSImage(systemSymbolName: name, accessibilityDescription: "Lens: \(state.label)")?.withSymbolConfiguration(cfg)
             b.toolTip = "Lens: \(state.label) — click for Activity"
         }
