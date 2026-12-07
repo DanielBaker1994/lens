@@ -26,8 +26,16 @@ struct Config: Sendable {
         return settings["apple_ai"]?.bool ?? true
     }
 
+    /// Embedded Harper offline grammar (on by default, picked ahead of macOS NSSpellChecker; toggleable from the
+    /// Review Drawer chip and Writing & AI ▸). The menu toggle wins over settings.toml `harper`.
+    var harper: Bool {
+        if let v = UserDefaults.standard.object(forKey: "pref.harper") as? Bool { return v }
+        return HarperEngine.isEnabled(settings: settings)
+    }
+
     static func setLiveChecking(_ on: Bool) { UserDefaults.standard.set(on, forKey: "pref.liveChecking") }
     static func setAppleAI(_ on: Bool) { UserDefaults.standard.set(on, forKey: "pref.appleAI") }
+    static func setHarper(_ on: Bool) { UserDefaults.standard.set(on, forKey: "pref.harper") }
 
     /// Every top-level string setting as LENS_<KEY> for action commands (jira_url → $LENS_JIRA_URL).
     var environment: [String: String] {
@@ -60,6 +68,7 @@ struct Config: Sendable {
 # Run `Lens items` to see active actions. Same id here overrides a built-in; `enabled = false` hides it.
 
 hotkey = "hyper+space"     # modifiers: hyper cmd ctrl opt shift; keys: a-z 0-9 space return f1-f12 / , . ; ' [ ] - =
+# harper = true            # embedded offline Harper grammar (~1 ms), checked before macOS spelling/grammar
 # apple_ai = true          # use Apple's on-device Foundation Models for fast offline grammar fixes when available
 # grammar_badge = true     # live spelling/grammar indicator in email/Webex compose fields (on by default)
 # jira_url = "https://yourco.atlassian.net"   # actions see it as $LENS_JIRA_URL

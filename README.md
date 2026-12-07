@@ -5,7 +5,7 @@ hyper+space                     # anywhere: popup with actions for the active ap
 make install                    # build, sign, install to /Applications via ~/.dotfiles/setup.sh apps
 Lens probe                      # inspect what Lens sees in the app in front (--json, --delay 2, --app ID, --at X,Y)
 Lens jobs                       # background jobs and recent activity (--json); Lens activity opens the panel
-Lens doctor [--bench] [--json]  # permissions, Apple FM, tools, settings, SSH (--bench times the warm model)
+Lens doctor [--bench] [--json]  # permissions, Harper, Apple FM, tools, settings, SSH (--bench times Harper + the warm model)
 Lens check-ai [--bench]         # Apple FM usable? exit 0/1 (--bench adds warm latency)
 ```
 
@@ -73,4 +73,4 @@ pve-226
 
 ## Settings and custom prompts: `~/external/lens/settings.toml`
 
-Open from the menu bar (**Settings & Files ▸ Open Settings…** (⌘,)). Top-level keys: `hotkey` (`hyper+space`), `grammar_badge` (`true`), `apple_ai` (`true`: use Apple Foundation Models when available), and any `name = "value"` exposed as `$LENS_NAME` (e.g. `jira_url`). Add custom `[[action]]` entries with `prompt = "..."` (or `run = "..."`), override any built-in by `id`, or set `enabled = false` to hide it.
+Open from the menu bar (**Settings & Files ▸ Open Settings…** (⌘,)). Top-level keys: `hotkey` (`hyper+space`), `grammar_badge` (`true`), `harper` (`true`: embedded offline Harper grammar, checked before macOS spelling & grammar), `apple_ai` (`true`: use Apple Foundation Models when available), and any `name = "value"` exposed as `$LENS_NAME` (e.g. `jira_url`). Add custom `[[action]]` entries with `prompt = "..."` (or `run = "..."`), override any built-in by `id`, or set `enabled = false` to hide it.

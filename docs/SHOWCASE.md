@@ -38,7 +38,7 @@ Clicking the **Lens iris icon** in the top macOS menu bar opens a short native m
 - **Last edit (after Lens edited text):** **Undo Last Edit** (`⌘Z`) and **Show Last Diff Card**.
 - **Activity:** **Activity…** (`⌘Y`), or a live block of running transfers (click shows the job, hold ⌥ to turn the row into **Cancel**) and unseen results.
 - **Six one-level submenus:**
-  - **Writing & AI:** Live Grammar Checking, Pause for 1 Hour / Resume, Use Apple Intelligence (On-Device), Apple FM and Sonnet readouts, Personal Dictionary…, Add Word to Dictionary…, Reset Dismissed Suggestions (only when something was dismissed).
+  - **Writing & AI:** Live Grammar Checking, Pause for 1 Hour / Resume, Use Harper Grammar (Offline, Default), Use Apple Intelligence (On-Device), Harper, Apple FM and Sonnet readouts, Personal Dictionary…, Add Word to Dictionary…, Reset Dismissed Suggestions (only when something was dismissed).
   - **Floating Orb:** show or hide the orb per app (Outlook, Outlook Web / Gmail, Webex, Ghostty, Finder).
   - **Directories & Paths:** pinned and frequent folders from uploads and downloads (click: reveal a local folder in Finder, or list a server folder and download a file from it; hold ⌥ to pin or unpin), server folders from ssh.ini, recent file paths (click copies the full path); empty sections are left out (one `No saved folders yet` line when all are). Always: Pin Local Folder… (folder picker), Pin Server Folder… (host + path), Edit Servers & Common Paths…; Clear Recent Directories & Paths (pinned stay) and Clear Pinned Directories only when there is something to clear.
   - **Recent History:** Copy Last Pre-Edit Text (when there is one), recent rewrite instructions (click copies) and servers (click lists files), Clear Recent History; `No recent history yet` when empty.
@@ -72,11 +72,11 @@ While composing an email, Lens docks a translucent **Liquid Glass capsule** dire
 
 Clicking the orb when issues are present opens the **Anchored Review Drawer** directly beneath the Subject line:
 
-- **Instant local check (<30 ms via `WritingChecker`):** Combines macOS `NSSpellChecker`, clause-aware deterministic local grammar rules (subject–verb agreement like `it make`, `my brother don't`, `the prices was`, `the food were`, `me and my brother was`, repeated words, `a`/`an`, pronoun casing, spacing), light broken-Markdown fixes (`` `cmd' `` → `` `cmd` ``, `**word*` → `**word**`, unclosed `[label](https://…`), optional blue clarity trims, and tech/code false-positive filtering.
+- **Instant local check (<30 ms via `WritingChecker`):** Three offline tiers in priority order: Lens's own rules, then the embedded **Harper** engine (`harper-core` linked in as a Rust static library, warmed at launch, ~1–2 ms per email, on by default), then macOS `NSSpellChecker` for anything neither caught. Harper adds confusables (`effect`→`affect`, `too`→`to`), spelling with good guesses and clarity hints (blue, never auto-applied); toggle it with the **`Harper`** chip in the Review Drawer, **Writing & AI ▸ Use Harper Grammar**, or `harper = false` in settings.toml. Lens's rules cover clause-aware deterministic local grammar rules (subject–verb agreement like `it make`, `my brother don't`, `the prices was`, `the food were`, `me and my brother was`, repeated words, `a`/`an`, pronoun casing, spacing), light broken-Markdown fixes (`` `cmd' `` → `` `cmd` ``, `**word*` → `**word**`, unclosed `[label](https://…`), optional blue clarity trims, and tech/code false-positive filtering.
   - **One-click batch fix (`⇧⏎`):** **`Fix N spelling & grammar issues`** applies all deterministic correctness fixes in reverse-offset order directly in place, preserving bold text, hyperlinks, fonts, signatures, and quoted threads.
   - **Keyboard-first stepping:** `↑`/`↓` (`⌃N`/`⌃P`, `J`/`K`) selects issues (`⌥↑`/`⌥↓` page, `⌘↑`/`⌘↓` first/last, `⌘1`–`⌘9` jump), `⏎` fixes one word in place while advancing to the next, `⌫`/`D` dismisses for the session, `A` adds to `~/external/lens/dictionary.txt`, and **`Tab`** switches straight to the full **Actions** palette.
-- **Explicit AI & Formatting bar:** Direct buttons for **`Apple FM`** (fast on-device grammar/spelling + light broken-Markdown fix), **`Sonnet`** (more flexible grammar/writing polish), and **`Strip format`** (instant, no AI). Whichever AI engine isn't available on the Mac is visibly **greyed out** with its reason.
-- **In-context settings (`⚙` in header, `⌘K`):** Click `⚙` beside `×` (or press `⌘K`) for **Personal Dictionary ▸** (`Add Word…`, click any saved word to remove it, `Edit dictionary.txt…`), **Reset Dismissed Suggestions**, **Live Grammar Checking** / **Pause for 1 Hour**, **Use Apple Intelligence**, and **Open Settings…** — without leaving the drawer.
+- **Explicit engine & Formatting bar:** A **`Harper`** on/off chip (green dot = on; one click re-checks the field and refreshes the drawer + orb), then direct buttons for **`Apple FM`** (fast on-device grammar/spelling + light broken-Markdown fix), **`Sonnet`** (more flexible grammar/writing polish), and **`Strip`** (instant formatting cleanup, no AI). Whichever AI engine isn't available on the Mac is visibly **greyed out** with its reason.
+- **In-context settings (`⚙` in header, `⌘K`):** Click `⚙` beside `×` (or press `⌘K`) for **Personal Dictionary ▸** (`Add Word…`, click any saved word to remove it, `Edit dictionary.txt…`), **Reset Dismissed Suggestions**, **Live Grammar Checking** / **Pause for 1 Hour**, **Use Harper Grammar (Offline, Default)**, **Use Apple Intelligence**, and **Open Settings…** — without leaving the drawer.
 - **Hover micro-popover:** Hovering over an underlined word opens a click-through-safe Liquid Glass card for 1-click fix, Dismiss, or Add to Dictionary without stealing focus.
 
 ![Anchored Review Drawer](images/02c-review-drawer.png)
@@ -162,7 +162,7 @@ Lens uses a transparent 3-tier writing architecture:
 
 | Tier | Engine | Latency | Network / Privacy | Used For |
 |---|---|---|---|---|
-| **1. Live Badge** | macOS `NSSpellChecker` | < 30 ms | 100% local, offline | Live issue count on the floating orb |
+| **1. Live Badge** | Lens rules → embedded **Harper** (`harper-core`, default) → macOS `NSSpellChecker` | Harper ~1–2 ms warm (< 5 ms); whole check < 30 ms | 100% local, offline | Live issue count on the floating orb; Harper wins over macOS on the same word, macOS still adds what Harper missed |
 | **2. Quick Grammar** | **Apple `FoundationModels`** *(macOS 26+ Apple Intelligence)* | ~0.7 s warm | 100% on-device, offline | Plain-text grammar & spelling fixes (zero unwanted Markdown) + optional light Markdown cleanup (broken backticks, unclosed links, mismatched bold) |
 | **3. Heavy Rewrites & Fallback** | `mdgen polish` *(via `herdr`)* | ~2–5 s | Explicit user trigger only | `Draft reply from notes`, custom tone rewrites, and automatic fallback on Macs where Apple Intelligence is disabled |
 
@@ -329,11 +329,11 @@ Lens probe --delay 2          # Inspect exactly what app, field, selection, and 
 Lens probe --app com.apple.finder --no-mouse   # Read Finder's selection without bringing it forward
 Lens probe --at 1036,300      # Read "under the mouse" at a screen point (mouse not moved)
 Lens check-ai [--bench]       # Transparently report Apple Foundation Models status (--bench times warm FM)
-Lens doctor [--bench] [--json]# Full diagnostic report (permissions, Apple FM, tools, settings, SSH)
+Lens doctor [--bench] [--json]# Full diagnostic report (permissions, Harper, Apple FM, tools, settings, SSH; --bench times both)
 Lens jobs                     # Background jobs + recent activity (--json); Lens activity opens the panel
 Lens run path-scp-up … --live # Run an action from a terminal, streaming its output (scp's meter)
 make install                  # Build, sign, and install to /Applications
-make test                     # Run all Swift Testing unit tests (436 tests across 61 suites)
+make test                     # Run all Swift Testing unit tests (450 tests across 63 suites; builds rust/lens-harper first)
 Tests/vm/lens-vm run popup    # Run headless macOS VM GUI verification suite
 Tests/vm/lens-vm run review   # Run headless macOS VM Milestone 2 Review Drawer & Undo suite
 Tests/vm/lens-vm run darkmode # Run headless macOS VM Dark Mode + orb drag/reset suite

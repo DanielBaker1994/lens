@@ -9,6 +9,8 @@ Lens probe       # from a terminal: what Lens sees in the app in front (--app co
 ```
 
 - `Sources/LensCore`: pure logic, tested. `Sources/Lens`: AppKit app + CLI (`main.swift`).
+- `rust/lens-harper`: Harper grammar (harper-core) as a static lib, built by `make harper` (cargo) and linked into
+  LensCore through `Sources/CLensHarper`; `HarperEngine.swift` wraps it. Plain `swift build` won't link: use `make`.
 - Test against Chrome without touching `~/external`: `LENS_CONFIG=/tmp/x.toml Lens run ID --apply`.
 - Built-in actions live in `Sources/LensCore/DefaultActions.swift`; user ones in `~/external/lens/settings.toml`; common servers + folders in `~/external/lens/ssh.ini` (hosts also from `~/.ssh/config`).
 - After a change: `make test`, then `make run` and press the hotkey over Chrome. README "Known limits" lists what is

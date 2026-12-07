@@ -13,6 +13,8 @@ final class ReviewDrawerModel {
     var isEmail: Bool = true
     var appleFMDisabledReason: String?
     var sonnetDisabledReason: String?
+    /// Harper chip state (settings `harper`, default on): toggled live from the drawer.
+    var harperEnabled: Bool = true
 
     var selectedIssue: WritingIssue? {
         guard !issues.isEmpty else { return nil }
@@ -52,7 +54,7 @@ final class ReviewDrawerModel {
 
 /// Anchored Liquid Glass Review Drawer that opens directly beneath the floating Lens orb.
 /// Supports instant 1-click local fixes, batch "Fix all safe issues", Dismiss, Add to Dictionary,
-/// explicit Apple FM / Sonnet / Strip formatting triggers (greyed out when unavailable),
+/// a Harper on/off chip, explicit Apple FM / Sonnet / Strip formatting triggers (greyed out when unavailable),
 /// switching to the full Actions palette (Tab), and keyboard navigation (↑/↓/⌃N/⌃P/J/K, ⌥↑/⌥↓ pages, ⌘↑/⌘↓ ends,
 /// ⌘1–⌘9, ⏎/⇧⏎/⌫/D/A/Tab, ⌘K ⚙ menu, ⌘, settings, Esc).
 @MainActor
@@ -64,6 +66,8 @@ final class ReviewDrawer {
     var onRunAppleFM: (() -> Void)?
     var onRunSonnet: (() -> Void)?
     var onStripFormatting: (() -> Void)?
+    /// Harper chip: flip the setting, then re-check the field and refresh the drawer + orb.
+    var onToggleHarper: (() -> Void)?
     var onSwitchToActions: (() -> Void)?
     var onOpenDictionary: (() -> Void)?
     /// ⚙ menu: nil = at the mouse (a click), a point = under the chip (⌘K).
@@ -126,6 +130,7 @@ final class ReviewDrawer {
                 onAppleFM: { [weak self] in self?.onRunAppleFM?() },
                 onSonnet: { [weak self] in self?.onRunSonnet?() },
                 onStrip: { [weak self] in self?.onStripFormatting?() },
+                onHarper: { [weak self] in self?.onToggleHarper?() },
                 onSwitchActions: { [weak self] in self?.onSwitchToActions?() },
                 onSettings: { [weak self] in self?.onOpenSettingsMenu?(nil) },
                 onClose: { [weak self] in self?.hide(restoreFocus: true) }
@@ -331,6 +336,7 @@ private struct ReviewDrawerView: View {
     let onAppleFM: () -> Void
     let onSonnet: () -> Void
     let onStrip: () -> Void
+    let onHarper: () -> Void
     let onSwitchActions: () -> Void
     let onSettings: () -> Void
     let onClose: () -> Void
@@ -470,8 +476,10 @@ private struct ReviewDrawerView: View {
 
             Divider().opacity(0.30)
 
-            // Explicit AI engine & Strip formatting bar (unavailable engines visibly greyed out)
+            // Engine bar: Harper toggle, then AI engines & Strip formatting (unavailable engines visibly greyed out).
+            // Four chips share the 340 pt row (392 drawer - padding): short titles, tight chip padding.
             HStack(spacing: 6) {
+                harperChip
                 engineChip(
                     title: "Apple FM",
                     symbol: "cpu",
@@ -488,7 +496,7 @@ private struct ReviewDrawerView: View {
                 )
                 if model.isEmail {
                     engineChip(
-                        title: "Strip format",
+                        title: "Strip",
                         symbol: "eraser",
                         disabledReason: nil,
                         tooltip: "Remove bold, underline, shadows, and foreign fonts (no AI)",
@@ -517,6 +525,35 @@ private struct ReviewDrawerView: View {
         .background(Color.clear)
     }
 
+    /// On: green dot + accent tint. Off: hollow dot, muted. Never disabled (toggling works while nothing is open).
+    private var harperChip: some View {
+        let on = model.harperEnabled
+        return Button(action: onHarper) {
+            HStack(spacing: 5) {
+                Circle()
+                    .fill(on ? Color.green : Color.clear)
+                    .overlay(Circle().strokeBorder(Color.primary.opacity(on ? 0 : 0.45), lineWidth: 1))
+                    .frame(width: 7, height: 7)
+                Text("Harper")
+                    .font(.system(size: 11, weight: .medium))
+                    .lineLimit(1)
+            }
+            .fixedSize()   // never truncated: the row gives each chip at least its natural width
+            .foregroundStyle(.primary.opacity(on ? 0.92 : (colorScheme == .dark ? 0.55 : 0.5)))
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 5)
+            .padding(.horizontal, 5)
+            .background(on ? Color.accentColor.opacity(0.16) : Color.primary.opacity(0.035), in: Capsule())
+            .overlay(Capsule().strokeBorder(on ? Color.accentColor.opacity(0.35) : Color.primary.opacity(0.10), lineWidth: 0.6))
+        }
+        .buttonStyle(.plain)
+        .focusEffectDisabled()
+        .disabled(model.isApplying)
+        .help("Harper offline grammar (<5 ms, default) — click to toggle (\(on ? "on" : "off"))")
+        .accessibilityLabel("Harper offline grammar")
+        .accessibilityValue(on ? "On" : "Off")
+    }
+
     private func engineChip(
         title: String,
         symbol: String,
@@ -533,11 +570,12 @@ private struct ReviewDrawerView: View {
                     .font(.system(size: 11, weight: .medium))
                     .lineLimit(1)
             }
+            .fixedSize()
             // one dimming step only: muted ink on a quieter chip (no stacked .tertiary + opacity)
             .foregroundStyle(.primary.opacity(disabled ? (colorScheme == .dark ? 0.42 : 0.38) : 0.92))
             .frame(maxWidth: .infinity)
             .padding(.vertical, 5)
-            .padding(.horizontal, 7)
+            .padding(.horizontal, 5)
             .background(Color.primary.opacity(disabled ? 0.035 : 0.08), in: Capsule())
             .overlay(Capsule().strokeBorder(Color.primary.opacity(disabled ? 0.07 : 0.12), lineWidth: 0.6))
         }

@@ -363,7 +363,7 @@ final class AppButton {
                     lastText = text
                     lastCaret = caret
                     textChanged = true
-                    currentIssues = WritingChecker.check(mine, caretLocation: caret, tag: spellTag)
+                    currentIssues = WritingChecker.check(mine, caretLocation: caret, tag: spellTag, useHarper: cfg.harper)
                     popover.hide()
                 }
                 if !typing {

@@ -264,6 +264,29 @@ public enum WritingRules {
             }
         }
 
+        // 5b. High-precision confusables; each pattern only matches where the other word cannot be meant.
+        func confusable(_ pattern: String, options: NSRegularExpression.Options = [], fix: String, clauseStart: Bool = false) {
+            guard let re = regex(pattern, options: options) else { return }
+            for m in re.matches(in: text, range: full) {
+                let r = m.range(at: 1)
+                guard !isSkipped(r), !skips.contains(where: { NSIntersectionRange($0, m.range).length > 0 }) else { continue }
+                if clauseStart, lead(in: ns, before: r.location) == .other { continue }
+                let orig = ns.substring(with: r)
+                let rep = preserveLeadingCase(fix, matching: orig)
+                issues.append(WritingIssue(
+                    category: .grammar, range: r, original: orig, suggestions: [rep],
+                    title: "Word choice", detail: "Use \"\(rep)\" instead of \"\(orig)\"", isSafeAutoFix: true
+                ))
+            }
+        }
+        // "Their are two tickets" (a possessive needs a noun after it) -> "There"
+        confusable(#"\b([Tt]heir)\s+(?:are|is|was|were)\b(?![-'’])"#, fix: "there", clauseStart: true)
+        // "If it passes, than we can ship" -> "then" (a comparative "than" never follows a comma before subject + modal)
+        confusable(#"\b(?:[Ii]f|[Ww]hen|[Oo]nce)\b[^.!?\n,]{1,80},[ \t]*(than)\s+(?:I|we|you|he|she|they)\s+(?:can|will|should|could|might|would)\b"#,
+                   fix: "then")
+        // "its important that", "its been", "its a/an/the" (a possessive is never followed by these) -> "it's"
+        confusable(#"\b([Ii]ts)\s+(?:been|not|a|an|the|okay|ok|going\s+to|important\s+(?:that|to))\b(?![-'’])"#, fix: "it's")
+
         // 6. Article a / an mismatch (with phonetic exceptions)
         if let re = regex(#"\b(a)\s+([aeiou][a-z]+)\b"#, options: [.caseInsensitive]) {
             for m in re.matches(in: text, range: full) {
@@ -282,6 +305,26 @@ public enum WritingRules {
                     suggestions: [fix],
                     title: "Article",
                     detail: "Use \"\(fix)\" before \"\(ns.substring(with: m.range(at: 2)))\"",
+                    isSafeAutoFix: true
+                ))
+            }
+        }
+        // silent h: "a hour", "a honest", "a heir" -> "an" (not "a herb"/"a homage": both are standard somewhere)
+        if let re = regex(#"\b(a)\s+(h[a-z]+)\b"#, options: [.caseInsensitive]) {
+            for m in re.matches(in: text, range: full) {
+                let r = m.range(at: 1)
+                guard !isSkipped(r) else { continue }
+                let rawNext = ns.substring(with: m.range(at: 2))
+                guard silentH.contains(where: { rawNext.lowercased().hasPrefix($0) }) else { continue }
+                let orig = ns.substring(with: r)
+                let fix = preserveLeadingCase("an", matching: orig)
+                issues.append(WritingIssue(
+                    category: .grammar,
+                    range: r,
+                    original: orig,
+                    suggestions: [fix],
+                    title: "Article",
+                    detail: "Use \"\(fix)\" before \"\(rawNext)\" (silent h)",
                     isSafeAutoFix: true
                 ))
             }
@@ -443,6 +486,9 @@ public enum WritingRules {
         "hour", "honest", "honor", "honour", "heir", "herb", "homage",
         "http", "https", "html", "ssh", "sql", "ssl", "xml", "mfa", "nda", "sla", "sre", "rsa", "rfc", "mvp", "faq", "fbi", "npr",
     ]
+
+    /// Words whose "h" is silent, so they take "an" (hour, hourly, honest, honorable, heir, heirloom).
+    private static let silentH: [String] = ["hour", "honest", "honor", "honour", "heir"]
 
     private static let clarityRules: [(pattern: String, replacement: String)] = [
         (#"in\s+order\s+to"#, "to"),

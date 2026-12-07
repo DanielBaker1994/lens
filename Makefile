@@ -40,15 +40,22 @@ ifeq ($(strip $(SIGN_ID)),)
 SIGN_ID := -
 endif
 
-.PHONY: all build test app run zip install clean release
+## Harper (offline grammar, rust/lens-harper): a static lib that cargo rebuilds only when its sources change.
+HARPER_TARGET := $(SCRATCH)/harper-target
+HARPER_LINK   := -Xlinker -L"$(HARPER_TARGET)/release" -Xlinker -llens_harper
+
+.PHONY: all build test app run zip install clean release harper
 
 all: app
 
-build:
-	swift build -c $(CONFIG) --scratch-path "$(SCRATCH)" $(SDKFLAG)
+harper:
+	cargo build --manifest-path rust/lens-harper/Cargo.toml --release --target-dir "$(HARPER_TARGET)"
 
-test:
-	swift test --scratch-path "$(SCRATCH)" $(SDKFLAG) $(TESTFLAG)
+build: harper
+	swift build -c $(CONFIG) --scratch-path "$(SCRATCH)" $(SDKFLAG) $(HARPER_LINK)
+
+test: harper
+	swift test --scratch-path "$(SCRATCH)" $(SDKFLAG) $(TESTFLAG) $(HARPER_LINK)
 
 app: build
 	@rm -rf "$(BUNDLE)"

@@ -65,6 +65,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationDidFinishLaunching(_ note: Notification) {
         NSApp.setActivationPolicy(.accessory)
         Log.info("app", "start \(AppVersion.display) ax=\(Permissions.accessibility)")
+        // Harper loads its dictionary once (~300 ms) off the main thread, so the first compose check is already ~1 ms.
+        if model.config.harper { Task.detached(priority: .utility) { HarperEngine.warm() } }
         let host = NSHostingView(rootView: PaletteView(
             model: model,
             run: { [weak self] in self?.run($0) },
@@ -141,6 +143,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self?.runActionDirectly(ids: ["rewrite-email", "webex-rewrite"], fallbackTitle: "Fix & polish writing (Sonnet)", input: "", anchor: anchor)
             }
         }
+        reviewDrawer.onToggleHarper = { [weak self] in self?.toggleHarper() }
         reviewDrawer.onStripFormatting = { [weak self] in
             self?.leaveDrawer { anchor in
                 self?.runActionDirectly(ids: ["strip-formatting"], fallbackTitle: "Strip formatting", anchor: anchor)
@@ -1010,6 +1013,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let appleStatus = LocalAI.status(config: model.config)
         let appleDisabled = appleStatus.isUsable ? nil : appleStatus.summary
         let sonnetDisabled = Executor.isSonnetAvailable ? nil : "mdgen / herdr not installed on PATH"
+        reviewDrawer.model.harperEnabled = model.config.harper
         reviewDrawer.show(
             issues: button.currentIssues,
             appName: target.appName,
@@ -1196,7 +1200,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let liveMine = template.isEmail ? EmailSplit.split(liveFull).mine : liveFull
         let tag = NSSpellChecker.uniqueSpellDocumentTag()
         defer { NSSpellChecker.shared.closeSpellDocument(withTag: tag) }
-        let updated = WritingChecker.check(liveMine, caretLocation: nil, tag: tag)
+        let updated = WritingChecker.check(liveMine, caretLocation: nil, tag: tag, useHarper: model.config.harper)
         reviewTarget = WritingTargetSnapshot(
             pid: pid,
             bundleID: template.bundleID,
@@ -1602,7 +1606,10 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         sub.addItem(.sectionHeader(title: "Live Checking"))
         addLiveChecking(to: sub)
         sub.addItem(.sectionHeader(title: "Engines"))
+        addItem("Use Harper Grammar (Offline, Default)", #selector(menuToggleHarper), to: sub, checked: model.config.harper)
         addItem("Use Apple Intelligence (On-Device)", #selector(menuToggleAppleAI), to: sub, checked: model.config.appleAI)
+        addItem("Harper: \(model.config.harper ? "Ready (Offline)" : "Off")", nil, to: sub,
+                tip: "Embedded harper-core: ~1 ms per check, ahead of macOS spelling & grammar")
         let fm = LocalAI.status(config: model.config)
         addItem("Apple FM: \(Self.shortStatus(fm))", nil, to: sub, tip: fm.summary)
         let missing = ["mdgen", "herdr"].filter { Executor.findExecutable($0) == nil }
@@ -1879,6 +1886,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         addResetDismissed(to: m)
         m.addItem(.separator())
         addLiveChecking(to: m)
+        addItem("Use Harper Grammar (Offline, Default)", #selector(menuToggleHarper), to: m, checked: model.config.harper)
         addItem("Use Apple Intelligence (On-Device)", #selector(menuToggleAppleAI), to: m, checked: model.config.appleAI)
         m.addItem(.separator())
         addItem("Open Settings…", #selector(menuEdit), to: m, tip: "~/external/lens/settings.toml")
@@ -2023,6 +2031,19 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc private func menuPauseChecking() { button.pauseChecking(minutes: 60) }
     @objc private func menuResumeChecking() { button.resumeChecking() }
+    @objc private func menuToggleHarper() { toggleHarper() }
+    /// Menu + drawer chip: flip `harper`, then re-check the open field (drawer + orb) with or without Harper.
+    private func toggleHarper() {
+        Config.setHarper(!model.config.harper)
+        let on = model.config.harper
+        reviewDrawer.model.harperEnabled = on
+        Log.info("config", "harper set to \(on)")
+        guard on else { refreshLiveIssues(closeWhenClear: false); return }
+        Task { [weak self] in
+            await Task.detached(priority: .userInitiated) { HarperEngine.warm() }.value   // no-op once warm
+            self?.refreshLiveIssues(closeWhenClear: false)
+        }
+    }
     @objc private func menuToggleAppleAI() {
         Config.setAppleAI(!model.config.appleAI)
         Log.info("config", "apple_ai set to \(model.config.appleAI)")
