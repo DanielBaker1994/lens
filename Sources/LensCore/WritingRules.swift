@@ -127,9 +127,13 @@ public enum WritingRules {
             if let caret = caretLocation, caret >= r.location && caret <= NSMaxRange(r) { return true }
             return skips.contains { NSIntersectionRange($0, r).length > 0 }
         }
+        /// "you" doubles as an object ("what I told you was true"): count it as the subject only when it starts a clause.
+        func youIsSubject(_ subj: NSRange) -> Bool {
+            ns.substring(with: subj).lowercased() != "you" || accepts(lead(in: ns, before: subj.location), allowThat: true, singular: false)
+        }
 
-        // 1. Repeated consecutive words ("the the", "to to")
-        if let re = regex(#"\b([A-Za-z]+)[ \t]+\1\b"#, options: [.caseInsensitive]) {
+        // 1. Repeated consecutive words ("the the", "to to"); not "opt-in in" (hyphenated compound), NBSP counts as space
+        if let re = regex(#"(?<![-'’])\b([A-Za-z]+)[ \t\u00A0]+\1\b(?![-'’])"#, options: [.caseInsensitive]) {
             for m in re.matches(in: text, range: full) {
                 let r = m.range
                 guard !isSkipped(r) else { continue }
@@ -150,10 +154,10 @@ public enum WritingRules {
         }
 
         // 2. Subject–verb agreement: we/they/you + was -> were
-        if let re = regex(#"\b(?:we|they|you)\s+(was)\b"#, options: [.caseInsensitive]) {
+        if let re = regex(#"\b(we|they|you)\s+(was)\b"#, options: [.caseInsensitive]) {
             for m in re.matches(in: text, range: full) {
-                let r = m.range(at: 1)
-                guard !isSkipped(r) else { continue }
+                let r = m.range(at: 2)
+                guard !isSkipped(r), youIsSubject(m.range(at: 1)) else { continue }
                 let orig = ns.substring(with: r)
                 let fix = preserveLeadingCase("were", matching: orig)
                 issues.append(WritingIssue(
@@ -206,10 +210,10 @@ public enum WritingRules {
         }
 
         // 4. Subject–verb agreement: I/we/they/you + has -> have
-        if let re = regex(#"\b(?:I|we|they|you)\s+(has)\b"#, options: [.caseInsensitive]) {
+        if let re = regex(#"\b(I|we|they|you)\s+(has)\b"#, options: [.caseInsensitive]) {
             for m in re.matches(in: text, range: full) {
-                let r = m.range(at: 1)
-                guard !isSkipped(r) else { continue }
+                let r = m.range(at: 2)
+                guard !isSkipped(r), youIsSubject(m.range(at: 1)) else { continue }
                 let orig = ns.substring(with: r)
                 let fix = preserveLeadingCase("have", matching: orig)
                 issues.append(WritingIssue(
@@ -265,8 +269,10 @@ public enum WritingRules {
             for m in re.matches(in: text, range: full) {
                 let r = m.range(at: 1)
                 guard !isSkipped(r) else { continue }
-                let nextWord = ns.substring(with: m.range(at: 2)).lowercased()
+                let rawNext = ns.substring(with: m.range(at: 2))
+                let nextWord = rawNext.lowercased()
                 if consonantSoundVowels.contains(where: { nextWord == $0 || nextWord.hasPrefix($0) }) { continue }
+                if rawNext.first == "U", rawNext.allSatisfy(\.isUppercase) { continue }   // "a UTF-8", "a UTC", "a URI"
                 let orig = ns.substring(with: r)
                 let fix = preserveLeadingCase("an", matching: orig)
                 issues.append(WritingIssue(
@@ -303,10 +309,10 @@ public enum WritingRules {
         }
 
         // 7. Standalone lowercase pronoun "i" (and contractions i'm, i'll, i've, i'd)
-        if let re = regex(#"(?<![A-Za-z0-9_'\-/])(i(?:'(?:m|ll|ve|d))?)(?![A-Za-z0-9_'\-/])"#) {
+        if let re = regex(#"(?<![A-Za-z0-9_'\-/])(i(?:'(?:m|ll|ve|d))?)(?![A-Za-z0-9_'\-/])(?!\.\p{L})"#) {
             for m in re.matches(in: text, range: full) {
                 let r = m.range(at: 1)
-                guard !isSkipped(r) else { continue }
+                guard !isSkipped(r), !isRomanListMarker(ns, r) else { continue }
                 let orig = ns.substring(with: r)
                 let fix = "I" + orig.dropFirst()
                 issues.append(WritingIssue(
@@ -322,7 +328,7 @@ public enum WritingRules {
         }
 
         // 8. Double spaces inside a line
-        if let re = regex(#"(?<=\S)( {2,})(?=\S)"#) {
+        if let re = regex(#"(?<=\S)([ \u00A0]{2,})(?=\S)"#) {
             for m in re.matches(in: text, range: full) {
                 let r = m.range(at: 1)
                 guard !isSkipped(r) else { continue }
@@ -404,6 +410,16 @@ public enum WritingRules {
         return out as String
     }
 
+    /// "(i)" or "i)" opening a line: a Roman numeral list marker, not the pronoun.
+    static func isRomanListMarker(_ ns: NSString, _ r: NSRange) -> Bool {
+        let end = NSMaxRange(r)
+        guard r.length == 1, end < ns.length, ns.character(at: end) == 0x29 else { return false }   // ")"
+        var i = r.location - 1
+        if i >= 0, ns.character(at: i) == 0x28 { return true }                                        // "(i)"
+        while i >= 0, ns.character(at: i) == 0x20 || ns.character(at: i) == 0x09 { i -= 1 }
+        return i < 0 || ns.character(at: i) == 0x0A || ns.character(at: i) == 0x0D                    // "i)" at line start
+    }
+
     /// Matches the leading capitalization style of `original` when generating a replacement.
     public static func preserveLeadingCase(_ replacement: String, matching original: String) -> String {
         guard let firstOrig = original.first, let firstRep = replacement.first else { return replacement }
@@ -420,6 +436,7 @@ public enum WritingRules {
         "user", "use", "useful", "useless", "usual", "unique", "unit", "union", "united", "universal",
         "university", "uniform", "unilateral", "uranium", "utensil", "utility", "utilize",
         "european", "euro", "eulogy", "euphemism", "one", "once", "url", "ui", "ux", "usb", "uuid", "utm",
+        "unicode", "unicorn", "usable", "usage", "ubiquitous",
     ]
 
     private static let vowelSoundConsonants: [String] = [

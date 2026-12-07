@@ -19,19 +19,24 @@ public struct DictionaryFile: Sendable, Equatable {
         var comments: [String] = []
         var words: [String] = []
         for raw in text.split(whereSeparator: \.isNewline) {
-            let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            let line = clean(String(raw))
             if line.isEmpty { continue }
             if line.hasPrefix("#") { comments.append(line) } else { words.append(line) }
         }
         return DictionaryFile(comments: comments, words: words)
     }
 
-    /// Lowercased lookup keys.
-    public var keys: Set<String> { Set(words.map { $0.lowercased() }) }
+    /// Lowercased lookup keys; a word with an apostrophe is listed with both `'` and `’` (text may use either).
+    public var keys: Set<String> {
+        Set(words.flatMap { w -> [String] in
+            let k = Self.key(w)
+            return k.contains("'") ? [k, k.replacingOccurrences(of: "'", with: "’")] : [k]
+        })
+    }
 
     public func contains(_ word: String) -> Bool {
-        let key = Self.clean(word).lowercased()
-        return !key.isEmpty && words.contains { $0.lowercased() == key }
+        let key = Self.key(Self.clean(word))
+        return !key.isEmpty && words.contains { Self.key($0) == key }
     }
 
     /// True when the word was new.
@@ -46,9 +51,9 @@ public struct DictionaryFile: Sendable, Equatable {
     /// True when a word was removed (case-insensitive).
     @discardableResult
     public mutating func remove(_ word: String) -> Bool {
-        let key = Self.clean(word).lowercased()
+        let key = Self.key(Self.clean(word))
         let before = words.count
-        words.removeAll { $0.lowercased() == key }
+        words.removeAll { Self.key($0) == key }
         return words.count != before
     }
 
@@ -62,5 +67,9 @@ public struct DictionaryFile: Sendable, Equatable {
         return (head + sorted).joined(separator: "\n") + "\n"
     }
 
-    private static func clean(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
+    /// Also drops a UTF-8 BOM / zero-width space an editor left on a line (else the first word never matches).
+    private static let trimmed = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{FEFF}\u{200B}"))
+    private static func clean(_ s: String) -> String { s.trimmingCharacters(in: trimmed) }
+    /// Case- and apostrophe-insensitive comparison key (`O’Brien` == `o'brien`).
+    private static func key(_ s: String) -> String { s.lowercased().replacingOccurrences(of: "’", with: "'") }
 }
