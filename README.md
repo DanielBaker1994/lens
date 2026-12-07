@@ -21,7 +21,7 @@ Every action belongs to the app in front. Nothing generic. See **[docs/SHOWCASE.
 | **Finder** *(files selected)* | **Upload selected files to server…**, **Open Markdown as Outlook draft** (when `.md`/`.markdown` files are selected) |
 | **Anywhere** | **Open Jira `{entity}`** when `jira_url` is set in settings |
 
-Keys in the popup: type to filter, `↑`/`↓`, `⏎` run, `Esc` close (in preview: `⏎` replace, `⌘C` copy, `⌘D` toggle Diff/Final, `Esc` back).
+Keys in the popup: type to filter, `↑`/`↓` (`⌃N`/`⌃P`, `Tab`), `⌥↑`/`⌥↓` page, `⌘↑`/`⌘↓` first/last, `⌘1`–`⌘9` run row, `⏎` run, `⌘K` ⚙ settings, `Esc` clears the filter, then goes back / closes (in preview: `⏎` replace, `⌘C` copy, `⌘D` toggle Diff/Final, `Esc` back). Full table: `docs/SHOWCASE.md` → Keyboard Reference.
 
 ## Activity: nothing blocks you
 

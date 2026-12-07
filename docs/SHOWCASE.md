@@ -74,9 +74,9 @@ Clicking the orb when issues are present opens the **Anchored Review Drawer** di
 
 - **Instant local check (<30 ms via `WritingChecker`):** Combines macOS `NSSpellChecker`, clause-aware deterministic local grammar rules (subject–verb agreement like `it make`, `my brother don't`, `the prices was`, `the food were`, `me and my brother was`, repeated words, `a`/`an`, pronoun casing, spacing), light broken-Markdown fixes (`` `cmd' `` → `` `cmd` ``, `**word*` → `**word**`, unclosed `[label](https://…`), optional blue clarity trims, and tech/code false-positive filtering.
   - **One-click batch fix (`⇧⏎`):** **`Fix N spelling & grammar issues`** applies all deterministic correctness fixes in reverse-offset order directly in place, preserving bold text, hyperlinks, fonts, signatures, and quoted threads.
-  - **Keyboard-first stepping:** `↑`/`↓` (`J`/`K`) selects issues, `⏎` fixes one word in place while advancing to the next, `⌫`/`D` dismisses for the session, `A` adds to `~/external/lens/dictionary.txt`, and **`Tab`** switches straight to the full **Actions** palette.
+  - **Keyboard-first stepping:** `↑`/`↓` (`⌃N`/`⌃P`, `J`/`K`) selects issues (`⌥↑`/`⌥↓` page, `⌘↑`/`⌘↓` first/last, `⌘1`–`⌘9` jump), `⏎` fixes one word in place while advancing to the next, `⌫`/`D` dismisses for the session, `A` adds to `~/external/lens/dictionary.txt`, and **`Tab`** switches straight to the full **Actions** palette.
 - **Explicit AI & Formatting bar:** Direct buttons for **`Apple FM`** (fast on-device grammar/spelling + light broken-Markdown fix), **`Sonnet`** (more flexible grammar/writing polish), and **`Strip format`** (instant, no AI). Whichever AI engine isn't available on the Mac is visibly **greyed out** with its reason.
-- **In-context settings (`⚙` in header):** Click `⚙` beside `×` for **Personal Dictionary ▸** (`Add Word…`, click any saved word to remove it, `Edit dictionary.txt…`), **Reset Dismissed Suggestions**, **Live Grammar Checking** / **Pause for 1 Hour**, **Use Apple Intelligence**, and **Open Settings…** — without leaving the drawer.
+- **In-context settings (`⚙` in header, `⌘K`):** Click `⚙` beside `×` (or press `⌘K`) for **Personal Dictionary ▸** (`Add Word…`, click any saved word to remove it, `Edit dictionary.txt…`), **Reset Dismissed Suggestions**, **Live Grammar Checking** / **Pause for 1 Hour**, **Use Apple Intelligence**, and **Open Settings…** — without leaving the drawer.
 - **Hover micro-popover:** Hovering over an underlined word opens a click-through-safe Liquid Glass card for 1-click fix, Dismiss, or Add to Dictionary without stealing focus.
 
 ![Anchored Review Drawer](images/02c-review-drawer.png)
@@ -267,24 +267,45 @@ Set `jira_url = "https://your-org.atlassian.net"` in `~/external/lens/settings.t
 
 ### Keyboard Reference
 
+Lens follows Raycast and Bansho list navigation everywhere: the same keys move, page, jump and accept in every
+panel. Text-editing keys in the search field stay native (`⌃A` `⌃E` `⌃B` `⌃F` `⌃D` `⌃H` `⌃K` `⌃W` `⌃U`), and bare
+`J`/`K` only move where there is no text field (Review Drawer, Activity).
+
 | Context | Key | Action |
 |---|---|---|
 | Anywhere | `⌃⌥⇧⌘Space` | Open / toggle Lens contextual palette |
-| Review Drawer | `↑` / `↓` (`J` / `K`) | Navigate detected spelling, grammar, and clarity issues |
-| Review Drawer | `⏎` · `⇧⏎` | Fix selected issue in place · Fix all safe issues in batch |
-| Review Drawer | `⌫` / `D` · `A` | Dismiss for session · Add word to personal dictionary |
-| Review Drawer | `Tab` · `Esc` | Switch to full Actions palette · Close & return focus |
-| Action list / Picker | Type text | Fuzzy-filter rows (`word prefix` ranked above subsequence) |
-| Action list / Picker | `↑` / `↓` · `⏎` | Select row · Run / pick |
-| Action list / Picker | `Esc` | Go back one step, or close palette |
+| Palette (list · pick · ask) | Type text | Fuzzy-filter rows (`word prefix` ranked above subsequence) |
+| Palette (list · pick) | `↑` / `↓` · `⌃P` / `⌃N` · `⇧Tab` / `Tab` | Select previous / next row (wraps, skips unavailable rows) |
+| Palette (list · pick) | `⌥↑` / `⌥↓` · `PageUp` / `PageDown` | Page up / down (5 rows) |
+| Palette (list · pick) | `⌘↑` / `⌘↓` · `Home` / `End` | First / last row |
+| Palette (list · pick) | `⌘1` – `⌘9` | Run / choose row 1–9 |
+| Palette (list · pick · ask) | `⏎` · `⌤` · `⌃M` · `⌃J` | Run / choose / submit |
+| Palette (list · pick · ask) | `Esc` · `⌃[` | Clear the filter; when empty, go back one step (or close) |
+| Palette (pick · ask) | `⌫` on an empty field | Go back one step |
+| Palette (list · pick · ask · preview) | `⌘K` | Open the header `⚙` settings menu for the app in front |
+| Palette (list · pick · ask) | `⌘L` | Focus the search / input field |
+| Palette | `⌘,` | Open `settings.toml` |
 | Action list | `⌃C` (or `⌘C` empty search) | Copy the full expanded absolute path of the selected file row |
 | Action list | `⌘Y` | Open Activity (background jobs & history) |
+| Ask step with *Recent* | `↓` / `↑` · `⌃N` / `⌃P` · `Tab` · `⌘1`–`⌘5` | Highlight a recent value (`⏎` submits it; `Esc` clears the highlight) |
 | Running action | `Esc` · `⌘.` | Keep it going in the background · Cancel it |
-| Activity | `⌘.` · `⏎` · `Esc` | Cancel the selected job · Open its ready result · Close |
-| Diff preview | `⏎` | Replace text in app |
-| Diff preview | `⌘D` | Toggle **Diff** vs. **Final** view |
-| Diff preview | `⌘C` | Copy result to clipboard |
-| Diff toast | `Esc` | Dismiss diff toast |
+| Diff preview | `⏎` · `⌃M` · `⌃J` | Replace text in app |
+| Diff preview | `⌘D` · `⌘C` | Toggle **Diff** vs. **Final** view · Copy result |
+| Diff preview | `⌘K` · `Esc` | `⚙` settings menu · Back (a ready result stays in Activity) |
+| Message | `Esc` · `⏎` | Dismiss |
+| Review Drawer | `↑` / `↓` · `⌃P` / `⌃N` · `K` / `J` | Navigate detected spelling, grammar, and clarity issues |
+| Review Drawer | `⌥↑` / `⌥↓` · `PageUp` / `PageDown` · `⌘↑` / `⌘↓` · `Home` / `End` | Page · First / last issue |
+| Review Drawer | `⌘1` – `⌘9` | Select issue 1–9 (never fixes by itself) |
+| Review Drawer | `⏎` · `⌤` · `⌃M` · `⌃J` · `⇧⏎` | Fix selected issue in place · Fix all safe issues in batch |
+| Review Drawer | `⌫` / `⌦` / `D` · `A` | Dismiss for session · Add word to personal dictionary |
+| Review Drawer | `Tab` · `⌘K` · `⌘,` | Switch to full Actions palette · `⚙` Writing & Dictionary menu · Open `settings.toml` |
+| Review Drawer | `Esc` · `⌃[` | Close & return focus |
+| Activity | `↑` / `↓` · `⌃P` / `⌃N` · `K` / `J` · `⇧Tab` / `Tab` | Select previous / next job |
+| Activity | `⌥↑` / `⌥↓` · `PageUp` / `PageDown` · `⌘↑` / `⌘↓` · `Home` / `End` · `⌘1`–`⌘9` | Page · First / last · Job 1–9 |
+| Activity | `⏎` · `⌤` · `⌃M` · `⌃J` | Open ready result · Show finished download in Finder · Retry failed job |
+| Activity | `⌘.` · `⌘C` · `⌘R` · `⌘Z` | Cancel running job · Copy output · Retry · Undo the latest edit |
+| Activity | `⌘,` · `Esc` / `⌃[` | Open `settings.toml` · Close |
+| Diff toast (clicked) | `Esc` / `⌃[` · `⌘Z` | Dismiss diff toast · Undo the edit |
 | Menu bar | `⌘R` | Reload `settings.toml` |
 
 ### Custom Actions & Settings (`~/external/lens/settings.toml`)

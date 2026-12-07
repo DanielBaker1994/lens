@@ -129,7 +129,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         reviewDrawer.onAddToDictionary = { [weak self] issue in self?.addIssueWordToDictionary(issue) }
         reviewDrawer.onSwitchToActions = { [weak self] in self?.openPaletteFromDrawer() }
         reviewDrawer.onOpenDictionary = { PersonalDictionary.shared.openFile() }
-        reviewDrawer.onOpenSettingsMenu = { [weak self] in self?.showActionSettingsMenu(.writing) }
+        reviewDrawer.onOpenSettingsMenu = { [weak self] at in self?.showActionSettingsMenu(.writing, at: at) }
+        reviewDrawer.onOpenSettingsFile = { [weak self] in self?.menuEdit() }
         reviewDrawer.onRunAppleFM = { [weak self] in
             self?.leaveDrawer { anchor in
                 self?.runActionDirectly(ids: ["fix-grammar-email", "webex-fix-grammar"], fallbackTitle: "Fix grammar & spelling (Apple FM)", anchor: anchor)
@@ -197,6 +198,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         jobs.retrySpec = { [weak self] spec, from in Executor.retry(spec, config: self?.model.config ?? Config.load(), appName: from.appName, bundleID: from.bundleID) }
         jobs.showActivity = { [weak self] id in self?.showActivity(id) }
         jobs.activityVisible = { [weak self] in self?.activity.isVisible ?? false }
+        activity.onOpenSettings = { [weak self] in self?.menuEdit() }
         updateStatusIcon()
     }
 
@@ -446,79 +448,140 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func installKeyMonitor() {
         if keyMonitor != nil { return }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
-            let code = e.keyCode, cmd = e.modifierFlags.contains(.command), chars = e.charactersIgnoringModifiers ?? ""
-            let ctrl = e.modifierFlags.contains(.control)
+            let key = KeyStroke(e)
             let consumed = MainActor.assumeIsolated { () -> Bool in
-                guard let self, self.panel.isKeyWindow else { return false }
-                return self.handle(code: code, cmd: cmd, ctrl: ctrl, chars: chars)
+                guard let self, self.panel.isKeyWindow, !self.isPresentingMenu else { return false }
+                return self.handle(key)
             }
             return consumed ? nil : e
         }
     }
 
-    private func handle(code: UInt16, cmd: Bool, ctrl: Bool, chars: String) -> Bool {
+    /// ⌘K over the palette: the header ⚙ menu, dropped from the chip (next turn, outside the key monitor).
+    private func openSettingsMenuFromKeyboard() {
+        let f = panel.frame
+        let at = NSPoint(x: f.maxX - 36, y: f.maxY - 32)
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.panel.isVisible else { return }
+            self.showActionSettingsMenu(ActionSettingsScope(bundleID: self.model.ctx.bundleID, url: self.model.ctx.url), at: at)
+        }
+    }
+
+    /// Keys shared by every palette step that has them: ⌘K ⚙ menu, ⌘, settings.toml, ⌘L search field.
+    private func handleCommon(_ intent: NavigationIntent?) -> Bool {
+        switch intent {
+        case .actionMenu: openSettingsMenuFromKeyboard(); return true
+        case .openSettings: menuEdit(); return true
+        case .focusSearch: model.focusTick += 1; return true
+        default: return false
+        }
+    }
+
+    /// Palette keys per step (Raycast / Bansho navigation; see docs/SHOWCASE.md "Keyboard Reference").
+    private func handle(_ k: KeyStroke) -> Bool {
+        let chars = k.characters.lowercased()
+        let queryEmpty = model.query.isEmpty
         switch model.mode {
         case .list:
-            if cmd && chars.lowercased() == "y" { showActivity(nil); return true }   // ⌘Y: Activity
+            if k.cmdOnly && chars == "y" { showActivity(nil); return true }   // ⌘Y: Activity
             // ⌃C (always) or ⌘C (empty search field, so copying typed text still works): copy a path row's full path
-            if (chars.lowercased() == "c" || (ctrl && code == 8)) && (ctrl || (cmd && model.query.isEmpty)),
+            if (chars == "c" || (k.ctrl && k.keyCode == 8)) && (k.ctrl || (k.cmd && queryEmpty)),
                let item = model.selectedItem, item.entity?.kind == .path {
                 copyAbsolutePath(item)
                 return true
             }
-            switch code {
-            case 53: hide(); return true                                   // esc
-            case 125: model.move(1); return true                           // down
-            case 126: model.move(-1); return true                          // up
-            case 36, 76:                                                   // return
-                let items = model.items
-                if items.indices.contains(model.selected) { run(items[model.selected]) }
+            let intent = NavigationKey.classify(k, allowTabCycle: true, isQueryEmpty: queryEmpty)
+            switch intent {
+            case .escape:
+                if !queryEmpty { model.query = "" } else { hide() }
                 return true
-            default: return false
+            case .accept:
+                if let item = model.selectedItem { run(item) }
+                return true
+            case .quickSelect(let n):
+                let items = model.items
+                if model.navigate(.quickSelect(n)) { run(items[n]) }
+                return true
+            case .backOnEmpty: return false
+            case let i?:
+                return model.navigate(i) || handleCommon(i)
+            case nil: return false
             }
         case .result(_, _, let safetyWarning, let original, _, let replace):
-            if code == 53 {
+            let intent = NavigationKey.classify(k)
+            if intent == .escape {
                 if readyJobID != nil { readyJobID = nil; hide() } else { stepBack() }   // a ready result stays in Activity
                 return true
             }
-            if code == 36 || code == 76 {
+            if intent == .accept {
                 if replace != nil { accept() }
                 else if safetyWarning != nil { copyResult() }
                 else { hide() }
                 return true
             }
-            if cmd && chars.lowercased() == "c" { copyResult(); return true }
-            if cmd && chars.lowercased() == "d" && original != nil { model.showDiff.toggle(); return true }
+            if k.cmdOnly && chars == "c" { copyResult(); return true }
+            if k.cmdOnly && chars == "d" && original != nil { model.showDiff.toggle(); return true }
+            if intent == .actionMenu || intent == .openSettings { return handleCommon(intent) }
             return false
         case .running:
-            if code == 53 { sendToBackground(); return true }                       // esc: keep going in the background
-            if cmd && chars == "." { cancelRunning(); return true }                  // ⌘.: cancel
+            if NavigationKey.classify(k) == .escape { sendToBackground(); return true }   // esc: keep going in the background
+            if k.cmd && chars == "." { cancelRunning(); return true }                      // ⌘.: cancel
             return true
         case .pick:
-            switch code {
-            case 53: if navStack.isEmpty { hide() } else { stepBack() }; return true
-            case 125: model.move(1); return true
-            case 126: model.move(-1); return true
-            case 36, 76:
+            let intent = NavigationKey.classify(k, allowTabCycle: true, isQueryEmpty: queryEmpty)
+            switch intent {
+            case .escape:
+                if !queryEmpty { model.query = "" } else if navStack.isEmpty { hide() } else { stepBack() }
+                return true
+            case .backOnEmpty:
+                guard !navStack.isEmpty else { return false }
+                stepBack()
+                return true
+            case .accept:
                 let o = model.pickOptions
                 if o.indices.contains(model.selected), o[model.selected].value != PickSources.errorMarker {
                     choose(o[model.selected])
                 }
                 return true
-            default: return false
+            case .quickSelect(let n):
+                let o = model.pickOptions
+                if model.navigate(.quickSelect(n)) { choose(o[n]) }
+                return true
+            case let i?:
+                return model.navigate(i) || handleCommon(i)
+            case nil: return false
             }
         case .ask(let item, let pick, let pick2, _, _):
-            if code == 53 { stepBack(); return true }
-            if code == 36 || code == 76 {
+            let intent = NavigationKey.classify(k, allowTabCycle: !model.askSuggestions.isEmpty, isQueryEmpty: queryEmpty)
+            switch intent {
+            case .escape:
+                if !queryEmpty { model.query = "" }
+                else if model.askSelectedSuggestion != nil { model.askSelectedSuggestion = nil }
+                else { stepBack() }
+                return true
+            case .backOnEmpty:
+                guard !navStack.isEmpty else { return false }
+                stepBack()
+                return true
+            case .accept:
+                let shown = model.askSuggestions
+                if let i = model.askSelectedSuggestion, shown.indices.contains(i) { submitAsk(shown[i]); return true }
                 let entered = model.query.trimmingCharacters(in: .whitespacesAndNewlines)
                 if entered.isEmpty && item.action.askDefault.isEmpty && !item.action.askOptional { return true }
                 navStack.append((model.mode, model.query))
                 proceed(item, pick: pick, pick2: pick2, input: entered)
                 return true
+            case .quickSelect(let n):
+                let shown = model.askSuggestions
+                if shown.indices.contains(n) { submitAsk(shown[n]) }
+                return true
+            case let i?:
+                return model.navigateAsk(i) || handleCommon(i)
+            case nil: return false
             }
-            return false
         case .message:
-            if code == 53 || code == 36 || code == 76 { hide(); return true }
+            let intent = NavigationKey.classify(k)
+            if intent == .escape || intent == .accept { hide(); return true }
             return false
         }
     }
@@ -1731,14 +1794,14 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: ⚙ action settings (Palette and Review drawer headers)
 
     /// The ⚙ menu for the app in front, at the mouse; the palette and the drawer stay open while it is up.
-    private func showActionSettingsMenu(_ scope: ActionSettingsScope) {
+    private func showActionSettingsMenu(_ scope: ActionSettingsScope, at point: NSPoint? = nil) {
         let m = NSMenu()
         switch scope {
         case .scp: buildFolderSettings(m)
         case .writing: buildWritingSettings(m)
         case .general: addSettingsFile(to: m)
         }
-        whilePresenting { _ = m.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil) }
+        whilePresenting { _ = m.popUp(positioning: nil, at: point ?? NSEvent.mouseLocation, in: nil) }
         // a pin, a clear or an ssh.ini edit can add or remove "Download from saved folder…"
         let saved = History.shared.hasSavedRemoteDirs
         if panel.isVisible, model.ctx.hasSavedRemoteDirs != saved { model.ctx.hasSavedRemoteDirs = saved }

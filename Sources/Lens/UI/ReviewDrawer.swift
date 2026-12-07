@@ -36,6 +36,14 @@ final class ReviewDrawerModel {
         selectedIndex = (selectedIndex + delta + issues.count) % issues.count
     }
 
+    /// ↓ ↑ ⌃N ⌃P j k, pages, Home / End, ⌘1–⌘9 (select only: an issue is never fixed by a jump).
+    @discardableResult
+    func navigate(_ intent: NavigationIntent) -> Bool {
+        guard let i = ListCursor.index(for: intent, from: selectedIndex, count: issues.count) else { return false }
+        selectedIndex = i
+        return true
+    }
+
     func clampSelection() {
         if issues.isEmpty { selectedIndex = 0 }
         else { selectedIndex = min(max(0, selectedIndex), issues.count - 1) }
@@ -45,7 +53,8 @@ final class ReviewDrawerModel {
 /// Anchored Liquid Glass Review Drawer that opens directly beneath the floating Lens orb.
 /// Supports instant 1-click local fixes, batch "Fix all safe issues", Dismiss, Add to Dictionary,
 /// explicit Apple FM / Sonnet / Strip formatting triggers (greyed out when unavailable),
-/// switching to the full Actions palette (Tab), and keyboard navigation (↑/↓/J/K/⏎/⇧⏎/⌫/D/A/Tab/Esc).
+/// switching to the full Actions palette (Tab), and keyboard navigation (↑/↓/⌃N/⌃P/J/K, ⌥↑/⌥↓ pages, ⌘↑/⌘↓ ends,
+/// ⌘1–⌘9, ⏎/⇧⏎/⌫/D/A/Tab, ⌘K ⚙ menu, ⌘, settings, Esc).
 @MainActor
 final class ReviewDrawer {
     var onFixSingle: ((WritingIssue, String) -> Void)?
@@ -57,7 +66,10 @@ final class ReviewDrawer {
     var onStripFormatting: (() -> Void)?
     var onSwitchToActions: (() -> Void)?
     var onOpenDictionary: (() -> Void)?
-    var onOpenSettingsMenu: (() -> Void)?
+    /// ⚙ menu: nil = at the mouse (a click), a point = under the chip (⌘K).
+    var onOpenSettingsMenu: ((NSPoint?) -> Void)?
+    /// ⌘,: settings.toml
+    var onOpenSettingsFile: (() -> Void)?
     var onClose: (() -> Void)?
     /// True while Lens shows a menu or alert over the drawer: losing key then must not close it, and keys go to the alert.
     var isPresentingMenu = false
@@ -115,7 +127,7 @@ final class ReviewDrawer {
                 onSonnet: { [weak self] in self?.onRunSonnet?() },
                 onStrip: { [weak self] in self?.onStripFormatting?() },
                 onSwitchActions: { [weak self] in self?.onSwitchToActions?() },
-                onSettings: { [weak self] in self?.onOpenSettingsMenu?() },
+                onSettings: { [weak self] in self?.onOpenSettingsMenu?(nil) },
                 onClose: { [weak self] in self?.hide(restoreFocus: true) }
             )
             let host = ReviewDrawerHost(rootView: view)
@@ -213,52 +225,67 @@ final class ReviewDrawer {
     private func installKeyMonitor() {
         removeKeyMonitor()
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, self.isVisible, !self.isPresentingMenu else { return event }
-            let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-            switch event.keyCode {
-            case 53: // Esc
-                self.hide(restoreFocus: true)
-                return nil
-            case 48: // Tab -> switch to Actions palette (only when no modifiers, so ⌘Tab still switches apps)
-                guard mods.isEmpty else { return event }
-                Log.info("review", "Tab -> switching to Actions palette")
-                self.onSwitchToActions?()
-                return nil
-            case 125: // Down
-                self.model.move(1)
-                return nil
-            case 126: // Up
-                self.model.move(-1)
-                return nil
-            case 36, 76: // Return / Enter
-                if mods.contains(.shift) {
-                    let safe = self.model.safeIssues
-                    if !safe.isEmpty { self.onFixAllSafe?(safe) }
-                } else if let issue = self.model.selectedIssue, let fix = issue.primarySuggestion {
-                    self.onFixSingle?(issue, fix)
-                }
-                return nil
-            case 51, 117: // Delete / Forward Delete -> Dismiss
-                if let issue = self.model.selectedIssue { self.onDismiss?(issue) }
-                return nil
-            default:
-                if mods.isEmpty, let ch = event.charactersIgnoringModifiers?.lowercased() {
-                    switch ch {
-                    case "j": self.model.move(1); return nil
-                    case "k": self.model.move(-1); return nil
-                    case "d":
-                        if let issue = self.model.selectedIssue { self.onDismiss?(issue) }
-                        return nil
-                    case "a":
-                        if let issue = self.model.selectedIssue, issue.category == .spelling {
-                            self.onAddToDictionary?(issue)
-                        }
-                        return nil
-                    default: break
-                    }
-                }
-                return event
+            let key = KeyStroke(event)
+            let consumed = MainActor.assumeIsolated { () -> Bool in
+                guard let self, self.isVisible, !self.isPresentingMenu else { return false }
+                return self.handle(key)
             }
+            return consumed ? nil : event
+        }
+    }
+
+    /// Drawer keys: Tab stays "switch to Actions", bare j / k move (no text field here), Esc closes.
+    private func handle(_ k: KeyStroke) -> Bool {
+        let chars = k.characters.lowercased()
+        let code = k.keyCode, bare = !k.cmd && !k.ctrl && !k.opt
+        if code == NavigationKey.Code.tab && k.noModifiers {   // ⌘Tab still switches apps
+            Log.info("review", "Tab -> switching to Actions palette")
+            onSwitchToActions?()
+            return true
+        }
+        if (code == NavigationKey.Code.returnKey || code == NavigationKey.Code.enter) && k.shift && bare {   // ⇧⏎
+            let safe = model.safeIssues
+            if !safe.isEmpty { onFixAllSafe?(safe) }
+            return true
+        }
+        if (code == NavigationKey.Code.delete || code == NavigationKey.Code.forwardDelete) && bare {   // ⌫ ⌦
+            if let issue = model.selectedIssue { onDismiss?(issue) }
+            return true
+        }
+        if k.noModifiers && chars == "d" {
+            if let issue = model.selectedIssue { onDismiss?(issue) }
+            return true
+        }
+        if k.noModifiers && chars == "a" {
+            if let issue = model.selectedIssue, issue.category == .spelling { onAddToDictionary?(issue) }
+            return true
+        }
+        switch NavigationKey.classify(k, allowBareVimKeys: true, allowTabCycle: false) {
+        case .escape:
+            hide(restoreFocus: true)
+            return true
+        case .accept:
+            if let issue = model.selectedIssue, let fix = issue.primarySuggestion { onFixSingle?(issue, fix) }
+            return true
+        case .actionMenu:
+            // under the header ⚙ chip (14 pt shadow margin + 12 pt padding + × chip), next turn so the menu
+            // doesn't run inside the key monitor
+            let at = panel.map { NSPoint(x: $0.frame.maxX - 74, y: $0.frame.maxY - 47) }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.isVisible else { return }
+                self.onOpenSettingsMenu?(at)
+            }
+            return true
+        case .openSettings:
+            onOpenSettingsFile?()
+            return true
+        case .quickSelect(let n):
+            model.navigate(.quickSelect(n))
+            return true
+        case let i?:
+            return model.navigate(i)
+        case nil:
+            return false
         }
     }
 
@@ -351,7 +378,7 @@ private struct ReviewDrawerView: View {
                 Button(action: onSettings) { LensIconChip(symbol: "gearshape", label: "Action settings") }
                 .buttonStyle(.plain)
                 .focusEffectDisabled()
-                .help("Dictionary & live checking")
+                .help("Dictionary & live checking (⌘K)")
 
                 Button(action: onClose) { LensCloseChip(size: 20) }
                 .buttonStyle(.plain)

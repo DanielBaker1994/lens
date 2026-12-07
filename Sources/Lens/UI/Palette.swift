@@ -135,11 +135,12 @@ final class PaletteModel {
         }
     }
     var config = Config.load()
-    var query = "" { didSet { selected = 0; onLayout?() } }
+    var query = "" { didSet { selected = 0; askSelectedSuggestion = nil; onLayout?() } }
     var selected = 0
     var showDiff = true
     var mode: Mode = .list {
         didSet {
+            askSelectedSuggestion = nil
             if case .result(let text, _, _, let original?, _, _) = mode, !original.isEmpty {
                 hunks = DiffHunks.build(original: original, revised: text)
             } else {
@@ -154,6 +155,8 @@ final class PaletteModel {
     @ObservationIgnored var onLayout: (() -> Void)?
     /// bumped on every show: puts the cursor back in the search field
     var focusTick = 0
+    /// The ask step's highlighted "Recent" suggestion (↓ / ⌃N / Tab); nil = ⏎ submits what is typed.
+    var askSelectedSuggestion: Int?
 
     private var modeIsList: Bool {
         if case .list = mode { return true }
@@ -206,24 +209,51 @@ final class PaletteModel {
         items.firstIndex(where: { disabledReason(for: $0) == nil }) ?? 0
     }
 
-    func move(_ d: Int) {
+    /// The ask step's suggestions as shown (and as ↓ / ⌘1… reach them).
+    var askSuggestions: [String] {
+        guard case .ask(_, _, _, _, let suggestions) = mode else { return [] }
+        return Array(suggestions.prefix(5))
+    }
+
+    func move(_ d: Int) { navigate(d > 0 ? .moveDown : .moveUp) }
+    func moveToFirst() { navigate(.jumpFirst) }
+    func moveToLast() { navigate(.jumpLast) }
+    func movePage(_ delta: Int) { navigate(delta > 0 ? .pageDown : .pageUp) }
+
+    /// Moves the list / pick selection (disabled rows and error rows skipped); false when the intent isn't a move.
+    @discardableResult
+    func navigate(_ intent: NavigationIntent) -> Bool {
+        let target: Int?
         if case .pick = mode {
-            let n = pickOptions.count
-            if n > 0 { selected = (selected + d + n) % n }
-            return
+            let o = pickOptions
+            target = ListCursor.index(for: intent, from: selected, count: o.count) { o[$0].value != PickSources.errorMarker }
+        } else {
+            let list = items
+            target = ListCursor.index(for: intent, from: selected, count: list.count) { self.disabledReason(for: list[$0]) == nil }
         }
-        let list = items
-        let n = list.count
-        guard n > 0 else { return }
-        // Step past greyed-out/unavailable rows when enabled rows exist
-        for step in 1...n {
-            let candidate = (selected + d * step + n * n) % n
-            if disabledReason(for: list[candidate]) == nil {
-                selected = candidate
-                return
+        guard let target else { return false }
+        selected = target
+        return true
+    }
+
+    /// Moves the ask step's suggestion highlight; false when there are no suggestions or it isn't a move.
+    @discardableResult
+    func navigateAsk(_ intent: NavigationIntent) -> Bool {
+        let n = askSuggestions.count
+        guard n > 0 else { return false }
+        let target: Int?
+        if let cur = askSelectedSuggestion {
+            target = ListCursor.index(for: intent, from: cur, count: n)
+        } else {
+            switch intent {   // nothing highlighted yet: down-ish starts at the top, up-ish at the bottom
+            case .moveDown, .wrapDown, .pageDown, .jumpFirst: target = 0
+            case .moveUp, .wrapUp, .pageUp, .jumpLast: target = n - 1
+            default: target = nil
             }
         }
-        selected = (selected + d + n) % n
+        guard let target else { return false }
+        askSelectedSuggestion = target
+        return true
     }
 }
 
@@ -296,7 +326,7 @@ struct PaletteView: View {
                     .buttonStyle(.plain)
                     .focusEffectDisabled()
                     .frame(height: 18)   // the 20 pt chip may overhang the 18 pt row: the header height stays the same
-                    .help("Settings for \(model.ctx.appName.isEmpty ? "this app" : model.ctx.appName)")
+                    .help("Settings for \(model.ctx.appName.isEmpty ? "this app" : model.ctx.appName) (⌘K)")
             }
             if showsSearch {
                 TextField(placeholder, text: $model.query)
@@ -385,17 +415,22 @@ struct PaletteView: View {
                 if !suggestions.isEmpty {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Recent").font(.system(size: 11, weight: .medium)).foregroundStyle(.tertiary).padding(.top, 4)
-                        ForEach(suggestions.prefix(5), id: \.self) { s in
+                        let shown = Array(suggestions.prefix(5))
+                        ForEach(shown.indices, id: \.self) { i in
+                            let s = shown[i], on = model.askSelectedSuggestion == i
                             Button { submitAsk(s) } label: {
                                 HStack(spacing: 8) {
-                                    Image(systemName: "clock.arrow.circlepath").font(.system(size: 11)).foregroundStyle(.secondary)
+                                    Image(systemName: "clock.arrow.circlepath").font(.system(size: 11))
+                                        .foregroundStyle(on ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
                                     Text(s).font(.system(size: 13)).lineLimit(1)
                                     Spacer()
                                 }
+                                .foregroundStyle(on ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
                                 .padding(.horizontal, 8).padding(.vertical, 4)
-                                .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
+                                .background(on ? Color.accentColor : Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
                             }
                             .buttonStyle(.plain)
+                            .accessibilityAddTraits(on ? .isSelected : [])
                         }
                     }
                 }
@@ -799,7 +834,7 @@ struct PaletteView: View {
                 : "⏎ Run   ↑↓ Select   ⌘Y Activity   Esc Close"
         case .pick: "Type to filter   ⏎ Choose   Esc Back"
         case .ask(let item, _, _, _, _):
-            item.action.askOptional ? "⏎ Polish (or run instruction)   Esc Back" : "⏎ Run   Esc Back"
+            item.action.askOptional ? "⏎ Polish (or run instruction)   ↑↓ Recent   Esc Back" : "⏎ Run   Esc Back"
         case .running: "Esc Background   ⌘. Cancel"
         case .result(_, _, _, let original, _, _):
             original != nil ? "⌘D Toggle diff   Esc Back" : "Esc Back"
