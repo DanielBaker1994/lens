@@ -328,36 +328,6 @@ enum Executor {
         }
     }
 
-    /// On-device spelling pass via NSSpellChecker. Returns nil when grammar issues exist or no spelling fixes apply (falls through to AI).
-    private static func localSpellingFix(_ text: String) -> (revised: String, count: Int)? {
-        let checker = NSSpellChecker.shared
-        let tag = NSSpellChecker.uniqueSpellDocumentTag()
-        defer { checker.closeSpellDocument(withTag: tag) }
-        let ns = text as NSString
-        let results = checker.check(
-            text, range: NSRange(location: 0, length: ns.length),
-            types: NSTextCheckingResult.CheckingType.spelling.rawValue | NSTextCheckingResult.CheckingType.grammar.rawValue,
-            options: nil, inSpellDocumentWithTag: tag, orthography: nil, wordCount: nil
-        )
-        guard !results.isEmpty else { return nil }
-        if results.contains(where: { $0.resultType == .grammar }) { return nil }
-        var replacements: [(range: NSRange, word: String)] = []
-        for r in results where r.resultType == .spelling {
-            let orig = ns.substring(with: r.range)
-            // Skip capitalized words (proper nouns / acronyms) and words containing digits/underscores
-            if orig.first?.isUppercase == true || orig.contains(where: { $0.isNumber || $0 == "_" }) { return nil }
-            guard let guess = checker.guesses(forWordRange: r.range, in: text, language: nil, inSpellDocumentWithTag: tag)?.first,
-                  !guess.isEmpty, guess != orig else { return nil }
-            replacements.append((r.range, guess))
-        }
-        guard !replacements.isEmpty else { return nil }
-        let mutable = NSMutableString(string: text)
-        for rep in replacements.sorted(by: { $0.range.location > $1.range.location }) {
-            mutable.replaceCharacters(in: rep.range, with: rep.word)
-        }
-        return (mutable as String, replacements.count)
-    }
-
     private static func missingDependency(for run: String, htmlRun: String?) -> String? {
         let usesMdgen = run.contains("mdgen ") || (htmlRun?.contains("mdgen ") ?? false)
         if usesMdgen && findExecutable("mdgen") == nil {
@@ -673,7 +643,6 @@ enum Runner {
     private final class OutputBox: @unchecked Sendable {
         private let lock = NSLock()
         private var data = Data()
-        func set(_ d: Data) { lock.lock(); data = d; lock.unlock() }
         func append(_ d: Data) { lock.lock(); data.append(d); lock.unlock() }
         func get() -> Data { lock.lock(); defer { lock.unlock() }; return data }
     }

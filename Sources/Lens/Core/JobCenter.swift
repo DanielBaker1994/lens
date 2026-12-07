@@ -139,7 +139,7 @@ final class JobCenter: NSObject, UNUserNotificationCenterDelegate {
         if !rt.redactOutput, rt.log == nil {
             openLog(id, rt)
             let earlier = (tails[id] ?? []).filter { !$0.hasPrefix(Self.livePrefix) }
-            if !earlier.isEmpty { rt.log?.write(Data((earlier.joined(separator: "\n") + "\n").utf8)) }
+            if !earlier.isEmpty { try? rt.log?.write(contentsOf: Data((earlier.joined(separator: "\n") + "\n").utf8)) }
         }
         store.update(id) {
             $0.foreground = false
@@ -187,7 +187,7 @@ final class JobCenter: NSObject, UNUserNotificationCenterDelegate {
         if !rt.redactOutput {
             if !lines.isEmpty, let log = rt.log {
                 let data = Data((lines.joined(separator: "\n") + "\n").utf8)
-                log.write(data)
+                try? log.write(contentsOf: data)
                 rt.logBytes += data.count
                 if rt.logBytes > Self.logCap { trimLog(id, rt) }
             }
@@ -230,7 +230,7 @@ final class JobCenter: NSObject, UNUserNotificationCenterDelegate {
         let url = Self.logURL(id)
         FileManager.default.createFile(atPath: url.path, contents: nil)
         rt.log = try? FileHandle(forWritingTo: url)
-        rt.log?.seekToEndOfFile()
+        _ = try? rt.log?.seekToEnd()
     }
 
     /// Keeps the last half of the cap when a log outgrows it (a chatty job never fills the disk),
@@ -246,7 +246,7 @@ final class JobCenter: NSObject, UNUserNotificationCenterDelegate {
             rt.logBytes = trimmed.count
         }
         rt.log = try? FileHandle(forWritingTo: url)
-        rt.log?.seekToEndOfFile()
+        _ = try? rt.log?.seekToEnd()
     }
 
     private func removeOrphanLogs() {
@@ -260,7 +260,7 @@ final class JobCenter: NSObject, UNUserNotificationCenterDelegate {
     /// The job's work returned: its outcome in words; a result to apply waits as `ready`.
     func complete(_ id: UUID, outcome: Executor.Outcome, ready: ReadyResult?) {
         guard !quitting, let rt = runtimes[id], let before = store.record(id) else { return }
-        if !rt.redactOutput, let rest = rt.acc.flush() { rt.log?.write(Data((rest + "\n").utf8)) }
+        if !rt.redactOutput, let rest = rt.acc.flush() { try? rt.log?.write(contentsOf: Data((rest + "\n").utf8)) }
         try? rt.log?.close()
         rt.log = nil
         rt.task = nil
@@ -314,6 +314,7 @@ final class JobCenter: NSObject, UNUserNotificationCenterDelegate {
         if r.state == .queued {
             store.finish(id, state: .cancelled, message: "Cancelled before it started")
             runtimes[id]?.work = nil
+            if let rt = runtimes[id] { try? rt.log?.close(); rt.log = nil }
             scheduleSave()
             changed()
             return

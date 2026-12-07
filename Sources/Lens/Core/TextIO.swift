@@ -149,7 +149,6 @@ enum TextIO {
 
     private enum PastePayload {
         case files([String])
-        case text(String)
 
         func write(to pb: NSPasteboard) {
             pb.clearContents()
@@ -157,15 +156,12 @@ enum TextIO {
             case .files(let paths):
                 // File URLs only (never plain-text paths, which would paste raw "/Users/..." text if the app prefers strings)
                 pb.writeObjects(paths.map { URL(fileURLWithPath: $0) as NSURL })
-            case .text(let s):
-                pb.setString(s, forType: .string)
             }
         }
 
         var summary: String {
             switch self {
             case .files(let paths): "\(paths.count) file(s)"
-            case .text(let s): "\(s.count) chars"
             }
         }
     }
@@ -265,13 +261,6 @@ enum TextIO {
     static func setClipboard(_ text: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
-    }
-
-    /// Places file URLs on the general pasteboard so the user can press ⌘V in a draft.
-    static func setFilesClipboard(_ paths: [String]) {
-        let pb = NSPasteboard.general
-        pb.clearContents()
-        pb.writeObjects(paths.map { URL(fileURLWithPath: $0) as NSURL })
     }
 
     private static func key(_ code: CGKeyCode, _ flags: CGEventFlags) {

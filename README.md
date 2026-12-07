@@ -15,7 +15,7 @@ Every action belongs to the app in front. Nothing generic. See **[docs/SHOWCASE.
 
 | Where you are | What you get |
 |---|---|
-| **Outlook desktop, Outlook Web, Gmail** | **Fix spelling & grammar** (uses Apple's on-device Foundation Models in ~0.7 s offline with zero Markdown when available, transparently reported by `setup.sh check`, falling back to `mdgen polish`; protects signatures and quoted threads; instant on new drafts, diff preview on replies), **Polish or rewrite…** (`⏎` alone polishes; remembers recent instructions), **Draft reply from notes** (replies only), **Paste Markdown as formatted email** (Outlook desktop & Outlook Web when clipboard holds Markdown; ranked #1), **Strip formatting** (instantly clears bold, underlines, shadows, and foreign fonts/sizes back to the email's default body font) |
+| **Outlook desktop, Outlook Web, Gmail** | **Fix spelling & grammar** (you pick the engine explicitly: **Apple FM**, on-device in ~0.7 s offline with zero Markdown, greyed out when unavailable, or **Sonnet** via `mdgen polish`; there is no automatic fallback; protects signatures and quoted threads; a diff preview before anything is applied), **Polish or rewrite…** (`⏎` alone polishes; remembers recent instructions), **Draft reply from notes** (replies only), **Paste Markdown as formatted email** (Outlook desktop & Outlook Web when clipboard holds Markdown; ranked #1), **Strip formatting** (instantly clears bold, underlines, shadows, and foreign fonts/sizes back to the email's default body font) |
 | **Webex** *(token-free)* | **Fix spelling & grammar**, **Polish or rewrite…** (keeps valid Webex Markdown), **Attach recent file to this chat…** (pastes into the open chat box; never sends) |
 | **Ghostty / Terminal / iTerm2** | **Upload `{entity}` to server…** (local file) and **Download `{entity}` from server…** (in an `ssh` pane): the path comes from the selection, the word under the mouse (in the split pane under it), or the focused pane's recent output; relative names resolve against `herdr`'s cwd or the shell prompt's folder. Hosts: active `ssh` host, `ssh.ini`, recent, `~/.ssh/config`; folders: recent + `ssh.ini` |
 | **Finder** *(files selected)* | **Upload selected files to server…**, **Open Markdown as Outlook draft** (when `.md`/`.markdown` files are selected) |
@@ -61,7 +61,11 @@ pve-226
 | `~/external/lens/settings.toml` | settings and your own actions |
 | `~/external/lens/ssh.ini` | common SSH hosts and their folders |
 | `~/external/lens/dictionary.txt` | your personal spelling dictionary |
-| `~/.ssh/config` (+ `Include`s) | every SSH host alias (read only) |
+| `~/.ssh/config` (+ `Include`s) | every SSH host alias (read only; created empty if you open it via Edit and it is missing) |
+| `~/Library/Caches/lens/` | `cm/%C` ssh ControlMaster sockets and transient temp files |
+| `~/Downloads/` | where `scp` downloads land (existing names are never overwritten: `name (2).ext`) |
+| `~/Library/LaunchAgents/dev.danielbaker.lens.plist` | login item |
+| `~/Library/Preferences/dev.danielbaker.lens.plist` | app preferences |
 | `~/Library/Application Support/lens/history.json` | recent rewrite instructions, hosts, remote folders |
 | `~/Library/Application Support/lens/activity.json` | Activity history (newest 50 jobs, 7 days) |
 | `~/Library/Caches/lens/activity/<id>.log` | each job's output (last ~1 MB) |
@@ -69,4 +73,4 @@ pve-226
 
 ## Settings and custom prompts: `~/external/lens/settings.toml`
 
-Open from the menu bar (**Open Settings…**). Top-level keys: `hotkey` (`hyper+space`), `grammar_badge` (`false`), and any `name = "value"` exposed as `$LENS_NAME` (e.g. `jira_url`). Add custom `[[action]]` entries with `prompt = "..."` (or `run = "..."`), override any built-in by `id`, or set `enabled = false` to hide it.
+Open from the menu bar (**Open Settings…**). Top-level keys: `hotkey` (`hyper+space`), `grammar_badge` (`true`), `apple_ai` (`true`: use Apple Foundation Models when available), and any `name = "value"` exposed as `$LENS_NAME` (e.g. `jira_url`). Add custom `[[action]]` entries with `prompt = "..."` (or `run = "..."`), override any built-in by `id`, or set `enabled = false` to hide it.

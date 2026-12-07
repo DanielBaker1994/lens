@@ -10,13 +10,13 @@ check() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; fails=$((fails
 D=/tmp/lens-scp-test
 DL=~/Downloads
 sum() { cksum < "$1" 2>/dev/null; }
-cleanup_files() { rm -rf $D "$DL/src.txt" "$DL/src (2).txt" "$DL/src (3).txt"; }
+cleanup_files() { rm -rf $D "$DL/src.txt" "$DL/src (2).txt" "$DL/src (3).txt"; osascript -e 'tell application "Terminal" to quit' >/dev/null 2>&1; }
 
 if ! ssh -o BatchMode=yes -o ConnectTimeout=5 selftest true 2>/dev/null; then
   echo "FAIL ssh alias 'selftest' missing or not reachable (setup: Tests/vm/README.md)"; echo "FAIL (1)"; exit 1
 fi
 mkdir -p $DL
-if ls "$DL"/src.txt "$DL"/src\ \(*\).txt >/dev/null 2>&1; then
+if [ -e "$DL/src.txt" ] || [ -e "$DL/src (2).txt" ] || [ -e "$DL/src (3).txt" ]; then
   echo "FAIL ~/Downloads already has src*.txt (would be deleted by cleanup); move it away"; echo "FAIL (1)"; exit 1
 fi
 trap cleanup_files EXIT
@@ -25,6 +25,8 @@ printf 'lens scp test %s\nline two\n' "$RANDOM" > $D/src.txt
 printf 'second file %s\n' "$RANDOM" > $D/src2.txt
 want=$(sum $D/src.txt); want2=$(sum $D/src2.txt)
 relaunch
+# path-scp-up/down are apps = ["terminal"] actions: Terminal must be in front for `Lens run` to offer them
+open -a Terminal; sleep 1.5
 
 # a. upload + ControlMaster reuse
 L run path-scp-up --entity "$D/src.txt" --pick selftest --input "$D/up.txt" --live > /tmp/scp-up1.out 2>&1
@@ -48,7 +50,7 @@ check "no stray src-2 / extra copies"    '[ ! -e "$DL/src (3).txt" ] && [ ! -e "
 # c. CLI diagnostics
 check "servers lists selftest"           'L servers 2>/dev/null | grep -qx selftest'
 L jobs --json 2>/dev/null | grep -v IOService > /tmp/scp-jobs.json
-check "jobs --json is a JSON array"      '[ "$(head -c1 /tmp/scp-jobs.json)" = "[" ] && plutil -lint /tmp/scp-jobs.json >/dev/null'
+check "jobs --json is a JSON array"      '~/py/bin/python3 -I -c "import json,sys; d=json.load(sys.stdin); assert isinstance(d, list)" < /tmp/scp-jobs.json'
 
 rm -f /tmp/scp-up1.out /tmp/scp-up2.out /tmp/scp-dn1.out /tmp/scp-dn2.out /tmp/scp-jobs.json
 [ $fails = 0 ] && echo PASS || echo "FAIL ($fails)"
