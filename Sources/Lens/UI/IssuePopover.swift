@@ -21,7 +21,7 @@ final class IssuePopover {
     var isVisible: Bool { panel?.isVisible ?? false }
     var currentFrame: NSRect? { isVisible ? panel?.frame : nil }
 
-    func show(issue: WritingIssue, wordRect: NSRect) {
+    func show(issue: WritingIssue, wordRect: NSRect, pointer: NSPoint? = nil) {
         dismissTimer?.invalidate()
         dismissTimer = nil
         if currentIssue?.id == issue.id, isVisible { return }
@@ -44,9 +44,10 @@ final class IssuePopover {
             }
         )
 
-        // 272 × 92/76 visual card + transparent shadow margin (8 pt sides, 4 top, 6 bottom: see IssuePopoverView)
-        let width: CGFloat = 288
-        let height: CGFloat = issue.suggestions.isEmpty ? 86 : 102
+        // The window is exactly the card: no transparent margin whose faint shadow pixels sit on AppKit's alpha
+        // hit-test edge (that flickered Outlook's I-beam ↔ arrow). The native window shadow is click-through.
+        let width: CGFloat = 272
+        let height: CGFloat = issue.suggestions.isEmpty ? 76 : 92
 
         let p: IssuePopoverPanel
         if let existing = panel {
@@ -58,6 +59,9 @@ final class IssuePopover {
         let host = IssuePopoverHost(rootView: view)
         host.wantsLayer = true
         host.layer?.backgroundColor = NSColor.clear.cgColor
+        host.layer?.cornerRadius = LensRadius.card
+        host.layer?.cornerCurve = .continuous
+        host.layer?.masksToBounds = true
         host.onHover = { [weak self] inside in
             MainActor.assumeIsolated {
                 self?.isPointerInside = inside
@@ -74,10 +78,14 @@ final class IssuePopover {
         let screen = NSScreen.screens.first { $0.frame.intersects(wordRect) }?.visibleFrame
             ?? NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1200, height: 800)
 
-        // Never on top of the word: a window under the pointer swaps the app's I-beam for an arrow on every move.
-        let frame = PopoverLayout.frame(forWordRect: wordRect, size: NSSize(width: width, height: height), screenVisibleFrame: screen)
+        // Never on top of the word or the pointer: a window under the pointer swaps the app's I-beam for an arrow.
+        let frame = PopoverLayout.frame(forWordRect: wordRect, size: NSSize(width: width, height: height),
+                                        screenVisibleFrame: screen, pointer: pointer)
         p.setFrame(frame, display: true)
         p.orderFrontRegardless()
+        p.invalidateShadow()
+        // SwiftUI draws the glass on the next pass: recompute the rounded shadow from what is actually drawn.
+        DispatchQueue.main.async { [weak p] in p?.invalidateShadow() }
     }
 
     func scheduleHide(after delay: TimeInterval = 0.25) {
@@ -107,14 +115,14 @@ final class IssuePopover {
 
 private final class IssuePopoverPanel: NSPanel {
     init() {
-        super.init(contentRect: NSRect(x: 0, y: 0, width: 296, height: 110),
+        super.init(contentRect: NSRect(x: 0, y: 0, width: 272, height: 92),
                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         isFloatingPanel = true
         level = .statusBar
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
         isOpaque = false
         backgroundColor = .clear
-        hasShadow = false
+        hasShadow = true   // native window shadow: follows the rounded card, never catches a mouse hit
         hidesOnDeactivate = false
     }
 
@@ -125,10 +133,14 @@ private final class IssuePopoverPanel: NSPanel {
 private final class IssuePopoverHost: NSHostingView<IssuePopoverView> {
     var onHover: ((Bool) -> Void)?
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    private var hoverArea: NSTrackingArea?
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+        // `.inVisibleRect` follows the bounds by itself: re-creating it on every update flickers the cursor.
+        if let a = hoverArea, trackingAreas.contains(a) { return }
+        let a = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
+        hoverArea = a
+        addTrackingArea(a)
     }
     override func mouseEntered(with event: NSEvent) { onHover?(true) }
     override func mouseExited(with event: NSEvent) { onHover?(false) }
@@ -211,9 +223,6 @@ private struct IssuePopoverView: View {
         .padding(.vertical, 9)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .lensGlass(cornerRadius: LensRadius.card)
-        .shadow(color: .black.opacity(0.16), radius: 4.5, y: 1.5)
-        .padding(EdgeInsets(top: 4, leading: 8, bottom: 6, trailing: 8))   // room for the soft shadow, card stays snug
-        .background(Color.clear)
     }
 
     private func secondaryPill(_ title: String) -> some View {

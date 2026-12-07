@@ -532,8 +532,9 @@ final class AppButton {
             hoverIntentTimer = Timer.scheduledTimer(withTimeInterval: 0.18, repeats: false) { [weak self] _ in
                 MainActor.assumeIsolated {
                     guard let self, self.pendingHoverIssueID == hit.issue.id, !self.isSuppressed() else { return }
-                    if hit.rect.contains(NSEvent.mouseLocation) {
-                        self.popover.show(issue: hit.issue, wordRect: hit.rect)
+                    let mouse = NSEvent.mouseLocation
+                    if hit.rect.contains(mouse) {
+                        self.popover.show(issue: hit.issue, wordRect: hit.rect, pointer: mouse)
                     }
                 }
             }

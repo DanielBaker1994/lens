@@ -12,6 +12,7 @@ import LensCore
 //   Lens check-ai [--bench]                                    is Apple FM usable (exit 0/1); --bench adds warm latency
 //   Lens servers                                               hosts from ~/.ssh/config (MRU first)
 //   Lens permissions                                           the running app asks for Accessibility
+//   Lens version                                               version and commit (also --version, -v)
 
 let usage = """
 Lens: app-aware popup (~/external/lens/settings.toml). No arguments = the menu bar app.
@@ -25,6 +26,7 @@ Lens: app-aware popup (~/external/lens/settings.toml). No arguments = the menu b
   Lens servers                                           (hosts from ~/.ssh/config, MRU first)
   Lens check-ai [--bench]                                (report Apple on-device Foundation Models status)
   Lens permissions                                       (the running app asks for Accessibility)
+  Lens version                                           (also --version, -v: "Lens 1.0.N (sha)")
 """
 
 // ssh runs Lens as its SSH_ASKPASS (passphrase / PIN / touch prompts for scp started from Lens)
@@ -242,6 +244,8 @@ case "show":
     DistributedNotificationCenter.default().postNotificationName(LensApp.showNotification, object: nil, userInfo: nil, deliverImmediately: true)
 case "help", "-h", "--help":
     print(usage)
+case "version", "--version", "-v":
+    print("Lens \(AppVersion.display)")
 default:
     let app = NSApplication.shared
     let delegate = LensApp()

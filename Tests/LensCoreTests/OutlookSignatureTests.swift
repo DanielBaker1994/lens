@@ -120,3 +120,86 @@ struct OutlookSignatureTests {
         #expect(EmailSplit.isSignatureLine("\u{FFFC} Acme Corp\u{200B}"))
     }
 }
+
+@Suite("EmailSplit · pipe / bullet signature bars")
+struct PipeSignatureTests {
+    static let bars = [
+        "collin powell  |  company  |  M5V 2T6  |  collin@company.com",
+        "Collin Powell  |  Acme Corp  |  M5V 2T6  |  collin@acme.com",
+        "collin powell | Acme Corp | 10001 | collin@acme.com",
+        "Collin Powell\u{00A0}|\u{00A0}Acme Corp\u{00A0}|\u{00A0}London EC2N 4AY\u{00A0}|\u{00A0}collin@acme.com\u{200B}",
+    ]
+
+    @Test(arguments: bars)
+    func barAfterABodyIsStrippedAndTheBodyIsClean(_ bar: String) {
+        let prose = "Hi Sam,\n\nThe rollout plan is attached. Let me know what you think."
+        for body in [prose + "\n\n" + bar, prose + "\n\n" + bar + "\n\n" + thread] {
+            let s = EmailSplit.split(body)
+            #expect(s.mine == prose, "mine: \(s.mine.debugDescription)")
+            #expect(EmailSplit.cleanLine(s.signature).hasPrefix(EmailSplit.cleanLine(bar)))
+            #expect(WritingRules.checkLocalRules(in: s.mine).isEmpty)
+            expectInvariants(body, s)
+        }
+    }
+
+    @Test(arguments: bars)
+    func draftHoldingOnlyTheBarIsEmpty(_ bar: String) {
+        for body in [bar, "\n" + bar + "\n", bar + "\n\n" + thread] {
+            let s = EmailSplit.split(body)
+            #expect(s.mine == "" && s.mineLength == 0, "mine: \(s.mine.debugDescription)")
+            expectInvariants(body, s)
+        }
+    }
+
+    @Test(arguments: [
+        "Collin Powell  |  Senior Director, Platform Engineering  |  Acme Corporation  |  123 King St W, Toronto  |  collin.powell@acme.com",
+        "Collin Powell  •  Senior Director  •  Acme Corporation Canada  •  +1 416 555 0100  •  www.acme-corporation.com",
+        "Collin Powell · Senior Director of Engineering · Acme Corporation · Toronto, ON M5V 2T6 · collin.powell@acme.com",
+        "Collin Powell ¦ Director ¦ Acme Corporation International ¦ M: +1 416 555 0100 ¦ E: collin.powell@acme.com",
+    ])
+    func longBarsAreStripped(_ bar: String) {
+        #expect((bar as NSString).length > 100)
+        #expect(EmailSplit.isPipeSignatureLine(bar))
+        let body = "Thanks for the update.\n\n" + bar
+        let s = EmailSplit.split(body)
+        #expect(s.mine == "Thanks for the update.")
+        #expect(s.signature == bar)
+        expectInvariants(body, s)
+    }
+
+    @Test func nameAndTitleAboveABarJoinTheSignature() {
+        let sig = "Collin Powell\nSenior Director, Platform\nAcme Corp  |  M5V 2T6  |  collin@acme.com"
+        for prose in ["Sounds good, see you Friday.", ""] {
+            let body = prose.isEmpty ? sig : prose + "\n\n" + sig
+            let s = EmailSplit.split(body)
+            #expect(s.mine == prose)
+            #expect(s.signature == sig)
+            expectInvariants(body, s)
+        }
+        let closing = "Thanks for the notes.\n\nBest,\ncollin powell  |  Acme  |  collin@acme.com"
+        let c = EmailSplit.split(closing)
+        #expect(c.mine == "Thanks for the notes.")
+        #expect(c.signature.hasPrefix("Best,"))
+    }
+
+    @Test func twoSegmentBars() {
+        #expect(EmailSplit.isPipeSignatureLine("Collin Powell | collin@acme.com"))
+        #expect(EmailSplit.isPipeSignatureLine("Collin Powell, Director • +1 416 555 0100"))
+        #expect(!EmailSplit.isPipeSignatureLine("Collin Powell | Acme Corp"))
+    }
+
+    @Test(arguments: [
+        "| Name | Email |\n| --- | --- |\n| Dan | dan@x.com |",
+        "Name | Email\n--- | ---\nDan | dan@x.com",
+        "Hi Sam,\n\nPlease use the a | b syntax, or email dan@x.com about it.",
+        "Hi Sam,\n\nWe can pick option A | option B | option C, which do you prefer?",
+        "Hi Sam,\n\nI sent the deck to dan@x.com | can you check it?",
+        "Hi Sam,\n\nThe filter is status | grep error | wc -l and it prints 10001",
+    ])
+    func tablesAndProseAreNotEaten(_ body: String) {
+        let s = EmailSplit.split(body)
+        #expect(s.signature.isEmpty, "split off: \(s.signature.debugDescription)")
+        #expect(s.mine == body)
+        expectInvariants(body, s)
+    }
+}

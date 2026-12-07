@@ -38,12 +38,12 @@ Clicking the **Lens iris icon** in the top macOS menu bar opens a short native m
 - **Last edit (after Lens edited text):** **Undo Last Edit** (`⌘Z`) and **Show Last Diff Card**.
 - **Activity:** **Activity…** (`⌘Y`), or a live block of running transfers (click shows the job, hold ⌥ to turn the row into **Cancel**) and unseen results.
 - **Six one-level submenus:**
-  - **Writing & AI:** Live Grammar Checking, Pause for 1 Hour / Resume, Use Apple Intelligence (On-Device), Apple FM and Sonnet readouts, Personal Dictionary…, Reset Dismissed Suggestions.
+  - **Writing & AI:** Live Grammar Checking, Pause for 1 Hour / Resume, Use Apple Intelligence (On-Device), Apple FM and Sonnet readouts, Personal Dictionary…, Add Word to Dictionary…, Reset Dismissed Suggestions (only when something was dismissed).
   - **Floating Orb:** show or hide the orb per app (Outlook, Outlook Web / Gmail, Webex, Ghostty, Finder).
-  - **Directories & Paths:** pinned and frequent folders from uploads and downloads (click: reveal a local folder in Finder, or list a server folder and download a file from it; hold ⌥ to pin or unpin), recent file paths (click copies the full path), Clear Recent Directories & Paths (pinned stay), Clear Pinned Directories.
-  - **Recent History:** Copy Last Pre-Edit Text, recent rewrite instructions and servers, Clear Recent History.
+  - **Directories & Paths:** pinned and frequent folders from uploads and downloads (click: reveal a local folder in Finder, or list a server folder and download a file from it; hold ⌥ to pin or unpin), server folders from ssh.ini, recent file paths (click copies the full path); empty sections are left out (one `No saved folders yet` line when all are). Always: Pin Local Folder… (folder picker), Pin Server Folder… (host + path), Edit Servers & Common Paths…; Clear Recent Directories & Paths (pinned stay) and Clear Pinned Directories only when there is something to clear.
+  - **Recent History:** Copy Last Pre-Edit Text (when there is one), recent rewrite instructions (click copies) and servers (click lists files), Clear Recent History; `No recent history yet` when empty.
   - **Features by App:** reference list by *Email*, *Webex*, *Terminal*, *Finder* and *Anywhere*, each with a short how-to hint.
-  - **Settings & Files:** Open Settings… (`⌘,`), Reload Settings (`⌘R`), Edit Servers & Folders…, Edit SSH Config…, Accessibility status, Open Log.
+  - **Settings & Files:** Open Settings… (`⌘,`), Reload Settings (`⌘R`), Edit Servers & Folders…, Edit SSH Config…, Accessibility status, Open Log, `Version 1.0.N (sha)` (click copies; also `Lens version`).
 
 ![Top macOS Menu Bar](images/01-menubar.png)
 

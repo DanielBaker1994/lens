@@ -91,32 +91,53 @@ public enum UnderlineLayout {
 }
 
 /// Pure placement for the hover micro-popover under an underlined word (Cocoa, bottom-left origin).
-/// Usage: `let f = PopoverLayout.frame(forWordRect: w, size: s, screenVisibleFrame: vf)`;
+/// Usage: `let f = PopoverLayout.frame(forWordRect: w, size: s, screenVisibleFrame: vf, pointer: mouse)`;
 /// `PopoverLayout.isInHoverZone(point: mouse, wordRect: w, popoverFrame: f)` keeps it open while the pointer travels.
 public enum PopoverLayout {
     public static let screenInset: CGFloat = 8
-    /// Transparent padding left of the card, so the card's visual left edge lines up with the word.
-    public static let leadingPadding: CGFloat = 8
+    /// The window is the card itself (native shadow, no transparent margin): its left edge lines up with the word.
+    public static let leadingPadding: CGFloat = 0
+    /// How close (pt) the pointer may come to the popover's edge before it counts as "under the pointer".
+    public static let pointerClearance: CGFloat = 3
 
     /// Below `wordRect` with `gap` between them; flipped above when there's no room below. The frame never overlaps
     /// the word (it would sit under the pointer and fight the app's I-beam) unless neither side has room.
-    public static func frame(forWordRect w: CGRect, size: CGSize, screenVisibleFrame s: CGRect, gap: CGFloat = 2) -> CGRect {
+    /// With `pointer`, a frame that would open under (or within `pointerClearance` of) the pointer — a thin or offset
+    /// `AXBoundsForRange` rect from Outlook Desktop — flips to the word's other side, or moves off the pointer.
+    public static func frame(forWordRect w: CGRect, size: CGSize, screenVisibleFrame s: CGRect, gap: CGFloat = 4,
+                             pointer: CGPoint? = nil) -> CGRect {
         let area = s.insetBy(dx: screenInset, dy: screenInset)
-        var x = w.minX - leadingPadding
-        x = max(area.minX, min(x, area.maxX - size.width))
+        let x = max(area.minX, min(w.minX - leadingPadding, area.maxX - size.width))
+        func at(_ x: CGFloat, _ y: CGFloat) -> CGRect {
+            CGRect(x: max(area.minX, min(x, area.maxX - size.width)),
+                   y: max(area.minY, min(y, area.maxY - size.height)), width: size.width, height: size.height)
+        }
         let below = w.minY - gap - size.height
         let above = w.maxY + gap
-        var y: CGFloat
-        if below >= area.minY {
-            y = min(below, area.maxY - size.height)       // word above the visible area: still below it
-        } else if above + size.height <= area.maxY {
-            y = max(above, area.minY)
+        let roomBelow = below >= area.minY
+        let roomAbove = above + size.height <= area.maxY
+        let first: CGRect
+        if roomBelow {
+            first = at(x, below)                            // word above the visible area: still below it (clamped)
+        } else if roomAbove {
+            first = at(x, above)
         } else {
             // No room either side: the side with more space, clamped on screen.
-            y = (w.minY - area.minY) >= (area.maxY - w.maxY) ? area.minY : area.maxY - size.height
+            first = at(x, (w.minY - area.minY) >= (area.maxY - w.maxY) ? area.minY : area.maxY - size.height)
         }
-        y = max(area.minY, min(y, area.maxY - size.height))
-        return CGRect(x: x, y: y, width: size.width, height: size.height)
+        guard let p = pointer else { return first }
+        func clear(_ f: CGRect) -> Bool { !f.insetBy(dx: -pointerClearance, dy: -pointerClearance).contains(p) }
+        if clear(first) { return first }
+        let pad = pointerClearance + 1
+        var candidates: [CGRect] = []
+        if roomBelow, roomAbove { candidates.append(at(x, above)) }   // first went below: flip above the word
+        candidates += [
+            at(x, p.y - pad - size.height),                 // just below the pointer
+            at(x, p.y + pad),                               // just above it
+            at(p.x + pad, first.minY),                      // right of it
+            at(p.x - pad - size.width, first.minY),         // left of it
+        ]
+        return candidates.first(where: clear) ?? first
     }
 
     /// Inside the word, the popover, or the corridor across the gap between them (the word's columns that the

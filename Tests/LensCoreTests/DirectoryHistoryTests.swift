@@ -132,6 +132,43 @@ struct DirectoryHistoryTests {
         #expect(h.directories[0].count == 1)
     }
 
+    @Test func pinDirectoryAddsANewLocalFolderExpanded() {
+        var h = HistoryStore()
+        h.pinDirectory(kind: .local, path: "~/Projects/../Projects/lens/", now: t0)
+        let e = try! #require(h.directories.first)
+        #expect(e.kind == .local && e.path == NSHomeDirectory() + "/Projects/lens")
+        #expect(e.pinned && e.count == 0 && e.lastUsed == t0)
+    }
+
+    @Test func pinDirectoryAddsANewRemoteFolderCleaned() {
+        var h = HistoryStore()
+        h.pinDirectory(kind: .remote(host: " media "), path: " /srv/media// ", now: t0)
+        #expect(h.pinnedDirectories.map(\.id) == ["remote:media:/srv/media"])
+        h.pinDirectory(kind: .remote(host: "media"), path: "~/projects", now: t0)
+        #expect(h.pinnedDirectories.count == 2)
+    }
+
+    @Test func rePinningAnExistingFolderKeepsItsCount() {
+        var h = HistoryStore()
+        h.recordRemoteTransfer(host: "m", remotePath: "/srv", isDirectory: true, now: t0)
+        h.recordRemoteTransfer(host: "m", remotePath: "/srv", isDirectory: true, now: t0)
+        h.pinDirectory(kind: .remote(host: "m"), path: "/srv/", now: later(60))
+        h.pinDirectory(kind: .remote(host: "m"), path: "/srv", now: later(30))
+        #expect(h.directories.count == 1)
+        #expect(h.directories[0].pinned && h.directories[0].count == 2)
+        #expect(h.directories[0].lastUsed == later(60))
+    }
+
+    @Test func pinDirectorySkipsEmptyDevNullAndSecrets() {
+        var h = HistoryStore()
+        for p in ["", "   ", "/dev/null", "~/.ssh", "/home/me/.aws"] {
+            h.pinDirectory(kind: .local, path: p, now: t0)
+            h.pinDirectory(kind: .remote(host: "m"), path: p, now: t0)
+        }
+        h.pinDirectory(kind: .remote(host: "  "), path: "/srv", now: t0)
+        #expect(h.directories.isEmpty)
+    }
+
     @Test func pinnedSortedByRecency() {
         var h = HistoryStore()
         h.recordRemoteTransfer(host: "m", remotePath: "/old", isDirectory: true, now: t0)

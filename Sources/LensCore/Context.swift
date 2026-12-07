@@ -397,11 +397,74 @@ public enum EmailSplit {
         return (t as NSString).length <= 60 && addressLines.contains { matches($0, t) }
     }
 
+    // MARK: pipe / bullet signature bars
+
+    private static let pipeSeparators: Set<Character> = ["|", "•", "·", "¦"]
+    private static let markdownSeparatorRow = try! NSRegularExpression(
+        pattern: #"^\|?[ \t]*:?-{3,}:?[ \t]*(?:\|[ \t]*:?-{3,}:?[ \t]*)+\|?$"#)
+    /// Postcodes inside one segment: Canada "M5V 2T6", UK "EC2N 4AY", US "10001" / "NY 10001-1234" (at the end).
+    private static let postalCodes = [
+        #"\b[A-Z]\d[A-Z][ \t]?\d[A-Z]\d\b"#,
+        #"\b[A-Z]{1,2}\d[A-Z\d]?[ \t]?\d[A-Z]{2}\b"#,
+        #"(?:^|\b[A-Z]{2}[ \t]+)\d{5}(?:-\d{4})?$"#,
+    ].map { try! NSRegularExpression(pattern: $0, options: [.caseInsensitive]) }
+    private static let streetSegment = try! NSRegularExpression(
+        pattern: #"^\d{1,6}[A-Za-z]?[ \t]+(?:[A-Za-z.'\-]+[ \t]+){0,5}(?:St|Street|Ave|Avenue|Rd|Road|Blvd|Boulevard|Dr|Drive|Ln|Lane|Way|Ct|Court|Pl|Place|Pkwy|Parkway|Sq|Square|Ter|Terrace|Hwy|Highway|Cres|Crescent|Row|Wharf)\b"#,
+        options: [.caseInsensitive])
+    private static let sentenceOpeners = ["please ", "we ", "i ", "let's ", "lets ", "thanks for ", "hi ", "hello "]
+
+    /// Email, URL, phone or labeled contact that is (almost) the whole segment: "dan@x.com", "M: +1 555 0100".
+    private static func isClearContactSegment(_ seg: String) -> Bool {
+        let ns = seg as NSString
+        let all = NSRange(location: 0, length: ns.length)
+        if matches(contactEmail, seg) || matches(contactURL, seg) {
+            var rest = contactEmail.stringByReplacingMatches(in: seg, range: all, withTemplate: " ")
+            rest = contactURL.stringByReplacingMatches(in: rest, range: NSRange(location: 0, length: (rest as NSString).length), withTemplate: " ")
+            return wordCount(rest) <= 2
+        }
+        if let m = labeledContact.firstMatch(in: seg, range: all), m.numberOfRanges > 1 {
+            let value = ns.substring(with: m.range(at: 1))
+            if value.filter(\.isNumber).count >= 3 || value.contains("/") || matches(contactEmail, value) { return true }
+        }
+        guard let m = contactPhone.firstMatch(in: seg, range: all) else { return false }
+        return ns.substring(with: m.range).filter(\.isNumber).count >= 7 && seg.filter(\.isLetter).count <= 12
+    }
+
+    /// Contact, street address or postcode in one segment.
+    private static func isContactOrAddressSegment(_ seg: String) -> Bool {
+        isClearContactSegment(seg) || isAddressLine(seg) || matches(streetSegment, seg) || postalCodes.contains { matches($0, seg) }
+    }
+
+    /// One-line Outlook signature bar: "collin powell  |  Acme Corp  |  M5V 2T6  |  collin@acme.com",
+    /// "Dan Baker • Lead • +1 555 010 0199". Needs 3+ segments with a contact/address/postcode, or 2 segments with a
+    /// clear contact plus a short name/title. Markdown table rows and prose that happens to hold a `|` are rejected.
+    static func isPipeSignatureLine(_ raw: String) -> Bool {
+        let t = cleanLine(raw)
+        let len = (t as NSString).length
+        guard (1...220).contains(len), t.contains(where: { pipeSeparators.contains($0) }) else { return false }
+        if (t.hasPrefix("|") && t.hasSuffix("|")) || matches(markdownSeparatorRow, t) { return false }
+        let segments = t.split(whereSeparator: { pipeSeparators.contains($0) })
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        guard segments.count >= 2 else { return false }
+        for seg in segments {
+            let lower = seg.lowercased()
+            guard (seg as NSString).length <= 65, wordCount(seg) <= 10,
+                  let last = seg.last, last != "?", last != "!",
+                  !sentenceOpeners.contains(where: { lower.hasPrefix($0) }) else { return false }
+        }
+        if segments.count >= 3 { return segments.contains(where: isContactOrAddressSegment) }
+        let (a, b) = (segments[0], segments[1])
+        return (isClearContactSegment(a) && wordCount(b) <= 6) || (isClearContactSegment(b) && wordCount(a) <= 6)
+    }
+
     /// A line that looks like a signature: name, title, company, phone, email, URL or pronouns (not a sentence).
     static func isSignatureLine(_ raw: String) -> Bool {
         let t = cleanLine(raw)
         let len = (t as NSString).length
-        guard len > 0, len <= 80 else { return false }
+        guard len > 0 else { return false }
+        if isPipeSignatureLine(t) { return true }
+        guard len <= 80 else { return false }
         if isContactLine(t) || isAddressLine(t) || matches(pronounLine, t) { return true }
         guard len <= 60, let last = t.last, !"?!:;,".contains(last), !matches(greeting, t) else { return false }
         let bare = t.replacingOccurrences(of: #"\((?:he|she|they)/[a-z/]+\)"#, with: "", options: [.regularExpression, .caseInsensitive])
@@ -495,11 +558,18 @@ public enum EmailSplit {
                 break
             }
             let sigLike = isSignatureLine(t)
-            let contact = isContactLine(t)
+            let pipeBar = isPipeSignatureLine(t)
+            let contact = pipeBar || isContactLine(t)
             group += 1
             let gapOK = gaps == 0 || (gaps == 1 && group >= 2 && firstGroupAllContact)
             if sigLike && allSig && contactSeen && !contact && gapOK && (1...9).contains(after),
                j == 0 || ls[j - 1].isBlank {
+                signOff = j
+                substantial = true
+            }
+            // A one-line "name | company | postcode | email" bar is a whole signature on its own (even as the last
+            // or only line); keep scanning so a name/title/closing right above it joins the signature.
+            if pipeBar && allSig && after <= 9, j == 0 || ls[j - 1].isBlank {
                 signOff = j
                 substantial = true
             }

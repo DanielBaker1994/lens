@@ -64,7 +64,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ note: Notification) {
         NSApp.setActivationPolicy(.accessory)
-        Log.info("app", "start \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev") ax=\(Permissions.accessibility)")
+        Log.info("app", "start \(AppVersion.display) ax=\(Permissions.accessibility)")
         let host = NSHostingView(rootView: PaletteView(
             model: model,
             run: { [weak self] in self?.run($0) },
@@ -1612,6 +1612,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         sub.addItem(.sectionHeader(title: "Dictionary"))
         let dict = PersonalDictionary.shared
         addItem("Personal Dictionary… (\(dict.words.count) Words)", #selector(menuOpenDictionary), to: sub)
+        addItem("Add Word to Dictionary…", #selector(menuAddDictionaryWord), to: sub)
         addResetDismissed(to: sub)
     }
 
@@ -1626,10 +1627,11 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    /// Only when something was dismissed: never a greyed-out row.
     private func addResetDismissed(to m: NSMenu) {
         let dismissed = PersonalDictionary.shared.sessionDismissedCount
-        addItem(dismissed > 0 ? "Reset Dismissed Suggestions (\(dismissed))" : "Reset Dismissed Suggestions",
-                dismissed > 0 ? #selector(menuClearDismissals) : nil, to: m)
+        guard dismissed > 0 else { return }
+        addItem("Reset Dismissed Suggestions (\(dismissed))", #selector(menuClearDismissals), to: m)
     }
 
     private static func shortStatus(_ s: LocalAI.Status) -> String {
@@ -1640,45 +1642,80 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    /// Pinned and frequent folders (click: reveal / download from; ⌥: pin or unpin), recent files (click: copy path).
+    /// Pinned, frequent and ssh.ini folders (click: reveal / list files; ⌥: pin or unpin), recent files (click: copy
+    /// path), then the actions that add folders. Empty sections are left out; nothing greyed out.
     private func buildDirectories(_ sub: NSMenu) {
-        let history = History.shared
-        let pinned = history.pinnedDirectories
-        let frequent = history.frequentDirectories(limit: 8)
-        let files = history.recentFiles
-        sub.addItem(.sectionHeader(title: "Pinned Directories"))
-        if pinned.isEmpty { addItem("None Yet", nil, to: sub) }
-        for d in pinned { addDirectory(d, to: sub) }
-        sub.addItem(.sectionHeader(title: "Frequent & Recent Directories"))
-        if frequent.isEmpty { addItem("None Yet", nil, to: sub) }
-        for d in frequent { addDirectory(d, to: sub) }
-        sub.addItem(.sectionHeader(title: "Recent File Paths"))
-        if files.isEmpty { addItem("None Yet", nil, to: sub) }
-        for f in files.prefix(8) {
-            let item: NSMenuItem
-            switch f.kind {
-            case .local:
-                let d = PathDisplay(f.path)
-                item = addItem(Self.clip(d.name, 48), #selector(menuCopyRecentPath(_:)), to: sub, object: f.path,
-                               tip: "\(f.path)\nClick to copy the full path")
-                item.subtitle = d.directory.isEmpty ? nil : d.directory
-            case .remote(let host):
-                let d = PathDisplay(f.path, home: "")
-                item = addItem(Self.clip(d.name, 48), #selector(menuCopyRecentPath(_:)), to: sub, object: f.path,
-                               tip: "\(host):\(f.path)\nClick to copy the full path")
-                item.subtitle = "\(host):\(TransferPaths.remoteParent(f.path))"
-            }
-        }
+        addDirectorySections(to: sub, folderLimit: 8, fileLimit: 8)
         sub.addItem(.separator())
+        addFolderManagement(to: sub, sshConfig: false)
         addClearDirectories(to: sub)
     }
 
+    /// The non-empty folder/file sections, or one "No saved folders yet" line when all are empty.
+    private func addDirectorySections(to sub: NSMenu, folderLimit: Int, fileLimit: Int) {
+        let history = History.shared
+        let pinned = Array(history.pinnedDirectories.prefix(folderLimit))
+        let frequent = history.frequentDirectories(limit: folderLimit)
+        let configured = Array(history.savedRemoteDirectories().filter { !$0.pinned && $0.count == 0 }.prefix(folderLimit))
+        let files = Array(history.recentFiles.prefix(fileLimit))
+        if pinned.isEmpty && frequent.isEmpty && configured.isEmpty && files.isEmpty {
+            addItem("No saved folders yet", nil, to: sub, tip: "Pin one below, or upload/download a file and it shows here")
+            return
+        }
+        if !pinned.isEmpty {
+            sub.addItem(.sectionHeader(title: "Pinned Directories"))
+            for d in pinned { addDirectory(d, to: sub) }
+        }
+        if !frequent.isEmpty {
+            sub.addItem(.sectionHeader(title: "Frequent & Recent Directories"))
+            for d in frequent { addDirectory(d, to: sub) }
+        }
+        if !configured.isEmpty {
+            sub.addItem(.sectionHeader(title: "Server Folders (ssh.ini)"))
+            for d in configured { addDirectory(d, to: sub) }
+        }
+        if !files.isEmpty {
+            sub.addItem(.sectionHeader(title: "Recent File Paths"))
+            for f in files { addRecentFile(f, to: sub) }
+        }
+    }
+
+    private func addRecentFile(_ f: RecentFileEntry, to sub: NSMenu) {
+        let item: NSMenuItem
+        switch f.kind {
+        case .local:
+            let d = PathDisplay(f.path)
+            item = addItem(Self.clip(d.name, 48), #selector(menuCopyRecentPath(_:)), to: sub, object: f.path,
+                           tip: "\(f.path)\nClick to copy the full path")
+            item.subtitle = d.directory.isEmpty ? nil : d.directory
+        case .remote(let host):
+            let d = PathDisplay(f.path, home: "")
+            item = addItem(Self.clip(d.name, 48), #selector(menuCopyRecentPath(_:)), to: sub, object: f.path,
+                           tip: "\(host):\(f.path)\nClick to copy the full path")
+            item.subtitle = "\(host):\(TransferPaths.remoteParent(f.path))"
+        }
+    }
+
+    /// Pin Local Folder…, Pin Server Folder…, Edit Servers & Common Paths… (and Edit SSH Config… in the ⚙ menu).
+    private func addFolderManagement(to m: NSMenu, sshConfig: Bool) {
+        addItem("Pin Local Folder…", #selector(menuPinLocalFolder), to: m, symbol: "pin", tip: "Choose a folder on this Mac")
+        addItem("Pin Server Folder…", #selector(menuPinServerFolder), to: m, symbol: "server.rack",
+                tip: "A folder on an ssh host, listed for “Download from saved folder…”")
+        addItem("Edit Servers & Common Paths…", #selector(menuServersINI), to: m, tip: "~/external/lens/ssh.ini")
+        if sshConfig { addItem("Edit SSH Config…", #selector(menuSSHConfig), to: m, tip: "~/.ssh/config") }
+    }
+
+    /// Clear rows only when there is something to clear (preceded by a separator then).
     private func addClearDirectories(to m: NSMenu) {
         let history = History.shared
         let hasRecent = !history.frequentDirectories(limit: 1).isEmpty || !history.recentFiles.isEmpty
-        addItem("Clear Recent Directories & Paths", hasRecent ? #selector(menuClearRecentDirectories) : nil, to: m,
-                tip: "Pinned directories are kept")
-        addItem("Clear Pinned Directories", history.pinnedDirectories.isEmpty ? nil : #selector(menuClearPinnedDirectories), to: m)
+        let hasPinned = !history.pinnedDirectories.isEmpty
+        guard hasRecent || hasPinned else { return }
+        m.addItem(.separator())
+        if hasRecent {
+            addItem("Clear Recent Directories & Paths", #selector(menuClearRecentDirectories), to: m, tip: "Pinned directories are kept")
+        }
+        if hasPinned { addItem("Clear Pinned Directories", #selector(menuClearPinnedDirectories), to: m) }
     }
 
     /// One folder row plus its ⌥ alternate (Pin / Unpin). Local: click reveals it in Finder; remote: click lists its files.
@@ -1715,23 +1752,32 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         alt.isAlternate = true
     }
 
+    /// Pre-edit text, rewrite instructions (click: copy), servers (click: list files); only non-empty parts.
     private func buildRecentHistory(_ sub: NSMenu) {
         let history = History.shared
         let rewrites = history.rewriteSuggestions()
         let hosts = history.recentHosts()
-        addItem("Copy Last Pre-Edit Text", lastOriginalText != nil ? #selector(menuCopyOriginal) : nil, to: sub)
-        sub.addItem(.sectionHeader(title: "Rewrite Instructions"))
-        if rewrites.isEmpty { addItem("None Yet", nil, to: sub) }
-        for r in rewrites.prefix(5) { addItem(Self.clip(r, 48), nil, to: sub, tip: r) }
-        sub.addItem(.sectionHeader(title: "Servers"))
-        if hosts.isEmpty { addItem("None Yet", nil, to: sub) }
-        for h in hosts.prefix(5) {
-            let dirs = history.dirSuggestions(for: h).prefix(2).joined(separator: ", ")
-            let line = dirs.isEmpty ? h : "\(h) — \(dirs)"
-            addItem(Self.clip(line, 48), nil, to: sub, tip: line)
+        if lastOriginalText != nil { addItem("Copy Last Pre-Edit Text", #selector(menuCopyOriginal), to: sub) }
+        if !rewrites.isEmpty {
+            sub.addItem(.sectionHeader(title: "Rewrite Instructions"))
+            for r in rewrites.prefix(5) {
+                addItem(Self.clip(r, 48), #selector(menuCopyRecentText(_:)), to: sub, object: r, tip: "Click to copy")
+            }
         }
+        if !hosts.isEmpty {
+            sub.addItem(.sectionHeader(title: "Servers"))
+            for h in hosts.prefix(5) {
+                let dirs = history.dirSuggestions(for: h).prefix(2).joined(separator: ", ")
+                let line = dirs.isEmpty ? h : "\(h) — \(dirs)"
+                addItem(Self.clip(line, 48), #selector(menuListServer(_:)), to: sub, object: h, tip: "Click to list files on \(h)")
+            }
+        }
+        if lastOriginalText == nil && rewrites.isEmpty && hosts.isEmpty {
+            addItem("No recent history yet", nil, to: sub)
+        }
+        guard !rewrites.isEmpty || !hosts.isEmpty else { return }
         sub.addItem(.separator())
-        addItem("Clear Recent History", rewrites.isEmpty && hosts.isEmpty ? nil : #selector(menuClearHistory), to: sub)
+        addItem("Clear Recent History", #selector(menuClearHistory), to: sub)
     }
 
     /// Static reference of what Lens does where; must match DefaultActions.swift.
@@ -1784,6 +1830,9 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             sub.addItem(.sectionHeader(title: "Developer"))
             addItem("Show Over Front App in 3 s", #selector(menuShowDelayed), to: sub)
         }
+        sub.addItem(.separator())
+        addItem("Version \(AppVersion.display)", #selector(menuCopyRecentText(_:)), to: sub, object: AppVersion.display,
+                tip: "Click to copy")
     }
 
     private func addSettingsFile(to m: NSMenu) {
@@ -1803,26 +1852,15 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         whilePresenting { _ = m.popUp(positioning: nil, at: point ?? NSEvent.mouseLocation, in: nil) }
         // a pin, a clear or an ssh.ini edit can add or remove "Download from saved folder…"
-        let saved = History.shared.hasSavedRemoteDirs
-        if panel.isVisible, model.ctx.hasSavedRemoteDirs != saved { model.ctx.hasSavedRemoteDirs = saved }
+        syncSavedRemoteDirs()
     }
 
-    /// Terminal / Finder: pinned, frequent and ssh.ini folders (click: reveal / list files; ⌥: pin), the server
-    /// files, clearing.
+    /// Terminal / Finder: the same folder sections as Directories & Paths ▸ (fewer rows), pinning, the server files,
+    /// clearing.
     private func buildFolderSettings(_ m: NSMenu) {
-        let history = History.shared
-        let configured = history.savedRemoteDirectories().filter { !$0.pinned && $0.count == 0 }
-        var seen = Set<String>()
-        let folders = (history.pinnedDirectories + history.frequentDirectories(limit: 10) + configured)
-            .filter { seen.insert($0.id).inserted }.prefix(10)
-        if !folders.isEmpty {
-            m.addItem(.sectionHeader(title: "Common & Saved Folders"))
-            for d in folders { addDirectory(d, to: m) }
-            m.addItem(.separator())
-        }
-        addItem("Edit Servers & Common Paths…", #selector(menuServersINI), to: m, tip: "~/external/lens/ssh.ini")
-        addItem("Edit SSH Config…", #selector(menuSSHConfig), to: m, tip: "~/.ssh/config")
+        addDirectorySections(to: m, folderLimit: 6, fileLimit: 5)
         m.addItem(.separator())
+        addFolderManagement(to: m, sshConfig: true)
         addClearDirectories(to: m)
     }
 
@@ -1864,6 +1902,87 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         reviewDrawer.hide(restoreFocus: false)
     }
 
+    /// After a Lens alert / open panel: give the drawer or the palette its focus back.
+    private func refocusSurfacesAfterModal() {
+        if reviewDrawer.isVisible {
+            reviewDrawer.refocus()
+        } else if panel.isVisible {
+            ignoreResignUntil = Date().addingTimeInterval(0.3)
+            panel.makeKeyAndOrderFront(nil)
+        }
+    }
+
+    /// A pin can add "Download from saved folder…" to the open palette.
+    private func syncSavedRemoteDirs() {
+        let saved = History.shared.hasSavedRemoteDirs
+        if panel.isVisible, model.ctx.hasSavedRemoteDirs != saved { model.ctx.hasSavedRemoteDirs = saved }
+    }
+
+    @objc private func menuPinLocalFolder() {
+        let open = NSOpenPanel()
+        open.canChooseDirectories = true
+        open.canChooseFiles = false
+        open.allowsMultipleSelection = false
+        open.prompt = "Pin"
+        open.message = "Choose a folder to pin in Directories & Paths"
+        open.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)   // above the panels
+        var response = NSApplication.ModalResponse.cancel
+        whilePresenting {
+            NSApp.activate(ignoringOtherApps: true)
+            response = open.runModal()
+        }
+        refocusSurfacesAfterModal()
+        guard response == .OK, let url = open.url else { return }
+        History.shared.pinLocalDirectory(url.path)
+        Log.info("history", "pinned local folder \(url.path)")
+    }
+
+    @objc private func menuPinServerFolder() {
+        let alert = NSAlert()
+        alert.messageText = "Pin Server Folder"
+        alert.informativeText = "Lists it under Directories & Paths and in “Download from saved folder…”."
+        alert.addButton(withTitle: "Pin")
+        alert.addButton(withTitle: "Cancel")
+        let hostBox = NSComboBox(frame: NSRect(x: 0, y: 0, width: 280, height: 26))
+        hostBox.placeholderString = "Host (from ~/.ssh/config or ssh.ini)"
+        hostBox.completes = true
+        hostBox.addItems(withObjectValues: History.shared.sshHosts())
+        if hostBox.numberOfItems > 0 { hostBox.selectItem(at: 0) }
+        let pathField = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
+        pathField.placeholderString = "/srv/media or ~/projects"
+        let stack = NSStackView(views: [hostBox, pathField])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 8
+        stack.frame = NSRect(x: 0, y: 0, width: 280, height: 58)
+        alert.accessoryView = stack
+        alert.window.initialFirstResponder = hostBox.numberOfItems > 0 ? pathField : hostBox
+        alert.window.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)   // above the panels
+        var response = NSApplication.ModalResponse.cancel
+        whilePresenting {
+            NSApp.activate(ignoringOtherApps: true)
+            response = alert.runModal()
+        }
+        refocusSurfacesAfterModal()
+        let host = hostBox.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let path = pathField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard response == .alertFirstButtonReturn, !host.isEmpty else { return }
+        History.shared.pinRemoteDirectory(host: host, path: path.isEmpty ? "~" : path)
+        Log.info("history", "pinned server folder \(host):\(path.isEmpty ? "~" : path)")
+        syncSavedRemoteDirs()
+    }
+
+    @objc private func menuCopyRecentText(_ sender: NSMenuItem) {
+        guard let text = sender.representedObject as? String else { return }
+        TextIO.setClipboard(text)
+        Log.info("copy", "copied menu text (\(text.count) chars)")
+    }
+
+    @objc private func menuListServer(_ sender: NSMenuItem) {
+        guard let host = sender.representedObject as? String else { return }
+        openRemoteDownload(host: host, directory: History.shared.dirSuggestions(for: host).first ?? "~")
+    }
+
     @objc private func menuAddDictionaryWord() {
         let alert = NSAlert()
         alert.messageText = "Add to Personal Dictionary"
@@ -1880,12 +1999,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             NSApp.activate(ignoringOtherApps: true)
             response = alert.runModal()
         }
-        if reviewDrawer.isVisible {
-            reviewDrawer.refocus()
-        } else if panel.isVisible {
-            ignoreResignUntil = Date().addingTimeInterval(0.3)
-            panel.makeKeyAndOrderFront(nil)
-        }
+        refocusSurfacesAfterModal()
         let word = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard response == .alertFirstButtonReturn, !word.isEmpty else { return }
         PersonalDictionary.shared.add(word)

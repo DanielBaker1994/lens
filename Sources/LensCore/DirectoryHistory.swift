@@ -158,10 +158,21 @@ extension HistoryStore {
         }
     }
 
-    public mutating func pinDirectory(kind: PathLocation, path: String, now: Date = Date()) {
+    /// Pins a folder (local: `~` expanded and standardized; remote: as typed, trailing `/` dropped). An existing entry
+    /// keeps its use count and becomes pinned + most recent. Empty paths, `/dev/null` and secret folders are ignored.
+    public mutating func pinDirectory(kind rawKind: PathLocation, path: String, now: Date = Date()) {
+        var kind = rawKind
+        if let h = rawKind.host {
+            let host = h.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !host.isEmpty else { return }
+            kind = .remote(host: host)
+        }
+        guard !path.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         let p = Self.cleanDirectory(kind, path)
+        guard !p.isEmpty, p != "/dev/null", !TransferPaths.isSensitiveFolderOrFile(p) else { return }
         if let i = directories.firstIndex(where: { $0.kind == kind && $0.path == p }) {
             directories[i].pinned = true
+            directories[i].lastUsed = max(directories[i].lastUsed, now)
         } else {
             directories.append(DirectoryEntry(kind: kind, path: p, count: 0, lastUsed: now, pinned: true))
         }

@@ -121,13 +121,21 @@ final class BadgePanel: NSPanel {
         if frame.size != sz { setContentSize(sz) }
         render(hovering: host.hovering)
         if !isDragging {
-            setFrameOrigin(NSPoint(x: rightEdgeCenter.x - sz.width / 2, y: rightEdgeCenter.y - sz.height / 2))
+            let target = NSPoint(x: rightEdgeCenter.x - sz.width / 2, y: rightEdgeCenter.y - sz.height / 2)
+            // Moving a window over Outlook resets its cursor rects (I-beam ↔ arrow flicker): only move when it moved.
+            if abs(target.x - frame.origin.x) > 0.5 || abs(target.y - frame.origin.y) > 0.5 { setFrameOrigin(target) }
         }
         if !isVisible { orderFrontRegardless() }
-        toolTip = Self.tooltip(for: state, hotkey: hotkey, appName: appName)
+        let tip = Self.tooltip(for: state, hotkey: hotkey, appName: appName)
+        if toolTip != tip { toolTip = tip }
     }
 
+    /// Last values handed to SwiftUI: a new rootView per tick rebuilds the tracking area and flickers the cursor.
+    private var lastRendered: (state: WidgetVisualState, compact: Bool, hovering: Bool)?
+
     @MainActor private func render(hovering: Bool) {
+        if let last = lastRendered, last.state == currentState, last.compact == currentCompact, last.hovering == hovering { return }
+        lastRendered = (currentState, currentCompact, hovering)
         host.rootView = WidgetPillView(state: currentState, compact: currentCompact, hovering: hovering)
     }
 
@@ -165,10 +173,14 @@ final class BadgeHost: NSHostingView<WidgetPillView> {
     var hovering = false
     var onHover: ((Bool) -> Void)?
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    private var hoverArea: NSTrackingArea?
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+        // `.inVisibleRect` follows the view's bounds by itself: re-creating it on every update flickers the cursor.
+        if let a = hoverArea, trackingAreas.contains(a) { return }
+        let a = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
+        hoverArea = a
+        addTrackingArea(a)
     }
     override func mouseEntered(with event: NSEvent) { hovering = true; onHover?(true) }
     override func mouseExited(with event: NSEvent) { hovering = false; onHover?(false) }
@@ -460,14 +472,31 @@ final class UnderlinePanel: NSPanel {
 
     @MainActor func show(items: [(rect: CGRect, isClarity: Bool)], fieldFrame: CGRect) {
         guard !items.isEmpty else { orderOut(nil); return }
-        let f = GrammarBadge.cocoa(fieldFrame)
-        setFrame(f, display: false)
-        view.lines = items.compactMap { item in
+        let newLines: [(rect: NSRect, isClarity: Bool)] = items.compactMap { item in
             UnderlineLayout.localRect(item.rect, inAXField: fieldFrame).map { ($0, item.isClarity) }
         }
-        guard !view.lines.isEmpty else { orderOut(nil); return }
-        view.needsDisplay = true
+        guard !newLines.isEmpty else { orderOut(nil); return }
+        // Every tick calls this: touch the window/view only on a real change (each setFrame over Outlook resets
+        // its cursor rects and flickers the I-beam).
+        let f = GrammarBadge.cocoa(fieldFrame)
+        if Self.moved(frame, f) { setFrame(f, display: false) }
+        if !Self.sameLines(view.lines, newLines) {
+            view.lines = newLines
+            view.needsDisplay = true
+        }
         if !isVisible { orderFrontRegardless() }
+    }
+
+    private static func moved(_ a: NSRect, _ b: NSRect) -> Bool {
+        abs(a.minX - b.minX) > 0.5 || abs(a.minY - b.minY) > 0.5 || abs(a.width - b.width) > 0.5 || abs(a.height - b.height) > 0.5
+    }
+
+    private static func sameLines(_ a: [(rect: NSRect, isClarity: Bool)], _ b: [(rect: NSRect, isClarity: Bool)]) -> Bool {
+        guard a.count == b.count else { return false }
+        return zip(a, b).allSatisfy { x, y in
+            x.isClarity == y.isClarity && abs(x.rect.minX - y.rect.minX) <= 0.25 && abs(x.rect.minY - y.rect.minY) <= 0.25
+                && abs(x.rect.width - y.rect.width) <= 0.25 && abs(x.rect.height - y.rect.height) <= 0.25
+        }
     }
 }
 

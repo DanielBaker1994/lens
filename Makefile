@@ -55,7 +55,8 @@ app: build
 	@mkdir -p "$(CONTENTS)/MacOS" "$(CONTENTS)/Resources"
 	@cp "$(BUILD)" "$(CONTENTS)/MacOS/$(EXEC)"
 	@cp Resources/Info.plist "$(CONTENTS)/Info.plist"
-	@v=1.0.$$(git rev-list --count HEAD 2>/dev/null || echo 0); /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $$v" -c "Set :CFBundleVersion $$v" "$(CONTENTS)/Info.plist"
+	@v=1.0.$$(git rev-list --count HEAD 2>/dev/null || echo 0); sha=$$(git rev-parse --short HEAD 2>/dev/null || echo unknown); \
+	  /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $$v" -c "Set :CFBundleVersion $$v" -c "Add :LensGitCommit string $$sha" "$(CONTENTS)/Info.plist"
 	@cp Resources/setup.sh "$(CONTENTS)/Resources/setup.sh"
 	@printf 'APPL????' > "$(CONTENTS)/PkgInfo"
 	@xattr -cr "$(BUNDLE)"

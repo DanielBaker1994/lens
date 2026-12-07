@@ -57,6 +57,9 @@ final class History {
         mutate { $0.recordRemoteTransfer(host: host, remotePath: remotePath, isDirectory: isDirectory) }
     }
     func togglePin(id: String) { mutate { $0.togglePin(id: id) } }
+    /// Directories & Paths ▸ Pin Local Folder… / Pin Server Folder…
+    func pinLocalDirectory(_ path: String) { mutate { $0.pinDirectory(kind: .local, path: path) } }
+    func pinRemoteDirectory(host: String, path: String) { mutate { $0.pinDirectory(kind: .remote(host: host), path: path) } }
     func clearRecentDirectoriesAndPaths() { mutate { $0.clearRecentDirectoriesAndPaths() } }
     func clearPinnedDirectories() { mutate { $0.clearPinnedDirectories() } }
 
