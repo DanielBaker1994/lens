@@ -992,6 +992,14 @@ struct ReplyPromptTests {
         #expect(PlainTextClean.normalize(messy) == "Hello world\nLine 2\nLine 3")
     }
 
+    @Test func stripFormattingIsOneFontOneSizeNothingElse() {
+        let html = PlainTextClean.uniformHTML("Hi <Bob> & co\n\nThanks")
+        let style = "font-family: \(PlainTextClean.outlookFont); font-size: 12pt; color: rgb(0, 0, 0);"
+        #expect(html == "<div style=\"\(style)\">Hi &lt;Bob&gt; &amp; co</div><div style=\"\(style)\"><br></div><div style=\"\(style)\">Thanks</div>")
+        #expect(PlainTextClean.outlookFont.hasPrefix("Aptos"))
+        for tag in ["<b>", "<strong", "<i>", "<u>", "<span", "<a ", "<font"] { #expect(!html.contains(tag)) }
+    }
+
     @Test func stripFormattingGatedToEmailBodiesOnly() {
         let actions = ActionConfig.load(user: nil).actions
         let strip = actions.first { $0.id == "strip-formatting" }

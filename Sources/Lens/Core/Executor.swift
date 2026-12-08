@@ -419,14 +419,15 @@ enum Executor {
                 return .failed("Nothing to strip: no text found in \(ctx.appName).")
             }
             let replace: Replace? = allowReplace
-                ? Replace(selectAll: selectAll, range: mineRange, html: nil, untouched: untouched, isReply: isReply,
-                          original: text, fieldSnapshot: fieldSnapshot, focusedRole: ctx.focusedRole,
+                // one font, one size, no styling: Outlook's default (Aptos 12 pt) on every line, whatever was there
+                ? Replace(selectAll: selectAll, range: mineRange, html: PlainTextClean.uniformHTML(clean), untouched: untouched,
+                          isReply: isReply, original: text, fieldSnapshot: fieldSnapshot, focusedRole: ctx.focusedRole,
                           selectionRange: (!selectAll && mineRange == nil) ? ctx.selectionRange : nil,
-                          matchStyle: true, clearFirst: true)
+                          clearFirst: true)
                 : nil
             return .result(
                 text: clean,
-                note: untouched > 0 ? "Plain text ready; quoted thread untouched." : "Plain text ready.",
+                note: untouched > 0 ? "Aptos 12 pt, no formatting; quoted thread untouched." : "Aptos 12 pt, no formatting.",
                 safetyWarning: safetyNote.isEmpty ? nil : safetyNote,
                 original: nil, html: nil, replace: replace
             )

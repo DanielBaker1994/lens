@@ -1437,8 +1437,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Log.info("paste", "done in \(app)")
             resolveReady(readyID, "Applied in \(appName)")
             button.forceRecheck()
-            if !changes.isEmpty || r.matchStyle {
-                showAppliedToast(changes: changes, stripped: r.matchStyle, windowFrame: winFrame, pid: pid, canUndo: !r.original.isEmpty)
+            if !changes.isEmpty || r.clearFirst {
+                showAppliedToast(changes: changes, stripped: r.clearFirst, windowFrame: winFrame, pid: pid, canUndo: !r.original.isEmpty)
             }
         }
     }

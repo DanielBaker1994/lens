@@ -457,6 +457,21 @@ public enum PlainTextClean {
             .replacingOccurrences(of: "\u{200D}", with: "")
             .replacingOccurrences(of: "\u{FEFF}", with: "")
     }
+
+    /// Outlook's default compose font (new Outlook, Outlook Web): what typed text gets.
+    public static let outlookFont = "Aptos, Aptos_EmbeddedFont, Aptos_MSFontService, Calibri, Helvetica, sans-serif"
+    public static let outlookSizePt = 12
+
+    /// Strip formatting: every line in one font, one size, one colour and nothing else (no bold, links, sizes,
+    /// highlights, spans), like text pasted from a browser's address bar. One <div> per line, as Outlook writes typed text.
+    public static func uniformHTML(_ text: String, font: String = outlookFont, sizePt: Int = outlookSizePt) -> String {
+        let style = "font-family: \(font); font-size: \(sizePt)pt; color: rgb(0, 0, 0);"
+        return normalize(text).components(separatedBy: "\n").map { line in
+            let esc = line.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
+                .replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "  ", with: " &nbsp;")
+            return "<div style=\"\(style)\">\(esc.isEmpty ? "<br>" : esc)</div>"
+        }.joined()
+    }
 }
 
 /// Formats a config hotkey string ("hyper+space", "cmd+shift+k") using readable macOS key glyphs.
