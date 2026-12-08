@@ -22,7 +22,7 @@ Every action belongs to the app in front. Nothing generic. See **[docs/SHOWCASE.
 | **Outlook / Outlook Web / Gmail** *(once a set exists)* | **Attach a file set…**: drag a set straight from the list (all its files), or open it to see its files in the palette and drag one, some (`Space` / `⌘-click` / `⌘A`) or all of them into the mail; right-click for copy, Finder, zip, remove, delete |
 | **Anywhere** | **Open Jira `{entity}`** when `jira_url` is set in settings |
 
-Keys in the popup: type to filter, `↑`/`↓` (`⌃N`/`⌃P`, `Tab`), `⌥↑`/`⌥↓` page, `⌘↑`/`⌘↓` first/last, `⌘1`–`⌘9` run row, `⏎` run, `⌘K` ⚙ settings, `Esc` clears the filter, then goes back / closes (in preview: `⏎` replace, `⌘C` copy, `⌘D` toggle Diff/Final, `Esc` back). Full table: `docs/SHOWCASE.md` → Keyboard Reference.
+Keys in the popup: type to filter, `↑`/`↓` (`⌃N`/`⌃P`, `Tab`), `⌥↑`/`⌥↓` page, `⌘↑`/`⌘↓` first/last, `⌘1`–`⌘9` run row, `⏎` run, `⌘K` ⚙ settings, `Esc` clears the filter, then goes back one step, and closes only when nothing is behind (the footer says `Esc Back` or `Esc Close`; from the Review Drawer's `Tab` it goes back to the drawer; in preview: `⏎` replace, `⌘C` copy, `⌘D` toggle Diff/Final, `Esc` back, and the result waits in Activity as ready). Full table: `docs/SHOWCASE.md` → Keyboard Reference.
 
 ## File sets: files from anywhere, as one folder
 

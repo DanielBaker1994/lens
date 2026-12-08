@@ -225,6 +225,16 @@ final class PaletteModel {
     var markFolder: (path: String, source: String)?
     var selected = 0
     var showDiff = true
+    /// A step is behind this one (LensApp.navStack is not empty): the footer word is Back, else Close.
+    var canGoBack = false
+    /// Opened from the Review Drawer (Tab): the drawer is the step behind the action list ("Review › Actions").
+    var fromDrawer = false
+    /// What Esc does here, in one word for the footer (the rule in docs/UI-SURFACES.md §2.3).
+    var escapeWord: String {
+        if canGoBack { return "Back" }
+        if fromDrawer, case .list = mode { return "Back" }
+        return "Close"
+    }
     var mode: Mode = .list {
         didSet {
             askSelectedSuggestion = nil
@@ -945,30 +955,32 @@ struct PaletteView: View {
     }
 
     private var footerText: String {
+        let esc = "Esc \(model.escapeWord)"   // Back while a step is behind, Close only when none is
         switch model.mode {
         case .list:
-            model.selectedItem?.entity?.kind == .path
-                ? "⏎ Run   ⌃C Copy path   ↑↓ Select   ⌘Y Activity   Esc Close"
-                : "⏎ Run   ↑↓ Select   ⌘Y Activity   Esc Close"
-        case .pick: "Type to filter   ⏎ Choose   Esc Back"
+            return model.selectedItem?.entity?.kind == .path
+                ? "⏎ Run   ⌃C Copy path   ↑↓ Select   ⌘Y Activity   \(esc)"
+                : "⏎ Run   ↑↓ Select   ⌘Y Activity   \(esc)"
+        case .pick: return "Type to filter   ⏎ Choose   \(esc)"
         case .ask(let item, _, _, _, _):
-            item.action.askOptional ? "⏎ Polish (or run instruction)   ↑↓ Recent   Esc Back" : "⏎ Run   Esc Back"
-        case .running: "Esc Background   ⌘. Cancel"
-        case .result(_, _, _, let original, _, _):
-            original != nil ? "⌘D Toggle diff   Esc Back" : "Esc Back"
-        case .message: "Esc Close"
+            return item.action.askOptional ? "⏎ Polish (or run instruction)   ↑↓ Recent   \(esc)" : "⏎ Run   \(esc)"
+        case .running: return "Esc Background   ⌘. Cancel"
+        case .result(_, _, _, let original, _, let replace):
+            let keep = replace != nil ? " (stays in Activity)" : ""
+            return original != nil ? "⌘D Toggle diff   \(esc)\(keep)" : "\(esc)\(keep)"
+        case .message: return "Esc Close"
         case .fileSet:
-            "Drag rows out   Space Pick   ⌘A All   ⏎ Copy files   Right-click More   Esc Back"
+            return "Drag rows out   Space Pick   ⌘A All   ⏎ Copy files   Right-click More   \(esc)"
         case .saveTo:
-            "Type a name   ↑↓ Choose   ⏎ Save   Esc Back to marks"
+            return "Type a name   ↑↓ Choose   ⏎ Save   Esc Back to marks"
         case .saved:
-            "⏎ Done   ↑↓ Choose   Esc Close"
+            return "⏎ Done   ↑↓ Choose   Esc Close"
         case .mark:
-            model.markTyping
+            return model.markTyping
                 ? "Space Types a space   ⏎ Done   ⌃N/⌃P Move   Tab Mark   Esc Clear"
                 : model.markUpload
-                    ? "Space Mark   ⌃A All shown   ⏎ Upload marked (or this row)   ⌘L Filter   Esc Close"
-                    : "Space Mark   ⌃A All shown   ⏎ Save…   ⌃U Upload   Esc Close"
+                    ? "Space Mark   ⌃A All shown   ⏎ Upload marked (or this row)   ⌘L Filter   \(esc)"
+                    : "Space Mark   ⌃A All shown   ⏎ Save…   ⌃U Upload   \(esc)"
         }
     }
 
@@ -1117,6 +1129,7 @@ struct PaletteView: View {
         }
         if case .saveTo = model.mode { return "Mark files › Save \(model.saveCount) file\(model.saveCount == 1 ? "" : "s") to…" }
         if case .saved = model.mode { return "Mark files › Saved" }
+        if model.fromDrawer, case .list = model.mode { return "Review › Actions" }
         return model.ctx.headerSummary
     }
 

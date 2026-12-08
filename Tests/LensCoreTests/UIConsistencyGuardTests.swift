@@ -192,6 +192,19 @@ struct UIConsistencyGuardTests {
         }
     }
 
+    // MARK: 4b. one Esc rule: the footer word comes from the stack, Esc goes through escapeBack (UI audit F2 / F3)
+
+    @Test func escapeFollowsOneRule() {
+        let palette = Self.read("Sources/Lens/UI/Palette.swift")
+        #expect(palette.contains("model.escapeWord"), "Palette footer must say Esc Back / Esc Close from PaletteModel.escapeWord: docs/UI-SURFACES.md §2.3")
+        // only the message and Saved steps (nothing behind them) may hard-code "Esc Close"
+        #expect(palette.components(separatedBy: "Esc Close").count - 1 <= 2,
+                "Palette.swift hard-codes \"Esc Close\" on a step that can have one behind it: use model.escapeWord (docs/UI-SURFACES.md §2.3)")
+        let handle = Self.body(of: "handle", in: Self.lensApp) ?? ""
+        #expect(handle.contains("escapeBack()"), "LensApp.handle must route Esc through escapeBack (the one Esc rule, docs/UI-SURFACES.md §2.3)")
+        #expect(Self.doc.contains("The one Esc rule"), "docs/UI-SURFACES.md §2.3 lost the one Esc rule")
+    }
+
     // MARK: 5. movable panels drag from their header on macOS 27 and by background
 
     @Test func movablePanelsDrag() {

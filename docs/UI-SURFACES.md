@@ -82,12 +82,18 @@ Guarded: both `buildDirectories` and `buildFolderSettings` call `addFolderManage
 
 Every interactive panel classifies keys with `NavigationKey.classify` — never ad-hoc arrow key codes.
 
+**The one Esc rule** (`LensApp.escapeBack`): Esc first clears a typed filter, then goes back one step, then closes, and
+nothing else. It never discards work: a preview (`.result` with Replace) left with Esc or by clicking away becomes a
+ready job in Activity (`parkPreview`; Replace / Copy consume it), and in `.fileSet` it never clears the picks (⌘A or a
+click does). Saved ends the task, so its stack is empty and Esc closes. The footer says which: `Esc Back` while
+`navStack` has a step (or the drawer is behind the list), `Esc Close` only when it doesn't.
+
 | Intent | Palette (`LensApp.handle`) | Review Drawer | Activity Panel | Diff Toast |
 |---|---|---|---|---|
 | move ↑↓ `⌃P`/`⌃N` | yes (+ `Tab` cycle) | yes + bare `j`/`k` (`Tab` = palette) | yes + bare `j`/`k`, `Tab` | — |
 | page / jump | yes | yes | yes | — |
 | accept `⏎ ⌤ ⌃M ⌃J` | run / choose / submit / apply | fix selected issue | primary action | — |
-| escape `Esc ⌃[` | clear filter → back → close | close | close | close |
+| escape `Esc ⌃[` | clear filter → back one step → close (only when no step is behind); footer `Esc Back` / `Esc Close` from `navStack` (`PaletteModel.escapeWord`) | close (Tab → palette puts the drawer behind it: Esc on the palette list reopens the drawer, header `Review › Actions`) | close | close |
 | `⌘1`–`⌘9` | run row | select issue | select job | — |
 | `⌘K` actionMenu | ⚙ menu | ⚙ `.writing` | — | — |
 | `⌘,` openSettings | `settings.toml` | `settings.toml` | `settings.toml` | — |
@@ -98,8 +104,10 @@ Mark files on screen (`.mark`, `LensApp.handleMark`) claims `Space` (unless typi
 step), `⌃A` (mark every row shown) and `⌃U` (upload the marks to a server): the two text-editing keys Lens claims, only
 here. `⏎` opens Save to… (`.saveTo`, `LensApp.handleSaveTo`: typing names the new set, ↑↓ choose, ⏎ save, Esc back to the
 marks); Saved (`.saved`, `handleSaved`): ⏎ Done (closes), ↑↓ Open here / Upload / Mark more, Esc closes.
+Esc in `.mark` goes back to the action list (footer `Esc Back`), or closes when marking was opened with nothing behind it.
 File set in the palette (`.fileSet`, `LensApp.handleFileSet`): `Space` picks a row, `⌘A` picks all, `⏎` copies the files,
-`⌘C` copies paths, typing filters (globs, `!rejects`), moves via `NavigationKey.classify`.
+`⌘C` copies paths, typing filters (globs, `!rejects`), moves via `NavigationKey.classify`; Esc clears the filter, then
+goes back (the picks stay).
 File Sets window (`FileSetTableView`): `⌃N`/`⌃P`, `⏎` reveal, `Esc` close via `NavigationKey.classify`; `⌫`, `⌘Z`, `⌘A`, `⌘C`.
 
 User-facing table: `docs/SHOWCASE.md` "Keyboard Reference" — update it with this one.

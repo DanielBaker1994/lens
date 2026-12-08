@@ -316,7 +316,7 @@ panel. Text-editing keys in the search field stay native (`⌃A` `⌃E` `⌃B` `
 | Palette (list · pick) | `⌘↑` / `⌘↓` · `Home` / `End` | First / last row |
 | Palette (list · pick) | `⌘1` – `⌘9` | Run / choose row 1–9 |
 | Palette (list · pick · ask) | `⏎` · `⌤` · `⌃M` · `⌃J` | Run / choose / submit |
-| Palette (list · pick · ask) | `Esc` · `⌃[` | Clear the filter; when empty, go back one step (or close) |
+| Palette (every step) | `Esc` · `⌃[` | Clear the filter; when empty, go back one step; close only when there is no step behind. The footer says which (`Esc Back` / `Esc Close`). Opened from the Review Drawer (`Tab`), the list's Esc goes back to the drawer |
 | Palette (pick · ask) | `⌫` on an empty field | Go back one step |
 | Palette (list · pick · ask · preview) | `⌘K` | Open the header `⚙` settings menu for the app in front |
 | Palette (list · pick · ask) | `⌘L` | Focus the search / input field |
@@ -327,7 +327,7 @@ panel. Text-editing keys in the search field stay native (`⌃A` `⌃E` `⌃B` `
 | Running action | `Esc` · `⌘.` | Keep it going in the background · Cancel it |
 | Diff preview | `⏎` · `⌃M` · `⌃J` | Replace text in app |
 | Diff preview | `⌘D` · `⌘C` | Toggle **Diff** vs. **Final** view · Copy result |
-| Diff preview | `⌘K` · `Esc` | `⚙` settings menu · Back (a ready result stays in Activity) |
+| Diff preview | `⌘K` · `Esc` | `⚙` settings menu · Back one step; the result waits in Activity as *ready* (Open result), so a Sonnet run is never lost |
 | Message | `Esc` · `⏎` | Dismiss |
 | Mark files on screen | `Space` · `Tab` (`⇧` = up) | Mark / unmark the row and step down. While typing in the filter, `Space` types a space |
 | Mark files on screen | `⌃A` | Mark every row the filter shows (again: unmark them); rows the filter hides are never touched |
@@ -336,9 +336,9 @@ panel. Text-editing keys in the search field stay native (`⌃A` `⌃E` `⌃B` `
 | Mark files on screen | `⏎` | Save…: type a name for a new set (filled in with the folder) or ↑↓ to an existing one (each shows `n new · m already in it`), ⏎ saves, Esc back |
 | Saved | `⏎` · `↑↓` · `Esc` | Done (closes) · Open the set here / Upload it / Mark more · Close |
 | Mark files on screen | `⌃U` | Upload the marks (or the row): host, then folder (⏎ takes the highlighted recent one; type any path to use it instead); one scp |
-| Mark files on screen | `Esc` · `⌫` on an empty filter | Clear the filter, then close · Back to the list |
+| Mark files on screen | `Esc` · `⌫` on an empty filter | Clear the filter, then back to the action list · Back to the list |
 | File set in the palette (Attach a file set…) | drag a row · `Space` / `⌘-click` · `⌘A` | Drag files into the mail (dragging a picked row takes every picked file; a set row in the pick list drags the whole set) · Pick · Pick all |
-| File set in the palette | `⏎` · `⌘C` · right-click · type | Copy the files (⌘V where files are accepted) · Copy paths · Copy / Show in Finder / Zip / Remove / Open window / Delete set · Filter |
+| File set in the palette | `⏎` · `⌘C` · right-click · type · `Esc` | Copy the files (⌘V where files are accepted) · Copy paths · Copy / Show in Finder / Zip / Remove / Delete set · Filter · Clear the filter, then back (picks stay) |
 | File Sets window | `⌘A` · `⌘-click` · drag · right-click | Pick files; drag them out as the real files (missing / server files stay behind); right-click for Copy, Show in Finder, Zip, Remove, Move to Trash, or (on a set) Zip / Delete |
 | File Sets window | `⌫` · `⌘Z` · `⏎` · `⌃N`/`⌃P` · `Esc` | Remove from the set (file stays) · Put back · Show in Finder · Move · Close |
 | Review Drawer | `↑` / `↓` · `⌃P` / `⌃N` · `K` / `J` | Navigate detected spelling, grammar, and clarity issues |
@@ -346,7 +346,7 @@ panel. Text-editing keys in the search field stay native (`⌃A` `⌃E` `⌃B` `
 | Review Drawer | `⌘1` – `⌘9` | Select issue 1–9 (never fixes by itself) |
 | Review Drawer | `⏎` · `⌤` · `⌃M` · `⌃J` · `⇧⏎` | Fix selected issue in place · Fix all safe issues in batch |
 | Review Drawer | `⌫` / `⌦` / `D` · `A` | Dismiss for session · Add word to personal dictionary |
-| Review Drawer | `Tab` · `⌘K` · `⌘,` | Switch to full Actions palette · `⚙` Writing & Dictionary menu · Open `settings.toml` |
+| Review Drawer | `Tab` · `⌘K` · `⌘,` | Switch to full Actions palette (`Review › Actions`; Esc there comes back to the drawer) · `⚙` Writing & Dictionary menu · Open `settings.toml` |
 | Review Drawer | `Esc` · `⌃[` | Close & return focus |
 | Activity | `↑` / `↓` · `⌃P` / `⌃N` · `K` / `J` · `⇧Tab` / `Tab` | Select previous / next job |
 | Activity | `⌥↑` / `⌥↓` · `PageUp` / `PageDown` · `⌘↑` / `⌘↓` · `Home` / `End` · `⌘1`–`⌘9` | Page · First / last · Job 1–9 |

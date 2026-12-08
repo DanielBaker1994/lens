@@ -30,7 +30,15 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var runTask: Task<Void, Never>?
     private var runID: UInt64 = 0
     /// Previous modes + queries for step-by-step Esc navigation (list → pick → pick2 → ask).
-    private var navStack: [(mode: PaletteModel.Mode, query: String)] = []
+    /// The footer reads it: "Esc Back" while there is a step behind, "Esc Close" only when there isn't.
+    private var navStack: [(mode: PaletteModel.Mode, query: String)] = [] {
+        didSet { model.canGoBack = !navStack.isEmpty }
+    }
+    /// A preview on screen whose job is still open: left without Replace / Copy (Esc, click away), it becomes a
+    /// ready job in Activity, so a paid run is never lost.
+    private var previewJob: (id: UUID, ready: ReadyResult)?
+    /// The drawer a palette was opened from (Tab): Esc on its list reopens it with these issues.
+    private var drawerBehind: (target: WritingTargetSnapshot, issues: [WritingIssue])?
     /// Pre-edit text saved before the most recent accepted replace, for Undo recovery.
     private var lastOriginalText: String?
     /// Full context for true one-click in-place Undo (restores words in place while preserving rich formatting).
@@ -338,6 +346,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.showDiff = true
         model.mode = .list
         navStack.removeAll()
+        model.fromDrawer = false
         Log.info("show", "\(model.ctx.summary)\(model.ctx.capabilities.isEmpty ? "" : " [\(model.ctx.capabilities.joined(separator: ","))]") → \(model.items.map(\.action.id).joined(separator: " "))")
         model.focusTick += 1
         panel.place(window: model.ctx.windowFrame, pill: anchorOverride ?? button.currentFrame, size: LensPanel.size(for: model, window: model.ctx.windowFrame))
@@ -404,6 +413,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func hide(restoreFocus: Bool = true) {
+        if case .result = model.mode { parkPreview() }
+        model.fromDrawer = false
         // closing the popup on a running action never throws its work away: it goes on in the background
         if case .running = model.mode, let id = runJobID, runTask != nil, JobCenter.shared.isForeground(id) {
             JobCenter.shared.detach(id)
@@ -438,7 +449,40 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         stepBack()
     }
 
+    /// The one Esc rule (docs/UI-SURFACES.md §2.3), after the caller cleared a typed filter: back one step, and
+    /// close only when there is no step behind. A palette opened from the Review Drawer (Tab) has the drawer behind it.
+    private func escapeBack() {
+        if !navStack.isEmpty { stepBack() }
+        else if model.fromDrawer, case .list = model.mode { backToDrawer() }
+        else { hide() }
+    }
+
+    /// Esc on the list of a palette opened from the drawer: the drawer again (or close when nothing is left to fix).
+    private func backToDrawer() {
+        guard let back = drawerBehind, !back.issues.isEmpty else { return hide() }
+        Log.info("nav", "Esc: back to the Review Drawer")
+        hide(restoreFocus: false)
+        openReviewDrawer(target: back.target, issues: back.issues)
+    }
+
+    /// The preview on screen is left without Replace / Copy: its job waits in Activity as ready (Open result).
+    private func parkPreview() {
+        guard let p = previewJob else { return }
+        previewJob = nil
+        JobCenter.shared.detach(p.id)
+        JobCenter.shared.complete(p.id, outcome: p.ready.outcome, ready: p.ready)
+        Log.info("jobs", "preview left with Esc: ready in Activity (\(p.ready.item.action.id))")
+    }
+
+    /// Replace / Copy took the preview: the job leaves no history (you saw the outcome).
+    private func consumePreview() {
+        guard let p = previewJob else { return }
+        previewJob = nil
+        JobCenter.shared.dropForeground(p.id)
+    }
+
     private func stepBack() {
+        if case .result = model.mode { parkPreview() }
         runID &+= 1
         runTask?.cancel()
         runTask = nil
@@ -514,7 +558,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let intent = NavigationKey.classify(k, allowTabCycle: true, isQueryEmpty: queryEmpty)
             switch intent {
             case .escape:
-                if !queryEmpty { model.query = "" } else { hide() }
+                if !queryEmpty { model.query = "" } else { escapeBack() }
                 return true
             case .accept:
                 if let item = model.selectedItem { run(item) }
@@ -531,7 +575,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .result(_, _, let safetyWarning, let original, _, let replace):
             let intent = NavigationKey.classify(k)
             if intent == .escape {
-                if readyJobID != nil { readyJobID = nil; hide() } else { stepBack() }   // a ready result stays in Activity
+                escapeBack()   // back a step (or close); the result waits in Activity as ready either way
                 return true
             }
             if intent == .accept {
@@ -552,7 +596,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let intent = NavigationKey.classify(k, allowTabCycle: true, isQueryEmpty: queryEmpty)
             switch intent {
             case .escape:
-                if !queryEmpty { model.query = "" } else if navStack.isEmpty { hide() } else { stepBack() }
+                if !queryEmpty { model.query = "" } else { escapeBack() }
                 return true
             case .backOnEmpty:
                 guard !navStack.isEmpty else { return false }
@@ -578,7 +622,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             case .escape:
                 if !queryEmpty { model.query = "" }
                 else if model.askSelectedSuggestion != nil { model.askSelectedSuggestion = nil }
-                else { stepBack() }
+                else { escapeBack() }
                 return true
             case .backOnEmpty:
                 guard !navStack.isEmpty else { return false }
@@ -643,7 +687,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// File set keys: ↑↓ / ⌃N ⌃P move, Space picks the row (and steps down), ⌘A picks all, ⏎ copies the files
     /// (⌘V where files can be pasted), ⌘C copies their paths, ⌫ on an empty filter goes back, Esc clears the filter,
-    /// then the picks, then goes back. Typing filters (words, globs, `!rejects`).
+    /// then goes back (never clears the picks). Typing filters (words, globs, `!rejects`).
     private func handleFileSet(_ k: KeyStroke, name: String) -> Bool {
         let queryEmpty = model.query.isEmpty
         let items = model.fileSetItems
@@ -665,7 +709,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         switch NavigationKey.classify(k, allowTabCycle: true, isQueryEmpty: queryEmpty) {
         case .escape:
-            if !queryEmpty { model.query = "" } else if !model.setSelection.isEmpty { model.setSelection = [] } else { stepBack() }
+            if !queryEmpty { model.query = "" } else { escapeBack() }   // picks stay until ⌘A or a click clears them
             return true
         case .backOnEmpty:
             stepBack()
@@ -754,7 +798,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .escape:
             if model.markTyping { model.markTyping = false; if !queryEmpty { model.query = "" } }
             else if !queryEmpty { model.query = "" }
-            else if navStack.isEmpty { hide() } else { stepBack() }
+            else { escapeBack() }
             return true
         case .accept:
             if model.markTyping { model.markTyping = false }
@@ -848,7 +892,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let title = isNew ? "Saved \(added) file\(added == 1 ? "" : "s") as “\(set)”" : "Added \(added) file\(added == 1 ? "" : "s") to “\(set)”"
         let names = files.prefix(4).map { ($0.display as NSString).lastPathComponent }.joined(separator: ", ") + (files.count > 4 ? "…" : "")
         let detail = isNew ? names : "\(already > 0 ? "\(already) already in it · " : "")\(total) files in the set now"
-        navStack = navStack.filter { if case .list = $0.mode { return true }; return false }   // Esc from Saved closes, never back into Save
+        navStack.removeAll()   // Saved ends the task: Esc closes (the footer says so), never back into Save to…
         model.saveNote = nil
         model.mode = .saved(set: set, title: title, detail: detail)
         model.query = ""
@@ -1225,8 +1269,14 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 JobCenter.shared.complete(jobID, outcome: out, ready: ReadyResult(ctx: ctx, item: item, outcome: out))
                 return
             }
-            JobCenter.shared.dropForeground(jobID)
             if self.runJobID == jobID { self.runJobID = nil }
+            // a preview you will look at keeps its job open: left without Replace / Copy it waits in Activity (Esc rule)
+            if case .result(_, _, _, _, _, let r?) = out, a.preview, !(a.instantUnlessReply && !r.isReply && r.selectionRange == nil),
+               !Task.isCancelled, self.runID == myRunID {
+                self.previewJob = (jobID, ReadyResult(ctx: ctx, item: item, outcome: out))
+            } else {
+                JobCenter.shared.dropForeground(jobID)
+            }
             guard !Task.isCancelled, self.runID == myRunID else { return }
             switch out {
             case .done(let msg, let persistent):
@@ -1283,6 +1333,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func accept() {
         guard case .result(let fullText, _, _, _, let resultHTML, let fullReplace?) = model.mode else { return }
+        consumePreview()
         let readyID = readyJobID   // hide() below forgets it; the paste resolves it
         let (text, effHTML, rOpt) = effectiveResult(text: fullText, html: resultHTML ?? fullReplace.html, replace: fullReplace)
         guard let r = rOpt else { return }
@@ -1411,21 +1462,22 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Inline Grammarly Review Drawer, Single/Batch Fixes & Atomic Undo
 
-    private func openReviewDrawer() {
+    private func openReviewDrawer(target given: WritingTargetSnapshot? = nil, issues givenIssues: [WritingIssue]? = nil) {
         changeToast.hide()
         button.hidePopover()
-        guard let target = button.activeTarget, !button.currentIssues.isEmpty else {
+        let issues = givenIssues ?? button.currentIssues
+        guard let target = given ?? button.activeTarget, !issues.isEmpty else {
             toggle()
             return
         }
-        let anchor = button.currentFrame
+        let anchor = given != nil ? (reviewDrawer.lastAnchorPill ?? button.currentFrame) : button.currentFrame
         reviewTarget = target
         button.hideForOverlay()
         let appleStatus = LocalAI.status(config: model.config)
         let appleDisabled = appleStatus.isUsable ? nil : appleStatus.summary
         let sonnetDisabled = Executor.isSonnetAvailable ? nil : "mdgen / herdr not installed on PATH"
         reviewDrawer.show(
-            issues: button.currentIssues,
+            issues: issues,
             appName: target.appName,
             isEmail: target.isEmail,
             appleFMDisabledReason: appleDisabled,
@@ -1437,7 +1489,12 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func openPaletteFromDrawer() {
-        leaveDrawer { [weak self] anchor in self?.toggle(anchorOverride: anchor) }
+        let behind = (reviewTarget ?? button.activeTarget).map { ($0, reviewDrawer.model.issues) }
+        leaveDrawer { [weak self] anchor in
+            self?.toggle(anchorOverride: anchor)
+            self?.model.fromDrawer = true   // Esc on the list goes back to the drawer ("Review › Actions")
+            self?.drawerBehind = behind
+        }
     }
 
     /// Close the drawer, hand focus back to the app it was over, wait until that app is in front and settled
@@ -1748,6 +1805,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func copyResult() {
         guard case .result(let fullText, _, _, _, let fullHTML, let r) = model.mode else { return }
+        consumePreview()
         let (text, html, _) = effectiveResult(text: fullText, html: fullHTML ?? r?.html, replace: r)
         let pb = NSPasteboard.general
         pb.clearContents()
