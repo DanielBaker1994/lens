@@ -268,7 +268,8 @@ through with a ✕ and never dragged.
 ![A set in the palette](images/18-set-in-palette.png)
 
 The **File Sets** window (menu bar **File Sets ▸** only) manages every set: compact, beside the mouse, never full
-screen; the same right-click menu on a set or its rows; double-click a set (or ⏎) to rename it in place, **New Set…**
+screen; it stays on top only while Lens or an app you can drop into (mail, a browser, Webex, Finder, a terminal) is in
+front; ⌫ removes from the set, files stay on disk; the same right-click menu on a set or its rows; double-click a set (or ⏎) to rename it in place, **New Set…**
 starts one as `Untitled set` with its name ready to type. Sets are listed most recently used first.
 
 ![File Sets window with a missing file](images/20-file-sets-window.png)

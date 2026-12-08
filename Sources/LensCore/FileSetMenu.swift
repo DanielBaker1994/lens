@@ -67,3 +67,19 @@ public enum FileSetMenu {
         return out
     }
 }
+
+/// The File Sets window's level (UI audit F17): it floats only while a drag out of it is possible, that is while Lens
+/// or an app that takes dropped files is in front (mail, browsers for webmail, Webex, Finder, terminals); over any other
+/// app it is a normal window and never covers it.
+public enum FileSetWindowLevel {
+    public static let dropTargets: Set<String> = Set(DefaultActions.mailAppIDs + DefaultActions.browserIDs + DefaultActions.terminalIDs
+                                                      + ["Cisco-Systems.Spark", "com.apple.finder"])
+
+    public static func floats(front bundleID: String?, lens: String?) -> Bool {
+        guard let bundleID else { return false }
+        return bundleID == lens || dropTargets.contains(bundleID)
+    }
+
+    /// The status line when nothing just happened: fits the 560 pt default window.
+    public static let idleStatus = "⌫ removes from the set · files stay on disk"
+}

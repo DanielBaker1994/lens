@@ -50,3 +50,19 @@ import Testing
         #expect(s.unseenGlyph == nil)   // Activity opened: the pip clears
     }
 }
+
+/// UI audit F17: the File Sets window floats only over drop targets, and its idle status fits 560 pt.
+@Suite struct FileSetWindowLevelTests {
+    @Test func floatsOnlyOverDropTargets() {
+        let lens = "com.danielbaker.lens"
+        #expect(FileSetWindowLevel.floats(front: lens, lens: lens))
+        for id in ["com.microsoft.Outlook", "com.google.Chrome", "com.apple.finder", "com.apple.Terminal", "Cisco-Systems.Spark"] {
+            #expect(FileSetWindowLevel.floats(front: id, lens: lens), "\(id) takes dropped files")
+        }
+        for id in ["com.apple.dt.Xcode", "com.tinyspeck.slackmacgap", "com.apple.Notes"] {
+            #expect(!FileSetWindowLevel.floats(front: id, lens: lens), "\(id): a normal window, never covering it")
+        }
+        #expect(!FileSetWindowLevel.floats(front: nil, lens: lens))
+        #expect(FileSetWindowLevel.idleStatus.count <= 50)
+    }
+}

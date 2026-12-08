@@ -54,6 +54,16 @@ final class FileSetWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NS
 
     func close() { window?.close() }
 
+    /// Floating only while Lens or a drop target is in front (`FileSetWindowLevel`); a normal window over other apps.
+    private func updateLevel(front bundleID: String?) {
+        guard let w = window else { return }
+        let level: NSWindow.Level = FileSetWindowLevel.floats(front: bundleID, lens: Bundle.main.bundleIdentifier) ? .floating : .normal
+        if w.level != level {
+            w.level = level
+            Log.info("sets", "window level: \(level == .floating ? "floating" : "normal") (\(bundleID ?? "?") in front)")
+        }
+    }
+
     static let defaultSize = NSSize(width: 560, height: 360)
     static let maxSize = NSSize(width: 900, height: 700)
 
@@ -81,11 +91,15 @@ final class FileSetWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NS
         w.title = "File Sets"
         w.titlebarAppearsTransparent = true
         w.isReleasedWhenClosed = false
-        w.level = .floating   // stays over Outlook while you drag into it
+        w.level = .floating   // over Outlook while you drag into it; normal over other apps (`updateLevel`, UI audit F17)
         w.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         w.minSize = NSSize(width: 460, height: 260)
         w.maxSize = Self.maxSize   // zoom (green button) stops here: never a full-screen window over the app you drag into
         w.delegate = self
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            MainActor.assumeIsolated { self?.updateLevel(front: app?.bundleIdentifier) }
+        }
         w.setFrameAutosaveName("LensFileSets")
         _ = w.setFrameUsingName("LensFileSets")
 
@@ -116,13 +130,16 @@ final class FileSetWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NS
         for v in [sideHeader, sideScroll, newButton] { v.translatesAutoresizingMaskIntoConstraints = false; side.addSubview(v) }
 
         // main: the files
-        for (id, title, width) in [("name", "Name", 260.0), ("folder", "Folder", 240.0), ("size", "Size", 80.0)] {
+        // Name · Folder · Size fit the 560 pt default (380 pt beside the sidebar) and share any extra width (UI audit F17)
+        for (id, title, width, minW) in [("name", "Name", 160.0, 110.0), ("folder", "Folder", 130.0, 70.0), ("size", "Size", 60.0, 52.0)] {
             let c = NSTableColumn(identifier: .init(id))
             c.title = title
             c.width = width
-            c.minWidth = 60
+            c.minWidth = minW
+            if id == "size" { c.maxWidth = 90 }
             itemsTable.addTableColumn(c)
         }
+        itemsTable.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
         itemsTable.rowHeight = 28
         itemsTable.allowsMultipleSelection = true
         itemsTable.usesAlternatingRowBackgroundColors = true
@@ -226,7 +243,7 @@ final class FileSetWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NS
         if selectedName == nil {
             statusLabel.stringValue = "Mark files in a terminal (⇪ space › Mark files on screen…) or drop files here."
         } else if statusLabel.stringValue.isEmpty {
-            statusLabel.stringValue = "Drag rows out · right-click for zip, Finder, remove · ⌫ removes from the set, never from disk"
+            statusLabel.stringValue = FileSetWindowLevel.idleStatus
         }
     }
 
@@ -427,7 +444,7 @@ final class FileSetWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NS
         let r = library.remove(Set(chosen.map(\.id)), from: name)
         lastRemoved = (name, r.items, r.positions)
         let n = r.items.count
-        status("Removed \(n) from \(name) · the file\(n == 1 ? " stays" : "s stay") where \(n == 1 ? "it is" : "they are") · ⌘Z puts \(n == 1 ? "it" : "them") back")
+        status("Removed \(n) from \(name) · files stay on disk · ⌘Z")
         let next = min(first, items.count - 1)
         if next >= 0 { itemsTable.selectRowIndexes([next], byExtendingSelection: false) }
     }
@@ -517,7 +534,7 @@ final class FileSetWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NS
                 self.selectedName = self.library.sets.first?.name
                 self.lastRemoved = nil
                 self.reloadAll()
-                self.status("Deleted set \(name) · its files are untouched · Undo to bring it back")
+                self.status("Deleted set \(name) · files stay on disk")
             }
         }
     }
