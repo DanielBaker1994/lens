@@ -1079,7 +1079,7 @@ struct PaletteView: View {
             return original != nil ? "⌘D Toggle diff   \(esc)\(keep)" : "\(esc)\(keep)"
         case .message: return "⏎ Done   \(esc)"
         case .fileSet:
-            return "Drag rows out   Space Pick   ⌘A All   ⏎ \(model.inTerminal ? "Insert paths" : "Copy files")   Right-click More   \(esc)"
+            return "Drag rows out   Space Mark   ⌃A All shown   ⏎ \(model.inTerminal ? "Insert paths" : "Copy files")   Right-click More   \(esc)"
         case .saveTo:
             return "⏎ \(model.acceptVerb)   Type a name   ↑↓ Select   Esc Back\(model.marksFromFinder ? "" : " to marks")"
         case .saved:
@@ -1138,10 +1138,11 @@ struct PaletteView: View {
             HStack(spacing: 6) {
                 Image(systemName: "folder").foregroundStyle(.orange)
                 Text(name).fontWeight(.semibold)
-                Text("· \(total) file\(total == 1 ? "" : "s")").foregroundStyle(.secondary)
+                let all = FileSetLibrary.shared.set(named: name)?.items ?? []
+                Text("· \(total) \(FileSetMenu.noun(all, plural: total != 1).lowercased())").foregroundStyle(.secondary)
                 Spacer()
                 let n = model.setSelection.count
-                Text(n > 0 ? "\(n) picked · drag one of them to take all \(n)" : "Drag a row \(model.dropTargetPhrase)")
+                Text(n > 0 ? "\(n) marked · drag one of them to take all \(n)" : "Drag a row \(model.dropTargetPhrase)")
                     .foregroundStyle(.secondary)
             }
             .font(.system(size: 11.5))
@@ -1193,7 +1194,7 @@ struct PaletteView: View {
         let ink: AnyShapeStyle = cursor ? AnyShapeStyle(.white) : AnyShapeStyle(.primary)
         let dim: AnyShapeStyle = cursor ? AnyShapeStyle(.white.opacity(0.78)) : AnyShapeStyle(.secondary)
         return HStack(spacing: 10) {
-            Image(systemName: picked ? "checkmark.circle.fill" : "circle")
+            Image(systemName: picked ? "checkmark.square.fill" : "square")   // one grammar: the marking list's square checkbox
                 .font(.system(size: 14))
                 .foregroundStyle(picked ? AnyShapeStyle(Color.orange) : cursor ? AnyShapeStyle(.white.opacity(0.6)) : AnyShapeStyle(.quaternary))
                 .frame(width: 16)
@@ -1228,7 +1229,7 @@ struct PaletteView: View {
         .opacity(present ? 1 : 0.75)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: present)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(item.name)\(present ? "" : ", missing")\(picked ? ", picked" : "")")
+        .accessibilityLabel("\(item.name)\(present ? "" : ", missing")\(picked ? ", marked" : "")")
         .help(present ? item.path : "\(item.path) · no longer there; kept in the set in case it comes back")
     }
 
@@ -1380,7 +1381,7 @@ struct PaletteView: View {
             }
             Divider().opacity(0.4)
             HStack(spacing: 6) {
-                Text("Lens keeps").foregroundStyle(.secondary)
+                Text("Full path:").foregroundStyle(.secondary)
                 Text(m.current.map { $0.host.map { h in "\(h):" } ?? "" }.map { $0 + (m.current?.path ?? "") } ?? "—")
                     .font(.system(size: 11.5, design: .monospaced)).lineLimit(1).truncationMode(.head)
                     .textSelection(.enabled)

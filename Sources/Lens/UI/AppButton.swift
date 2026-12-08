@@ -329,7 +329,11 @@ final class AppButton {
         }
 
         currentBundleID = id
-        currentAppName = front.localizedName ?? id
+        var named = AppContext()   // the palette's name for it ("Outlook Web", not "Google Chrome")
+        named.bundleID = id
+        named.appName = front.localizedName ?? id
+        named.url = url
+        currentAppName = named.displayAppName
         let cfg = configProvider()
         let isWritingApp = DefaultActions.isEmailContext(bundleID: id, url: url) || id == "Cisco-Systems.Spark"
         let paused = pausedUntil.map { $0 > Date() } ?? false

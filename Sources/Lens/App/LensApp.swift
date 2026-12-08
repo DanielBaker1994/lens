@@ -714,9 +714,10 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if model.selected < items.count - 1 { model.selected += 1 }
             return true
         }
-        if k.cmdOnly && NavigationKey.key(k, "a", 0) && queryEmpty {
+        // ⌃A: mark every row shown (again: unmark them), as in marking and the window (UI audit F5); ⌘A as AppKit expects
+        if (k.ctrlOnly && NavigationKey.key(k, "a", 0, control: "\u{01}")) || (k.cmdOnly && NavigationKey.key(k, "a", 0) && queryEmpty) {
             let all = Set(items.map(\.id))
-            model.setSelection = model.setSelection == all ? [] : all
+            model.setSelection = model.setSelection.isSuperset(of: all) ? model.setSelection.subtracting(all) : model.setSelection.union(all)
             return true
         }
         if k.cmdOnly && NavigationKey.key(k, "c", 8) && queryEmpty {
@@ -1402,6 +1403,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func accept() {
         guard case .result(let fullText, _, _, _, let resultHTML, let fullReplace?) = model.mode else { return }
+        let drafted = previewJob?.ready.item.action.replyContext == true   // Draft reply: "Reply drafted · Undo", not "9 fixes"
         consumePreview()
         let readyID = readyJobID   // hide() below forgets it; the paste resolves it
         let (text, effHTML, rOpt) = effectiveResult(text: fullText, html: resultHTML ?? fullReplace.html, replace: fullReplace)
@@ -1416,6 +1418,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let pid = model.ctx.pid
         let app = model.ctx.bundleID
         let appName = model.ctx.appName
+        let displayName = model.ctx.displayAppName
         let winFrame = model.ctx.windowFrame
         let changes = r.original.isEmpty ? [] : ChangeDiff.pairs(original: r.original, revised: text)
         let target = r.insertAtCursor
@@ -1522,20 +1525,22 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             resolveReady(readyID, "Applied in \(appName)")
             button.forceRecheck()
             if !changes.isEmpty || r.clearFirst {
-                showAppliedToast(changes: changes, stripped: r.clearFirst, windowFrame: winFrame, pid: pid, canUndo: !r.original.isEmpty)
+                showAppliedToast(changes: changes, stripped: r.clearFirst, drafted: drafted, windowFrame: winFrame, pid: pid,
+                                 canUndo: !r.original.isEmpty, appName: displayName)
             }
         }
     }
 
-    private func showAppliedToast(changes: [ChangeDiff.Pair], stripped: Bool, windowFrame: CGRect?, pid: pid_t, canUndo: Bool) {
-        let title = stripped && changes.isEmpty
-            ? "Formatting stripped"
+    private func showAppliedToast(changes: [ChangeDiff.Pair], stripped: Bool, drafted: Bool = false, windowFrame: CGRect?, pid: pid_t,
+                                  canUndo: Bool, appName: String? = nil) {
+        let title = drafted ? "Reply drafted"
+            : stripped && changes.isEmpty ? "Formatting stripped"
             : "\(changes.count) fix\(changes.count == 1 ? "" : "es") applied"
         let subtitle = stripped && changes.isEmpty ? "Aptos 12 pt, no formatting · Undo restores original" : nil
         lastToastInfo = (title, subtitle, changes, windowFrame, pid, canUndo)
         var where_ = AppContext()
         let app = NSRunningApplication(processIdentifier: pid)
-        where_.appName = app?.localizedName ?? ""
+        where_.appName = appName ?? app?.localizedName ?? ""   // the palette's name ("Outlook Web") when the caller knows it
         where_.bundleID = app?.bundleIdentifier ?? ""
         JobCenter.shared.recordEdit(title: "\(title)\(where_.appName.isEmpty ? "" : " in \(where_.appName)")", ctx: where_, canUndo: canUndo)
         changeToast.show(
@@ -2174,7 +2179,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 addItem(a.name, #selector(menuButtonApp(_:)), to: sub, checked: AppButton.isOn(a.id), object: a.id)
             }
         }
-        addSubmenu("Directories & Paths", to: m, build: buildDirectories)
+        addSubmenu("Folders & Paths", to: m, build: buildDirectories)
         addSubmenu("File Sets", to: m, build: buildFileSets)
         addSubmenu("Recent History", to: m, build: buildRecentHistory)
         addSubmenu("Features by App", to: m, build: buildFeatures)
@@ -2246,11 +2251,11 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         if !pinned.isEmpty {
-            sub.addItem(.sectionHeader(title: "Pinned Directories"))
+            sub.addItem(.sectionHeader(title: "Pinned Folders"))
             for d in pinned { addDirectory(d, to: sub) }
         }
         if !frequent.isEmpty {
-            sub.addItem(.sectionHeader(title: "Frequent & Recent Directories"))
+            sub.addItem(.sectionHeader(title: "Frequent & Recent Folders"))
             for d in frequent { addDirectory(d, to: sub) }
         }
         if !configured.isEmpty {
@@ -2300,9 +2305,9 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard hasRecent || hasPinned else { return }
         m.addItem(.separator())
         if hasRecent {
-            addItem("Clear Recent Directories & Paths", #selector(menuClearRecentDirectories), to: m, tip: "Pinned directories are kept")
+            addItem("Clear Recent Folders & Paths", #selector(menuClearRecentDirectories), to: m, tip: "Pinned folders are kept")
         }
-        if hasPinned { addItem("Clear Pinned Directories", #selector(menuClearPinnedDirectories), to: m) }
+        if hasPinned { addItem("Clear Pinned Folders", #selector(menuClearPinnedDirectories), to: m) }
     }
 
     /// One folder row plus its ⌥ alternate (Pin / Unpin). Local: click reveals it in Finder; remote: click lists its files.
@@ -2373,21 +2378,21 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             ("Email (Outlook, Outlook Web, Gmail)", [
                 ("Attach a File Set…", "Drag a set's files into the mail (row 1 once a set exists)"),
                 ("Fix Grammar & Spelling · Apple FM", "On-device Apple FM; keeps Markdown"),
-                ("Fix & Polish Writing…", "⏎ alone polishes, or type an instruction"),
+                ("Fix & Polish Writing · Sonnet", "⏎ alone polishes, or type an instruction"),
                 ("Draft Reply from Notes", "Shown on reply threads"),
                 ("Paste Markdown as Formatted Email", "When the clipboard holds Markdown"),
                 ("Strip Formatting", "Clears bold, shadows, foreign fonts"),
             ]),
             ("Webex", [
                 ("Fix Grammar & Spelling · Apple FM", "Keeps Webex Markdown intact"),
-                ("Fix & Polish Writing…", "⏎ alone polishes; no email greetings"),
-                ("Attach Recent File to Chat…", "Files changed in the last 14 days"),
+                ("Fix & Polish Writing · Sonnet", "⏎ alone polishes; no email greetings"),
+                ("Attach Recent File to This Chat…", "Files changed in the last 14 days"),
             ]),
             ("Terminal (Ghostty, Terminal, iTerm2)", [
-                ("Upload Files to Server…", "Pick from what's on screen (Space, ⌃A, *.png), ⏎ → server → folder"),
-                ("Download File from Server…", "Select or hover a remote path"),
-                ("Download from Saved Folder…", "Lists a pinned or recent server folder"),
                 ("Mark Files on Screen…", "ls, then ⇪ space: mark, filter (*.png !x), save as a set"),
+                ("Upload Files to Server…", "Mark from what's on screen (Space, ⌃A, *.png), ⏎ → server → folder"),
+                ("Download from Saved Folder…", "Lists a pinned or recent server folder"),
+                ("Download from Server", "Select or hover a remote path: Download ‹path› from server…"),
             ]),
             ("Finder", [
                 ("Upload Selected Files to Server…", "Select files in Finder"),
@@ -2395,7 +2400,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 ("Add Selected Files to a Set…", "Save to… a new or existing set (counts what is new)"),
             ]),
             ("Anywhere", [
-                ("Open Jira Ticket", "Select or hover KEY-123 (needs jira_url)"),
+                ("Open Jira KEY-123", "Select or hover a Jira key (needs jira_url)"),
             ]),
         ]
         for (header, rows) in sections {
@@ -2464,9 +2469,10 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         for s in lib.sets.prefix(10) {   // most recently used first
             let missing = s.items.filter { !FileSetLibrary.exists($0) }.count
+            let noun = FileSetMenu.noun(s.items, plural: s.items.count != 1).lowercased()   // folders are items, not files
             let item = addItem(s.name, #selector(menuOpenFileSet(_:)), to: sub, symbol: "folder", object: s.name,
-                               tip: "\(s.items.count) files · click to open, drag files out")
-            item.subtitle = "\(s.items.count) file\(s.items.count == 1 ? "" : "s")" + (missing > 0 ? " · \(missing) missing" : "")
+                               tip: "\(s.items.count) \(noun) · click to open, drag out")
+            item.subtitle = "\(s.items.count) \(noun)" + (missing > 0 ? " · \(missing) missing" : "")
         }
         sub.addItem(.separator())
         addFileSetsShortcut(to: sub)
@@ -2553,7 +2559,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         open.canChooseFiles = false
         open.allowsMultipleSelection = false
         open.prompt = "Pin"
-        open.message = "Choose a folder to pin in Directories & Paths"
+        open.message = "Choose a folder to pin in Folders & Paths"
         open.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)   // above the panels
         var response = NSApplication.ModalResponse.cancel
         whilePresenting {
@@ -2569,7 +2575,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func menuPinServerFolder() {
         let alert = NSAlert()
         alert.messageText = "Pin Server Folder"
-        alert.informativeText = "Lists it under Directories & Paths and in “Download from saved folder…”."
+        alert.informativeText = "Lists it under Folders & Paths and in “Download from saved folder…”."
         alert.addButton(withTitle: "Pin")
         alert.addButton(withTitle: "Cancel")
         let hostBox = NSComboBox(frame: NSRect(x: 0, y: 0, width: 280, height: 26))

@@ -8,6 +8,22 @@ Procedure: `.agents/skills/ui-parity-check/SKILL.md`. Rule: `.agents/rules/ui-su
 Why it exists: an engine once became the default in `WritingChecker` and the Review Drawer, but the palette, the menu
 bar and the orb menu kept showing only Apple FM. One change, six surfaces; this file lists the six.
 
+## 0. Glossary (one name per concept; the guard greps it)
+
+<!-- guard:glossary:begin -->
+| Term | Means | Never call it |
+|---|---|---|
+| `set` | a named list of files and folders you keep (File Sets window, `Attach a file set…`, `Save to…`) | group, collection, “current set” |
+| `mark` | choose rows to act on: a square checkbox, `Space`, `⌃A` = every row shown, in `.mark`, `.fileSet` and the window (UI audit F5) | pick (for files), choose, select (in footers) |
+| `item` | one entry of a set or a selection, when folders are among them (`FileSetMenu.noun`: file / folder / item) | “file” for a folder |
+| `folder` | a directory, on this Mac or a server (`Folders & Paths ▸`, `Pin Local Folder…`, `Pinned Folders`) | directory |
+| `server` | an ssh host from `ssh.ini` / `~/.ssh/config` (`Edit Servers & Folders…`, `Use this server`) | host (in UI text), remote |
+| app display name | how every surface names the app in front: `AppContext.displayAppName` (`Outlook Web`, `Gmail`, `Webex`, else the app's name), in the palette header, Activity, the orb menu | the browser's name for a webmail tab (`Google Chrome`) |
+<!-- guard:glossary:end -->
+
+Menus keep macOS Title Case with the palette's words (`Download from Saved Folder…` = `Download from saved folder…`).
+The marking list's path strip reads `Full path: …`; a drafted reply's toast reads `Reply drafted` (with Undo).
+
 ---
 
 ## 1. Surface Inventory
@@ -34,7 +50,7 @@ Machine-checked: every `.swift` file in `Sources/Lens/UI/` must have a row here 
 
 Top menu bar groups (fixed order, empty groups drop out, ≤ 20 rows): A health · B Open Lens · C front-app actions
 (`addFrontApp`; first `Review N Issues…` when the orb found issues in the app in front, counted in the 20 rows) · D last edit · E activity · F submenus `Writing & AI ▸` (`buildWritingAI`), `Floating Orb ▸`,
-`Directories & Paths ▸` (`buildDirectories`), `File Sets ▸` (`buildFileSets`), `Recent History ▸`, `Features by App ▸` (`buildFeatures`),
+`Folders & Paths ▸` (`buildDirectories`), `File Sets ▸` (`buildFileSets`), `Recent History ▸`, `Features by App ▸` (`buildFeatures`),
 `Settings & Files ▸` (`buildSettingsFiles`) · G Quit.
 
 Header ⚙ menus (`showActionSettingsMenu`, scope from `ActionSettingsScope`) = settings for this app's rows only, no
@@ -74,8 +90,8 @@ Adding an engine: add its action(s) to `DefaultActions.swift`, then every row ab
 | Upload (`terminal-scp-up`, `finder-scp`) | Terminal: one row `Upload files to server…` (local panes with files on screen) → `.mark` in upload mode (Space / ⌃A / filter, ⏎ = marks or the row) → host pick (`lens:ssh-hosts`) → folder (`folderSuggestions`: folders only). Finder: selected files → host → folder | `Features by App ▸` | — | `PickSources`, `ssh.ini`, `~/.ssh/config`; one scp via `scpUpload` |
 | Upload marks / sets | `.mark` `⌃U` (same as ⏎ in upload mode); `.fileSet` / set-row right-click `Upload … to Server…` → host → folder | — | — | File Sets window right-click (`onUpload` → `startUpload`); files in `model.uploadFiles`; missing / server files left out |
 | Download (`path-scp-down`) | `DOWNLOAD FROM SERVER` rows | `Features by App ▸`; remote folder rows click → list files | — | `PickSources` |
-| Saved folder (`terminal-scp-down-saved`) | `Download from saved folder…` (only when `saved-remote-dirs`) | `Directories & Paths ▸` server rows | — | `syncSavedRemoteDirs()` after every ⚙ menu |
-| Folder sections | — | `Directories & Paths ▸` → `addDirectorySections(8, 8)` | — (no history copies, F13) | `DirectoryHistory` |
+| Saved folder (`terminal-scp-down-saved`) | `Download from saved folder…` (only when `saved-remote-dirs`) | `Folders & Paths ▸` server rows | — | `syncSavedRemoteDirs()` after every ⚙ menu |
+| Folder sections | — | `Folders & Paths ▸` → `addDirectorySections(8, 8)` | — (no history copies, F13) | `DirectoryHistory` |
 | Pin / edit (`addFolderManagement`) | pick rows `Edit servers & folders…` | `Pin Local Folder…`, `Pin Server Folder…`, `Edit Servers & Folders…` | `Edit Servers & Folders…`, `Edit SSH Config…`, `Open File Sets…` (`buildFolderSettings`) | `Settings & Files ▸` `Edit Servers & Folders…`, `Edit SSH Config…` |
 | Clear (`addClearDirectories`) | — | only when something to clear | — | — |
 | Copy path | `⌃C` (or `⌘C` on empty search) on a path row | `Recent File Paths` row click | — | — |
@@ -89,7 +105,7 @@ Every interactive panel classifies keys with `NavigationKey.classify` — never 
 
 **The one Esc rule** (`LensApp.escapeBack`): Esc first clears a typed filter, then goes back one step, then closes, and
 nothing else. It never discards work: a preview (`.result` with Replace) left with Esc or by clicking away becomes a
-ready job in Activity (`parkPreview`; Replace / Copy consume it), and in `.fileSet` it never clears the picks (⌘A or a
+ready job in Activity (`parkPreview`; Replace / Copy consume it), and in `.fileSet` it never clears the marks (⌃A or a
 click does). Saved ends the task, so its stack is empty and Esc closes. The footer says which: `Esc Back` while
 `navStack` has a step (or the drawer is behind the list), `Esc Close` only when it doesn't.
 
@@ -107,14 +123,14 @@ click does). Saved ends the task, so its stack is empty and Esc closes. The foot
 | header / footer | list: app icon + context summary (`ctx.headerSummary`; `Review › Actions` from the drawer); every later step: a › breadcrumb of the task (`PaletteModel.breadcrumb` from `backModes` = navStack: `Upload 2 files › selftest › Folder`, `Attach › proj 2`, `Add 9 Finder items › Save to…`), no breadcrumb in the body; footer `⏎ <verb>` (`PaletteModel.acceptVerb`: `Upload here`, `Use this server`, `Add to set`, `Create set`, `Open this set`, `Rename`; never `Run` / `Choose`) | title + issue count | `Activity` | — |
 
 Mark files on screen (`.mark`, `LensApp.handleMark`) claims `Space` (unless typing in the filter), `Tab`/`⇧Tab` (mark and
-step), `⌃A` (mark every row shown) and `⌃U` (upload the marks to a server): the two text-editing keys Lens claims, only
-here. `⏎` opens Save to… (`.saveTo`, `LensApp.handleSaveTo`: typing names the new set, ↑↓ choose, ⏎ save, Esc back to the
+step), `⌃A` (mark every row shown) and `⌃U` (upload the marks to a server): the text-editing keys Lens claims (`⌃A` also in
+`.fileSet`). `⏎` opens Save to… (`.saveTo`, `LensApp.handleSaveTo`: typing names the new set, ↑↓ choose, ⏎ save, Esc back to the
 marks); Saved (`.saved`, `handleSaved`): ⏎ Done (closes), ↑↓ Open here / Upload / Mark more, Esc closes.
 Esc in `.mark` goes back to the action list (footer `Esc Back`), or closes when marking was opened with nothing behind it.
-File set in the palette (`.fileSet`, `LensApp.handleFileSet`): `Space` picks a row, `⌘A` picks all, `⏎` copies the files (terminal: types the quoted paths),
+File set in the palette (`.fileSet`, `LensApp.handleFileSet`): `Space` marks a row (square checkbox), `⌃A` marks every row shown (`⌘A` too, empty filter), `⏎` copies the files (terminal: types the quoted paths),
 `⌘C` copies paths, typing filters (globs, `!rejects`), moves via `NavigationKey.classify`; Esc clears the filter, then
-goes back (the picks stay).
-File Sets window (`FileSetTableView`): `⌃N`/`⌃P`, `⏎` reveal, `Esc` close via `NavigationKey.classify`; `⌫`, `⌘Z`, `⌘A`, `⌘C`.
+goes back (the marks stay).
+File Sets window (`FileSetTableView`): `⌃N`/`⌃P`, `⏎` reveal, `Esc` close via `NavigationKey.classify`; `⌫`, `⌘Z`, `⌃A` / `⌘A` (all), `⌘-click`, `⌘C`.
 
 User-facing table: `docs/SHOWCASE.md` "Keyboard Reference" — update it with this one.
 
@@ -190,7 +206,7 @@ app it isn't for. User actions without `icon` fall back to their kind (`Action.s
 | `webex-attach` | `paperclip` | Webex | yes (`lens:recent-files`) | `Features by App ▸` | — | — |
 | `terminal-scp-up` | `arrow.up.doc` | Terminals (local panes, `local-screen-files`) | `Upload files to server…` (row 2, after Mark files) → `.mark` upload mode → host → folder | `Features by App ▸` | — | ⚙ `.scp`, `PickSources`, `.mark` `⌃U` |
 | `path-scp-down` | `arrow.down.doc` | Terminals | `DOWNLOAD FROM SERVER` | `Features by App ▸` | — | ⚙ `.scp` |
-| `terminal-scp-down-saved` | `arrow.down.doc` | Terminals | `Download from saved folder…` | `Features by App ▸`, `Directories & Paths ▸` | — | ⚙ `.scp` |
+| `terminal-scp-down-saved` | `arrow.down.doc` | Terminals | `Download from saved folder…` | `Features by App ▸`, `Folders & Paths ▸` | — | ⚙ `.scp` |
 | `finder-scp` | `arrow.up.doc` | Finder | yes | `Features by App ▸` | — | ⚙ `.scp` |
 | `finder-eml` | `envelope.badge` | Finder (`.md`) | yes | `Features by App ▸` | — | — |
 | `jira-open` | `ticket` | Anywhere (Jira key) | yes (`jira_url`) | `Features by App ▸` | — | — |

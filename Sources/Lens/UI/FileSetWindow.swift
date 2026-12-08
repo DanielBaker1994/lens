@@ -233,7 +233,7 @@ final class FileSetWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NS
         let missing = all.filter { !isPresent($0) }.count
         let remote = all.filter { $0.host != nil }.count
         titleLabel.stringValue = selectedName ?? "No sets yet"
-        var parts = ["\(all.count) file\(all.count == 1 ? "" : "s")"]
+        var parts = ["\(all.count) \(FileSetMenu.noun(all, plural: all.count != 1).lowercased())"]   // folders are items
         if missing > 0 { parts.append("\(missing) missing") }
         if remote > 0 { parts.append("\(remote) on a server") }
         countLabel.stringValue = selectedName == nil ? "" : parts.joined(separator: " · ")
@@ -383,7 +383,9 @@ final class FileSetWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NS
         }
         if k.cmdOnly && k.characters.lowercased() == "z" { undo(); return true }
         // Lens has no Edit menu, so ⌘A / ⌘C never arrive as menu actions: handle them here
-        if k.cmdOnly && NavigationKey.key(k, "a", 0) { itemsTable.selectAll(nil); updateLabels(); return true }
+        if (k.cmdOnly && NavigationKey.key(k, "a", 0)) || (k.ctrlOnly && NavigationKey.key(k, "a", 0, control: "\u{01}")) {   // ⌃A as in the palette
+            itemsTable.selectAll(nil); updateLabels(); return true
+        }
         if k.cmdOnly && NavigationKey.key(k, "c", 8) { copyPaths(); return true }
         switch NavigationKey.classify(k) {
         case .escape: close(); return true
@@ -453,7 +455,7 @@ final class FileSetWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NS
         if let r = lastRemoved {
             library.restore(r.items, to: r.set, at: r.positions)
             lastRemoved = nil
-            status("Put back \(r.items.count) file\(r.items.count == 1 ? "" : "s")")
+            status("Put back \(r.items.count) \(FileSetMenu.noun(r.items, plural: r.items.count != 1).lowercased())")
         } else if library.canUndoDelete, let name = library.lastDeleted?.set.name {
             library.undoDelete()
             selectedName = name
@@ -591,7 +593,7 @@ final class FileSetWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NS
     private func zip(_ chosen: [FileSetItem], layout: FileSetZip.Layout) {
         guard let name = selectedName, !chosen.isEmpty else { return }
         let dest = FileSetLibrary.zipDestination(for: name)
-        status("Zipping \(chosen.count) file\(chosen.count == 1 ? "" : "s")…")
+        status("Zipping \(chosen.count) \(FileSetMenu.noun(chosen, plural: chosen.count != 1).lowercased())…")
         Task { [weak self] in
             do {
                 let skipped = try await FileSetLibrary.zip(chosen, layout: layout, to: dest)

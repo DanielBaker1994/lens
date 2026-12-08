@@ -187,7 +187,9 @@ public struct AppContext: Sendable, Codable, Equatable {
             if selectedFiles.count == 1 {
                 return "Finder · \(URL(fileURLWithPath: selectedFiles[0]).lastPathComponent)"
             } else if selectedFiles.count > 1 {
-                return "Finder · \(selectedFiles.count) files selected"
+                let folders = selectedFiles.filter { Self.diskKind($0) == .folder }.count   // folders are items, not files
+                let noun = folders == 0 ? "files" : folders == selectedFiles.count ? "folders" : "items"
+                return "Finder · \(selectedFiles.count) \(noun) selected"
             }
             return "Finder"
         }

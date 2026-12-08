@@ -50,7 +50,7 @@ final class History {
         mutate { $0.clearRecentHistory() }
     }
 
-    // MARK: folders and files moved (Directories & Paths ▸, "Download from saved folder…")
+    // MARK: folders and files moved (Folders & Paths ▸, "Download from saved folder…")
 
     func recordLocalTransfer(filePath: String) { mutate { $0.recordLocalTransfer(filePath: filePath) } }
     func recordRemoteTransfer(host: String, remotePath: String, isDirectory: Bool) {

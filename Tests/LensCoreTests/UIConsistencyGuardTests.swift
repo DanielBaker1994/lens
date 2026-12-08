@@ -100,6 +100,23 @@ struct UIConsistencyGuardTests {
                          surface: "Menu bar group C", section: Self.engineSection)
     }
 
+    /// UI audit F16: the glossary names each concept once, and the surfaces use its words.
+    @Test func glossaryNamesEachConceptOnce() {
+        let terms = Self.registry("glossary")
+        for t in ["set", "mark", "item", "folder", "server"] {
+            #expect(terms.contains(t), "docs/UI-SURFACES.md §0 Glossary lost `\(t)`")
+        }
+        #expect(Self.doc.contains("app display name") && Self.doc.contains("AppContext.displayAppName"))
+        let palette = Self.read("Sources/Lens/UI/Palette.swift")
+        for (old, surface) in [("\"Pinned Directories\"", Self.lensApp), ("Directories & Paths\"", Self.lensApp),
+                               ("\"Download File from Server…\"", Self.lensApp), ("\"Open Jira Ticket\"", Self.lensApp),
+                               ("Text(\"Lens keeps\")", palette), ("Space Pick", palette),
+                               ("\"circle\")", Self.body(of: "fileRow", in: palette) ?? "")] {
+            #expect(!surface.contains(old), "UI audit F16 / F5: `\(old)` is back; use the glossary's word (docs/UI-SURFACES.md §0)")
+        }
+        #expect(Self.lensApp.contains("\"Reply drafted\""), "a drafted reply's toast says Reply drafted, not N fixes")
+    }
+
     /// UI audit F11: nothing in the palette closes by itself; a started transfer closes it at once (no "Started…" panel).
     @Test func noTimedMessages() {
         let flash = Self.body(of: "flash", in: Self.lensApp) ?? ""
@@ -299,7 +316,7 @@ struct UIConsistencyGuardTests {
         #expect(mgmt.contains("addServersINI("))
         let dirs = Self.body(of: "buildDirectories", in: Self.lensApp) ?? ""
         #expect(dirs.contains("addFolderManagement(") && dirs.contains("addClearDirectories("),
-                "Top menu bar Directories & Paths ▸ (LensApp.buildDirectories) must keep pinning and clearing: docs/UI-SURFACES.md §2.2")
+                "Top menu bar Folders & Paths ▸ (LensApp.buildDirectories) must keep pinning and clearing: docs/UI-SURFACES.md §2.2")
         // UI audit F13: ⚙ in Terminal / Finder is this app's settings only, no history copies
         let gear = Self.body(of: "buildFolderSettings", in: Self.lensApp) ?? ""
         for call in ["addServersINI(", "menuSSHConfig", "addFileSetsShortcut("] {
