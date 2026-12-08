@@ -18,11 +18,11 @@ Status: `todo`, `doing`, `partial`, `done`, `waiting` (blocked on an owner quest
 | F10 | done | 5618c18 | Set view hint follows the app; in a terminal ⏎ types the quoted paths at the prompt |
 | F11 | done | 92cf998 | No timed messages: palette work ends in a step that stays, transfers close at once; job titles name the payload. VM screen check pending (VM display crashed) |
 | F12 | done | 12bdeef | "Review N issues" is row 1 in email / Webex when there are issues, and leads menu bar group C |
-| F13 | todo | | One ssh.ini name, ⚙ = this app's settings; Features by App waits on Q5, Apple FM rows on Q6 |
+| F13 | partial | 263404c | Done: one name "Edit Servers & Folders…", ⚙ = this app's settings (Terminal / Finder: servers, SSH config, File Sets; email gains File Sets). Waiting: Features by App (Q5), Apple FM rows (Q6) |
 | F14 | waiting | | Q4: where downloads land (whole download redesign) |
 | F15 | done | 92cf998 | Pip shows ↑✓ ↓✓ ✕ instead of colour alone; clears when Activity opens. VM screen check pending |
 | F16 | todo | | Glossary and one name per concept |
-| F17 | todo | | File Sets window status line, columns, float level |
+| F17 | done | 6889d2a | Status line and columns fit at 560 pt; floats only while Lens or a drop target is in front. VM screen check pending |
 | F18 | todo | | SHOWCASE / README fixed with each change; guard on action titles |
 
 ## Also done (not audit findings)
