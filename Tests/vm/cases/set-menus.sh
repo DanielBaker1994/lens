@@ -37,7 +37,7 @@ shot menus-3-window-renamed
 serve; owa new; focusbody
 L dev-run email-file-set; sleep 1.5
 read px py pw ph <<< "$(~/lens/bin/wins Lens | awk -F'\t' '$6>=560 {print $4,$5,$6,$7; exit}')"
-~/lens/bin/rclick $((px + 200)) $((py + 112)); sleep 0.8
+~/lens/bin/rclick $((px + 200)) $((py + 96)); sleep 0.8   # the set row (no in-body breadcrumb since F8)
 shot menus-4-palette-set
 for i in 1 2 3 4 5 6; do ~/lens/bin/keytap 125; sleep 0.1; done; ~/lens/bin/keytap 36; sleep 0.8   # ↓×6 = Rename…
 shot menus-5-palette-rename

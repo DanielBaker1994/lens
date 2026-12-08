@@ -81,6 +81,8 @@ final class FileSetWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NS
         origin.x = max(vis.minX + 8, min(origin.x, vis.maxX - size.width - 8))
         origin.y = max(vis.minY + 8, min(origin.y, vis.maxY - size.height - 8))
         w.setFrame(NSRect(origin: origin, size: size), display: false)
+        w.contentView?.layoutSubtreeIfNeeded()
+        itemsTable.sizeToFit()   // Name · Folder · Size inside the visible width, Size never cut off (UI audit F17)
     }
 
     // MARK: building
@@ -136,7 +138,7 @@ final class FileSetWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NS
             c.title = title
             c.width = width
             c.minWidth = minW
-            if id == "size" { c.maxWidth = 90 }
+            if id == "size" { c.width = 70; c.minWidth = 70; c.maxWidth = 70; c.resizingMask = [] }   // "999 bytes", "12.3 MB" in full
             itemsTable.addTableColumn(c)
         }
         itemsTable.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
