@@ -94,6 +94,12 @@ enum TextIO {
         return true
     }
 
+    /// Shift-Left: the selection's end moves back one character (out of the next line's start).
+    static func shrinkSelectionEnd() {
+        key(123, .maskShift)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+    }
+
     /// Types `text` over the selection as key events (no clipboard); "" deletes the selection. False if focus moved.
     static func type(_ text: String, expectedPID: pid_t) async -> Bool {
         guard !Task.isCancelled, verifyFrontmost(expectedPID, action: "type") else { return false }

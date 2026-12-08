@@ -458,6 +458,25 @@ public enum PlainTextClean {
             .replacingOccurrences(of: "\u{FEFF}", with: "")
     }
 
+    /// Strip formatting in a web editor: Chrome's accessibility text drops blank lines (`<div><br></div>`), the text it
+    /// copies keeps them. Returns the copied text (paragraph gaps kept, at most one blank line in a row) when it holds
+    /// the same words as `expected`, else nil. `crossesLineEnd`: the copy ends in a line break `expected` doesn't, so
+    /// the selection reaches into the next line (Delete would merge that line into the pasted text).
+    public static func linesFromCopy(_ copied: String, expected: String) -> (text: String, crossesLineEnd: Bool)? {
+        var c = normalize(copied)
+        let e = normalize(expected)
+        var crosses = false
+        if c.hasSuffix("\n"), !e.hasSuffix("\n") {
+            crosses = true
+            while c.hasSuffix("\n") { c.removeLast() }
+        }
+        let squash = { (t: String) in t.filter { !$0.isWhitespace } }
+        guard !c.isEmpty, squash(c) == squash(e) else { return nil }
+        c = c.replacingOccurrences(of: "[ \t]+\n", with: "\n", options: .regularExpression)
+            .replacingOccurrences(of: "\n{3,}", with: "\n\n", options: .regularExpression)
+        return (c, crosses)
+    }
+
     /// Outlook's default compose font (new Outlook, Outlook Web): what typed text gets.
     public static let outlookFont = "Aptos, Aptos_EmbeddedFont, Aptos_MSFontService, Calibri, Helvetica, sans-serif"
     public static let outlookSizePt = 12

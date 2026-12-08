@@ -1403,7 +1403,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let readyID = readyJobID   // hide() below forgets it; the paste resolves it
         let (text, effHTML, rOpt) = effectiveResult(text: fullText, html: resultHTML ?? fullReplace.html, replace: fullReplace)
         guard let r = rOpt else { return }
-        if !r.original.isEmpty && text == r.original {
+        // Strip formatting (clearFirst) usually leaves the words as they are: the styling is the change, so it still pastes
+        if !r.original.isEmpty && text == r.original && !r.clearFirst {
             Log.info("paste", "every edit rejected: nothing to replace in \(model.ctx.bundleID)")
             hide()
             return
@@ -1480,6 +1481,20 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
             }
 
+            // 2c. Strip formatting: rebuild the lines from what the editor copies (Chrome's AX text drops blank lines),
+            // and pull the selection back out of the next line so Delete doesn't merge it into the pasted text
+            var text = text, html = html
+            if r.clearFirst, html != nil, let copied = await TextIO.copy(selectAll: r.selectAll, expectedPID: pid) {
+                if let lines = PlainTextClean.linesFromCopy(copied, expected: text) {
+                    if lines.crossesLineEnd, !r.selectAll { TextIO.shrinkSelectionEnd() }
+                    Log.info("paste", "strip: \(lines.text.components(separatedBy: "\n").count) lines from the copy (AX text had \(text.components(separatedBy: "\n").count))\(lines.crossesLineEnd ? ", selection pulled back out of the next line" : "")")
+                    text = lines.text
+                    html = PlainTextClean.uniformHTML(lines.text)
+                } else {
+                    Log.info("paste", "strip: the copy doesn't match the text Lens read; lines as read")
+                }
+            }
+
             // 3. Save pre-edit text for Undo recovery, then paste
             if !r.original.isEmpty {
                 lastOriginalText = r.original
@@ -1513,7 +1528,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let title = stripped && changes.isEmpty
             ? "Formatting stripped"
             : "\(changes.count) fix\(changes.count == 1 ? "" : "es") applied"
-        let subtitle = stripped && changes.isEmpty ? "Reset to plain text · Undo restores original" : nil
+        let subtitle = stripped && changes.isEmpty ? "Aptos 12 pt, no formatting · Undo restores original" : nil
         lastToastInfo = (title, subtitle, changes, windowFrame, pid, canUndo)
         var where_ = AppContext()
         let app = NSRunningApplication(processIdentifier: pid)

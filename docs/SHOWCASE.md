@@ -91,7 +91,7 @@ Clicking the orb or pressing `⌃⌥⇧⌘Space` opens a compact command palette
 3. **Fix spelling & grammar · Apple FM** — On-device Foundation Models pass (greyed out when Apple FM can't run); also fixes light Markdown issues.
 4. **Polish or rewrite…** — Press `⏎` to polish, pick a recent rewrite style, or type a custom instruction.
 5. **Draft reply from notes** *(Replies only)* — Turns rough bullet points into a complete reply using the quoted thread below as read-only context.
-6. **Strip formatting** *(Instant, no AI)* — Strips pasted bold, underline, shadows, highlights, and mismatched fonts/sizes so every line becomes Outlook's default: one font (Aptos), one size (12 pt), black, no styling, like text pasted from a browser's address bar. Resets cleanly to your email client's default body font (e.g., Aptos 12).
+6. **Strip formatting** *(Instant, no AI)* — Strips pasted bold, underline, shadows, highlights, and mismatched fonts/sizes so every line becomes Outlook's default: one font (Aptos), one size (12 pt), black, no styling, like text pasted from a browser's address bar; blank lines between paragraphs stay. Resets cleanly to your email client's default body font (e.g., Aptos 12).
 
 ![Email Action Palette](images/03-email-palette.png)
 

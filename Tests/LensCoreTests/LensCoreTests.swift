@@ -1000,6 +1000,16 @@ struct ReplyPromptTests {
         for tag in ["<b>", "<strong", "<i>", "<u>", "<span", "<a ", "<font"] { #expect(!html.contains(tag)) }
     }
 
+    @Test func stripFormattingKeepsBlankLinesFromTheCopy() {
+        // Chrome's AX text "Hi,\nBody" lost the blank line; the copy has it (and a <p>'s extra gaps, kept to one)
+        let r = PlainTextClean.linesFromCopy("Hi,\n\n\n\nBody text \nThanks,\n", expected: "Hi,\nBody text\nThanks,")
+        #expect(r?.text == "Hi,\n\nBody text\nThanks,")
+        #expect(r?.crossesLineEnd == true)
+        #expect(PlainTextClean.linesFromCopy("Hi,\n\nBody", expected: "Hi,\nBody")?.crossesLineEnd == false)
+        #expect(PlainTextClean.linesFromCopy("Hi,\n\nOther words", expected: "Hi,\nBody") == nil)
+        #expect(PlainTextClean.linesFromCopy("", expected: "Hi") == nil)
+    }
+
     @Test func stripFormattingGatedToEmailBodiesOnly() {
         let actions = ActionConfig.load(user: nil).actions
         let strip = actions.first { $0.id == "strip-formatting" }
