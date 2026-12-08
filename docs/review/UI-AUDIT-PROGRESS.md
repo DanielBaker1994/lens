@@ -17,7 +17,7 @@ Status: `todo`, `doing`, `partial`, `done`, `waiting` (blocked on an owner quest
 | F9 | done | 28289fc | Every action has its own icon; never a Terminal glyph in Outlook or Finder |
 | F10 | done | 5618c18 | Set view hint follows the app; in a terminal ⏎ types the quoted paths at the prompt |
 | F11 | todo | | No timed messages, payload job titles |
-| F12 | todo | | "Review N issues" row in palette and menu bar |
+| F12 | done | 12bdeef | "Review N issues" is row 1 in email / Webex when there are issues, and leads menu bar group C |
 | F13 | todo | | One ssh.ini name, ⚙ = this app's settings; Features by App waits on Q5, Apple FM rows on Q6 |
 | F14 | waiting | | Q4: where downloads land (whole download redesign) |
 | F15 | todo | | Glyph on the pip |
