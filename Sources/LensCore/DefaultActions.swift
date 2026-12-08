@@ -48,6 +48,7 @@ public enum DefaultActions {
     [[action]]
     id = "fix-grammar-email"
     title = "Fix grammar & spelling · Apple FM"
+    icon = "checkmark.circle"
     keywords = ["grammar", "spell", "spelling", "typo", "proofread", "apple", "fm", "local", "outlook", "email"]
     apps = \(emailApps)
     url = "\(webmailURLTOML)"
@@ -64,6 +65,7 @@ public enum DefaultActions {
     id = "rewrite-email"
     ask_optional = true
     title = "Fix & polish writing · Sonnet"
+    icon = "sparkles"
     keywords = ["polish", "rewrite", "grammar", "spell", "sonnet", "improve", "clean", "outlook", "email"]
     apps = \(emailApps)
     url = "\(webmailURLTOML)"
@@ -80,6 +82,7 @@ public enum DefaultActions {
     [[action]]
     id = "draft-reply"
     title = "Draft reply from notes"
+    icon = "arrowshape.turn.up.left"
     keywords = ["reply", "draft", "notes", "email", "outlook"]
     apps = \(emailApps)
     url = "\(webmailURLTOML)"
@@ -95,6 +98,7 @@ public enum DefaultActions {
     [[action]]
     id = "paste-md-outlook"
     title = "Paste Markdown as formatted email"
+    icon = "doc.on.clipboard"
     keywords = ["paste", "markdown", "md", "html", "format", "outlook"]
     apps = \(emailApps)
     url = "\(outlookWebURLTOML)"
@@ -109,6 +113,7 @@ public enum DefaultActions {
     [[action]]
     id = "strip-formatting"
     title = "Strip formatting"
+    icon = "eraser"
     keywords = ["strip", "plain", "text", "clear", "formatting", "font", "aptos", "bold", "underline", "shadow", "reset", "style", "clean", "outlook"]
     apps = \(emailApps)
     url = "\(webmailURLTOML)"
@@ -123,6 +128,7 @@ public enum DefaultActions {
     [[action]]
     id = "email-file-set"
     title = "Attach a file set…"
+    icon = "paperclip"
     keywords = ["attach", "set", "files", "group", "drag", "outlook", "email"]
     apps = \(emailApps)
     url = "\(webmailURLTOML)"
@@ -136,6 +142,7 @@ public enum DefaultActions {
     [[action]]
     id = "webex-fix-grammar"
     title = "Fix grammar & spelling · Apple FM"
+    icon = "checkmark.circle"
     keywords = ["grammar", "spell", "spelling", "typo", "proofread", "apple", "fm", "local", "webex"]
     apps = ["Cisco-Systems.Spark"]
     input = "selection-or-field"
@@ -148,6 +155,7 @@ public enum DefaultActions {
     id = "webex-rewrite"
     ask_optional = true
     title = "Fix & polish writing · Sonnet"
+    icon = "sparkles"
     keywords = ["polish", "rewrite", "grammar", "spell", "sonnet", "improve", "clean", "markdown", "webex"]
     apps = ["Cisco-Systems.Spark"]
     input = "selection-or-field"
@@ -160,6 +168,7 @@ public enum DefaultActions {
     [[action]]
     id = "webex-attach"
     title = "Attach recent file to this chat…"
+    icon = "paperclip"
     keywords = ["webex", "attach", "share", "upload", "recent", "file"]
     apps = ["Cisco-Systems.Spark"]
     pick = "lens:recent-files"
@@ -170,6 +179,7 @@ public enum DefaultActions {
     [[action]]
     id = "terminal-mark-files"
     title = "Mark files on screen…"
+    icon = "checklist"
     keywords = ["mark", "select", "pick", "files", "set", "group", "ls", "glob", "collect"]
     apps = \(terminals)
     needs = "screen-files"
@@ -179,6 +189,7 @@ public enum DefaultActions {
     [[action]]
     id = "terminal-scp-up"
     title = "Upload files to server…"
+    icon = "arrow.up.doc"
     keywords = ["scp", "ssh", "upload", "send", "server", "files", "put", "copy"]
     apps = \(terminals)
     needs = "local-screen-files"
@@ -188,6 +199,7 @@ public enum DefaultActions {
     [[action]]
     id = "path-scp-down"
     title = "Download {entity} from server…"
+    icon = "arrow.down.doc"
     keywords = ["scp", "ssh", "fetch", "download", "server"]
     apps = \(terminals)
     entity = "path"
@@ -199,6 +211,7 @@ public enum DefaultActions {
     [[action]]
     id = "terminal-scp-down-saved"
     title = "Download from saved folder…"
+    icon = "arrow.down.doc"
     keywords = ["scp", "ssh", "fetch", "download", "server", "folder", "pinned", "recent"]
     apps = \(terminals)
     needs = "saved-remote-dirs"
@@ -212,6 +225,7 @@ public enum DefaultActions {
     [[action]]
     id = "finder-scp"
     title = "Upload selected files to server…"
+    icon = "arrow.up.doc"
     keywords = ["scp", "ssh", "upload", "send", "server"]
     apps = ["com.apple.finder"]
     input = "files"
@@ -224,6 +238,7 @@ public enum DefaultActions {
     [[action]]
     id = "finder-eml"
     title = "Open Markdown as Outlook draft"
+    icon = "envelope.badge"
     keywords = ["email", "mdgen", "outlook", "draft", "eml", "markdown"]
     apps = ["com.apple.finder"]
     input = "files"
@@ -234,6 +249,7 @@ public enum DefaultActions {
     [[action]]
     id = "finder-add-to-set"
     title = "Add selected files to a set…"
+    icon = "folder.badge.plus"
     keywords = ["set", "group", "mark", "collect", "files", "attach", "later"]
     apps = ["com.apple.finder"]
     input = "files"
@@ -244,6 +260,7 @@ public enum DefaultActions {
     [[action]]
     id = "jira-open"
     title = "Open Jira {entity}"
+    icon = "ticket"
     keywords = ["jira", "ticket", "issue", "open"]
     entity = "jira"
     needs = "jira_url"

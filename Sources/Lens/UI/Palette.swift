@@ -919,6 +919,7 @@ struct PaletteView: View {
         let icon = isError
             ? "exclamationmark.triangle"
             : spec.hasPrefix("lens:file-sets") ? "folder"
+            : spec.hasPrefix("lens:remote-files") ? (option.value == PickSources.typeFilename ? "character.cursor.ibeam" : "doc")
             : (option.value == PickSources.editSSHConfig.value ? "gearshape" : option.value.hasPrefix("/") ? "doc" : "server.rack")
         return HStack(spacing: 10) {
             Image(systemName: icon)
@@ -1388,7 +1389,7 @@ struct PaletteView: View {
                 .foregroundStyle(marked ? AnyShapeStyle(Color.orange) : selected ? AnyShapeStyle(.white.opacity(0.85)) : AnyShapeStyle(.tertiary))
                 .frame(width: 18)
                 .accessibilityHidden(true)
-            Image(systemName: f.host != nil ? "server.rack" : f.isFolder ? "folder" : "doc")
+            Image(systemName: f.isFolder ? "folder" : "doc")
                 .foregroundStyle(selected ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary)).frame(width: 16)
             Text(f.display).font(.system(size: 13, design: .monospaced)).lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 8)
@@ -1415,22 +1416,6 @@ struct PaletteView: View {
     }
 
     private func symbol(_ item: PaletteItem) -> String {
-        let a = item.action
-        if a.run == "lens:strip-formatting" { return "eraser" }
-        if a.run == "lens:paste-md-outlook" { return "doc.on.clipboard" }
-        if a.run == "lens:webex-attach-here" { return "paperclip" }
-        if a.run == "lens:scp-up" { return "arrow.up.doc" }
-        if a.run == "lens:scp-down" { return "arrow.down.doc" }
-        if a.id == "finder-eml" { return "envelope.badge" }
-        if a.replyContext { return "arrowshape.turn.up.left" }
-        if a.keepLines { return "checkmark.circle" }
-        if a.output == .replace { return "sparkles" }
-        switch item.entity?.kind {
-        case .path: return "doc"
-        case .url: return "link"
-        case .jira: return "ticket"
-        case .email: return "envelope"
-        case nil: return "terminal"
-        }
+        item.action.symbol(for: item.entity)   // the action's own icon (DefaultActions), else its kind; never "terminal"
     }
 }

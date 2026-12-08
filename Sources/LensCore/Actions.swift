@@ -76,11 +76,33 @@ public struct Action: Sendable, Equatable, Identifiable {
     public var fileExtensions: [String] = []
     /// added to the row's score: `priority = 10` puts a row above the entity rows of its app (Mark files on screen)
     public var priority = 0
+    /// SF Symbol for the palette row (`icon = "paperclip"`); nil falls back to the action's kind (`Action.fallbackIcon`)
+    public var icon: String?
 
     public init(id: String, title: String, run: String) {
         self.id = id
         self.title = title
         self.run = run
+    }
+
+    /// The palette row's symbol: the action's own icon, else one for what it does or acts on (never a Terminal glyph:
+    /// a row must not claim an app it isn't for).
+    public func symbol(for entity: Entity?) -> String {
+        if let icon { return icon }
+        switch entity?.kind {
+        case .path: return "doc"
+        case .url: return "link"
+        case .jira: return "ticket"
+        case .email: return "envelope"
+        case nil: break
+        }
+        if input == .files { return "doc.on.doc" }
+        switch output {
+        case .replace: return "sparkles"
+        case .clipboard: return "doc.on.clipboard"
+        case .show: return "text.alignleft"
+        case .none: return "arrow.right.circle"
+        }
     }
 
     /// The action applied to one entity: its title with {entity} filled in (paths: `~`, shortened on whole folders).
@@ -204,6 +226,7 @@ public enum ActionConfig {
             if let codes = t["ok_exit"]?.ints, !codes.isEmpty { a.okExit = codes.map { Int32($0) } }
             if let v = t["background"]?.bool { a.background = v }
             if let v = t["priority"]?.int { a.priority = v }
+            if let v = t["icon"]?.string, !v.isEmpty { a.icon = v }
             out.append(a)
         }
         return out

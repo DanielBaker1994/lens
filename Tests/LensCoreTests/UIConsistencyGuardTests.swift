@@ -86,6 +86,26 @@ struct UIConsistencyGuardTests {
         }
     }
 
+    @Test func everyBuiltInActionHasItsOwnIcon() {
+        guard let a = Self.doc.range(of: "<!-- guard:actions:begin -->"),
+              let b = Self.doc.range(of: "<!-- guard:actions:end -->") else { Issue.record("§3 table missing"); return }
+        var column: [String: String] = [:]
+        for line in Self.doc[a.upperBound..<b.lowerBound].split(separator: "\n") {
+            if let m = line.firstMatch(of: /^\|\s*`([^`]+)`\s*\|\s*`([^`]+)`\s*\|/) { column[String(m.1)] = String(m.2) }
+        }
+        for action in ActionConfig.load(user: nil).actions {
+            #expect(action.icon != nil, "`\(action.id)` has no icon in DefaultActions.swift (UI audit F9): add `icon = \"…\"`")
+            #expect(action.icon != "terminal", "`\(action.id)`: a Terminal glyph claims an app; pick a symbol for what the row does")
+            #expect(column[action.id] == action.icon,
+                    "docs/UI-SURFACES.md §3 Icon column for `\(action.id)` says \(column[action.id] ?? "nothing"), DefaultActions says \(action.icon ?? "nothing")")
+        }
+        // the fallback for user actions never claims a terminal either
+        for output in [Action.Output.replace, .clipboard, .show, .none] {
+            var x = Action(id: "x", title: "x", run: "true"); x.output = output
+            #expect(x.symbol(for: nil) != "terminal")
+        }
+    }
+
     // MARK: 2. every UI file is in the registry, and the registry has no stale files
 
     @Test func everyUISurfaceFileIsRegistered() throws {

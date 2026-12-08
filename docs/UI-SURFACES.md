@@ -162,28 +162,30 @@ Status rows (`Apple FM: Ready`) and unusable engines (`— Unavailable` with a t
 
 ## 3. Action Registry
 
-Machine-checked: every built-in action id in `DefaultActions.swift` must have a row here (and every row must exist).
+Machine-checked: every built-in action id in `DefaultActions.swift` must have a row here (and every row must exist),
+and its `icon` (SF Symbol on the palette row) must match the Icon column. No row uses `terminal`: a row must not claim an
+app it isn't for. User actions without `icon` fall back to their kind (`Action.symbol(for:)`: entity, files, output).
 
 <!-- guard:actions:begin -->
-| Action id | App | Palette | Menu bar | Orb menu | Other surfaces |
-|---|---|---|---|---|---|
-| `fix-grammar-email` | Email | #2 (row 1 without sets) | group C #1, `Features by App ▸` | #1 | drawer Apple FM chip |
-| `rewrite-email` | Email | #3 (#2 without sets; ask, optional note) | group C `· Sonnet`, `Features by App ▸` | — | drawer Sonnet chip |
-| `draft-reply` | Email reply | reply threads only | group C, `Features by App ▸` | — | — |
-| `paste-md-outlook` | Outlook | Markdown clipboard only (ranks #1) | group C, `Features by App ▸` | — | — |
-| `strip-formatting` | Email | last | group C, `Features by App ▸` | yes | drawer Strip chip (email) |
-| `webex-fix-grammar` | Webex | #1 | group C #1, `Features by App ▸` | #1 | drawer Apple FM chip |
-| `webex-rewrite` | Webex | #2 | group C `· Sonnet`, `Features by App ▸` | — | drawer Sonnet chip |
-| `webex-attach` | Webex | yes (`lens:recent-files`) | `Features by App ▸` | — | — |
-| `terminal-scp-up` | Terminals (local panes, `local-screen-files`) | `Upload files to server…` (row 2, after Mark files) → `.mark` upload mode → host → folder | `Features by App ▸` | — | ⚙ `.scp`, `PickSources`, `.mark` `⌃U` |
-| `path-scp-down` | Terminals | `DOWNLOAD FROM SERVER` | `Features by App ▸` | — | ⚙ `.scp` |
-| `terminal-scp-down-saved` | Terminals | `Download from saved folder…` | `Features by App ▸`, `Directories & Paths ▸` | — | ⚙ `.scp` |
-| `finder-scp` | Finder | yes | `Features by App ▸` | — | ⚙ `.scp` |
-| `finder-eml` | Finder (`.md`) | yes | `Features by App ▸` | — | — |
-| `jira-open` | Anywhere (Jira key) | yes (`jira_url`) | `Features by App ▸` | — | — |
-| `terminal-mark-files` | Terminals | row 1 when files are on screen (`screen-files`) | `Features by App ▸` | — | `.mark`, File Sets window (§2.6) |
-| `finder-add-to-set` | Finder | yes (files selected), last → `.saveTo` → `.saved` | `Features by App ▸` | — | §2.6 |
-| `email-file-set` | Email | row 1 once a set exists (`file-sets`, `priority = 10`) | `Features by App ▸`, `File Sets ▸` | — | File Sets window (§2.6) |
+| Action id | Icon | App | Palette | Menu bar | Orb menu | Other surfaces |
+|---|---|---|---|---|---|---|
+| `fix-grammar-email` | `checkmark.circle` | Email | #2 (row 1 without sets) | group C #1, `Features by App ▸` | #1 | drawer Apple FM chip |
+| `rewrite-email` | `sparkles` | Email | #3 (#2 without sets; ask, optional note) | group C `· Sonnet`, `Features by App ▸` | — | drawer Sonnet chip |
+| `draft-reply` | `arrowshape.turn.up.left` | Email reply | reply threads only | group C, `Features by App ▸` | — | — |
+| `paste-md-outlook` | `doc.on.clipboard` | Outlook | Markdown clipboard only (ranks #1) | group C, `Features by App ▸` | — | — |
+| `strip-formatting` | `eraser` | Email | last | group C, `Features by App ▸` | yes | drawer Strip chip (email) |
+| `webex-fix-grammar` | `checkmark.circle` | Webex | #1 | group C #1, `Features by App ▸` | #1 | drawer Apple FM chip |
+| `webex-rewrite` | `sparkles` | Webex | #2 | group C `· Sonnet`, `Features by App ▸` | — | drawer Sonnet chip |
+| `webex-attach` | `paperclip` | Webex | yes (`lens:recent-files`) | `Features by App ▸` | — | — |
+| `terminal-scp-up` | `arrow.up.doc` | Terminals (local panes, `local-screen-files`) | `Upload files to server…` (row 2, after Mark files) → `.mark` upload mode → host → folder | `Features by App ▸` | — | ⚙ `.scp`, `PickSources`, `.mark` `⌃U` |
+| `path-scp-down` | `arrow.down.doc` | Terminals | `DOWNLOAD FROM SERVER` | `Features by App ▸` | — | ⚙ `.scp` |
+| `terminal-scp-down-saved` | `arrow.down.doc` | Terminals | `Download from saved folder…` | `Features by App ▸`, `Directories & Paths ▸` | — | ⚙ `.scp` |
+| `finder-scp` | `arrow.up.doc` | Finder | yes | `Features by App ▸` | — | ⚙ `.scp` |
+| `finder-eml` | `envelope.badge` | Finder (`.md`) | yes | `Features by App ▸` | — | — |
+| `jira-open` | `ticket` | Anywhere (Jira key) | yes (`jira_url`) | `Features by App ▸` | — | — |
+| `terminal-mark-files` | `checklist` | Terminals | row 1 when files are on screen (`screen-files`) | `Features by App ▸` | — | `.mark`, File Sets window (§2.6) |
+| `finder-add-to-set` | `folder.badge.plus` | Finder | yes (files selected), last → `.saveTo` → `.saved` | `Features by App ▸` | — | §2.6 |
+| `email-file-set` | `paperclip` | Email | row 1 once a set exists (`file-sets`, `priority = 10`) | `Features by App ▸`, `File Sets ▸` | — | File Sets window (§2.6) |
 <!-- guard:actions:end -->
 
 Screens and actions shown to people: `docs/SHOWCASE.md` (every `images/*.png` it links must exist — guarded).
