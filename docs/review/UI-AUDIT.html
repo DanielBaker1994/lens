@@ -48,7 +48,15 @@ ol.plan>li{margin-bottom:12px}.q{background:var(--card);border:1px solid var(--l
 </nav>
 
 <h2 id="summary">1 · Summary: the five problems that matter most</h2>
-<!-- SUMMARY -->
+<div class="top5">
+<div class="p"><span class="n">1 · F1 · blocks a task</span><b>The set covers the mail it's meant to be dragged into.</b>Attach a file set opens a 600 × 490 palette over the compose body, which is the drop target. Principle 3 was fixed for the window, and the palette re-created the problem.</div>
+<div class="p"><span class="n">2 · F2, F3 · slows</span><b>Esc isn't trustworthy.</b>It throws away marks while the footer says “Close” (it actually goes back). It closes everything after drawer → Tab. It discards a finished Sonnet preview that the docs say is kept.</div>
+<div class="p"><span class="n">3 · F4–F7 · slows</span><b>File sets have three dialects.</b>Finder adds through the old pick → name → flash flow. Space means “Mark” in one view and “Pick” in another. ⌫ means back in the palette and remove in the window. The two right-click menus differ, there's no rename anywhere, and a vestigial “current” set still shows.</div>
+<div class="p"><span class="n">4 · F8, F11 · slows</span><b>Steps don't say what they're doing, and results don't stay.</b>After the first step the header shows “Terminal · proj”, not the task, and footers say “⏎ Run”. Uploads, downloads and Finder adds end in a 1.2–1.4 s message. Jobs read “↑ 2 items → selft…”.</div>
+<div class="p"><span class="n">5 · F12–F14 · slows</span><b>Orphans, duplicates and an old model.</b>The Review Drawer opens only by mouse. Terminal ⚙ is a copy of a menu bar list, and Features by App is a submenu of dead rows. ssh.ini has three names. Download is still pick-one-file while upload uses the marking picker.</div>
+</div>
+<p class="small muted">Also verified as fine: <em>Save to…</em> and <em>Saved</em> (counts, duplicates, Done as default) work as designed in Light and Dark, and the right-click on palette rows and set rows works. Dark Mode contrast is good everywhere except the small grey footer hints (drawer and palette), which are hard to read at 1× (<a href="ui-audit/d-04-drawer-dark.png">d-04</a>).</p>
+
 
 <h2 id="journeys">2 · Journey map</h2>
 <p>Each stream runs from what the user wants, through every step and key, to how they know it worked. Every step has a reason it exists. Red border: a step that can't be justified, or that breaks a principle. Amber border: the step is needed, but the way it works costs the user. Click a picture to open it full size.</p>
@@ -347,7 +355,107 @@ The email palette list is numbered 1, 3, 4, 5, 6.</dd>
 <dt>Why this change</dt><dd>The owner reviews through SHOWCASE, so drift there hides real regressions.</dd>
 <dt>Change with it</dt><dd>SHOWCASE, README, <code>UIConsistencyGuardTests</code>.</dd></dl></div>
 
-<!-- REST -->
+<h2 id="cohesion">4 · Cohesion table</h2>
+<p>The same concept (rows) across surfaces (columns). <span class="tag remove">red cell</span> = inconsistent with the rest of its row; <span class="tag merge">amber</span> = missing where you'd expect it.</p>
+<div class="scroll"><table>
+<tr><th>Concept</th><th>Palette (list / steps)</th><th>Palette set view</th><th>Review Drawer</th><th>Activity panel</th><th>Orb menu</th><th>Menu bar</th><th>Header ⚙</th><th>File Sets window</th><th>Toasts / messages</th></tr>
+<tr><td><b>Title / breadcrumb</b></td><td class="x">“App · context” on the list; “App · Mark files on screen” (·); “Mark files › Saved” (›); pick steps: context again, task in the body</td><td class="x">“Terminal · proj”, breadcrumb lost</td><td>“4 issues”</td><td>“Activity”</td><td>—</td><td>section header = app</td><td>—</td><td>“File Sets — proj”</td><td>“9 fixes applied”</td></tr>
+<tr><td><b>Esc</b></td><td class="x">list: close; mark: back (footer says Close); preview: back + discards result</td><td class="x">first clears picks, then back</td><td>close</td><td>close</td><td>close menu</td><td>close menu</td><td>close menu</td><td>close window</td><td>dismiss</td></tr>
+<tr><td><b>⌫</b></td><td>empty field: back</td><td class="x">back to set list</td><td>dismiss issue</td><td>—</td><td>—</td><td>—</td><td>—</td><td class="x">remove from set</td><td>—</td></tr>
+<tr><td><b>Footer key hints</b></td><td class="w">yes, but “⏎ Run” / “⏎ Choose” on steps</td><td>yes</td><td>yes (tiny in Dark)</td><td class="x">none</td><td>—</td><td>shortcuts at right</td><td>—</td><td class="w">status line instead, clipped</td><td>—</td></tr>
+<tr><td><b>Select several files</b></td><td>Mark: □ orange, Space, ⌃A</td><td class="x">Pick: ○, Space, ⌘A</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td class="x">⌘-click, ⌘A</td><td>—</td></tr>
+<tr><td><b>Right-click</b></td><td class="w">list rows: none (only set rows)</td><td>Copy · Copy Paths · Show in Finder · Upload · Zip · Remove · Delete</td><td>—</td><td class="w">none</td><td>is the menu</td><td>—</td><td>—</td><td class="x">set: + Zip Keep Folders, “Show as Finder Folder”; rows: + Move to Trash; no Copy Paths on set</td><td>—</td></tr>
+<tr><td><b>Rename a set</b></td><td class="w">no</td><td class="w">no</td><td>—</td><td>—</td><td>—</td><td class="w">no</td><td>—</td><td class="w">no</td><td>—</td></tr>
+<tr><td><b>New set</b></td><td>Save to… row 1 (terminal)</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td class="x">“New Set…” button → modal alert</td><td>—</td></tr>
+<tr><td><b>Add to set from Finder</b></td><td class="x">old pick → name → flash</td><td>—</td><td>—</td><td>—</td><td>—</td><td>Features by App (disabled)</td><td>—</td><td>drop onto window</td><td>flash 1.4 s</td></tr>
+<tr><td><b>Undo</b></td><td class="w">—  (Remove from Set in palette has no undo there)</td><td class="w">—</td><td>—</td><td>“Undo” (latest edit)</td><td>—</td><td>Undo Last Edit; Undo Delete “x” (30 s)</td><td>—</td><td>Undo button + ⌘Z, transient</td><td>toast Undo</td></tr>
+<tr><td><b>“current” set</b></td><td class="x">“· current” in picks</td><td>—</td><td>—</td><td>—</td><td>—</td><td class="x">✓ in File Sets ▸</td><td>—</td><td class="x">orange folder</td><td>—</td></tr>
+<tr><td><b>App name (Outlook Web)</b></td><td>“Outlook Web · New message”</td><td>same</td><td>—</td><td class="x">“Google Chrome”</td><td class="x">“Hide Orb in Google Chrome”</td><td class="x">“Outlook Web / Gmail (Chrome)”</td><td>—</td><td>—</td><td class="x">“in Google Chrome” (job)</td></tr>
+<tr><td><b>ssh.ini editor</b></td><td class="x">“Edit servers &amp; folders (ssh.ini, ~/.ssh/config)…”</td><td>—</td><td>—</td><td>—</td><td>—</td><td class="x">“Edit Servers &amp; Common Paths…” and “Edit Servers &amp; Folders…”</td><td class="x">“Edit Servers &amp; Common Paths…”</td><td>—</td><td>—</td></tr>
+<tr><td><b>Folder history</b></td><td>folder step: recent folders only</td><td>—</td><td>—</td><td>—</td><td>—</td><td class="x">Directories &amp; Paths ▸ <em>and</em> Recent History ▸ Servers, greyed rows</td><td class="x">same list again in Terminal / Finder ⚙</td><td>—</td><td>—</td></tr>
+<tr><td><b>Writing settings</b></td><td>—</td><td>—</td><td>⚙ + engine chips</td><td>—</td><td>Pause</td><td>Writing &amp; AI ▸</td><td>⚙ email (same list)</td><td>—</td><td>—</td></tr>
+<tr><td><b>Review issues</b></td><td class="w">no row</td><td>—</td><td>is it</td><td>—</td><td>“Review N Issues…”</td><td class="w">no row</td><td>—</td><td>—</td><td>—</td></tr>
+<tr><td><b>Confirmation style</b></td><td class="x">Saved = persistent step; Finder add, upload, download = 1.2–1.4 s message</td><td class="x">Copy = 1.4 s message</td><td>count drops</td><td>state label</td><td>—</td><td>Activity rows</td><td>—</td><td>status line (stays)</td><td>toast 9 s, hover pauses</td></tr>
+<tr><td><b>Placement</b></td><td class="x">under the orb / centre; grows over the app (mark ~85 % of screen, set view over the body)</td><td class="x">over the drop target</td><td>under the subject, over the body</td><td class="w">top-left, ignores the mouse</td><td>at the orb</td><td>menu bar</td><td>at ⚙</td><td>beside the mouse, max 900 × 700, floats over all apps</td><td>under the orb</td></tr>
+<tr><td><b>Row icons</b></td><td class="x">Terminal glyph for Attach / Add to set / Mark / Upload / Download saved</td><td>file-type icons</td><td>—</td><td>state icons</td><td>none</td><td>section icons</td><td>none</td><td>file-type icons</td><td>—</td></tr>
+<tr><td><b>Light / Dark</b></td><td>good</td><td>good</td><td class="w">footer hints small, low contrast</td><td>good</td><td>native</td><td>native</td><td>native</td><td>native</td><td>good</td></tr>
+</table></div>
+
+<h2 id="inventory">5 · Action inventory</h2>
+<p>Every built-in row and every distinct menu item family: why it exists, what it's tied to, the other surfaces that do the same thing, keyboard / mouse reach, and a verdict.</p>
+<div class="scroll"><table>
+<tr><th>Action / item</th><th>Tied to</th><th>Why it exists</th><th>Same thing elsewhere</th><th>Kbd / mouse</th><th>Verdict</th></tr>
+<tr><td><code>email-file-set</code> “Attach a file set…”</td><td>compose window, sets exist</td><td>files from anywhere into a mail</td><td>Features by App (disabled), File Sets window drag</td><td>both</td><td><span class="tag keep">keep</span> fix placement (F1), icon (F9)</td></tr>
+<tr><td><code>fix-grammar-email</code> / <code>webex-fix-grammar</code></td><td>compose field</td><td>fast on-device fix</td><td>menu bar C, orb menu, drawer chip</td><td>both</td><td><span class="tag keep">keep</span> (Q6 for unavailable Macs)</td></tr>
+<tr><td><code>rewrite-email</code> / <code>webex-rewrite</code></td><td>compose field</td><td>heavier polish with a note</td><td>menu bar C, drawer chip</td><td>both</td><td><span class="tag keep">keep</span></td></tr>
+<tr><td><code>draft-reply</code></td><td>reply thread</td><td>notes → reply</td><td>menu bar C</td><td>both</td><td><span class="tag keep">keep</span> toast wording (F16)</td></tr>
+<tr><td><code>paste-md-outlook</code></td><td>Outlook + Markdown clipboard</td><td>formatted paste</td><td>menu bar C</td><td>both</td><td><span class="tag keep">keep</span></td></tr>
+<tr><td><code>strip-formatting</code></td><td>compose field</td><td>clean pasted styles</td><td>menu bar C, orb menu, drawer chip</td><td>both</td><td><span class="tag keep">keep</span></td></tr>
+<tr><td><code>webex-attach</code></td><td>Webex chat</td><td>recent file into chat</td><td>—</td><td>both</td><td><span class="tag keep">keep</span> (untested in the VM)</td></tr>
+<tr><td><code>terminal-mark-files</code> “Mark files on screen…”</td><td>files on screen</td><td>make a set from what's listed</td><td>Upload row opens the same picker</td><td>both</td><td><span class="tag keep">keep</span></td></tr>
+<tr><td><code>terminal-scp-up</code> “Upload files to server…”</td><td>local pane with files</td><td>task word for upload</td><td>Mark → ⌃U, Saved → Upload, set right-click</td><td>both</td><td><span class="tag merge">merge?</span> same picker as Mark (Q3)</td></tr>
+<tr><td><code>path-scp-down</code> “Download {entity} from server…”</td><td>remote path in an ssh pane</td><td>fetch one file</td><td>saved-folder download</td><td>both</td><td><span class="tag merge">merge</span> into one Download row (F14)</td></tr>
+<tr><td><code>terminal-scp-down-saved</code> “Download from saved folder…”</td><td>history</td><td>fetch from a known folder</td><td>menu bar folder rows, Recent History ▸ Servers</td><td>both</td><td><span class="tag merge">merge</span> (F14)</td></tr>
+<tr><td><code>finder-scp</code></td><td>Finder selection</td><td>upload selected</td><td>—</td><td>both</td><td><span class="tag keep">keep</span> same host / folder steps</td></tr>
+<tr><td><code>finder-add-to-set</code></td><td>Finder selection</td><td>Finder files into a set</td><td>window drop, Save to…</td><td>both</td><td><span class="tag keep">keep</span> but route to Save to… (F4)</td></tr>
+<tr><td><code>finder-eml</code></td><td>.md selected</td><td>Markdown → Outlook draft</td><td>—</td><td>both</td><td><span class="tag keep">keep</span></td></tr>
+<tr><td><code>jira-open</code></td><td>Jira key</td><td>open ticket</td><td>—</td><td>both</td><td><span class="tag keep">keep</span></td></tr>
+<tr><td>Saved: Done · Open here · Upload · Mark more</td><td>just-saved set</td><td>next step after saving</td><td>—</td><td>both</td><td><span class="tag keep">keep</span>; reuse for Finder (F4)</td></tr>
+<tr><td>Set right-click (palette) / set + row menus (window)</td><td>the set / files</td><td>act where the thing is</td><td>each other</td><td>mouse only</td><td><span class="tag merge">merge</span> into one builder + Rename (F6)</td></tr>
+<tr><td>Move to Trash… (window)</td><td>files</td><td>the only action that touches files</td><td>—</td><td>mouse</td><td><span class="tag keep">keep</span> window only, intentional</td></tr>
+<tr><td>Menu bar: Open Lens</td><td>—</td><td>mouse entry</td><td>orb menu, hotkey</td><td>both</td><td><span class="tag keep">keep</span></td></tr>
+<tr><td>Menu bar group C (front-app writing rows)</td><td>email / Webex in front</td><td>mouse path to engines</td><td>palette, orb menu</td><td>mouse</td><td><span class="tag keep">keep</span>, add Review (F12)</td></tr>
+<tr><td>Menu bar Activity rows + Show All Activity</td><td>jobs</td><td>status at a glance</td><td>pip, ⌘Y, Activity</td><td>both</td><td><span class="tag keep">keep</span> better titles (F11)</td></tr>
+<tr><td>Writing &amp; AI ▸</td><td>global</td><td>writing toggles, dictionary</td><td>⚙ email, drawer ⚙</td><td>mouse</td><td><span class="tag keep">keep</span> (home of writing settings)</td></tr>
+<tr><td>Floating Orb ▸</td><td>global</td><td>per-app orb visibility</td><td>orb “Hide Orb in…”</td><td>mouse</td><td><span class="tag keep">keep</span> names (F16)</td></tr>
+<tr><td>Directories &amp; Paths ▸</td><td>history</td><td>pinned / recent folders</td><td>⚙ Terminal / Finder (copy), Recent History ▸ Servers</td><td>mouse</td><td><span class="tag merge">merge</span> → Folders &amp; Servers (F13)</td></tr>
+<tr><td>File Sets ▸ (+ Open File Sets…, Undo Delete)</td><td>sets</td><td>management home</td><td>⚙ Terminal / Finder “Open File Sets…”</td><td>mouse</td><td><span class="tag keep">keep</span> drop ✓ (F7)</td></tr>
+<tr><td>Recent History ▸</td><td>history</td><td>rewrite instructions, servers, pre-edit text</td><td>note step's Recent, Directories &amp; Paths</td><td>mouse</td><td><span class="tag merge">merge</span> servers into Folders &amp; Servers; keep Copy Last Pre-Edit Text under Last edit</td></tr>
+<tr><td>Features by App ▸</td><td>nothing (reference)</td><td>discovery</td><td>README / SHOWCASE</td><td>disabled</td><td><span class="tag remove">remove</span> or make actionable (Q5)</td></tr>
+<tr><td>Settings &amp; Files ▸</td><td>global</td><td>files, permissions, log, version</td><td>⚙ “Open Settings…”</td><td>mouse + ⌘, ⌘R</td><td><span class="tag keep">keep</span> one ssh.ini name (F13)</td></tr>
+<tr><td>Header ⚙ <code>.scp</code> (Terminal / Finder)</td><td>app in front</td><td>in-context settings</td><td>Directories &amp; Paths (duplicate)</td><td>⌘K / click</td><td><span class="tag merge">reduce</span> to settings only (F13)</td></tr>
+<tr><td>Header ⚙ <code>.writing</code></td><td>email / Webex</td><td>writing settings in context</td><td>Writing &amp; AI ▸</td><td>⌘K / click</td><td><span class="tag keep">keep</span> + File Sets… (F13)</td></tr>
+<tr><td>Orb menu: Review · Open Lens · Apple FM · Strip · Pause · Reset position · Hide</td><td>orb / compose</td><td>quick controls where the eyes are</td><td>menu bar</td><td>mouse</td><td><span class="tag keep">keep</span></td></tr>
+<tr><td>Drawer: Fix · Fix all ⇧⏎ · Dismiss · + Dict · chips · Actions</td><td>live issues</td><td>local fixes</td><td>popover (fix / dismiss / add)</td><td>both, but entry is mouse only</td><td><span class="tag keep">keep</span> + keyboard entry (F12)</td></tr>
+<tr><td>Activity: Cancel · Open result · Show in Finder · Undo · Retry · Copy output · Clear finished</td><td>jobs</td><td>manage background work</td><td>menu bar ⌥ Cancel</td><td>both</td><td><span class="tag keep">keep</span>; “Retry” on a successful upload should read “Run again”</td></tr>
+<tr><td>Toast: Undo · ×</td><td>last edit</td><td>what changed + undo</td><td>menu bar Undo Last Edit, Activity Undo</td><td>both</td><td><span class="tag keep">keep</span></td></tr>
+<tr><td>“Started … in the background” message</td><td>—</td><td>tell the user a job started</td><td>pip, Activity</td><td>neither (closes itself)</td><td><span class="tag remove">remove</span> (F11)</td></tr>
+<tr><td>Host-pick row “Edit servers &amp; folders (ssh.ini, ~/.ssh/config)…”</td><td>host step</td><td>fix a missing host on the spot</td><td>Settings &amp; Files, Directories &amp; Paths, ⚙</td><td>both</td><td><span class="tag keep">keep</span>, one name (F13)</td></tr>
+</table></div>
+
+<h2 id="plan">6 · Prioritised plan</h2>
+<p>Each group is one coherent change: one commit that also updates <code>docs/UI-SURFACES.md</code>, SHOWCASE and the guard.</p>
+<ol class="plan">
+<li><b>G1 · Never cover, never lose (F1, F2, F3).</b> A placement rule for every drag-out palette step (compact, beside the target). Marks kept per folder. One Esc rule written into §2.3 and applied to the drawer ↔ palette stack and the preview (Esc keeps a <em>ready</em> job). <span class="muted">First, because F1 blocks the flagship email journey and F2 loses work.</span></li>
+<li><b>G2 · One file-set model (F4, F5, F6, F7).</b> Finder → <em>Save to…</em> → <em>Saved</em>. One selection grammar (mark, □, Space, ⌃A). ⌫ = remove with ⌘Z in the palette too. One menu builder with Rename…, and Rename inline in the window. Remove “current” everywhere.</li>
+<li><b>G3 · Say the task (F8, F9, F10, F16).</b> Breadcrumb headers after the list step, verb footers, per-action icons, app-aware hints, and a glossary in UI-SURFACES that the guard greps.</li>
+<li><b>G4 · Finish visibly (F11, F15).</b> Persistent result steps for palette work, an instant close plus a pip pulse for background work, no timed messages, payload-named job titles, and glyphs on the pip.</li>
+<li><b>G5 · One home per thing (F12, F13, F17).</b> A Review row in the palette and menu bar. Menu bar down to 5 submenus (Folders &amp; Servers merged). ⚙ = settings for this app only. Features by App removed or made actionable. One ssh.ini name. Window status / level fixes.</li>
+<li><b>G6 · Download mirrors upload (F14).</b> One Download row using the marking picker on the remote listing, a visible destination, and “Download Server Files…” for sets.</li>
+<li><b>Always · Docs (F18)</b> in the same commit as each group.</li>
+</ol>
+
+<h3>Questions only the owner can answer</h3>
+<div class="q"><b>Q1 · Where should a set's files appear over an email?</b> (F1)<ul><li>(a) The palette, compact, beside the compose window on the freer side (recommended: same surface, no new window).</li><li>(b) A small panel docked to the screen edge opposite the caret.</li><li>(c) As now, but the palette slides away while a drag is in progress.</li></ul></div>
+<div class="q"><b>Q2 · What should Esc do to marks?</b> (F2)<ul><li>(a) Keep them for this folder for the session, restored next time (recommended).</li><li>(b) Ask “Discard 5 marks?” on Esc.</li><li>(c) Keep today's behaviour, but the footer says “Esc Back · marks are lost”.</li></ul></div>
+<div class="q"><b>Q3 · Two terminal rows open the same picker: keep both?</b><ul><li>(a) Keep “Mark files on screen…” and “Upload files to server…” (the task word helps discovery; today's state).</li><li>(b) One row, “Mark files on screen…”, with ⏎ Save… / ⌃U Upload (fewest rows: principle 1).</li><li>(c) One row, “Files on screen…”, ending in a choice: Save to a set / Upload / Download.</li></ul></div>
+<div class="q"><b>Q4 · Where do downloads land?</b> (F14)<ul><li>(a) Always <code>~/Downloads</code>, shown in the footer (today, but visible).</li><li>(b) The local pane's prompt folder when there is a local pane, else <code>~/Downloads</code>.</li><li>(c) Ask every time, with the last choice highlighted.</li></ul></div>
+<div class="q"><b>Q5 · Features by App ▸</b> (F13)<ul><li>(a) Remove it; README / SHOWCASE are the reference (recommended: frees a submenu).</li><li>(b) Make each row actionable: it brings the app forward and opens the palette on that row.</li><li>(c) Keep it as a disabled reference list (today; breaks the “no dead ends” rule).</li></ul></div>
+<div class="q"><b>Q6 · On Macs where Apple FM can't run, should its rows show greyed?</b><ul><li>(a) Keep them greyed with the reason (today: honest, but a permanent dead row 2).</li><li>(b) Hide them; show the reason once in Writing &amp; AI ▸.</li><li>(c) Greyed in the menu bar only, hidden from the palette and orb menu.</li></ul></div>
+<div class="q"><b>Q7 · Does the File Sets window stay?</b><ul><li>(a) Keep it as the management home (rename, trash, zip with folders) and make the palette's menu identical (recommended).</li><li>(b) Fold management into the palette (rename, trash) and remove the window.</li><li>(c) Keep both as today, with different menus.</li></ul></div>
+<div class="q"><b>Q8 · ⌫ in the palette's set view</b> (F5)<ul><li>(a) Remove from the set, with ⌘Z (matches the window; recommended).</li><li>(b) Back one step (matches pick steps; today).</li><li>(c) Nothing; removing stays in the right-click menu.</li></ul></div>
+
+<h2 id="decisions">Open questions / decisions (taken by the auditor, not asked)</h2>
+<ul class="small">
+<li><kbd>hyper+space</kbd> can't be posted from the guest's shell, so <code>Lens show</code> (the same notification the hotkey posts) opened the palette. Rows and keys inside were driven with real key events (<code>keytap</code> / <code>typekeys</code>) and real mouse events; <code>dev-run</code> / <code>dev-choose</code> were used only where a step needed text the VM can't type into a picker.</li>
+<li>The palette was audited with a clean config (<code>~/lens/audit.toml</code>: hotkey and <code>ocr = false</code> only) and its own sets file (<code>LENS_SETS=~/lens/sets-audit.json</code>), so test-only actions didn't distort the rows. Folder and job history from earlier VM test runs was left in place: it stands in for a returning user.</li>
+<li>Dark Mode: the <code>osascript … System Events</code> toggle hung on a hidden Automation consent, so the SkyLight call used by <code>Tests/vm/cases/darkmode.sh</code> was used instead, and Light was restored at the end. An Automation consent dialog raised by a stray <code>osascript</code> was dismissed with Esc (“Don't Allow”).</li>
+<li>Not tested, and not reported as findings: Outlook desktop, Ghostty, Webex (not in the VM), Apple FM (unavailable in the VM, so its rows are greyed in the screenshots), and the ssh-pane “DOWNLOAD FROM SERVER” rows. Terminal.app without herdr doesn't report the ssh foreground process, and the loopback host <code>selftest</code> resolves remote paths as local, so the pane looked local (<a href="ui-audit/j11-01-ssh-palette.png">j11-01</a>). Uploads went to <code>selftest</code> (the VM's own sshd), not to <code>utm</code>; no real hosts were contacted.</li>
+<li>The “App Background Activity · GoogleUpdater” banner in many screenshots is VM noise, not Lens.</li>
+<li>Drag-and-drop into the mail wasn't performed. F1 rests on geometry: the palette's frame from <code>wins</code> (346,174 600×490) against the compose body, plus the screenshots.</li>
+<li>The known gaps in the brief were each verified: Finder's old add flow (F4), no rename / no ⌫ removal (F5, F6), the old download model (F14), the header mismatch (F8), scattered settings (F13), and messages that close by themselves (F11).</li>
+</ul>
+
 
 </main>
 </body>
