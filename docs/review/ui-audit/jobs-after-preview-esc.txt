@@ -1,0 +1,63 @@
+done        Dec 8, 2026 at 2:48 PM  0 s        9 fixes applied in Google Chrome
+done        Dec 8, 2026 at 2:44 PM  1 s        ↑ 2 items → selftest:/tmp/lens-audit-up  100% · 21 · 22.5KB/s
+            Sent 2 items to selftest:/tmp/lens-audit-up
+done        Dec 8, 2026 at 2:26 PM  0 s        ↑ 4 items → selftest:/tmp/lens-set-up  100% · 11 · 14.6KB/s
+            Sent 4 items to selftest:/tmp/lens-set-up
+done        Dec 8, 2026 at 2:26 PM  0 s        ↑ 2 items → selftest:/tmp/lens-mark-up  100% · 11 · 19.4KB/s
+            Sent 2 items to selftest:/tmp/lens-mark-up
+done        Dec 8, 2026 at 2:24 PM  0 s        9 fixes applied in Google Chrome
+done        Dec 8, 2026 at 2:23 PM  0 s        9 fixes applied in Google Chrome
+done        Dec 8, 2026 at 1:39 PM  0 s        ↑ 4 items → selftest:/tmp/lens-set-up  100% · 11 · 24.5KB/s
+            Sent 4 items to selftest:/tmp/lens-set-up
+done        Dec 8, 2026 at 1:39 PM  0 s        ↑ 2 items → selftest:/tmp/lens-mark-up  100% · 12 · 26.0KB/s
+            Sent 2 items to selftest:/tmp/lens-mark-up
+done        Dec 8, 2026 at 12:47 PM  0 s        ↑ 4 items → selftest:/tmp/lens-set-up  100% · 11 · 18.5KB/s
+            Sent 4 items to selftest:/tmp/lens-set-up
+done        Dec 8, 2026 at 12:47 PM  1 s        ↑ 2 items → selftest:/tmp/lens-mark-up  100% · 12 · 32.9KB/s
+            Sent 2 items to selftest:/tmp/lens-mark-up
+done        Dec 8, 2026 at 12:46 PM  0 s        ↑ 3 items → selftest:/tmp/lens-set-up  100% · 14 · 36.7KB/s
+            Sent 3 items to selftest:/tmp/lens-set-up
+done        Dec 8, 2026 at 12:46 PM  0 s        ↑ 2 items → selftest:/tmp/lens-mark-up  100% · 12 · 11.1KB/s
+            Sent 2 items to selftest:/tmp/lens-mark-up
+done        Dec 8, 2026 at 12:30 PM  0 s        ↑ 3 items → selftest:/tmp/lens-set-up  100% · 16 · 35.1KB/s
+            Sent 3 items to selftest:/tmp/lens-set-up
+done        Dec 8, 2026 at 12:30 PM  0 s        ↑ 2 items → selftest:/tmp/lens-mark-up  100% · 12 · 25.1KB/s
+            Sent 2 items to selftest:/tmp/lens-mark-up
+done        Dec 8, 2026 at 12:28 PM  0 s        ↑ 3 items → selftest:/tmp/lens-set-up  100% · 16 · 8.0KB/s
+            Sent 3 items to selftest:/tmp/lens-set-up
+done        Dec 8, 2026 at 12:27 PM  0 s        ↑ 2 items → selftest:/tmp/lens-mark-up  100% · 11 · 25.9KB/s
+            Sent 2 items to selftest:/tmp/lens-mark-up
+done        Dec 8, 2026 at 2:17 AM  0 s        9 fixes applied in Google Chrome
+done        Dec 8, 2026 at 2:17 AM  0 s        9 fixes applied in Google Chrome
+done        Dec 8, 2026 at 1:48 AM  0 s        9 fixes applied in Google Chrome
+done        Dec 8, 2026 at 1:12 AM  0 s        9 fixes applied in Google Chrome
+done        Dec 7, 2026 at 4:26 PM  0 s        7 fixes applied in Google Chrome
+            Undone
+done        Dec 7, 2026 at 4:26 PM  0 s        9 fixes applied in Google Chrome
+done        Dec 7, 2026 at 4:25 PM  0 s        9 fixes applied in Google Chrome
+done        Dec 7, 2026 at 4:05 PM  0 s        9 fixes applied in Google Chrome
+done        Dec 7, 2026 at 4:04 PM  0 s        9 fixes applied in Google Chrome
+done        Dec 7, 2026 at 4:03 PM  0 s        7 fixes applied in Google Chrome
+            Undone
+done        Dec 7, 2026 at 3:06 PM  0 s        9 fixes applied in Google Chrome
+done        Dec 7, 2026 at 3:05 PM  0 s        7 fixes applied in Google Chrome
+            Undone
+done        Dec 7, 2026 at 2:28 PM  4 s        Uppercase slowly (preview test)
+            Not pasted (the app or text changed): result copied to the clipboard
+done        Dec 7, 2026 at 2:28 PM  0 s        1 fix applied in TextEdit
+done        Dec 7, 2026 at 2:28 PM  4 s        Uppercase slowly (preview test)
+            Applied in TextEdit
+done        Dec 7, 2026 at 2:28 PM  5 s        Slow count (foreground test)
+            line 6 · finished
+failed      Dec 7, 2026 at 2:28 PM  2 s        Failing command (test)
+            Failing command (test) failed (exit 3). · boom: no such host · See Open Log in the Lens menu bar for details.
+done        Dec 7, 2026 at 2:28 PM  8 s        Slow count (background test)  100%
+            step 9 of 10: 90% · step 10 of 10: 100%
+done        Dec 7, 2026 at 2:27 PM  20 s       ↑ big-c.bin → selftest:/dev/null  100% · 4096MB · 204.9MB/s
+            Sent big-c.bin to selftest:/dev/null
+done        Dec 7, 2026 at 2:27 PM  29 s       ↑ big-b.bin → selftest:/dev/null  100% · 4096MB · 141.0MB/s
+            Sent big-b.bin to selftest:/dev/null
+done        Dec 7, 2026 at 2:27 PM  25 s       ↑ big-a.bin → selftest:/dev/null  100% · 4096MB · 163.9MB/s
+            Sent big-a.bin to selftest:/dev/null
+cancelled   Dec 7, 2026 at 2:27 PM  7 s        ↑ big-a.bin → selftest:/dev/null  28% · 1172MB · 209.9MB/s · 00:13 left
+            Cancelled
