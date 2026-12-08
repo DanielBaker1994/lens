@@ -160,6 +160,9 @@ final class PaletteModel {
     var marks = FileMarks([])
     /// True while typing in the filter: Space types a space. Any move, Tab, ⏎ or Esc goes back to marking (Space marks).
     var markTyping = false
+    /// The files an "Upload to server" run sends (marks or set files), kept apart from `ctx` so a late herdr refresh of
+    /// the terminal context can't drop them.
+    var uploadFiles: [String] = []
     /// File set view: the chosen rows (by item id); empty = the row under the cursor is what a drag or ⏎ takes.
     var setSelection: Set<String> = []
     /// Bumped by the File Sets library and the presence check, so the file set view redraws (missing files).
@@ -908,7 +911,7 @@ struct PaletteView: View {
         case .mark:
             model.markTyping
                 ? "Space Types a space   ⏎ Done   ⌃N/⌃P Move   Tab Mark   Esc Clear"
-                : "Space Mark   ⌃A All shown   ⏎ Add to set   ⌃G Pick set   ⌘L Filter   ⌃O Open sets"
+                : "Space Mark   ⌃A All shown   ⏎ Add to set   ⌃G Pick set   ⌃U Upload   ⌃O Sets"
         }
     }
 

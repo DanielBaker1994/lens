@@ -298,6 +298,7 @@ panel. Text-editing keys in the search field stay native (`⌃A` `⌃E` `⌃B` `
 | Mark files on screen | `⌘L` · type | Filter: words, globs `*.png` `**.png` `docs/**/*.pdf` `[A-Z]*`, rejects `!draft`, `*/` = folders |
 | Mark files on screen | `↑` / `↓` · `⌃P` / `⌃N` · `⏎` (typing) | Move (and stop typing: `Space` marks again) · Done filtering |
 | Mark files on screen | `⏎` · `⌃G` · `⌃O` | Add marks (or the row) to the current set · Pick / name a set · Open File Sets |
+| Mark files on screen | `⌃U` | Upload the marks (or the row) to a server: pick the host, then the folder; one scp in the background |
 | Mark files on screen | `Esc` · `⌫` on an empty filter | Clear the filter, then close · Back to the list |
 | File set in the palette (Attach a file set…) | drag a row · `Space` / `⌘-click` · `⌘A` | Drag files into the mail (dragging a picked row takes every picked file; a set row in the pick list drags the whole set) · Pick · Pick all |
 | File set in the palette | `⏎` · `⌘C` · right-click · type | Copy the files (⌘V where files are accepted) · Copy paths · Copy / Show in Finder / Zip / Remove / Open window / Delete set · Filter |

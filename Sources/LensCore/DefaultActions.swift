@@ -201,6 +201,18 @@ public enum DefaultActions {
     output = "show"
 
     [[action]]
+    id = "terminal-scp-set"
+    title = "Upload a file set to server…"
+    keywords = ["scp", "ssh", "upload", "send", "server", "set", "group", "marked", "files"]
+    apps = \(terminals)
+    needs = "file-sets"
+    pick = "lens:file-sets"
+    pick2 = "lens:ssh-hosts"
+    ask = "Destination folder on the server"
+    ask_default = "~"
+    run = "lens:file-set-upload"
+
+    [[action]]
     id = "terminal-scp-down-saved"
     title = "Download from saved folder…"
     keywords = ["scp", "ssh", "fetch", "download", "server", "folder", "pinned", "recent"]

@@ -340,6 +340,19 @@ import Testing
         #expect(DefaultActions.webmailURL(fromTitle: nil) == nil)
     }
 
+    @Test func uploadSetRowInTerminalsOnceASetExists() {
+        var c = AppContext()
+        c.bundleID = "com.mitchellh.ghostty"
+        let actions = ActionConfig.load(user: nil).actions
+        #expect(!ActionMatcher.items(actions, for: c).contains { $0.action.id == "terminal-scp-set" })
+        c.capabilities.append(AppContext.fileSetsCapability)
+        let a = actions.first { $0.id == "terminal-scp-set" }
+        #expect(ActionMatcher.items(actions, for: c).contains { $0.action.id == "terminal-scp-set" })
+        #expect(a?.pick == "lens:file-sets" && a?.pick2 == "lens:ssh-hosts" && a?.ask != nil)
+        c.bundleID = "com.apple.finder"
+        #expect(!ActionMatcher.items(actions, for: c).contains { $0.action.id == "terminal-scp-set" })   // terminals only
+    }
+
     @Test func attachSetRowOnlyWhenThereAreSets() {
         var c = AppContext()
         c.bundleID = "com.microsoft.Outlook"

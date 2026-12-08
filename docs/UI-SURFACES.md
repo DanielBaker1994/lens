@@ -68,6 +68,7 @@ Adding an engine: add its action(s) to `DefaultActions.swift`, then every row ab
 | Feature | Palette | Menu bar | Header ⚙ `.scp` | Other |
 |---|---|---|---|---|
 | Upload (`path-scp-up`, `finder-scp`) | `UPLOAD TO SERVER` rows, host pick (`lens:ssh-hosts`) → ask folder | `Features by App ▸` | — | `PickSources`, `ssh.ini`, `~/.ssh/config` |
+| Upload many (marks, sets: `terminal-scp-set`, `LensApp.uploadAction`) | `.mark` `⌃U`; `Upload a file set to server…` (set → host → folder); `.fileSet` / set-row right-click `Upload … to Server…` → host → folder | `Features by App ▸` Terminal | — | File Sets window right-click (`onUpload` → `startUpload`); one scp via `scpUpload`, files in `model.uploadFiles`; missing / server files left out |
 | Download (`path-scp-down`) | `DOWNLOAD FROM SERVER` rows | `Features by App ▸`; remote folder rows click → list files | — | `PickSources` |
 | Saved folder (`terminal-scp-down-saved`) | `Download from saved folder…` (only when `saved-remote-dirs`) | `Directories & Paths ▸` server rows | same sections | `syncSavedRemoteDirs()` after every ⚙ menu |
 | Folder sections | — | `Directories & Paths ▸` → `addDirectorySections(8, 8)` | `buildFolderSettings` → `addDirectorySections(6, 5)` | `DirectoryHistory` |
@@ -94,7 +95,8 @@ Every interactive panel classifies keys with `NavigationKey.classify` — never 
 | `⌘Z` | — | — | `z` undo edit | Undo |
 
 Mark files on screen (`.mark`, `LensApp.handleMark`) claims `Space` (unless typing in the filter), `Tab`/`⇧Tab` (mark and
-step), `⌃A` (mark every row shown: the one text-editing key Lens claims, only here), `⌃G` (pick set) and `⌃O` (File Sets).
+step), `⌃A` (mark every row shown) and `⌃U` (upload the marks to a server): the two text-editing keys Lens claims, only
+here; plus `⌃G` (pick set) and `⌃O` (File Sets).
 File set in the palette (`.fileSet`, `LensApp.handleFileSet`): `Space` picks a row, `⌘A` picks all, `⏎` copies the files,
 `⌘C` copies paths, typing filters (globs, `!rejects`), moves via `NavigationKey.classify`.
 File Sets window (`FileSetTableView`): `⌃N`/`⌃P`, `⏎` reveal, `Esc` close via `NavigationKey.classify`; `⌫`, `⌘Z`, `⌘A`, `⌘C`.
@@ -133,6 +135,7 @@ Status rows (`Apple FM: Ready`) and unusable engines (`— Unavailable` with a t
 
 | Feature | Palette | Menu bar | Header ⚙ `.scp` | Other |
 |---|---|---|---|---|
+| Upload marks / a set (`terminal-scp-set`, `⌃U`) | `.mark` `⌃U` → host → folder; terminal row (set → host → folder); `.fileSet` right-click | `Features by App ▸` Terminal | — | window right-click `Upload … to Server…`; same transfer as §2.2 Upload |
 | Mark files on screen (`terminal-mark-files`) | row 1 in terminals when the screen shows files (`screen-files` capability, `priority = 10`) → `.mark` | `Features by App ▸` Terminal | — | `AppContext.screenFiles` (`ScreenFiles.find`), keys `LensApp.handleMark` |
 | Save marks to a set | `⏎` (current set) / `⌃G` → pick `lens:file-sets-new` → ask name (`fileSetRun`) | — | — | `FileSetLibrary.add` |
 | Add Finder files (`finder-add-to-set`) | yes (files selected) → pick set / new | `Features by App ▸` Finder | — | — |
@@ -164,6 +167,7 @@ Machine-checked: every built-in action id in `DefaultActions.swift` must have a 
 | `webex-attach` | Webex | yes (`lens:recent-files`) | `Features by App ▸` | — | — |
 | `path-scp-up` | Terminals | `UPLOAD TO SERVER` | `Features by App ▸` | — | ⚙ `.scp`, `PickSources` |
 | `path-scp-down` | Terminals | `DOWNLOAD FROM SERVER` | `Features by App ▸` | — | ⚙ `.scp` |
+| `terminal-scp-set` | Terminals | once a set exists (`file-sets`): set → host → folder | `Features by App ▸` | — | `.mark` `⌃U`, `.fileSet` + window right-click (§2.2, §2.6) |
 | `terminal-scp-down-saved` | Terminals | `Download from saved folder…` | `Features by App ▸`, `Directories & Paths ▸` | — | ⚙ `.scp` |
 | `finder-scp` | Finder | yes | `Features by App ▸` | — | ⚙ `.scp` |
 | `finder-eml` | Finder (`.md`) | yes | `Features by App ▸` | — | — |

@@ -29,6 +29,8 @@ final class FileSetWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NS
     private let home = NSHomeDirectory()
 
     var isVisible: Bool { window?.isVisible ?? false }
+    /// "Upload … to Server…": the palette takes it from here (server pick, folder, background scp).
+    var onUpload: (([FileSetItem], String) -> Void)?
     private var library: FileSetLibrary { .shared }
     private var items: [FileSetItem] { selectedName.flatMap { library.set(named: $0)?.items } ?? [] }
 
@@ -506,6 +508,9 @@ final class FileSetWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NS
             menu.addItem(ClosureMenuItem("Copy All \(all.count) Files", symbol: "doc.on.doc", enabled: !FileSetActions.urls(all).isEmpty) { [weak self] in
                 let n = FileSetActions.copyFiles(all); self?.status("Copied \(n) files: ⌘V where files are accepted")
             })
+            menu.addItem(ClosureMenuItem("Upload Set to Server…", symbol: "arrow.up.doc", enabled: !FileSetActions.urls(all).isEmpty) { [weak self] in
+                self?.onUpload?(all, name)
+            })
             menu.addItem(ClosureMenuItem("Zip Set", symbol: "doc.zipper") { [weak self] in self?.selectedName = name; self?.zip(all, layout: .flat) })
             menu.addItem(ClosureMenuItem("Zip Set · Keep Folders", symbol: "doc.zipper") { [weak self] in self?.selectedName = name; self?.zip(all, layout: .folders) })
             menu.addItem(ClosureMenuItem("Show as Finder Folder", symbol: "folder") { [weak self] in self?.selectedName = name; self?.showInFinder() })
@@ -529,6 +534,9 @@ final class FileSetWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NS
         })
         menu.addItem(ClosureMenuItem("Copy Path\(n == 1 ? "" : "s")", symbol: "text.page") { [weak self] in self?.copyPaths() })
         menu.addItem(ClosureMenuItem("Show in Finder", symbol: "folder", enabled: present > 0) { [weak self] in self?.openSelected() })
+        menu.addItem(ClosureMenuItem("Upload \(what) to Server…", symbol: "arrow.up.doc", enabled: present > 0) { [weak self] in
+            self?.onUpload?(chosen, self?.selectedName ?? "set")
+        })
         menu.addItem(.separator())
         menu.addItem(ClosureMenuItem(n > 1 ? "Zip \(n) Files" : "Zip \(what)", symbol: "doc.zipper", enabled: present > 0) { [weak self] in self?.zipSelected() })
         menu.addItem(ClosureMenuItem("Zip All · Flat", symbol: "doc.zipper") { [weak self] in self?.zipFlat() })

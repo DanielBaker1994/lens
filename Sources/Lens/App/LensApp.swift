@@ -85,6 +85,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             fileSetMenu: { [weak self] name, items in self?.fileSetMenu(name, items) }
         ))
         FileSetLibrary.shared.observe { [weak self] in self?.model.fileSetTick += 1 }
+        FileSetWindow.shared.onUpload = { [weak self] items, name in self?.startUpload(items, from: "files of \(name)") }
         panel.contentView = host
         model.onLayout = { [weak self] in
             guard let self, self.panel.isVisible else { return }
@@ -690,6 +691,9 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let n = FileSetActions.copyPaths(items); self?.flash("Copied \(n) path\(n == 1 ? "" : "s")")
         })
         m.addItem(ClosureMenuItem("Show in Finder", symbol: "folder", enabled: present > 0) { FileSetActions.reveal(items) })
+        m.addItem(ClosureMenuItem(some ? "Upload \(what) to Server…" : "Upload Set to Server…", symbol: "arrow.up.doc", enabled: present > 0) { [weak self] in
+            self?.startUpload(items, from: "files of \(name)")
+        })
         m.addItem(.separator())
         m.addItem(ClosureMenuItem(some ? "Zip \(what)" : "Zip Set", symbol: "doc.zipper", enabled: present > 0) { [weak self] in
             FileSetActions.zip(items, set: name) { line, url in
@@ -743,6 +747,13 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return true
         }
         if k.ctrlOnly && NavigationKey.key(k, "g", 5, control: "\u{07}") { chooseSetForMarks(); return true }
+        if k.ctrlOnly && NavigationKey.key(k, "u", 32, control: "\u{15}") {   // ⌃U: upload the marks to a server
+            var files = model.marks.markedFiles
+            if files.isEmpty, let cur = model.marks.current { files = [cur] }
+            model.markTyping = false
+            startUpload(files.map { FileSetItem($0) }, from: "marked files")
+            return true
+        }
         if k.ctrlOnly && NavigationKey.key(k, "o", 31, control: "\u{0F}") {
             hide(restoreFocus: false)
             FileSetWindow.shared.show(set: FileSetLibrary.shared.current?.name)
@@ -831,6 +842,47 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         flash("Added \(added) file\(added == 1 ? "" : "s") to “\(set?.name ?? name)”\(already > 0 ? " (\(already) already in it)" : "") · \(total) in the set")
     }
 
+    /// The row behind ⌃U (marking), "Upload to Server…" (file set menus): pick a server, type / pick the folder, then
+    /// one scp of every file (the same transfer as Finder's upload: background job, shared connection, Retry).
+    private static let uploadAction: Action = {
+        var a = Action(id: "terminal-scp-marked", title: "Upload to server", run: "lens:scp-up")
+        a.input = .files
+        a.pick = "lens:ssh-hosts"
+        a.ask = "Destination folder on the server"
+        a.askDefault = "~"
+        a.output = .show
+        return a
+    }()
+
+    /// Destination suggestions for many files: folders only (a single-file upload may have recorded a file path such
+    /// as `/srv/x/notes.txt`, and several files sent to one file name would fail or overwrite it).
+    private static func folderSuggestions(for host: String) -> [String] {
+        let dirs = History.shared.dirSuggestions(for: host).filter { !TerminalText.looksLikeFile($0) && !$0.hasPrefix("/dev/") }
+        return dirs.isEmpty ? ["~"] : dirs
+    }
+
+    /// Local files that still exist (uploadable), and how many were left out (missing, or already on a server).
+    private static func uploadable(_ items: [FileSetItem]) -> (paths: [String], skipped: Int) {
+        let paths = FileSetActions.urls(items).map(\.path)
+        return (paths, items.count - paths.count)
+    }
+
+    /// Upload some files (marks, a set, some of a set's files): opens the palette if needed and starts at the server pick.
+    func startUpload(_ items: [FileSetItem], from what: String) {
+        let (paths, skipped) = Self.uploadable(items)
+        guard !paths.isEmpty else {
+            if !panel.isVisible { toggle() }
+            return flash("Nothing to upload: \(what) are missing or on a server (Lens can't send server files from this Mac)")
+        }
+        if !panel.isVisible { toggle() }
+        if case .fileSet = model.mode {} else if case .mark = model.mode {} else { navStack.removeAll() }
+        model.uploadFiles = paths
+        Log.info("scp", "upload \(paths.count) \(what)\(skipped > 0 ? " (\(skipped) missing or on a server, left out)" : "")")
+        var a = Self.uploadAction
+        a.title = paths.count == 1 ? "Upload \((paths[0] as NSString).lastPathComponent) to server" : "Upload \(paths.count) files to server"
+        run(PaletteItem(action: a, entity: nil, score: 0))
+    }
+
     /// A short confirmation in the popup, then it closes.
     private func flash(_ text: String) {
         runTask?.cancel()
@@ -857,9 +909,9 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// The file set rows: save marks (`lens:file-set-save`), add Finder's selection (`lens:file-set-add`), open a set
     /// to drag from (`lens:file-set-open`). A new set's name comes from the ask step.
-    private func fileSetRun(_ item: PaletteItem, pick: PickOption?, input: String?) {
+    private func fileSetRun(_ item: PaletteItem, pick: PickOption?, pick2: PickOption? = nil, input: String?) {
         let typed = input?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let name = pick?.value == PickSources.newFileSet || pick == nil ? typed : pick!.value
+        let name = pick?.value == PickSources.newFileSet || pick == nil ? typed : pick!.value   // upload: pick = the set
         guard !name.isEmpty else { return }
         switch item.action.run {
         case "lens:file-set-save":
@@ -876,6 +928,14 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             flash("Added \(added) file\(added == 1 ? "" : "s") to “\(lib.current?.name ?? name)” · \(lib.current?.items.count ?? added) in the set")
         case "lens:file-set-open":
             openFileSetInPalette(name)
+        case "lens:file-set-upload":
+            // terminal row: pick = the set, pick2 = the server, input = the folder
+            guard let set = FileSetLibrary.shared.set(named: name), let host = pick2, let dest = input else { return }
+            let (paths, skipped) = Self.uploadable(set.items)
+            guard !paths.isEmpty else { return flash("Nothing to upload: every file in “\(name)” is missing or on a server") }
+            model.uploadFiles = paths
+            Log.info("sets", "upload \(paths.count) of \(set.items.count) from \(name) to \(host.value):\(dest)\(skipped > 0 ? ", \(skipped) skipped" : "")")
+            proceed(PaletteItem(action: Self.uploadAction, entity: nil, score: 0), pick: host, pick2: nil, input: dest)
         default:
             Log.error("sets", "unknown \(item.action.run)")
         }
@@ -883,16 +943,18 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: actions
 
-    private func askSuggestions(for item: PaletteItem, pick: PickOption?) -> [String] {
+    private func askSuggestions(for item: PaletteItem, pick: PickOption?, pick2: PickOption? = nil) -> [String] {
         if item.action.askOptional { return History.shared.rewriteSuggestions() }
+        if item.action.id == Self.uploadAction.id, let host = pick?.value { return Self.folderSuggestions(for: host) }
         if item.action.run == "lens:scp-up", let host = pick?.value { return History.shared.dirSuggestions(for: host) }
+        if item.action.run == "lens:file-set-upload", let host = pick2?.value { return Self.folderSuggestions(for: host) }
         return []
     }
 
     private func openAsk(_ item: PaletteItem, pick: PickOption?, pick2: PickOption?, prompt: String) {
-        let suggestions = askSuggestions(for: item, pick: pick)
+        let suggestions = askSuggestions(for: item, pick: pick, pick2: pick2)
         model.mode = .ask(item, pick, pick2, prompt, suggestions: suggestions)
-        if item.action.run == "lens:scp-up", let firstDir = suggestions.first {
+        if item.action.run == "lens:scp-up" || item.action.run == "lens:file-set-upload", let firstDir = suggestions.first {
             model.query = firstDir
         } else {
             model.query = item.action.askDefault
@@ -1081,12 +1143,13 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func proceed(_ item: PaletteItem, pick: PickOption?, pick2: PickOption?, input: String?) {
-        if item.action.run.hasPrefix("lens:file-set-") { return fileSetRun(item, pick: pick, input: input) }
+        if item.action.run.hasPrefix("lens:file-set-") { return fileSetRun(item, pick: pick, pick2: pick2, input: input) }
         runTask?.cancel()
         runID &+= 1
         let myRunID = runID
-        let ctx = model.ctx
+        var ctx = model.ctx
         let a = item.action
+        if a.id == Self.uploadAction.id { ctx.selectedFiles = model.uploadFiles }   // marks / set files, not Finder's
         let config = model.config
         let redact = a.output == .replace
         if a.background {
@@ -2110,7 +2173,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 ("Upload File to Server…", "Select or hover a local path"),
                 ("Download File from Server…", "Select or hover a remote path"),
                 ("Download from Saved Folder…", "Lists a pinned or recent server folder"),
-                ("Mark Files on Screen…", "ls, then ⇪ space: mark, filter (*.png !x), save as a set"),
+                ("Mark Files on Screen…", "ls, then ⇪ space: mark, filter (*.png !x), save as a set, ⌃U upload"),
+                ("Upload a File Set to Server…", "Set → server → folder, one scp"),
             ]),
             ("Finder", [
                 ("Upload Selected Files to Server…", "Select files in Finder"),
