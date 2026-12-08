@@ -26,6 +26,15 @@ public enum DefaultActions {
         return host.range(of: #"^(?:"# + outlookWebURLPattern + #")$"#, options: .regularExpression) != nil
     }
 
+    /// A stand-in webmail URL from a browser window title ("Mail - Me - Outlook", "Inbox - me@x.com - Gmail") for when
+    /// the page's own URL can't be read; nil for other titles.
+    public static func webmailURL(fromTitle title: String?) -> String? {
+        guard let t = title?.lowercased() else { return nil }
+        if t.range(of: #"\boutlook\b"#, options: .regularExpression) != nil { return "https://outlook.office.com/mail/" }
+        if t.range(of: #"\bgmail\b"#, options: .regularExpression) != nil { return "https://mail.google.com/mail/" }
+        return nil
+    }
+
     /// True when the frontmost app + URL is an email context (Outlook desktop or Outlook Web/Gmail).
     public static func isEmailContext(bundleID: String, url: String?) -> Bool {
         if mailAppIDs.contains(bundleID) { return true }

@@ -96,6 +96,11 @@ enum ContextCapture {
             ctx.url = webURL(from: f) ?? focused.flatMap { webURL(from: $0) }
         }
         if ctx.url == nil, let window { ctx.url = findWebArea(in: window).flatMap { AX.string($0, "AXURL") } }
+        // Outlook Web's inbox often exposes no URL to Accessibility: trust the window title (as for compose above)
+        if ctx.url == nil, DefaultActions.browserIDs.contains(ctx.bundleID), let u = DefaultActions.webmailURL(fromTitle: ctx.windowTitle) {
+            ctx.url = u
+            ctx.notes.append("url from window title")
+        }
 
         if ctx.bundleID == "com.apple.finder" {
             let sel = selectedFinderFiles(focused: focused, window: window)

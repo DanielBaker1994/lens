@@ -328,6 +328,18 @@ import Testing
         #expect(!ActionMatcher.items(ActionConfig.load(user: nil).actions, for: c).contains { $0.action.id == "terminal-mark-files" })
     }
 
+    @Test func outlookWebInboxWithoutAReadableURLStillOffersAttach() {
+        // the bug: Chrome showed "Mail - Daniel Baker - Outlook" with no AXURL, so no email row matched
+        var c = AppContext()
+        c.bundleID = "com.google.Chrome"
+        c.url = DefaultActions.webmailURL(fromTitle: "Mail - Daniel Baker - Outlook - Google Chrome")
+        c.capabilities.append(AppContext.fileSetsCapability)
+        #expect(ActionMatcher.items(ActionConfig.load(user: nil).actions, for: c).map(\.action.id).contains("email-file-set"))
+        #expect(DefaultActions.webmailURL(fromTitle: "Inbox (3) - me@gmail.com - Gmail") == "https://mail.google.com/mail/")
+        #expect(DefaultActions.webmailURL(fromTitle: "Outlooks for 2027 - news") == nil)
+        #expect(DefaultActions.webmailURL(fromTitle: nil) == nil)
+    }
+
     @Test func attachSetRowOnlyWhenThereAreSets() {
         var c = AppContext()
         c.bundleID = "com.microsoft.Outlook"
