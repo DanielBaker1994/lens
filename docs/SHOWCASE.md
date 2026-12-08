@@ -22,7 +22,7 @@
 | **Email** *(Replies)* | Typing above a quoted thread | **Draft reply from notes** (reads thread as read-only context) | Word-level diff preview before applying; never auto-sends |
 | **Email** *(Outlook + Markdown clipboard)* | Clipboard contains Markdown | **Paste Markdown as formatted email** *(auto-ranked #1)* | Local `mdgen email` HTML conversion (no AI) |
 | **Webex** *(100% token-free)* | Typing in chat / any chat | **Attach a file set…** *(#1 once a set exists)* · **Fix spelling & grammar · Apple FM** · **Polish or rewrite…** · **Attach recent file to this chat…** | Keeps valid Webex Markdown; 14-day recent file picker; never auto-sends |
-| **Terminal** *(Ghostty, Terminal, iTerm2)* | Local or remote path selected, hovered, or cwd-resolved | **Upload `{file}` to server…** · **Download `{path}` from server…** · **Download from saved folder…** | Hosts from active `ssh` + `~/external/lens/ssh.ini` + MRU + `~/.ssh/config`; per-host folders from `ssh.ini` + pinned/recent transfers; `ControlMaster` passphrase reuse; never overwrites downloads; `⌃C` copies the full path; in an `ssh` pane the header names the server (**Download from mediaserver**); header `⚙` menu for saved/common folders, `ssh.ini`, and `~/.ssh/config` |
+| **Terminal** *(Ghostty, Terminal, iTerm2)* | Local or remote path selected, hovered, or cwd-resolved | **Upload `{file}` to server…** · **Download `{path}` from server…** · **Download from saved folder…** | Hosts from active `ssh` + `~/external/lens/ssh.ini` + MRU + `~/.ssh/config`; per-host folders from `ssh.ini` + pinned/recent transfers; `ControlMaster` passphrase reuse; never overwrites downloads; `⌃C` copies the full path; in an `ssh` pane the header names the server; after the first step the header is the task's breadcrumb (**Download › mediaserver:/srv › File**); header `⚙` menu for saved/common folders, `ssh.ini`, and `~/.ssh/config` |
 | **Finder** | One or more files selected | **Upload selected files to server…** · **Open Markdown as Outlook draft** *(for `.md`)* · **Add selected files to a set…** | Background `scp` upload; local `mdgen email --open` `.eml` draft |
 | **Anywhere** | Jira key (`PROJ-123`) selected or hovered | **Open Jira `{key}`** *(when `jira_url` is configured)* | Opens directly in default browser |
 
@@ -256,7 +256,9 @@ says so and saves nothing. A file is never added twice.
 
 ![Saved: Done, Open here, Upload, Mark more](images/16-saved.png)
 
-A set opens **inside the palette** (here over Finder; in Outlook through **Attach a file set…**): drag one row, or every
+A set opens **inside the palette** (here over Finder; in Outlook through **Attach a file set…**); its hint follows the
+app (“into your message” in email, “into a folder” in Finder, “into any app” elsewhere; in a terminal ⏎ types the
+quoted paths at the prompt): drag one row, or every
 picked row, into the app; right-click for the same menu as the File Sets window: Copy, Copy Paths, Show in Finder,
 Upload, Zip ▸ (Flat / Keep Folders), Rename…, Remove from Set, Move to Trash…, Delete Set…. Missing files are struck
 through with a ✕ and never dragged.
@@ -318,7 +320,8 @@ panel. Text-editing keys in the search field stay native (`⌃A` `⌃E` `⌃B` `
 | Palette (list · pick) | `⌥↑` / `⌥↓` · `PageUp` / `PageDown` | Page up / down (5 rows) |
 | Palette (list · pick) | `⌘↑` / `⌘↓` · `Home` / `End` | First / last row |
 | Palette (list · pick) | `⌘1` – `⌘9` | Run / choose row 1–9 |
-| Palette (list · pick · ask) | `⏎` · `⌤` · `⌃M` · `⌃J` | Run / choose / submit |
+| Palette (list · pick · ask) | `⏎` · `⌤` · `⌃M` · `⌃J` | What the footer names: `⏎ Upload here`, `⏎ Use this server`, `⏎ Add to set`, `⏎ Open this set`… (never a bare "Run") |
+| Palette (every step after the list) | — | The header is a › breadcrumb of the task (`Upload 2 files › selftest › Folder`, `Attach › proj 2`, `Add 9 Finder items › Save to…`); the list step shows the app and context |
 | Palette (every step) | `Esc` · `⌃[` | Clear the filter; when empty, go back one step; close only when there is no step behind. The footer says which (`Esc Back` / `Esc Close`). Opened from the Review Drawer (`Tab`), the list's Esc goes back to the drawer |
 | Palette (pick · ask) | `⌫` on an empty field | Go back one step |
 | Palette (list · pick · ask · preview) | `⌘K` | Open the header `⚙` settings menu for the app in front |
@@ -341,7 +344,7 @@ panel. Text-editing keys in the search field stay native (`⌃A` `⌃E` `⌃B` `
 | Mark files on screen | `⌃U` | Upload the marks (or the row): host, then folder (⏎ takes the highlighted recent one; type any path to use it instead); one scp |
 | Mark files on screen | `Esc` · `⌫` on an empty filter | Clear the filter, then back to the action list · Back to the list |
 | File set in the palette (Attach a file set…) | drag a row · `Space` / `⌘-click` · `⌘A` | Drag files into the mail (dragging a picked row takes every picked file; a set row in the pick list drags the whole set) · Pick · Pick all |
-| File set in the palette | `⏎` · `⌘C` · right-click · type · `Esc` | Copy the files (⌘V where files are accepted) · Copy paths · Copy / Copy Paths / Show in Finder / Upload / Zip ▸ / Rename / Remove / Trash / Delete set · Filter · Clear the filter, then back (picks stay) |
+| File set in the palette | `⏎` · `⌘C` · right-click · type · `Esc` | Copy the files (⌘V where files are accepted; in a terminal ⏎ types the quoted paths at the prompt instead) · Copy paths · Copy / Copy Paths / Show in Finder / Upload / Zip ▸ / Rename / Remove / Trash / Delete set · Filter · Clear the filter, then back (picks stay) |
 | File Sets window | `⌘A` · `⌘-click` · drag · right-click | Pick files; drag them out as the real files (missing / server files stay behind); right-click a set or rows for the palette's menu (Copy, Copy Paths, Show in Finder, Upload, Zip ▸, Rename / Remove, Move to Trash, Delete Set) |
 | File Sets window (sidebar) | double-click · `⏎` · `Esc` while renaming | Rename the set in place (⏎ keeps the new name, Esc the old one) |
 | File Sets window | `⌫` · `⌘Z` · `⏎` · `⌃N`/`⌃P` · `Esc` | Remove from the set (file stays) · Put back · Show in Finder · Move · Close |

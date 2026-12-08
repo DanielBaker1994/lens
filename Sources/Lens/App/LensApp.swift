@@ -32,7 +32,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Previous modes + queries for step-by-step Esc navigation (list → pick → pick2 → ask).
     /// The footer reads it: "Esc Back" while there is a step behind, "Esc Close" only when there isn't.
     private var navStack: [(mode: PaletteModel.Mode, query: String)] = [] {
-        didSet { model.canGoBack = !navStack.isEmpty }
+        didSet { model.canGoBack = !navStack.isEmpty; model.backModes = navStack.map(\.mode) }
     }
     /// A preview on screen whose job is still open: left without Replace / Copy (Esc, click away), it becomes a
     /// ready job in Activity, so a paid run is never lost.
@@ -717,6 +717,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             stepBack()
             return true
         case .accept:
+            if model.inTerminal { insertPathsAtPrompt(model.fileSetTargets); return true }   // a shell takes paths, not files
             let n = FileSetActions.copyFiles(model.fileSetTargets)
             flash(n > 0 ? "Copied \(n) file\(n == 1 ? "" : "s"): paste with ⌘V where files are accepted, or drag rows instead"
                         : "Nothing to copy: those files are missing or on a server")
@@ -726,6 +727,21 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return handleCommon(i)
         case nil:
             return false
+        }
+    }
+
+    /// ⏎ in a set's view over a terminal: the palette closes and the items' paths, shell-quoted, are typed at the prompt
+    /// (`host:path` for server items), with a space after, so the command line can go on. Copy stays in the menu.
+    private func insertPathsAtPrompt(_ items: [FileSetItem]) {
+        guard !items.isEmpty else { return }
+        let line = items.map { Template.quote(($0.host.map { "\($0):" } ?? "") + $0.path) }.joined(separator: " ") + " "
+        let pid = model.ctx.pid
+        hide()
+        Task {
+            for _ in 0..<20 where NSWorkspace.shared.frontmostApplication?.processIdentifier != pid { try? await Task.sleep(for: .milliseconds(30)) }
+            try? await Task.sleep(for: .milliseconds(80))
+            let ok = await TextIO.type(line, expectedPID: pid)
+            Log.info("sets", "inserted \(items.count) path(s) at the prompt: \(ok ? "done" : "focus moved, nothing typed")")
         }
     }
 

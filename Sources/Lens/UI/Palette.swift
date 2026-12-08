@@ -231,6 +231,111 @@ final class PaletteModel {
     var canGoBack = false
     /// Opened from the Review Drawer (Tab): the drawer is the step behind the action list ("Review › Actions").
     var fromDrawer = false
+    /// The modes behind this one (LensApp's navStack), oldest first: the header breadcrumb continues from them.
+    var backModes: [Mode] = []
+
+    /// The header after the list step: a › breadcrumb of the task ("Upload 2 files › selftest › Folder",
+    /// "Attach › proj 2", "Add 9 Finder items › Save to…"). The list step shows the context summary instead.
+    var breadcrumb: String? {
+        let p = crumbParts(mode, behind: backModes[...])
+        let all = p.task + (p.step.map { [$0] } ?? [])
+        return all.isEmpty ? nil : all.joined(separator: " › ")
+    }
+
+    /// The task so far (what was picked) and the name of the step on screen.
+    private func crumbParts(_ m: Mode, behind: ArraySlice<Mode>) -> (task: [String], step: String?) {
+        let back: () -> [String] = { behind.last.map { self.crumbParts($0, behind: behind.dropLast()).task } ?? [] }
+        switch m {
+        case .list: return ([], nil)
+        case .pick(let item, _, let first, let spec):
+            return ([taskName(item)] + (first.map { [$0.title] } ?? []), Self.stepName(spec))
+        case .ask(let item, let p1, let p2, _, _):
+            let picked = item.action.run == "lens:file-set-rename" ? [] : [p1?.title, p2?.title].compactMap { $0 }
+            return ([taskName(item)] + picked, Self.askName(item))
+        case .mark: return (markUpload ? ["Upload files"] : ["Mark files"], markUpload ? "Pick files" : nil)
+        case .saveTo: return marksFromFinder ? (["Add \(Self.count(marks.files.count, "Finder item"))"], "Save to…") : (["Mark files"], "Save \(Self.count(saveCount, "file")) to…")
+        case .saved: return (marksFromFinder ? ["Add \(Self.count(marks.files.count, "Finder item"))"] : ["Mark files"], "Saved")
+        case .fileSet(let name):
+            let t = back()
+            return ((t.isEmpty ? ["File set"] : t) + [name], nil)
+        case .result: return (back(), "Preview")
+        case .running, .message: return (back(), nil)
+        }
+    }
+
+    static func count(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1 ? "" : "s")" }
+
+    /// The task in a few words: "Upload 2 files", "Attach", "Download", "Polish or rewrite".
+    func taskName(_ item: PaletteItem) -> String {
+        switch item.action.id {
+        case "email-file-set": return "Attach"
+        case "finder-scp": return "Upload \(Self.count(ctx.selectedFiles.count, "file"))"
+        case "terminal-scp-down-saved": return "Download"
+        default:
+            var t = item.title
+            for cut in ["…", " to server", " from server"] { t = t.replacingOccurrences(of: cut, with: "") }
+            return t
+        }
+    }
+
+    /// The pick step's name in the breadcrumb.
+    static func stepName(_ spec: String) -> String? {
+        switch spec.split(separator: " ").first.map(String.init) {
+        case "lens:ssh-hosts": "Server"
+        case "lens:file-sets": "Set"
+        case "lens:remote-dirs": "Folder"
+        case "lens:remote-files", "lens:recent-files": "File"
+        default: nil
+        }
+    }
+
+    /// The ask step's name in the breadcrumb.
+    static func askName(_ item: PaletteItem) -> String? {
+        if item.action.run == "lens:scp-up" { return "Folder" }
+        if item.action.run == "lens:remote-download" { return "File name" }
+        if item.action.askOptional { return "Note" }
+        return nil
+    }
+
+    /// What ⏎ does on this step, as a verb ("Upload here", "Use this server", "Add to set"): never "Run" / "Choose".
+    var acceptVerb: String {
+        switch mode {
+        case .list:
+            guard let item = selectedItem else { return "Open" }
+            if item.action.id == "email-file-set" { return "Attach" }
+            return item.title.split(separator: " ").first.map(String.init) ?? "Open"
+        case .pick(let item, _, _, let spec):
+            if pickOptions.indices.contains(selected), pickOptions[selected].value == PickSources.editSSHConfig.value { return "Edit servers & folders" }
+            switch spec.split(separator: " ").first.map(String.init) {
+            case "lens:ssh-hosts": return "Use this server"
+            case "lens:file-sets": return "Open this set"
+            case "lens:remote-dirs": return "List this folder"
+            case "lens:remote-files": return "Download"
+            case "lens:recent-files": return item.action.run == "lens:webex-attach-here" ? "Attach" : "Use this file"
+            default: return "Use this"
+            }
+        case .ask(let item, _, _, _, _):
+            if item.action.run == "lens:scp-up" { return "Upload here" }
+            if item.action.run == "lens:remote-download" { return "Download" }
+            if item.action.run == "lens:file-set-rename" { return "Rename" }
+            if item.action.askOptional { return "Polish (or run instruction)" }
+            return item.title.split(separator: " ").first.map { String($0).replacingOccurrences(of: "…", with: "") } ?? "Go"
+        case .saveTo:
+            let rows = saveRows
+            return rows.indices.contains(selected) && rows[selected].isNew ? "Create set" : "Add to set"
+        default: return ""
+        }
+    }
+
+    /// The app in front is a terminal: the set view's ⏎ types the quoted paths at the prompt.
+    var inTerminal: Bool { DefaultActions.terminalIDs.contains(ctx.bundleID) }
+    /// Where a set's rows go in this app: "into your message" (email, Webex), "into a folder" (Finder), else "into any app".
+    var dropTargetPhrase: String {
+        if DefaultActions.isEmailContext(bundleID: ctx.bundleID, url: ctx.url) || ctx.bundleID == "Cisco-Systems.Spark" { return "into your message" }
+        if ctx.bundleID == "com.apple.finder" { return "into a folder" }
+        return "into any app"
+    }
+
     /// What Esc does here, in one word for the footer (the rule in docs/UI-SURFACES.md §2.3).
     var escapeWord: String {
         if canGoBack { return "Back" }
@@ -487,11 +592,10 @@ struct PaletteView: View {
                     withAnimation(nil) { if header { proxy.scrollTo("h\(s)") } else { proxy.scrollTo(s) } }
                 }
             }
-        case .pick(let item, let all, let first, let spec):
+        case .pick(_, let all, _, let spec):
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(PickSources.title(item: item, first: first, spec: spec)).font(.system(size: 11)).foregroundStyle(.secondary).padding(.horizontal, 10).padding(.bottom, 4)
                         let options = model.pickOptions
                         ForEach(options.indices, id: \.self) { i in
                             let o = options[i]
@@ -523,14 +627,8 @@ struct PaletteView: View {
                 }
                 .onChange(of: model.selected) { _, s in withAnimation(nil) { proxy.scrollTo(s) } }
             }
-        case .ask(let item, let pick, _, let prompt, let suggestions):
+        case .ask(_, _, _, let prompt, let suggestions):
             VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 6) {
-                    Text(item.title).font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
-                    if let pick {
-                        Text("›  \(pick.title)").font(.system(size: 12)).foregroundStyle(.secondary)
-                    }
-                }
                 Text(prompt).font(.system(size: 13)).foregroundStyle(.primary)
                 if !suggestions.isEmpty {
                     VStack(alignment: .leading, spacing: 4) {
@@ -937,7 +1035,7 @@ struct PaletteView: View {
         .windowDragArea()
     }
 
-    /// "⏎ Run   ↑↓ Select" with the key glyphs (⏎, ↑↓, ⌘Y, Esc) set medium so they scan before the words.
+    /// "⏎ Upload here   ↑↓ Select" with the key glyphs (⏎, ↑↓, ⌘Y, Esc) set medium so they scan before the words.
     private var footerShortcuts: some View {
         var out = AttributedString()
         for (i, group) in footerText.components(separatedBy: "   ").enumerated() {
@@ -960,22 +1058,22 @@ struct PaletteView: View {
         switch model.mode {
         case .list:
             return model.selectedItem?.entity?.kind == .path
-                ? "⏎ Run   ⌃C Copy path   ↑↓ Select   ⌘Y Activity   \(esc)"
-                : "⏎ Run   ↑↓ Select   ⌘Y Activity   \(esc)"
-        case .pick: return "Type to filter   ⏎ Choose   \(esc)"
-        case .ask(let item, _, _, _, _):
-            return item.action.askOptional ? "⏎ Polish (or run instruction)   ↑↓ Recent   \(esc)" : "⏎ Run   \(esc)"
+                ? "⏎ \(model.acceptVerb)   ⌃C Copy path   ↑↓ Select   ⌘Y Activity   \(esc)"
+                : "⏎ \(model.acceptVerb)   ↑↓ Select   ⌘Y Activity   \(esc)"
+        case .pick: return "⏎ \(model.acceptVerb)   Type to filter   \(esc)"
+        case .ask(let item, _, _, _, let suggestions):
+            return "⏎ \(model.acceptVerb)\(item.action.askOptional || !suggestions.isEmpty ? "   ↑↓ Recent" : "")   \(esc)"
         case .running: return "Esc Background   ⌘. Cancel"
         case .result(_, _, _, let original, _, let replace):
             let keep = replace != nil ? " (stays in Activity)" : ""
             return original != nil ? "⌘D Toggle diff   \(esc)\(keep)" : "\(esc)\(keep)"
         case .message: return "Esc Close"
         case .fileSet:
-            return "Drag rows out   Space Pick   ⌘A All   ⏎ Copy files   Right-click More   \(esc)"
+            return "Drag rows out   Space Pick   ⌘A All   ⏎ \(model.inTerminal ? "Insert paths" : "Copy files")   Right-click More   \(esc)"
         case .saveTo:
-            return "Type a name   ↑↓ Choose   ⏎ Save   Esc Back\(model.marksFromFinder ? "" : " to marks")"
+            return "⏎ \(model.acceptVerb)   Type a name   ↑↓ Select   Esc Back\(model.marksFromFinder ? "" : " to marks")"
         case .saved:
-            return "⏎ Done   ↑↓ Choose   Esc Close"
+            return "⏎ Done   ↑↓ Select   Esc Close"
         case .mark:
             return model.markTyping
                 ? "Space Types a space   ⏎ Done   ⌃N/⌃P Move   Tab Mark   Esc Clear"
@@ -1033,7 +1131,7 @@ struct PaletteView: View {
                 Text("· \(total) file\(total == 1 ? "" : "s")").foregroundStyle(.secondary)
                 Spacer()
                 let n = model.setSelection.count
-                Text(n > 0 ? "\(n) picked · drag one of them to take all \(n)" : "Drag a row into your message")
+                Text(n > 0 ? "\(n) picked · drag one of them to take all \(n)" : "Drag a row \(model.dropTargetPhrase)")
                     .foregroundStyle(.secondary)
             }
             .font(.system(size: 11.5))
@@ -1124,20 +1222,10 @@ struct PaletteView: View {
         .help(present ? item.path : "\(item.path) · no longer there; kept in the set in case it comes back")
     }
 
+    /// The context summary on the list step only; from then on a › breadcrumb of the task (the app icon stays left).
     private var headerTitle: String {
-        if case .mark = model.mode {
-            return "\(model.ctx.appName.isEmpty ? "Terminal" : model.ctx.appName) · " + (model.markUpload ? "Upload files to server" : "Mark files on screen")
-        }
-        if model.marksFromFinder {
-            let n = model.marks.files.count
-            let task = "Add \(n) Finder item\(n == 1 ? "" : "s")"
-            if case .saveTo = model.mode { return "\(task) › Save to…" }
-            if case .saved = model.mode { return "\(task) › Saved" }
-        }
-        if case .saveTo = model.mode { return "Mark files › Save \(model.saveCount) file\(model.saveCount == 1 ? "" : "s") to…" }
-        if case .saved = model.mode { return "Mark files › Saved" }
-        if model.fromDrawer, case .list = model.mode { return "Review › Actions" }
-        return model.ctx.headerSummary
+        if case .list = model.mode { return model.fromDrawer ? "Review › Actions" : model.ctx.headerSummary }
+        return model.breadcrumb ?? model.ctx.headerSummary
     }
 
     /// ⏎ after marking: the typed name's row first (new set, or the existing one of that name), then every set with

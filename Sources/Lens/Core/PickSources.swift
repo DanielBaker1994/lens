@@ -19,12 +19,6 @@ enum PickSources {
         return host.isEmpty ? nil : (host, TransferPaths.cleanRemote(dir))
     }
 
-    /// The line above a pick list: "Upload … › mediaserver", or "Download from mediaserver:/srv" for a folder listing.
-    static func title(item: PaletteItem, first: PickOption?, spec: String) -> String {
-        if spec.hasPrefix("lens:remote-files"), let first { return "Download from \(first.title)" }
-        return first.map { "\(item.title)  ›  \($0.title)" } ?? item.title
-    }
-
     static func options(_ spec: String, config: Config, ctx: AppContext, pick: PickOption?) async throws -> [PickOption] {
         let expanded = pick.map { spec.replacingOccurrences(of: "{pick}", with: $0.value) } ?? spec
         let name = expanded.split(separator: " ").first.map(String.init) ?? expanded

@@ -223,6 +223,16 @@ struct UIConsistencyGuardTests {
         #expect(!(Self.body(of: "buildFileSets", in: Self.lensApp) ?? "").contains("checked:"), "menu bar File Sets ▸ still ticks a “current” set")
     }
 
+    // MARK: 4d. footers name the verb, headers are breadcrumbs after the list (UI audit F8)
+
+    @Test func footersNameTheVerb() {
+        let palette = Self.read("Sources/Lens/UI/Palette.swift")
+        for banned in ["⏎ Run", "⏎ Choose", "↑↓ Choose"] {
+            #expect(!palette.contains(banned), "Palette footer says `\(banned)`: name what ⏎ does (PaletteModel.acceptVerb, docs/UI-SURFACES.md §2.3)")
+        }
+        #expect(palette.contains("model.breadcrumb"), "Palette header must show PaletteModel.breadcrumb after the list step (docs/UI-SURFACES.md §2.3)")
+    }
+
     // MARK: 5. movable panels drag from their header on macOS 27 and by background
 
     @Test func movablePanelsDrag() {
