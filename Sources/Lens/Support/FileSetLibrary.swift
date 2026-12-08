@@ -153,3 +153,70 @@ final class FileSetLibrary {
         return URL(fileURLWithPath: file)
     }
 }
+
+/// What both the palette's file set view and the File Sets window do with some files of a set.
+/// Usage: `FileSetActions.urls(items)` (the local files that still exist, for a drag)
+@MainActor
+enum FileSetActions {
+    /// Local files that still exist: what a drag, a copy or a reveal takes (missing and server files stay behind).
+    static func urls(_ items: [FileSetItem]) -> [URL] {
+        items.filter { $0.host == nil && FileSetLibrary.exists($0) }.map { URL(fileURLWithPath: $0.path) }
+    }
+
+    /// The files themselves on the clipboard (⌘V in Finder, or any app that takes pasted files), plus their paths as text.
+    @discardableResult
+    static func copyFiles(_ items: [FileSetItem]) -> Int {
+        let u = urls(items)
+        guard !u.isEmpty else { return 0 }
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.writeObjects(u as [NSURL])
+        return u.count
+    }
+
+    /// Full paths, one per line (`host:path` for server files).
+    @discardableResult
+    static func copyPaths(_ items: [FileSetItem]) -> Int {
+        let lines = items.map { ($0.host.map { "\($0):" } ?? "") + $0.path }
+        guard !lines.isEmpty else { return 0 }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(lines.joined(separator: "\n"), forType: .string)
+        return lines.count
+    }
+
+    static func reveal(_ items: [FileSetItem]) {
+        let u = urls(items)
+        if !u.isEmpty { NSWorkspace.shared.activateFileViewerSelecting(u) }
+    }
+
+    /// Zips into ~/Downloads/<set>.zip; `done` gets a one-line result (what was left out, or the error).
+    static func zip(_ items: [FileSetItem], set name: String, layout: FileSetZip.Layout = .flat, done: @escaping (String, URL?) -> Void) {
+        let dest = FileSetLibrary.zipDestination(for: name)
+        Task {
+            do {
+                let skipped = try await FileSetLibrary.zip(items, layout: layout, to: dest)
+                let size = (try? dest.resourceValues(forKeys: [.fileSizeKey]).fileSize).map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) } ?? ""
+                let skip = skipped.isEmpty ? "" : " · left out \(skipped.count) missing or server file\(skipped.count == 1 ? "" : "s")"
+                Log.info("sets", "zipped \(items.count - skipped.count) of \(items.count) from \(name) → \(dest.path) (\(layout.rawValue))")
+                done("\(dest.lastPathComponent) \(size) in Downloads\(skip)", dest)
+            } catch {
+                Log.error("sets", "zip \(name): \(error.localizedDescription)")
+                done("Zip failed: \(error.localizedDescription)", nil)
+            }
+        }
+    }
+
+    /// Asks before deleting a set (the list only; files stay). True when deleted.
+    static func confirmDelete(_ name: String) -> Bool {
+        let n = FileSetLibrary.shared.set(named: name)?.items.count ?? 0
+        let alert = NSAlert()
+        alert.messageText = "Delete the set “\(name)”?"
+        alert.informativeText = "The list goes away. Its \(n) file\(n == 1 ? " stays in its folder" : "s stay in their folders"). Undo is in the menu bar (File Sets ▸) for 30 seconds."
+        alert.addButton(withTitle: "Delete Set").hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else { return false }
+        FileSetLibrary.shared.delete(name)
+        return true
+    }
+}

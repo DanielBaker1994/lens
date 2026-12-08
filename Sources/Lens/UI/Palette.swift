@@ -102,6 +102,9 @@ final class LensPanel: LensMovablePanel {
             let headers = PaletteView.markSections(shown).filter { $0.header != nil }.count
             let rows = CGFloat(max(1, shown.count)) * PaletteView.markRowHeight + CGFloat(headers) * sectionHeaderStepMark
             return NSSize(width: 660, height: chrome + 74 + rows)
+        case .fileSet:
+            let n = max(1, min(model.fileSetItems.count, 9))
+            return NSSize(width: w, height: chrome + 46 + CGFloat(n) * PaletteView.fileRowHeight)
         case .running: return NSSize(width: w, height: 170)
         case .message: return NSSize(width: w, height: 220)
         case .result:
@@ -125,6 +128,8 @@ final class PaletteModel {
         case ask(PaletteItem, PickOption?, PickOption?, String, suggestions: [String])
         /// Mark files on screen: `marks` holds the files, the filter (the search field) and the marks
         case mark
+        /// One file set's files, over the app in front: drag rows out (the selection, or the row), right-click for more
+        case fileSet(String)
     }
 
     var ctx = AppContext() {
@@ -155,6 +160,24 @@ final class PaletteModel {
     var marks = FileMarks([])
     /// True while typing in the filter: Space types a space. Any move, Tab, ⏎ or Esc goes back to marking (Space marks).
     var markTyping = false
+    /// File set view: the chosen rows (by item id); empty = the row under the cursor is what a drag or ⏎ takes.
+    var setSelection: Set<String> = []
+    /// Bumped by the File Sets library and the presence check, so the file set view redraws (missing files).
+    var fileSetTick = 0
+    /// The set's files as shown (the search field filters them with the same words / globs / rejects as marking).
+    var fileSetItems: [FileSetItem] {
+        _ = fileSetTick
+        guard case .fileSet(let name) = mode, let set = FileSetLibrary.shared.set(named: name) else { return [] }
+        let f = FileFilter.parse(query)
+        let home = NSHomeDirectory()
+        return f.isEmpty ? set.items : set.items.filter { f.matches($0.folder(home: home) + "/" + $0.name + ($0.isFolder ? "/" : "")) }
+    }
+    /// What a drag / ⏎ / the menu acts on: the chosen rows, else the row under the cursor.
+    var fileSetTargets: [FileSetItem] {
+        let shown = fileSetItems
+        if !setSelection.isEmpty { return shown.filter { setSelection.contains($0.id) } }
+        return shown.indices.contains(selected) ? [shown[selected]] : []
+    }
     /// The folder the marked names are joined to (shown over the list), and where it came from.
     var markFolder: (path: String, source: String)?
     var selected = 0
@@ -289,6 +312,8 @@ struct PaletteView: View {
     var openActivity: () -> Void = {}
     /// ⚙ in the header: the action settings menu for the app in front.
     var openSettingsMenu: () -> Void = {}
+    /// Right-click menu of a file set (or some of its files) in the palette.
+    var fileSetMenu: (String, [FileSetItem]) -> NSMenu? = { _, _ in nil }
     @FocusState private var searchFocused: Bool
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -407,12 +432,23 @@ struct PaletteView: View {
                         Text(PickSources.title(item: item, first: first, spec: spec)).font(.system(size: 11)).foregroundStyle(.secondary).padding(.horizontal, 10).padding(.bottom, 4)
                         let options = model.pickOptions
                         ForEach(options.indices, id: \.self) { i in
-                            pickRow(options[i], selected: i == model.selected, spec: spec)
-                                .onTapGesture {
-                                    guard options[i].value != PickSources.errorMarker else { return }
-                                    model.selected = i
-                                    choose(options[i])
-                                }
+                            let o = options[i]
+                            if spec.hasPrefix("lens:file-sets"), o.value != PickSources.newFileSet {
+                                // a whole set drags out as its files; click opens it, right-click for more
+                                pickRow(o, selected: i == model.selected, spec: spec)
+                                    .overlay(FileDragArea(urls: { FileSetActions.urls(FileSetLibrary.shared.set(named: o.value)?.items ?? []) },
+                                                          onClick: { _ in model.selected = i; choose(o) },
+                                                          menu: { fileSetMenu(o.value, FileSetLibrary.shared.set(named: o.value)?.items ?? []) },
+                                                          onDragStart: { n in Log.info("sets", "drag out: \(n) file(s) of set \(o.value) from the palette") }))
+                                    .help("Drag to attach all its files · click to pick files · right-click for more")
+                            } else {
+                                pickRow(o, selected: i == model.selected, spec: spec)
+                                    .onTapGesture {
+                                        guard o.value != PickSources.errorMarker else { return }
+                                        model.selected = i
+                                        choose(o)
+                                    }
+                            }
                         }
                         if options.isEmpty {
                             let msg = all.isEmpty
@@ -460,6 +496,8 @@ struct PaletteView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding(16)
         case .mark:
             markContent
+        case .fileSet(let name):
+            fileSetContent(name)
         case .running(let title):
             VStack(spacing: 12) {
                 ProgressView()
@@ -865,6 +903,8 @@ struct PaletteView: View {
         case .result(_, _, _, let original, _, _):
             original != nil ? "⌘D Toggle diff   Esc Back" : "Esc Back"
         case .message: "Esc Close"
+        case .fileSet:
+            "Drag rows out   Space Pick   ⌘A All   ⏎ Copy files   Right-click More   Esc Back"
         case .mark:
             model.markTyping
                 ? "Space Types a space   ⏎ Done   ⌃N/⌃P Move   Tab Mark   Esc Clear"
@@ -875,7 +915,7 @@ struct PaletteView: View {
     /// Show the search/input field only where typing does something (list, pick, ask).
     private var showsSearch: Bool {
         switch model.mode {
-        case .list, .pick, .ask, .mark: true
+        case .list, .pick, .ask, .mark, .fileSet: true
         default: false
         }
     }
@@ -884,6 +924,7 @@ struct PaletteView: View {
         switch model.mode {
         case .pick: "Filter…"
         case .mark: "Filter:  *.png   !draft   docs/**/*.pdf"
+        case .fileSet(let name): "Filter \(name)…"
         case .ask(let item, _, _, let prompt, _): item.action.askPlaceholder ?? prompt
         default: "Filter actions…"
         }
@@ -903,6 +944,110 @@ struct PaletteView: View {
         }
         if out.count == 1, out[0].header == "screen" { out[0].header = nil }
         return out
+    }
+
+    static let fileRowHeight: CGFloat = 36
+
+    @ViewBuilder private func fileSetContent(_ name: String) -> some View {
+        let items = model.fileSetItems
+        let total = FileSetLibrary.shared.set(named: name)?.items.count ?? 0
+        let home = NSHomeDirectory()
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                Image(systemName: "folder").foregroundStyle(.orange)
+                Text(name).fontWeight(.semibold)
+                Text("· \(total) file\(total == 1 ? "" : "s")").foregroundStyle(.secondary)
+                Spacer()
+                let n = model.setSelection.count
+                Text(n > 0 ? "\(n) picked · drag one of them to take all \(n)" : "Drag a row into your message")
+                    .foregroundStyle(.secondary)
+            }
+            .font(.system(size: 11.5))
+            .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 4)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(spacing: 2) {
+                        ForEach(Array(items.enumerated()), id: \.element.id) { i, item in
+                            let present = FileSetLibrary.exists(item)
+                            fileRow(item, present: present, cursor: i == model.selected, picked: model.setSelection.contains(item.id), home: home)
+                                .id(item.id)
+                                .overlay(FileDragArea(
+                                    urls: {
+                                        // dragging a picked row takes every picked file; any other row goes alone
+                                        let take = model.setSelection.contains(item.id) ? model.fileSetTargets : [item]
+                                        return FileSetActions.urls(take)
+                                    },
+                                    onClick: { flags in
+                                        model.selected = i
+                                        if flags.contains(.command) || flags.contains(.shift) {
+                                            if model.setSelection.contains(item.id) { model.setSelection.remove(item.id) } else { model.setSelection.insert(item.id) }
+                                        } else {
+                                            model.setSelection = []
+                                        }
+                                    },
+                                    onDoubleClick: { if present, item.host == nil { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: item.path)]) } },
+                                    menu: {
+                                        if !model.setSelection.contains(item.id) { model.setSelection = []; model.selected = i }
+                                        return fileSetMenu(name, model.fileSetTargets)
+                                    },
+                                    onDragStart: { n in Log.info("sets", "drag out: \(n) file(s) from \(name) (palette)") }))
+                        }
+                        if items.isEmpty {
+                            Text(total == 0 ? "This set is empty: mark files in a terminal or add them from Finder."
+                                            : "Nothing matches “\(model.query)”.")
+                                .foregroundStyle(.secondary).padding(12)
+                        }
+                    }
+                    .padding(.horizontal, 8).padding(.bottom, 6)
+                }
+                .onChange(of: model.selected) { _, s in
+                    if items.indices.contains(s) { withAnimation(nil) { proxy.scrollTo(items[s].id) } }
+                }
+            }
+        }
+    }
+
+    private func fileRow(_ item: FileSetItem, present: Bool, cursor: Bool, picked: Bool, home: String) -> some View {
+        let ink: AnyShapeStyle = cursor ? AnyShapeStyle(.white) : AnyShapeStyle(.primary)
+        let dim: AnyShapeStyle = cursor ? AnyShapeStyle(.white.opacity(0.78)) : AnyShapeStyle(.secondary)
+        return HStack(spacing: 10) {
+            Image(systemName: picked ? "checkmark.circle.fill" : "circle")
+                .font(.system(size: 14))
+                .foregroundStyle(picked ? AnyShapeStyle(Color.orange) : cursor ? AnyShapeStyle(.white.opacity(0.6)) : AnyShapeStyle(.quaternary))
+                .frame(width: 16)
+            ZStack {
+                if item.host != nil {
+                    Image(systemName: "server.rack").foregroundStyle(dim)
+                } else {
+                    Image(nsImage: present ? NSWorkspace.shared.icon(forFile: item.path) : NSWorkspace.shared.icon(for: .data))
+                        .resizable().frame(width: 22, height: 22).opacity(present ? 1 : 0.35)
+                }
+                if !present {
+                    Image(systemName: "xmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.red)
+                }
+            }
+            .frame(width: 24)
+            Text(item.name + (item.isFolder ? "/" : ""))
+                .strikethrough(!present)
+                .foregroundStyle(present ? ink : dim)
+                .lineLimit(1).truncationMode(.middle)
+                .layoutPriority(1)
+            Text(item.folder(home: home)).font(.system(size: 12)).foregroundStyle(dim).lineLimit(1).truncationMode(.head)
+            Spacer(minLength: 4)
+            if !present {
+                Text("missing").font(.system(size: 10, weight: .medium)).foregroundStyle(dim)
+            }
+        }
+        .font(.system(size: 14))
+        .padding(.horizontal, 10)
+        .frame(height: Self.fileRowHeight)
+        .background(cursor ? Color.accentColor : picked ? Color.orange.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 7))
+        .contentShape(Rectangle())
+        .opacity(present ? 1 : 0.75)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: present)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(item.name)\(present ? "" : ", missing")\(picked ? ", picked" : "")")
+        .help(present ? item.path : "\(item.path) · no longer there; kept in the set in case it comes back")
     }
 
     private var headerTitle: String {

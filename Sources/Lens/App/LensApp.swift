@@ -52,6 +52,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var ignoreResignUntil: Date = .distantPast
     /// True while the ⚙ menu or its Add Word… alert is up: the palette and the drawer stay open.
     private var isPresentingMenu = false
+    /// While a file set shows in the palette: re-checks which of its files still exist.
+    private var fileSetTimer: Timer?
     private let button = AppButton()
     private let changeToast = ChangeToast()
     private let reviewDrawer = ReviewDrawer()
@@ -81,8 +83,10 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             openSettingsMenu: { [weak self] in
                 guard let self else { return }
                 self.showActionSettingsMenu(ActionSettingsScope(bundleID: self.model.ctx.bundleID, url: self.model.ctx.url))
-            }
+            },
+            fileSetMenu: { [weak self] name, items in self?.fileSetMenu(name, items) }
         ))
+        FileSetLibrary.shared.observe { [weak self] in self?.model.fileSetTick += 1 }
         panel.contentView = host
         model.onLayout = { [weak self] in
             guard let self, self.panel.isVisible else { return }
@@ -187,9 +191,15 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             Log.info("dev", "dev-run hook on (LENS_DEV=1)")
         }
-        DistributedNotificationCenter.default().addObserver(forName: Self.openFileSetNotification, object: nil, queue: .main) { n in
+        DistributedNotificationCenter.default().addObserver(forName: Self.openFileSetNotification, object: nil, queue: .main) { [weak self] n in
             let name = (n.userInfo?["name"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-            MainActor.assumeIsolated { FileSetWindow.shared.show(set: name) }
+            let inPalette = (n.userInfo?["palette"] as? String) == "1"
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                guard inPalette, let name = name ?? FileSetLibrary.shared.current?.name else { return FileSetWindow.shared.show(set: name) }
+                if !self.panel.isVisible { self.toggle() }
+                self.openFileSetInPalette(name)
+            }
         }
         DistributedNotificationCenter.default().addObserver(forName: Self.showActivityNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.showActivity(nil) }
@@ -599,7 +609,122 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return false
         case .mark:
             return handleMark(k)
+        case .fileSet(let name):
+            return handleFileSet(k, name: name)
         }
+    }
+
+    /// A file set in the palette (Attach a file set…): the set's files over the mail, small enough to drag them into it.
+    private func openFileSetInPalette(_ name: String) {
+        navStack.append((model.mode, model.query))
+        model.setSelection = []
+        model.mode = .fileSet(name)
+        model.query = ""
+        model.selected = 0
+        model.focusTick += 1
+        startFileSetPresenceCheck()
+        let set = FileSetLibrary.shared.set(named: name)
+        Log.info("sets", "palette: \(name), \(set?.items.count ?? 0) files, \(set?.items.filter { !FileSetLibrary.exists($0) }.count ?? 0) missing")
+    }
+
+    /// Redraws the file set view every 1.5 s while it is up, so a file that disappears gets its ✕ while you look.
+    private func startFileSetPresenceCheck() {
+        fileSetTimer?.invalidate()
+        var last = model.fileSetItems.map(FileSetLibrary.exists)
+        fileSetTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.panel.isVisible, case .fileSet = self.model.mode else { self?.fileSetTimer?.invalidate(); return }
+                let now = self.model.fileSetItems.map(FileSetLibrary.exists)
+                if now != last { last = now; self.model.fileSetTick += 1 }
+            }
+        }
+    }
+
+    /// File set keys: ↑↓ / ⌃N ⌃P move, Space picks the row (and steps down), ⌘A picks all, ⏎ copies the files
+    /// (⌘V where files can be pasted), ⌘C copies their paths, ⌫ on an empty filter goes back, Esc clears the filter,
+    /// then the picks, then goes back. Typing filters (words, globs, `!rejects`).
+    private func handleFileSet(_ k: KeyStroke, name: String) -> Bool {
+        let queryEmpty = model.query.isEmpty
+        let items = model.fileSetItems
+        if k.keyCode == 49 && queryEmpty && !k.cmd && !k.ctrl && !k.opt, items.indices.contains(model.selected) {
+            let id = items[model.selected].id
+            if model.setSelection.contains(id) { model.setSelection.remove(id) } else { model.setSelection.insert(id) }
+            if model.selected < items.count - 1 { model.selected += 1 }
+            return true
+        }
+        if k.cmdOnly && NavigationKey.key(k, "a", 0) && queryEmpty {
+            let all = Set(items.map(\.id))
+            model.setSelection = model.setSelection == all ? [] : all
+            return true
+        }
+        if k.cmdOnly && NavigationKey.key(k, "c", 8) && queryEmpty {
+            let n = FileSetActions.copyPaths(model.fileSetTargets)
+            if n > 0 { flash("Copied \(n) path\(n == 1 ? "" : "s")") }
+            return true
+        }
+        switch NavigationKey.classify(k, allowTabCycle: true, isQueryEmpty: queryEmpty) {
+        case .escape:
+            if !queryEmpty { model.query = "" } else if !model.setSelection.isEmpty { model.setSelection = [] } else { stepBack() }
+            return true
+        case .backOnEmpty:
+            stepBack()
+            return true
+        case .accept:
+            let n = FileSetActions.copyFiles(model.fileSetTargets)
+            flash(n > 0 ? "Copied \(n) file\(n == 1 ? "" : "s"): paste with ⌘V where files are accepted, or drag rows instead"
+                        : "Nothing to copy: those files are missing or on a server")
+            return true
+        case let i?:
+            if let t = ListCursor.index(for: i, from: model.selected, count: items.count) { model.selected = t; return true }
+            return handleCommon(i)
+        case nil:
+            return false
+        }
+    }
+
+    /// Right-click menu for a set, or some of its files (palette): copy, reveal, zip, remove, open the window, delete.
+    private func fileSetMenu(_ name: String, _ items: [FileSetItem]) -> NSMenu {
+        let m = NSMenu()
+        let all = FileSetLibrary.shared.set(named: name)?.items ?? []
+        let some = !items.isEmpty && items.count < all.count
+        let what = some ? "\(items.count) File\(items.count == 1 ? "" : "s")" : "All \(all.count)"
+        let present = FileSetActions.urls(items).count
+        m.addItem(ClosureMenuItem("Copy \(what)", symbol: "doc.on.doc", enabled: present > 0) { [weak self] in
+            let n = FileSetActions.copyFiles(items); self?.flash("Copied \(n) file\(n == 1 ? "" : "s"): ⌘V where files are accepted")
+        })
+        m.addItem(ClosureMenuItem("Copy Paths", symbol: "text.page") { [weak self] in
+            let n = FileSetActions.copyPaths(items); self?.flash("Copied \(n) path\(n == 1 ? "" : "s")")
+        })
+        m.addItem(ClosureMenuItem("Show in Finder", symbol: "folder", enabled: present > 0) { FileSetActions.reveal(items) })
+        m.addItem(.separator())
+        m.addItem(ClosureMenuItem(some ? "Zip \(what)" : "Zip Set", symbol: "doc.zipper", enabled: present > 0) { [weak self] in
+            FileSetActions.zip(items, set: name) { line, url in
+                self?.flash(line)
+                if let url { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+            }
+        })
+        if some {
+            m.addItem(ClosureMenuItem("Remove \(what) from Set", symbol: "minus.circle") { [weak self] in
+                FileSetLibrary.shared.remove(Set(items.map(\.id)), from: name)
+                self?.model.setSelection = []
+                self?.model.selected = 0
+            })
+        }
+        m.addItem(.separator())
+        m.addItem(ClosureMenuItem("Open in File Sets Window", symbol: "macwindow") { [weak self] in
+            self?.hide(restoreFocus: false)
+            FileSetWindow.shared.show(set: name)
+        })
+        m.addItem(ClosureMenuItem("Delete Set “\(name)”…", symbol: "trash") { [weak self] in
+            guard let self else { return }
+            self.isPresentingMenu = true
+            defer { self.isPresentingMenu = false }
+            if FileSetActions.confirmDelete(name) {
+                if case .fileSet = self.model.mode { self.stepBack() }
+                self.panel.makeKeyAndOrderFront(nil)
+            }
+        })
+        return m
     }
 
     /// Mark files on screen. Marking (the default): Space / Tab mark and step down (⇧ steps up), ⌃A marks every row
@@ -756,8 +881,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }, to: name)
             flash("Added \(added) file\(added == 1 ? "" : "s") to “\(lib.current?.name ?? name)” · \(lib.current?.items.count ?? added) in the set")
         case "lens:file-set-open":
-            hide(restoreFocus: false)
-            FileSetWindow.shared.show(set: name)
+            openFileSetInPalette(name)
         default:
             Log.error("sets", "unknown \(item.action.run)")
         }

@@ -301,7 +301,9 @@ panel. Text-editing keys in the search field stay native (`⌃A` `⌃E` `⌃B` `
 | Mark files on screen | `↑` / `↓` · `⌃P` / `⌃N` · `⏎` (typing) | Move (and stop typing: `Space` marks again) · Done filtering |
 | Mark files on screen | `⏎` · `⌃G` · `⌃O` | Add marks (or the row) to the current set · Pick / name a set · Open File Sets |
 | Mark files on screen | `Esc` · `⌫` on an empty filter | Clear the filter, then close · Back to the list |
-| File Sets window | `⌘A` · `⌘-click` · drag | Pick files; drag them out as the real files (missing / server files stay behind) |
+| File set in the palette (Attach a file set…) | drag a row · `Space` / `⌘-click` · `⌘A` | Drag files into the mail (dragging a picked row takes every picked file; a set row in the pick list drags the whole set) · Pick · Pick all |
+| File set in the palette | `⏎` · `⌘C` · right-click · type | Copy the files (⌘V where files are accepted) · Copy paths · Copy / Show in Finder / Zip / Remove / Open window / Delete set · Filter |
+| File Sets window | `⌘A` · `⌘-click` · drag · right-click | Pick files; drag them out as the real files (missing / server files stay behind); right-click for Copy, Show in Finder, Zip, Remove, Move to Trash, or (on a set) Zip / Delete |
 | File Sets window | `⌫` · `⌘Z` · `⏎` · `⌃N`/`⌃P` · `Esc` | Remove from the set (file stays) · Put back · Show in Finder · Move · Close |
 | Review Drawer | `↑` / `↓` · `⌃P` / `⌃N` · `K` / `J` | Navigate detected spelling, grammar, and clarity issues |
 | Review Drawer | `⌥↑` / `⌥↓` · `PageUp` / `PageDown` · `⌘↑` / `⌘↓` · `Home` / `End` | Page · First / last issue |

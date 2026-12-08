@@ -11,7 +11,7 @@ import LensCore
 //   Lens doctor [--bench] [--json]                             check permissions, Harper, Apple FM, tools, settings & SSH
 //   Lens check-ai [--bench]                                    is Apple FM usable (exit 0/1); --bench adds warm latency
 //   Lens servers                                               hosts from ~/.ssh/config (MRU first)
-//   Lens sets [open NAME | zip NAME [--folders] [--to FILE]]    file sets: list, open in the running app, zip
+//   Lens sets [open NAME | attach NAME | zip NAME [--folders] [--to FILE]]  file sets: list, window, palette, zip
 //   Lens permissions                                           the running app asks for Accessibility
 //   Lens version                                               version and commit (also --version, -v)
 
@@ -25,7 +25,7 @@ Lens: app-aware popup (~/external/lens/settings.toml). No arguments = the menu b
   Lens activity                                          (open the Activity panel of the running app)
   Lens doctor [--bench] [--json]                         (diagnostics: permissions, Harper, Apple FM, tools, config, SSH)
   Lens servers                                           (hosts from ~/.ssh/config, MRU first)
-  Lens sets [open NAME | zip NAME [--folders] [--to FILE]]  (file sets: list, open the window, zip)
+  Lens sets [open NAME | attach NAME | zip NAME [--folders] [--to FILE]]  (file sets: list, window, palette over the front app, zip)
   Lens check-ai [--bench]                                (report Apple on-device Foundation Models status)
   Lens permissions                                       (the running app asks for Accessibility)
   Lens version                                           (also --version, -v: "Lens 1.0.N (sha)")
@@ -213,9 +213,10 @@ case "sets":
     args.removeFirst()
     let lib = FileSetLibrary.shared
     switch args.first {
-    case "open":
+    case "open", "attach":
+        // open: the File Sets window; attach: the set's files in the palette over the app in front (drag them into it)
         DistributedNotificationCenter.default().postNotificationName(LensApp.openFileSetNotification, object: nil,
-            userInfo: ["name": args.dropFirst().joined(separator: " ")], deliverImmediately: true)
+            userInfo: ["name": args.dropFirst().joined(separator: " "), "palette": args.first == "attach" ? "1" : "0"], deliverImmediately: true)
     case "zip":
         args.removeFirst()
         let folders = flag("--folders")

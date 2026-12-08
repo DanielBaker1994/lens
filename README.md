@@ -19,7 +19,7 @@ Every action belongs to the app in front. Nothing generic. See **[docs/SHOWCASE.
 | **Webex** *(token-free)* | **Fix grammar & spelling · Harper** (first, offline, keeps Markdown), **Fix spelling & grammar · Apple FM**, **Polish or rewrite…** (keeps valid Webex Markdown), **Attach recent file to this chat…** (pastes into the open chat box; never sends) |
 | **Ghostty / Terminal / iTerm2** | **Upload `{entity}` to server…** (local file) and **Download `{entity}` from server…** (in an `ssh` pane): the path comes from the selection, the word under the mouse (in the split pane under it), or the focused pane's recent output; relative names resolve against `herdr`'s cwd or the shell prompt's folder. Hosts: active `ssh` host, `ssh.ini`, recent, `~/.ssh/config`; folders: recent + `ssh.ini`. `⌃C` (or `⌘C` with an empty search) copies a path row's full path (`/Users/…`, or the server path as written). **Download from saved folder…** (once a transfer was made) lists a pinned or recent server folder's files and downloads the one you pick; menu bar **Directories & Paths ▸** pins folders (⌥) and lists recent files. **Mark files on screen…** (row 1 when the screen shows files): every file and folder the terminal shows (`ls`, `git status`, `grep -n`, `ls -l`…), each kept as its full path (prompt folder or `herdr` cwd + the name; in an `ssh` pane `host:path`, from the prompt, nothing checked). Filter with words, globs (`*.png`, `**.png`, `docs/**/*.pdf`) and rejects (`!draft`); `Space`/`Tab` mark, `⌃A` marks every row shown (only those), `⏎` adds to the current set, `⌃G` picks / names a set |
 | **Finder** *(files selected)* | **Upload selected files to server…**, **Open Markdown as Outlook draft** (when `.md`/`.markdown` files are selected), **Add selected files to a set…** |
-| **Outlook / Outlook Web / Gmail** *(once a set exists)* | **Attach a file set…** opens the set in the **File Sets** window: drag its files (the originals) into the mail |
+| **Outlook / Outlook Web / Gmail** *(once a set exists)* | **Attach a file set…**: drag a set straight from the list (all its files), or open it to see its files in the palette and drag one, some (`Space` / `⌘-click` / `⌘A`) or all of them into the mail; right-click for copy, Finder, zip, remove, delete |
 | **Anywhere** | **Open Jira `{entity}`** when `jira_url` is set in settings |
 
 Keys in the popup: type to filter, `↑`/`↓` (`⌃N`/`⌃P`, `Tab`), `⌥↑`/`⌥↓` page, `⌘↑`/`⌘↓` first/last, `⌘1`–`⌘9` run row, `⏎` run, `⌘K` ⚙ settings, `Esc` clears the filter, then goes back / closes (in preview: `⏎` replace, `⌘C` copy, `⌘D` toggle Diff/Final, `Esc` back). Full table: `docs/SHOWCASE.md` → Keyboard Reference.
@@ -28,11 +28,12 @@ Keys in the popup: type to filter, `↑`/`↓` (`⌃N`/`⌃P`, `Tab`), `⌥↑`/
 
 A set is a named list of full paths (nothing is copied). Make one from a terminal (**Mark files on screen…**), from
 Finder (**Add selected files to a set…**) or by dropping files on the **File Sets** window (menu bar **File Sets ▸**,
-`⌃O` in the marking view, or **Attach a file set…** in a mail). The window lists a set's files with the folder each
-lives in: `⌘A` / `⌘-click`, then drag them into Outlook, Slack, Finder or an upload box; `⌫` takes files out of the
-set (they stay on disk, `⌘Z` puts them back); **Zip…** writes `~/Downloads/<set>.zip` (flat, with `Makefile (twigly)`
-for clashing names, or one folder per parent); **Delete Set…** removes only the list (Undo for 30 s); **Move to
-Trash…** is the one action that touches files, and asks first. A file that is moved or deleted stays listed, struck
+`⌃O` in the marking view, or **Open in File Sets Window** on right-click). It opens small beside the mouse (never
+full screen, so the app you drag into stays in view) and lists a set's files with the folder each lives in: `⌘A` /
+`⌘-click`, then drag them into Outlook, Slack, Finder or an upload box; `⌫` takes files out of the set (they stay on
+disk, `⌘Z` puts them back). Right-click for **Zip** (`~/Downloads/<set>.zip`, flat with `Makefile (twigly)` for
+clashing names, or one folder per parent), Show in Finder, Copy, Remove, and **Delete Set…** (the list only, Undo for
+30 s); **Move to Trash…** is the one action that touches files, and asks first. A file that is moved or deleted stays listed, struck
 through with a ✕ (animated when it happens while you look), and is left out of drags and zips; it comes back if the
 file does. Server files (`host:path`) are listed but can't be dragged.
 

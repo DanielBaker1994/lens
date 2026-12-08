@@ -8,7 +8,7 @@ import QuartzCore
 /// with a ✕, animated, and stays listed; it is left out of drags and zips, and comes back if the file does.
 /// Usage: `FileSetWindow.shared.show(set: "q4-review")`
 @MainActor
-final class FileSetWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTableViewDelegate {
+final class FileSetWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate {
     static let shared = FileSetWindow()
 
     private var window: NSWindow?
@@ -18,7 +18,6 @@ final class FileSetWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NS
     private let countLabel = NSTextField(labelWithString: "")
     private let statusLabel = NSTextField(labelWithString: "")
     private let revealButton = NSButton(title: "Reveal", target: nil, action: nil)
-    private let removeButton = NSButton(title: "Remove from Set", target: nil, action: nil)
     private let undoButton = NSButton(title: "Undo", target: nil, action: nil)
     private var selectedName: String?
     /// id → false when a local file is gone (server files are never checked).
@@ -41,6 +40,7 @@ final class FileSetWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NS
         if observer == nil { observer = library.observe { [weak self] in self?.reloadAll() } }
         checkPresence(animated: false)
         reloadAll()
+        if let w = window, !w.isVisible { place(w) }
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
         window?.makeFirstResponder(itemsTable)
@@ -50,20 +50,40 @@ final class FileSetWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NS
 
     func close() { window?.close() }
 
+    static let defaultSize = NSSize(width: 560, height: 360)
+    static let maxSize = NSSize(width: 900, height: 700)
+
+    /// Opens beside the mouse, at its saved size when that is a sensible one (a zoomed / oversized frame from before
+    /// goes back to 560 × 360), always inside the screen, so the app you drag into stays visible.
+    private func place(_ w: NSWindow) {
+        var size = w.frame.size
+        let mouse = NSEvent.mouseLocation
+        let vis = (NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main)?.visibleFrame ?? .zero
+        // anything over 60 % of the screen's width or 70 % of its height (a zoom) would hide the app you drag into
+        if size.width > min(Self.maxSize.width, vis.width * 0.6) || size.height > min(Self.maxSize.height, vis.height * 0.7)
+            || size.width < 300 { size = Self.defaultSize }
+        var origin = NSPoint(x: mouse.x + 24, y: mouse.y - size.height / 2)
+        if origin.x + size.width > vis.maxX - 8 { origin.x = mouse.x - size.width - 24 }
+        origin.x = max(vis.minX + 8, min(origin.x, vis.maxX - size.width - 8))
+        origin.y = max(vis.minY + 8, min(origin.y, vis.maxY - size.height - 8))
+        w.setFrame(NSRect(origin: origin, size: size), display: false)
+    }
+
     // MARK: building
 
     private func build() {
-        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 460),
+        let w = NSWindow(contentRect: NSRect(origin: .zero, size: Self.defaultSize),
                          styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView], backing: .buffered, defer: false)
         w.title = "File Sets"
         w.titlebarAppearsTransparent = true
         w.isReleasedWhenClosed = false
         w.level = .floating   // stays over Outlook while you drag into it
         w.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
-        w.minSize = NSSize(width: 560, height: 300)
+        w.minSize = NSSize(width: 460, height: 260)
+        w.maxSize = Self.maxSize   // zoom (green button) stops here: never a full-screen window over the app you drag into
         w.delegate = self
         w.setFrameAutosaveName("LensFileSets")
-        if !w.setFrameUsingName("LensFileSets") { w.center() }
+        _ = w.setFrameUsingName("LensFileSets")
 
         // sidebar: the sets
         let sideCol = NSTableColumn(identifier: .init("set"))
@@ -116,26 +136,25 @@ final class FileSetWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NS
         titleLabel.font = .systemFont(ofSize: 15, weight: .semibold)
         countLabel.textColor = .secondaryLabelColor
         countLabel.font = .systemFont(ofSize: 12)
-        let zip = NSButton(title: "Zip…", target: self, action: #selector(zipMenu(_:)))
-        let finder = NSButton(title: "Show in Finder", target: self, action: #selector(showInFinder))
-        let delete = NSButton(title: "Delete Set…", target: self, action: #selector(deleteSet))
-        delete.contentTintColor = .systemRed
-        for b in [zip, finder, delete] { b.bezelStyle = .rounded; b.controlSize = .regular }
-        let header = NSStackView(views: [titleLabel, countLabel, NSView(), zip, finder, delete])
+        // everything else is on right-click (rows: copy, reveal, zip, remove, trash; sets: zip, Finder, delete)
+        let itemsMenu = NSMenu()
+        itemsMenu.delegate = self
+        itemsTable.menu = itemsMenu
+        let setsMenu = NSMenu()
+        setsMenu.delegate = self
+        setsTable.menu = setsMenu
+        let header = NSStackView(views: [titleLabel, countLabel, NSView()])
         header.spacing = 10
         header.alignment = .centerY
 
-        removeButton.target = self; removeButton.action = #selector(removeSelected)
         undoButton.target = self; undoButton.action = #selector(undo)
         revealButton.target = self; revealButton.action = #selector(revealZip)
-        let trash = NSButton(title: "Move to Trash…", target: self, action: #selector(trashSelected))
-        trash.contentTintColor = .systemRed
-        for b in [removeButton, undoButton, revealButton, trash] { b.bezelStyle = .rounded; b.controlSize = .small }
+        for b in [undoButton, revealButton] { b.bezelStyle = .rounded; b.controlSize = .small }
         statusLabel.textColor = .secondaryLabelColor
         statusLabel.font = .systemFont(ofSize: 11.5)
         statusLabel.lineBreakMode = .byTruncatingMiddle
         statusLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let footer = NSStackView(views: [removeButton, undoButton, statusLabel, revealButton, NSView(), trash])
+        let footer = NSStackView(views: [undoButton, statusLabel, revealButton, NSView()])
         footer.spacing = 8
         footer.alignment = .centerY
 
@@ -195,15 +214,12 @@ final class FileSetWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NS
         if remote > 0 { parts.append("\(remote) on a server") }
         countLabel.stringValue = selectedName == nil ? "" : parts.joined(separator: " · ")
         window?.title = selectedName.map { "File Sets — \($0)" } ?? "File Sets"
-        let sel = itemsTable.selectedRowIndexes.count
-        removeButton.title = sel > 1 ? "Remove \(sel) from Set" : "Remove from Set"
-        removeButton.isEnabled = sel > 0
         undoButton.isHidden = lastRemoved == nil && !library.canUndoDelete
         revealButton.isHidden = lastZip == nil
         if selectedName == nil {
             statusLabel.stringValue = "Mark files in a terminal (⇪ space › Mark files on screen…) or drop files here."
         } else if statusLabel.stringValue.isEmpty {
-            statusLabel.stringValue = "Drag rows out to attach the real files · ⌫ removes from the set, never from disk"
+            statusLabel.stringValue = "Drag rows out · right-click for zip, Finder, remove · ⌫ removes from the set, never from disk"
         }
     }
 
@@ -479,21 +495,52 @@ final class FileSetWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NS
         }
     }
 
-    @objc private func zipMenu(_ sender: NSButton) {
-        let m = NSMenu()
-        let sel = selectedItems.count
-        if sel > 1 {
-            m.addItem(withTitle: "Zip \(sel) Selected", action: #selector(zipSelected), keyEquivalent: "").target = self
-            m.addItem(.separator())
+    /// Right-click: on files, what they can do (the clicked row joins the selection); on a set, the set's actions.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        if menu === setsTable.menu {
+            let r = setsTable.clickedRow
+            guard library.sets.indices.contains(r) else { return }
+            let name = library.sets[r].name
+            let all = library.sets[r].items
+            menu.addItem(ClosureMenuItem("Copy All \(all.count) Files", symbol: "doc.on.doc", enabled: !FileSetActions.urls(all).isEmpty) { [weak self] in
+                let n = FileSetActions.copyFiles(all); self?.status("Copied \(n) files: ⌘V where files are accepted")
+            })
+            menu.addItem(ClosureMenuItem("Zip Set", symbol: "doc.zipper") { [weak self] in self?.selectedName = name; self?.zip(all, layout: .flat) })
+            menu.addItem(ClosureMenuItem("Zip Set · Keep Folders", symbol: "doc.zipper") { [weak self] in self?.selectedName = name; self?.zip(all, layout: .folders) })
+            menu.addItem(ClosureMenuItem("Show as Finder Folder", symbol: "folder") { [weak self] in self?.selectedName = name; self?.showInFinder() })
+            menu.addItem(.separator())
+            menu.addItem(ClosureMenuItem("Delete Set “\(name)”…", symbol: "trash") { [weak self] in self?.selectedName = name; self?.deleteSet() })
+            return
         }
-        m.addItem(withTitle: "Zip All · Flat", action: #selector(zipFlat), keyEquivalent: "").target = self
-        m.addItem(withTitle: "Zip All · Keep Folders", action: #selector(zipFolders), keyEquivalent: "").target = self
-        m.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 4), in: sender)
+        let r = itemsTable.clickedRow
+        if r >= 0, !itemsTable.selectedRowIndexes.contains(r) { itemsTable.selectRowIndexes([r], byExtendingSelection: false) }
+        let chosen = selectedItems
+        guard !chosen.isEmpty else {
+            menu.addItem(ClosureMenuItem("Zip All · Flat", symbol: "doc.zipper") { [weak self] in self?.zipFlat() })
+            menu.addItem(ClosureMenuItem("Zip All · Keep Folders", symbol: "doc.zipper") { [weak self] in self?.zipFolders() })
+            return
+        }
+        let n = chosen.count
+        let what = n == 1 ? "“\(chosen[0].name)”" : "\(n) Files"
+        let present = FileSetActions.urls(chosen).count
+        menu.addItem(ClosureMenuItem("Copy \(what)", symbol: "doc.on.doc", enabled: present > 0) { [weak self] in
+            let c = FileSetActions.copyFiles(chosen); self?.status("Copied \(c) file\(c == 1 ? "" : "s"): ⌘V where files are accepted")
+        })
+        menu.addItem(ClosureMenuItem("Copy Path\(n == 1 ? "" : "s")", symbol: "text.page") { [weak self] in self?.copyPaths() })
+        menu.addItem(ClosureMenuItem("Show in Finder", symbol: "folder", enabled: present > 0) { [weak self] in self?.openSelected() })
+        menu.addItem(.separator())
+        menu.addItem(ClosureMenuItem(n > 1 ? "Zip \(n) Files" : "Zip \(what)", symbol: "doc.zipper", enabled: present > 0) { [weak self] in self?.zipSelected() })
+        menu.addItem(ClosureMenuItem("Zip All · Flat", symbol: "doc.zipper") { [weak self] in self?.zipFlat() })
+        menu.addItem(ClosureMenuItem("Zip All · Keep Folders", symbol: "doc.zipper") { [weak self] in self?.zipFolders() })
+        menu.addItem(.separator())
+        menu.addItem(ClosureMenuItem("Remove \(what) from Set", symbol: "minus.circle") { [weak self] in self?.removeSelected() })
+        menu.addItem(ClosureMenuItem("Move \(what) to Trash…", symbol: "trash", enabled: present > 0) { [weak self] in self?.trashSelected() })
     }
 
     @objc private func zipFlat() { zip(items, layout: .flat) }
     @objc private func zipFolders() { zip(items, layout: .folders) }
-    @objc private func zipSelected() { zip(selectedItems, layout: .flat) }
+    @objc private func zipSelected() { zip(selectedItems.count > 0 ? selectedItems : items, layout: .flat) }
 
     private func zip(_ chosen: [FileSetItem], layout: FileSetZip.Layout) {
         guard let name = selectedName, !chosen.isEmpty else { return }

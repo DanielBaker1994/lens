@@ -77,11 +77,11 @@ check "AUDIT.pdf (rejected by !review), README.md and the docs folder stay out" 
 L sets
 
 # 4. the File Sets window (placed bottom-left so a Finder window stays reachable for the drag); a file disappears
-defaults write dev.danielbaker.lens "NSWindow Frame LensFileSets" "0 0 600 360 0 0 1024 768"
+~/lens/bin/mouse 20 700                       # the window opens beside the mouse: bottom-left, clear of Finder's right side
 L sets open marktest; sleep 2
 read wx wy ww wh <<< "$(~/lens/bin/wins Lens | awk -F'\t' '$6>=500 && $7>=280 {print $4,$5,$6,$7; exit}')"
 echo "window $wx,$wy ${ww}x$wh"
-check "File Sets window is open" '[ -n "$wx" ]'
+check "File Sets window is open, compact" '[ -n "$wx" ] && [ "$ww" -le 900 ]'
 shot filesets-5-window
 rm $M/PRODUCT.pdf
 waitlog "missing now: .*PRODUCT.pdf" 6
@@ -101,6 +101,7 @@ read fx fy fw fh <<< "$(~/lens/bin/wins Finder | awk -F'\t' '$3==0 && $6>=300 {p
 echo "finder $fx,$fy ${fw}x$fh"
 L sets open marktest; sleep 1.5
 read wx wy ww wh <<< "$(~/lens/bin/wins Lens | awk -F'\t' '$6>=500 && $7>=280 {print $4,$5,$6,$7; exit}')"
+echo "window $wx,$wy ${ww}x$wh"
 rx=$((wx + 180 + 120)); ry=$((wy + 34 + 30 + 10 + 28 + 14))     # sidebar + 1st row (under the header and column titles)
 ~/lens/bin/click $rx $ry; sleep 0.3
 ~/lens/bin/keytap 0 cmd; sleep 0.4           # ⌘A
@@ -113,8 +114,38 @@ check "the missing file was not dragged" '[ ! -e $DROP/PRODUCT.pdf ]'
 check "originals are still in place (copied, not moved)" '[ -f $M/Makefile ] && [ -f $M/PRODUCT.png ] && [ -f $M/docs/SHOWCASE.png ]'
 check "drag logged from the window" 'new | grep -q "sets: drag out: 4 file"'
 
+# 6b. the set in the palette over Finder (what Attach a file set… shows over a mail): drag one row into the folder
+rm -f $DROP/*; sleep 0.5
+open $DROP; sleep 1.5
+L sets attach marktest; waitlog "sets: palette: marktest" 6
+read px py pw ph <<< "$(~/lens/bin/wins Lens | awk -F'\t' '$6>=500 && $6<=700 && $7>=150 {print $4,$5,$6,$7; exit}')"
+echo "palette $px,$py ${pw}x$ph"
+shot filesets-10-palette
+check "set opens in the palette, not a window (${pw}x${ph})" '[ -n "$px" ] && [ "$pw" -le 700 ]'
+# drop on the folder's empty content area: right of Finder's sidebar, left of the palette, above the File Sets window
+~/lens/bin/drag $((px + 200)) $((py + 124)) $(( (fx + 230 + px) / 2 )) $((fy + 160)); sleep 2.5
+shot filesets-11-palette-drop
+ls -la $DROP
+check "a palette row dragged into Finder (one real file copied)" '[ "$(ls $DROP | wc -l | tr -d " ")" = 1 ]'
+check "palette drag logged" 'new | grep -q "drag out: 1 file(s) from marktest (palette)"'
+
+# 6c. a zoomed, full-screen saved frame must not come back: the window opens small beside the mouse
+osascript -e 'tell application "Finder" to activate' 2>/dev/null; L sets open marktest >/dev/null; sleep 1
+pkill -x Lens; sleep 0.5
+defaults write dev.danielbaker.lens "NSWindow Frame LensFileSets" "0 0 1020 760 0 0 1024 768"
+relaunch; sleep 0.5
+~/lens/bin/mouse 300 300
+L sets open marktest; sleep 2
+read wx wy ww wh <<< "$(~/lens/bin/wins Lens | awk -F'\t' '$6>=400 && $7>=250 {print $4,$5,$6,$7; exit}')"
+echo "window after a zoomed frame: $wx,$wy ${ww}x$wh"
+check "File Sets window opens compact (≤ 900 × 700), not full screen" '[ -n "$ww" ] && [ "$ww" -le 900 ] && [ "$wh" -le 700 ]'
+shot filesets-12-compact
+
 # 7. ⌫ removes from the set only; the file stays (one click selects one row, even with the window inactive)
+~/lens/bin/keytap 53; sleep 0.3
 L sets open marktest; sleep 1
+read wx wy ww wh <<< "$(~/lens/bin/wins Lens | awk -F'\t' '$6>=400 && $7>=250 {print $4,$5,$6,$7; exit}')"
+rx=$((wx + 180 + 120)); ry=$((wy + 34 + 30 + 10 + 28 + 14))
 ~/lens/bin/click $rx $ry; sleep 0.5
 ~/lens/bin/keytap 51; sleep 0.6              # ⌫
 check "⌫ removed one file from the set" 'new | grep -q "sets: removed 1 from marktest (files untouched)"'
