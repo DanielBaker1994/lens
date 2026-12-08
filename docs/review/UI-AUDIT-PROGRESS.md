@@ -27,4 +27,4 @@ Status: `todo`, `doing`, `partial`, `done`, `waiting` (blocked on an owner quest
 
 ## Also done (not audit findings)
 
-- a59d37c Strip formatting: every line Aptos 12 pt, black, no styling (Outlook's default), instead of Paste and Match Style. VM check on the Outlook Web copy pending.
+- a59d37c + 5078cb3 Strip formatting: every line Aptos 12 pt, black, no styling (Outlook's default), instead of Paste and Match Style. Verified on the Outlook Web copy in the VM (blank lines kept, the next line no longer merged in).
