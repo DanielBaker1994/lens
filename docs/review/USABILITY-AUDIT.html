@@ -1,0 +1,1635 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Lens: Usability, UX &amp; Copy Audit (Handoff for Opus)</title>
+  <style>
+
+code{white-space: pre-wrap;}
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: min(4vw, 1.5em);}
+div.column{flex: auto; overflow-x: auto;}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+
+ul.task-list[class]{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+font-size: inherit;
+width: 0.8em;
+margin: 0 0.8em 0.2em -1.6em;
+vertical-align: middle;
+}
+.display.math{display: block; text-align: center; margin: 0.5rem auto;}
+</style>
+  <style>
+/* ═══ friendly_document_styling.css — the one stylesheet for
+mdgen.py build: screen (the opened .html)
+AND print (weasyprint .pdf → .png). pandoc's own default CSS is switched off
+(-M document-css=false), so everything a document looks like is in here.
+ONE palette, ONE rule set: every color reads a --p-* variable. This :root is
+the plain light look; a document template (front matter `theme: NAME` or the
+<div class="doc NAME"> marker) retargets the variables via :root:has(.NAME)
+     further down. render.lua reads the same blocks to color diagrams. ═══ */
+  :root {
+    --p-bg: #ffffff; --p-text: #1a1a1a; --p-dim: #6b7c90; --p-accent: #2b6cb0; --p-accent2: #1f5190;
+    --p-well: #f5f6f7; --p-s0: #f7fbff; --p-s1: #eaf3fb; --p-rule: #d6e4f0;
+    --p-info: #0b66c3; --p-info-tint: #f3f7fc;
+    --p-success: #0a8a3a; --p-success-tint: #f3f9f5;
+    --p-warning: #b45309; --p-warning-tint: #fdf9f0;
+    --p-danger: #b00020; --p-danger-tint: #faf0f2;
+    --p-accent2-tint: #f2f5f8; --p-selection: rgba(43,108,176,.25);
+    --md-accent_pretty: var(--p-accent); --md-accent_pretty-2: var(--p-accent2); --md-muted: var(--p-dim);
+    /* template shape defaults: a .doc marker with no palette (front matter
+       `footer:` alone) still gets a complete template */
+    --t-kw: var(--p-accent2); --t-str: var(--p-success); --t-com: var(--p-dim); --t-fn: var(--p-accent);
+    --t-num: var(--p-warning); --t-head-font: "Helvetica Neue", Helvetica, Arial, sans-serif;
+    --t-title-bg: transparent; --t-title-color: var(--p-accent2); --t-title-rule: var(--p-accent);
+    --mono: "Hack Nerd Font Mono", Menlo, Consolas, monospace;
+    --sans: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  }
+  ::selection { background: var(--p-selection); }
+
+  /* "Hack Nerd Font" is installed in ~/Library/Fonts and resolved by
+     weasyprint via fontconfig; no @font-face needed. */
+  .glyph { font-family: "Hack Nerd Font" }
+
+  /* ═══ page + type scale ═══
+     Headings are em-based, so one body size drives everything: 16px on screen,
+     11pt in the PDF. */
+  html { color: var(--p-text); background-color: var(--p-bg); }
+  body {
+    margin: 0 auto;
+    max-width: 46em;                 /* ≈ 75 characters a line */
+    padding: 50px 1.5rem;            /* side gutter: text never touches the window edge */
+    color: var(--p-text);
+    font-family: var(--sans);
+    font-size: 16px;
+    line-height: 1.6;
+    hyphens: manual;                 /* auto put "in‐⏎cidunt" into copied text */
+    overflow-wrap: break-word;
+    font-kerning: normal;
+  }
+  @media print {
+    body { font-size: 11pt; max-width: none; padding: 0; }
+    * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }   /* Cmd+P keeps backgrounds */
+  }
+  p { margin: .7em 0; }
+
+  h1, h2, h3, h4, h5, h6 { line-height: 1.25; margin: 1.4em 0 .5em; }
+  h1 { font-size: 1.55em; color: var(--md-accent_pretty); }
+  h2 { font-size: 1.3em;  color: var(--md-accent_pretty-2); font-weight: 600; }
+  h3 { font-size: 1.12em; color: var(--md-accent_pretty-2); font-weight: 600; }
+  h4 { font-size: 1em;    color: var(--p-text); font-weight: 700; }
+  h5 { font-size: .92em;  color: var(--p-text); font-weight: 600; }
+  h6 { font-size: .8em;   color: var(--p-dim); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+  .secnum { color: var(--p-dim); margin-right: .45em; font-variant-numeric: tabular-nums; }   /* numbered: true */
+
+  /* Document title: the first H1, plus an optional subtitle paragraph directly
+     beneath it (document.lua builds both from front matter title/subtitle when
+     the body has no H1). Kept after the generic h1 rule so it wins. */
+  h1:first-of-type {
+    margin: 0 0 6px 0;
+    padding-top: 24px;
+    font-family: Georgia, "Times New Roman", serif;
+    font-weight: 600;
+    font-size: 1.65em;
+    color: var(--md-accent_pretty-2);
+  }
+  h1:first-of-type + p {
+    margin: 6px 0 1.2em 0;
+    color: var(--md-muted);
+    font-size: .82em;
+  }
+
+  /* ═══ inline text ═══ */
+  a { color: var(--md-accent_pretty); text-decoration: none; border-bottom: 1px solid var(--p-accent); }
+  a.footnote-ref, a.footnote-back, #TOC a { border-bottom: none; }
+  :not(pre) > code {
+    font-family: var(--mono);
+    font-size: .88em;
+    background: var(--p-well);
+    color: var(--p-accent2);
+    padding: 2px 6px;
+    border-radius: 5px;
+  }
+  kbd {
+    font: .8em/1.4 var(--mono);
+    padding: .05em .45em;
+    border: 1px solid var(--p-rule);
+    border-bottom-width: 2px;
+    border-radius: 4px;
+    background: var(--p-well);
+    color: var(--p-text);
+    white-space: nowrap;
+  }
+  mark { background: var(--p-mark, rgba(250,204,21,.35)); color: inherit; padding: 0 .15em; border-radius: 2px; }
+  sub, sup { font-size: .75em; line-height: 0; }
+  del { color: var(--p-dim); }
+  abbr[title] { text-decoration: underline dotted; }
+
+  /* ═══ blocks ═══ */
+  ul, ol { padding-left: 1.6em; }
+  li > ul, li > ol { margin: .15em 0; }
+  li::marker { color: var(--md-accent_pretty); }   /* color only the marker, not the text */
+
+  hr { border: none; border-top: 2px solid var(--p-rule); height: 1px; margin: 1.4em 0; }
+
+  /* Plain blockquotes. GitHub alerts become div.note / div.tip / ... (below). */
+  blockquote { margin: .8em 0; padding: .3em 1em; border-left: 4px solid var(--p-accent); color: var(--p-dim); }
+
+  /* definition lists (Term ⏎ : Definition) */
+  dl { margin: .8em 0; }
+  dt { font-weight: 700; margin-top: .6em; }
+  dd { margin: .15em 0 .3em 1.4em; }
+
+  /* <details> (in the PDF the content is always shown; screen.js opens them for Cmd+P) */
+  details { margin: .8em 0; padding: .5em 1em; border: 1px solid var(--p-rule); border-radius: 6px; background: var(--p-s0); }
+  summary { font-weight: 600; color: var(--p-accent2); cursor: pointer; }
+  details[open] > summary { margin-bottom: .4em; }
+  details > :last-child { margin-bottom: .2em; }
+
+  /* GitHub alerts (> [!NOTE] ..., or ::: note): pandoc -f gfm / document.lua emit
+     <div class="note"><div class="title"><p>Note</p></div> ...body... </div>
+     for the five standard types. --a = stripe/icon, --bg = tint, --t = text. */
+  div.note, div.tip, div.important, div.warning, div.caution {
+    margin: 0.8em 0;
+    padding: 0.7em 1em 0.5em;
+    border-left: 6px solid var(--a);
+    border-radius: 6px;
+    background: var(--bg);
+    color: var(--t);
+    box-sizing: border-box;
+  }
+  div.note { --a: var(--p-info); --bg: var(--p-info-tint); --t: var(--p-text); }
+  div.tip { --a: var(--p-success); --bg: var(--p-success-tint); --t: var(--p-text); }
+  div.important { --a: var(--p-accent2); --bg: var(--p-accent2-tint); --t: var(--p-text); }
+  div.warning { --a: var(--p-warning); --bg: var(--p-warning-tint); --t: var(--p-text); }
+  div.caution { --a: var(--p-danger); --bg: var(--p-danger-tint); --t: var(--p-text); }
+
+  div.note > div.title, div.tip > div.title, div.important > div.title,
+  div.warning > div.title, div.caution > div.title {
+    font-weight: 700;
+    color: var(--a);
+  }
+  div.note > div.title p, div.tip > div.title p, div.important > div.title p,
+  div.warning > div.title p, div.caution > div.title p { margin: 0 0 0.3em; }
+  div.note > div.title::before, div.tip > div.title::before, div.important > div.title::before,
+  div.warning > div.title::before, div.caution > div.title::before {
+    font-family: "Hack Nerd Font", monospace;
+    float: left;
+    margin-right: 0.45em;
+  }
+  div.note > div.title::before      { content: "\ea74"; }
+  div.tip > div.title::before       { content: "\f0336"; }
+  div.important > div.title::before { content: "\f06a"; }
+  div.warning > div.title::before   { content: "\f071"; }
+  div.caution > div.title::before   { content: "\f140c"; }
+  div.note > p:last-child, div.tip > p:last-child, div.important > p:last-child,
+  div.warning > p:last-child, div.caution > p:last-child { margin-bottom: 0.2em; }
+
+
+  /* tints (--p-*-tint) are solid: the accent pre-mixed onto that theme's --p-bg, so
+     targets without rgba (Outlook, Confluence, docx) get the same color */
+
+  /* ═══ Developer callouts + badges — work with or without a document template ═══
+     Callout:  ::: risk  (or <div class="callout risk">) … :::     {title="…"} renames it
+     kinds: summary tldr decision risk breaking deprecated action example question rollback perf
+     Badge:    <span class="badge ok">Shipped</span>   (ok warn bad info muted accent)  */
+  .callout { margin: .8em 0; padding: .7em 1em .5em; border-left: 6px solid var(--a); border-radius: 6px;
+             background: var(--bg); box-sizing: border-box; break-inside: avoid;
+             --a: var(--p-accent); --bg: var(--p-s0); }
+  .callout > .callout-title, .callout::before { display: block; margin-bottom: .35em; font-size: .78em; font-weight: 700;
+                     letter-spacing: .07em; text-transform: uppercase; color: var(--a); }
+  .callout > :first-child, .callout > .callout-title + * { margin-top: 0; }
+  .callout > :last-child { margin-bottom: .2em; }
+  .callout.summary    { --a: var(--p-accent);  --bg: var(--p-s0); }
+  .callout.tldr       { --a: var(--p-accent);  --bg: var(--p-s1); }
+  .callout.decision   { --a: var(--p-accent2); --bg: var(--p-accent2-tint); }
+  .callout.risk       { --a: var(--p-warning); --bg: var(--p-warning-tint); }
+  .callout.breaking   { --a: var(--p-danger);  --bg: var(--p-danger-tint); }
+  .callout.deprecated { --a: var(--p-dim);     --bg: var(--p-s0); }
+  .callout.action     { --a: var(--p-success); --bg: var(--p-success-tint); }
+  .callout.example    { --a: var(--p-info);    --bg: var(--p-info-tint); }
+  .callout.question   { --a: var(--p-accent);  --bg: var(--p-s0); }
+  .callout.rollback   { --a: var(--p-danger);  --bg: var(--p-s0); }
+  .callout.perf       { --a: var(--p-success); --bg: var(--p-s0); }
+  .callout.summary::before    { content: "Summary"; }
+  .callout.tldr::before       { content: "TL;DR"; }
+  .callout.decision::before   { content: "Decision"; }
+  .callout.risk::before       { content: "Risk"; }
+  .callout.breaking::before   { content: "Breaking change"; }
+  .callout.deprecated::before { content: "Deprecated"; }
+  .callout.action::before     { content: "Action"; }
+  .callout.example::before    { content: "Example"; }
+  .callout.question::before   { content: "Open question"; }
+  .callout.rollback::before   { content: "Rollback"; }
+  .callout.perf::before       { content: "Performance"; }
+  .callout[data-title]::before { content: attr(data-title); }   /* after the kinds: wins */
+  /* document.lua writes the title as a real .callout-title; the ::before names above are
+     only for a hand-written <div class="callout risk"> that never went through it */
+  .callout:has(> .callout-title)::before { content: none; }
+
+  .badge { display: inline-block; padding: 0 .6em; border-radius: 999px; border: 1px solid var(--a); background: var(--bg);
+           color: var(--a); font: 600 .78em/1.7 var(--sans); white-space: nowrap;
+           vertical-align: .08em; --a: var(--p-accent); --bg: var(--p-s0); }
+  .badge.ok     { --a: var(--p-success); --bg: var(--p-success-tint); }
+  .badge.warn   { --a: var(--p-warning); --bg: var(--p-warning-tint); }
+  .badge.bad    { --a: var(--p-danger);  --bg: var(--p-danger-tint); }
+  .badge.info   { --a: var(--p-info);    --bg: var(--p-info-tint); }
+  .badge.muted  { --a: var(--p-dim);     --bg: var(--p-s0); }
+  .badge.accent { --a: var(--p-accent2); --bg: var(--p-accent2-tint); }
+
+  /* ═══ report layout helpers (fenced divs) ═══
+     ::: stats        a bullet list of "- **42%** uptime" → a row of metric tiles
+     :::: columns  ::: column … ::: ::: column … ::: ::::   side by side       */
+  .stats ul { display: flex; flex-wrap: wrap; list-style: none; padding: 0; margin: .8em -.4em; }
+  .stats li { flex: 1 1 8em; margin: .4em; padding: .7em .9em; border: 1px solid var(--p-rule); border-radius: 8px;
+              background: var(--p-s0); color: var(--p-dim); font-size: .85em; line-height: 1.35; break-inside: avoid; }
+  .stats li strong { display: block; margin-bottom: .15em; font-size: 1.9em; line-height: 1.1; font-weight: 700;
+                     color: var(--p-accent); font-variant-numeric: tabular-nums; }
+  .columns { display: flex; align-items: flex-start; margin: 0 -.75em; }
+  .columns > .column { flex: 1 1 0; min-width: 0; padding: 0 .75em; }
+
+  /* CTA buttons: [Open Runbook](https://...){.button} (.secondary .ok .warn .bad) */
+  a.button { display: inline-block; padding: .42em 1.05em; margin: .25em .45em .25em 0; border-radius: 6px;
+             border: 1px solid var(--btn-bd, var(--p-accent)); background: var(--btn-bg, var(--p-accent));
+             color: var(--btn-fg, #ffffff); font: 600 .88em/1.3 var(--sans); text-decoration: none; white-space: nowrap; }
+  a.button.secondary { --btn-bg: var(--p-s0); --btn-fg: var(--p-accent); --btn-bd: var(--p-accent); }
+  a.button.ok        { --btn-bg: var(--p-success); --btn-bd: var(--p-success); }
+  a.button.warn      { --btn-bg: var(--p-warning); --btn-bd: var(--p-warning); }
+  a.button.bad       { --btn-bg: var(--p-danger);  --btn-bd: var(--p-danger); }
+
+  /* progress meters (::: progress) & horizontal bar charts (::: chart) — zero images */
+  .progress { margin: .9em 0; padding: .8em 1em; border: 1px solid var(--p-rule); border-radius: 8px;
+              background: var(--p-s0); break-inside: avoid; --bar: var(--p-accent); }
+  .progress.ok   { --bar: var(--p-success); }
+  .progress.warn { --bar: var(--p-warning); }
+  .progress.bad  { --bar: var(--p-danger); }
+  .progress.info { --bar: var(--p-info); }
+  .progress-row { margin: .55em 0; }
+  .progress-row:first-child { margin-top: 0; }
+  .progress-row:last-child { margin-bottom: 0; }
+  .progress-head { display: flex; justify-content: space-between; margin-bottom: .28em; font-size: .88em; }
+  .progress-label { font-weight: 600; color: var(--p-text); }
+  .progress-val { font-weight: 700; color: var(--bar); font-variant-numeric: tabular-nums; }
+  .progress-track { height: 8px; background: var(--p-s1); border-radius: 999px; overflow: hidden; }
+  .progress-fill { height: 100%; background: var(--bar); border-radius: 999px; }
+
+  .chart { margin: .9em 0; padding: .8em 1em; border: 1px solid var(--p-rule); border-radius: 8px;
+           background: var(--p-s0); break-inside: avoid; }
+  .chart-row { display: flex; align-items: center; gap: .7em; margin: .45em 0; font-size: .88em; }
+  .chart-row:first-child { margin-top: 0; }
+  .chart-row:last-child { margin-bottom: 0; }
+  .chart-label { flex: 0 0 32%; font-weight: 600; color: var(--p-text); }
+  .chart-track { flex: 1 1 auto; height: 12px; background: var(--p-s1); border-radius: 4px; overflow: hidden; display: block; }
+  .chart-fill { display: block; height: 100%; background: var(--p-accent); border-radius: 4px; }
+  .chart-val { flex: 0 0 16%; text-align: right; font-weight: 700; color: var(--p-accent); font-variant-numeric: tabular-nums; }
+
+  .signature { margin-top: .8em; font-size: .88em; color: var(--p-dim); line-height: 1.45; }
+  .signature p { margin: .2em 0; }
+
+  /* milestone stepper (::: steps) & sparklines (::: sparkline) — zero images */
+  .steps { display: flex; gap: .6em; margin: .9em 0; break-inside: avoid; }
+  .step { flex: 1 1 0; min-width: 0; padding: .65em .75em; border: 1px solid var(--p-rule); border-top: 3px solid var(--p-rule);
+          border-radius: 6px; background: var(--p-s0); font-size: .84em; line-height: 1.3; }
+  .step.done { border-top-color: var(--p-success); background: var(--p-success-tint); }
+  .step.active { border-top-color: var(--p-accent); background: var(--p-s1); }
+  .step-dot { font-weight: 700; font-size: .82em; margin-bottom: .2em; color: var(--p-dim); }
+  .step.done .step-dot { color: var(--p-success); }
+  .step.active .step-dot { color: var(--p-accent); }
+  .step-label { font-weight: 600; color: var(--p-text); }
+  .step.pending .step-label { color: var(--p-dim); font-weight: 500; }
+
+  .sparkline { margin: .9em 0; padding: .8em 1em; border: 1px solid var(--p-rule); border-radius: 8px;
+               background: var(--p-s0); break-inside: avoid; }
+  .spark-row { display: flex; align-items: flex-end; gap: .8em; margin: .55em 0; font-size: .88em; }
+  .spark-row:first-child { margin-top: 0; }
+  .spark-row:last-child { margin-bottom: 0; }
+  .spark-label { flex: 0 0 36%; font-weight: 600; color: var(--p-text); align-self: center; }
+  .spark-bars { flex: 1 1 auto; display: flex; align-items: flex-end; gap: 3px; height: 26px; }
+  .spark-bar { flex: 1 1 0; background: var(--p-rule); border-radius: 2px 2px 0 0; min-height: 3px; display: block; }
+  .spark-bar.last { background: var(--p-accent); }
+  .spark-meta { flex: 0 0 24%; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; align-self: center; }
+  .spark-latest { color: var(--p-text); font-weight: 700; }
+  .spark-delta { font-size: .84em; font-weight: 700; color: var(--p-dim); margin-left: .25em; }
+  .spark-delta.up { color: var(--p-success); }
+  .spark-delta.down { color: var(--p-danger); }
+
+  /* a forced page break: ::: pagebreak, \newpage, <!-- pagebreak --> or <div class="pagebreak"></div> */
+  .pagebreak { break-after: page; height: 0; margin: 0; }
+
+  /* ═══ code ═══
+     document.lua wraps each fenced block in <div class="code"> with a real
+     <div class="code-label" data-icon>lang</div> above the box; the icon (the
+     nvim-web-devicons glyph) is ::before decoration, so copying skips it. */
+  pre {
+    font-family: var(--mono);
+    font-size: .84em;
+    line-height: 1.45;
+    background-color: var(--p-well);
+    border: 1px solid var(--p-rule);
+    color: var(--p-text);
+    border-radius: 8px;
+    padding: .8em 1em;
+    margin: .8em 0;
+    overflow: auto;
+    white-space: pre;
+    -webkit-font-smoothing: antialiased;
+  }
+  pre code { background: transparent; color: inherit; border-radius: 0; padding: 0; font-size: inherit; display: block; }
+  div.sourceCode { background-color: transparent; margin: 0; }   /* pandoc paints this near-white */
+  div.code { margin: .8em 0; break-inside: avoid; }
+  div.code pre { margin: 0; }
+  div.code > .code-label::before { content: attr(data-icon); }
+  div.code > .code-label {
+    display: block;
+    margin: 0 0 .3em .15em;
+    font: 600 .72em/1.2 "Hack Nerd Font", Menlo, monospace;
+    letter-spacing: .03em;
+    color: var(--p-dim);
+    break-after: avoid;
+  }
+
+  /* ```diff: removed / added / hunk lines (pandoc tags them st / va / dt) */
+  code.sourceCode.diff span.st { color: var(--p-danger); }
+  code.sourceCode.diff span.va { color: var(--p-success); }
+  code.sourceCode.diff span.dt { color: var(--p-info); }
+
+  /* ═══ tables ═══
+     The frame hugs the table, a solid accent header, a raised first column as
+     row labels, hairline grid, and a dim dot in empty cells so blank tables read
+     as intentional. No label column when the first column is all numbers
+     (document.lua adds .no-label) or inside ::: plain. */
+  table { display: table; width: auto; max-width: 100%; border-collapse: separate; border-spacing: 0;
+          margin: .8em 0; font-size: 0.95em; border: 1px solid var(--p-rule); border-radius: 4px;
+          background-color: var(--p-s0); font-variant-numeric: tabular-nums; }
+  caption { caption-side: bottom; font-size: .85em; color: var(--p-dim); padding-top: .4em; text-align: left; }
+  thead tr, thead th { background: var(--p-accent); color: var(--p-bg); font-weight: 600; text-align: left; }
+  thead th:first-child { border-top-left-radius: 3px; }
+  thead th:last-child { border-top-right-radius: 3px; }
+  th, td { padding: .6em .9em; border: none; color: var(--p-text); vertical-align: top; }
+  thead th { color: var(--p-bg); }
+  thead th + th { border-left: 1px solid var(--p-bg); }
+  tbody td { background-color: var(--p-s0); border-top: 1px solid var(--p-rule); }
+  tbody td + td { border-left: 1px solid var(--p-rule); }
+  tbody td:first-child { background-color: var(--p-s1); font-weight: 600; }
+  table.no-label tbody td:first-child, .plain tbody td:first-child { background-color: var(--p-s0); font-weight: inherit; }
+  tbody td:empty::after { content: "\00B7"; color: var(--p-rule); }
+
+  /* ═══ task lists (document.lua turns - [ ] / - [x] into drawn boxes) ═══ */
+  .task-list ul { list-style: none; padding-left: .2em; }
+  .task-list li { position: relative; padding-left: 1.6em; }
+  .task-box { position: absolute; left: 0; top: .32em; width: .95em; height: .95em; box-sizing: border-box;
+              border: 1.5px solid var(--p-dim); border-radius: 3px; background: var(--p-bg); }
+  .task-box.done { background: var(--p-success); border-color: var(--p-success); }
+  .task-box.done::after { content: ""; position: absolute; left: .24em; top: .04em; width: .22em; height: .46em;
+                          border: solid var(--p-bg); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+  /* mixed lists keep pandoc's real checkboxes */
+  ul.task-list { list-style: none; padding-left: .2em; }
+  ul.task-list input[type="checkbox"] { width: .9em; height: .9em; margin: 0 .5em 0 0; vertical-align: -.08em; }
+
+  /* ═══ images, figures, diagrams, math ═══ */
+  /* weasyprint has no box-shadow; a border gives the framing */
+  img { max-width: 100%; height: auto; display: block; margin: 1em auto; border-radius: 8px; border: 1px solid var(--p-rule); }
+  svg { max-width: 100%; height: auto; }
+  figure { margin: 1em 0; text-align: center; break-inside: avoid; }
+  figure > img { margin-bottom: .3em; }
+  figcaption { font-size: .85em; color: var(--p-dim); margin-top: .3em; }
+
+  /* ```dot / ```d2 / ```mermaid / ```svg → render.lua / document.lua */
+  figure.diagram { margin: .9em 0; }
+  figure.diagram img { border: none; border-radius: 0; }
+  pre.diagram-error { border: 1px solid var(--p-danger); border-left-width: 6px; border-radius: 6px;
+    background: var(--p-danger-tint); color: var(--p-text); white-space: pre-wrap; padding: .7em 1em; }
+  pre.diagram-error strong { color: var(--p-danger); }
+
+  /* $…$ / $$…$$ → MathJax SVG (render.lua); paths use currentColor */
+  .math svg { display: inline; vertical-align: middle; }
+  .math.display { display: block; margin: .8em 0; text-align: center; overflow-x: auto; overflow-y: hidden; }
+  .math.display svg { display: inline-block; }
+  .math-error { font-family: var(--mono); font-size: .88em; color: var(--p-danger);
+                background: var(--p-danger-tint); padding: 0 .3em; border-radius: 3px; }
+
+  /* ═══ footnotes (pandoc collects them at the end) ═══ */
+  section.footnotes { margin-top: 2.2em; font-size: .86em; color: var(--p-dim); }
+  section.footnotes hr { width: 30%; margin: 0 0 .6em; border-top-width: 1px; }
+  section.footnotes ol { padding-left: 1.4em; }
+  section.footnotes li p { margin: .2em 0; }
+  a.footnote-back { font-family: "Hack Nerd Font", var(--sans); }
+  @media print { a.footnote-back { display: none; } }   /* "↩" is no use on paper */
+
+  /* ═══ table of contents (front matter `toc: true`); PDF adds page numbers ═══ */
+  #TOC { margin: 1.2em 0 1.8em; padding: .8em 1.4em; border: 1px solid var(--p-rule); border-radius: 8px; background: var(--p-s0); }
+  #TOC .toc-title { margin: 0 0 .4em; font-size: .78em; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--p-dim); }
+  #TOC ul { list-style: none; margin: .1em 0; padding-left: 1.2em; }
+  #TOC > ul { padding-left: 0; }
+  #TOC li { margin: .15em 0; }
+  #TOC a { color: var(--p-text); }
+  #TOC > ul > li > a { font-weight: 600; }
+  @media print {
+    #TOC a::after { content: leader('.') target-counter(attr(href), page); color: var(--p-dim); font-weight: normal; }
+  }
+
+  /* PDF pagination (ignored by browsers): plain pages; a document template
+     (below) swaps in its own `@page doc`. Letter = this machine's en_CA locale;
+     front matter `paper: a4` overrides both. */
+  @page {
+    size: letter;
+    margin: 18mm 16mm;
+    background-color: var(--p-bg);
+    @bottom-center {
+      content: counter(page) " / " counter(pages);
+      font-size: 9px;
+      color: var(--p-dim);
+    }
+  }
+
+  /* ═══════════════════════════════════════════════════════════════════════════
+     Document templates. ONE marker restyles the whole document (screen AND PDF):
+
+         ---                               or anywhere in the body:
+         theme: tokyo-night                <div class="doc tokyo-night" data-foot="Confidential"></div>
+         footer: Confidential
+         ---
+
+     Templates: tokyo-night · paper · executive · terminal + 10 researched
+     palettes (below). No marker = the plain look above. Snippets:
+     `markdown_doc_*` in nvim/snippets/markdown.json.
+
+     Content conventions:
+       # Title            → page-1 title + the running header on pages 2+
+       paragraph under it → subtitle (running header, right side)
+       footer / data-foot → footer text, left ("Page n of N" is on the right)
+
+     A template only sets --p-* colors + --t-* shape variables, so a new
+     template = ~10 lines. */
+
+  /* marker: zero-height, but present so string-set can read it */
+  .doc { display: block; height: 0; margin: 0; padding: 0; overflow: hidden;
+         string-set: doc-foot attr(data-foot); }
+  h1:first-of-type { string-set: doc-title content(text); }
+  h1:first-of-type + p { string-set: doc-sub content(text); }
+
+  /* — template palettes: retarget the --p-* variables, nothing else — */
+  :root:has(.tokyo-night) {
+    --p-bg: #1a1b26; --p-text: #c0caf5; --p-dim: #7982a9; --p-accent: #7aa2f7; --p-accent2: #bb9af7;
+    --p-well: #16161e; --p-s0: #1f2335; --p-s1: #292e42; --p-rule: #3b4261;
+    --p-info: #7dcfff; --p-info-tint: #263140; --p-success: #9ece6a; --p-success-tint: #2a302e;
+    --p-accent2-tint: #2d2a3f; --p-warning: #e0af68; --p-warning-tint: #322d2e;
+    --p-danger: #f7768e; --p-danger-tint: #352632; --p-selection: rgba(122,162,247,.28);
+    --t-kw: #bb9af7; --t-str: #9ece6a; --t-com: #565f89; --t-fn: #7aa2f7; --t-num: #ff9e64;
+    --t-head-font: "Helvetica Neue", Helvetica, Arial, sans-serif; --t-title-on: var(--p-bg);
+    --t-title-bg: transparent; --t-title-color: var(--p-accent); --t-title-rule: var(--p-accent);
+  }
+  :root:has(.paper) {
+    --p-bg: #ffffff; --p-text: #1d1d1f; --p-dim: #6e6e73; --p-accent: #1f3a5f; --p-accent2: #8a5a2b;
+    --p-well: #f5f5f7; --p-s0: #fbfbfd; --p-s1: #f0f0f3; --p-rule: #d2d2d7;
+    --p-info: #1f6feb; --p-info-tint: #edf3fd; --p-success: #1a7f37; --p-success-tint: #edf5ef;
+    --p-accent2-tint: #f6f2ee; --p-warning: #9a6700; --p-warning-tint: #f7f3eb;
+    --p-danger: #cf222e; --p-danger-tint: #fbedee; --p-selection: rgba(31,58,95,.2);
+    --t-kw: #8250df; --t-str: #0a3069; --t-com: #6e7781; --t-fn: #1f3a5f; --t-num: #953800;
+    --t-head-font: Georgia, "Times New Roman", serif; --t-title-bg: transparent;
+    --t-title-color: var(--p-accent); --t-title-rule: var(--p-text);
+  }
+  :root:has(.executive) {
+    --p-bg: #ffffff; --p-text: #1b2432; --p-dim: #5b6779; --p-accent: #0b3d91; --p-accent2: #c2410c;
+    --p-well: #f1f4f9; --p-s0: #f8fafc; --p-s1: #e8edf5; --p-rule: #cfd8e6;
+    --p-info: #0b3d91; --p-info-tint: #eef1f7; --p-success: #15803d; --p-success-tint: #eff6f1;
+    --p-accent2-tint: #fbf2ee; --p-warning: #b45309; --p-warning-tint: #faf3ee;
+    --p-danger: #b91c1c; --p-danger-tint: #faefef; --p-selection: rgba(11,61,145,.2);
+    --t-kw: #7c3aed; --t-str: #15803d; --t-com: #64748b; --t-fn: #0b3d91; --t-num: #c2410c;
+    --t-head-font: "Helvetica Neue", Helvetica, Arial, sans-serif;
+    --t-title-bg: var(--p-accent); --t-title-color: #ffffff; --t-title-rule: transparent;
+  }
+  :root:has(.terminal) {
+    --p-bg: #0c0f0a; --p-text: #c9d6c0; --p-dim: #6f8266; --p-accent: #7ee787; --p-accent2: #e3b341;
+    --p-well: #070906; --p-s0: #12170f; --p-s1: #1b2217; --p-rule: #2c3a26;
+    --p-info: #79c0ff; --p-info-tint: #172122; --p-success: #7ee787; --p-success-tint: #172516;
+    --p-accent2-tint: #221f10; --p-warning: #e3b341; --p-warning-tint: #221f10;
+    --p-danger: #ff7b72; --p-danger-tint: #241a14; --p-selection: rgba(126,231,135,.25);
+    --t-kw: #ff7b72; --t-str: #a5d6ff; --t-com: #6e7681; --t-fn: #d2a8ff; --t-num: #79c0ff;
+    --t-head-font: "Hack Nerd Font", Menlo, monospace; --t-title-bg: transparent;
+    --t-title-color: var(--p-accent); --t-title-rule: var(--p-accent);
+  }
+  :root:has(.terminal) body { font-family: "Hack Nerd Font", Menlo, monospace; font-size: .92em; }
+  :root:has(.paper) body { font-family: Georgia, "Times New Roman", serif; }
+
+  /* — researched palettes (official hex values: Catppuccin, Dracula, Nord, Gruvbox,
+     Solarized, Rosé Pine) — one block each; copy one to make your own — */
+  :root:has(.catppuccin-mocha) {
+    --p-bg: #1e1e2e; --p-text: #cdd6f4; --p-dim: #7f849c; --p-accent: #89b4fa; --p-accent2: #cba6f7;
+    --p-well: #181825; --p-s0: #313244; --p-s1: #45475a; --p-rule: #45475a;
+    --p-info: #89dceb; --p-info-tint: #2b3545; --p-success: #a6e3a1; --p-success-tint: #2e363c;
+    --p-accent2-tint: #332e46; --p-warning: #f9e2af; --p-warning-tint: #38363d;
+    --p-danger: #f38ba8; --p-danger-tint: #382b3d; --p-selection: rgba(137,180,250,0.25);
+    --t-kw: #cba6f7; --t-str: #a6e3a1; --t-com: #6c7086; --t-fn: #89b4fa; --t-num: #fab387;
+    --t-head-font: "Helvetica Neue", Helvetica, Arial, sans-serif; --t-title-bg: transparent; --t-title-color: var(--p-accent); --t-title-rule: var(--p-accent);
+  }
+  :root:has(.catppuccin-latte) {
+    --p-bg: #eff1f5; --p-text: #4c4f69; --p-dim: #8c8fa1; --p-accent: #1e66f5; --p-accent2: #8839ef;
+    --p-well: #dce0e8; --p-s0: #e6e9ef; --p-s1: #ccd0da; --p-rule: #bcc0cc;
+    --p-info: #209fb5; --p-info-tint: #deeaf0; --p-success: #40a02b; --p-success-tint: #e1ebe5;
+    --p-accent2-tint: #e7e2f5; --p-warning: #df8e1d; --p-warning-tint: #eee9e4;
+    --p-danger: #d20f39; --p-danger-tint: #eddfe6; --p-selection: rgba(30,102,245,0.25);
+    --t-kw: #8839ef; --t-str: #40a02b; --t-com: #9ca0b0; --t-fn: #1e66f5; --t-num: #fe640b;
+    --t-head-font: "Helvetica Neue", Helvetica, Arial, sans-serif; --t-title-bg: transparent; --t-title-color: var(--p-accent); --t-title-rule: var(--p-accent);
+  }
+  :root:has(.dracula) {
+    --p-bg: #282a36; --p-text: #f8f8f2; --p-dim: #6272a4; --p-accent: #bd93f9; --p-accent2: #ff79c6;
+    --p-well: #21222c; --p-s0: #343746; --p-s1: #44475a; --p-rule: #44475a;
+    --p-info: #8be9fd; --p-info-tint: #34414e; --p-success: #50fa7b; --p-success-tint: #2d433e;
+    --p-accent2-tint: #423347; --p-warning: #ffb86c; --p-warning-tint: #423b3c;
+    --p-danger: #ff5555; --p-danger-tint: #422f3a; --p-selection: rgba(189,147,249,0.25);
+    --t-kw: #ff79c6; --t-str: #f1fa8c; --t-com: #6272a4; --t-fn: #50fa7b; --t-num: #bd93f9;
+    --t-head-font: "Helvetica Neue", Helvetica, Arial, sans-serif; --t-title-bg: transparent; --t-title-color: var(--p-accent); --t-title-rule: var(--p-accent);
+  }
+  :root:has(.nord) {
+    --p-bg: #2e3440; --p-text: #d8dee9; --p-dim: #7b88a1; --p-accent: #88c0d0; --p-accent2: #b48ead;
+    --p-well: #272c36; --p-s0: #3b4252; --p-s1: #434c5e; --p-rule: #4c566a;
+    --p-info: #81a1c1; --p-info-tint: #38414f; --p-success: #a3be8c; --p-success-tint: #3c4549;
+    --p-accent2-tint: #3e3f4d; --p-warning: #ebcb8b; --p-warning-tint: #454649;
+    --p-danger: #bf616a; --p-danger-tint: #3f3945; --p-selection: rgba(136,192,208,0.25);
+    --t-kw: #81a1c1; --t-str: #a3be8c; --t-com: #616e88; --t-fn: #88c0d0; --t-num: #b48ead;
+    --t-head-font: "Helvetica Neue", Helvetica, Arial, sans-serif; --t-title-bg: transparent; --t-title-color: var(--p-accent); --t-title-rule: var(--p-accent);
+  }
+  :root:has(.gruvbox-dark) {
+    --p-bg: #282828; --p-text: #ebdbb2; --p-dim: #928374; --p-accent: #fabd2f; --p-accent2: #d3869b;
+    --p-well: #1d2021; --p-s0: #3c3836; --p-s1: #504945; --p-rule: #665c54;
+    --p-info: #83a598; --p-info-tint: #333735; --p-success: #b8bb26; --p-success-tint: #393a28;
+    --p-accent2-tint: #3d3336; --p-warning: #fe8019; --p-warning-tint: #423326;
+    --p-danger: #fb4934; --p-danger-tint: #412c29; --p-selection: rgba(250,189,47,0.25);
+    --t-kw: #fb4934; --t-str: #b8bb26; --t-com: #928374; --t-fn: #83a598; --t-num: #d3869b;
+    --t-head-font: "Hack Nerd Font", Menlo, monospace; --t-title-bg: transparent; --t-title-color: var(--p-accent); --t-title-rule: var(--p-accent);
+  }
+  :root:has(.gruvbox-dark) body { font-family: "Hack Nerd Font", Menlo, monospace; font-size: .92em; }
+  :root:has(.gruvbox-light) {
+    --p-bg: #fbf1c7; --p-text: #3c3836; --p-dim: #7c6f64; --p-accent: #b57614; --p-accent2: #8f3f71;
+    --p-well: #f2e5bc; --p-s0: #f9f5d7; --p-s1: #ebdbb2; --p-rule: #d5c4a1;
+    --p-info: #076678; --p-info-tint: #e7e6c1; --p-success: #79740e; --p-success-tint: #f1e7b8;
+    --p-accent2-tint: #f2e3c0; --p-warning: #af3a03; --p-warning-tint: #f5e2b7;
+    --p-danger: #9d0006; --p-danger-tint: #f3deb8; --p-selection: rgba(181,118,20,0.25);
+    --t-kw: #9d0006; --t-str: #79740e; --t-com: #928374; --t-fn: #076678; --t-num: #8f3f71;
+    --t-head-font: "Hack Nerd Font", Menlo, monospace; --t-title-bg: transparent; --t-title-color: var(--p-accent); --t-title-rule: var(--p-accent);
+  }
+  :root:has(.gruvbox-light) body { font-family: "Hack Nerd Font", Menlo, monospace; font-size: .92em; }
+  :root:has(.solarized-dark) {
+    --p-bg: #002b36; --p-text: #93a1a1; --p-dim: #657b83; --p-accent: #268bd2; --p-accent2: #6c71c4;
+    --p-well: #00212b; --p-s0: #073642; --p-s1: #0d4553; --p-rule: #1f5563;
+    --p-info: #2aa198; --p-info-tint: #053942; --p-success: #859900; --p-success-tint: #103830;
+    --p-accent2-tint: #0d3347; --p-warning: #b58900; --p-warning-tint: #163630;
+    --p-danger: #dc322f; --p-danger-tint: #1a2c35; --p-selection: rgba(38,139,210,0.25);
+    --t-kw: #859900; --t-str: #2aa198; --t-com: #586e75; --t-fn: #268bd2; --t-num: #d33682;
+    --t-head-font: Georgia, "Times New Roman", serif; --t-title-bg: transparent; --t-title-color: var(--p-accent); --t-title-rule: var(--p-accent);
+  }
+  :root:has(.solarized-dark) body { font-family: Georgia, "Times New Roman", serif; }
+  :root:has(.solarized-light) {
+    --p-bg: #fdf6e3; --p-text: #586e75; --p-dim: #839496; --p-accent: #268bd2; --p-accent2: #6c71c4;
+    --p-well: #eee8d5; --p-s0: #f7f0dc; --p-s1: #eee8d5; --p-rule: #d9d2bd;
+    --p-info: #2aa198; --p-info-tint: #ecefdd; --p-success: #859900; --p-success-tint: #f3efd1;
+    --p-accent2-tint: #f1ebe1; --p-warning: #b58900; --p-warning-tint: #f7edd1;
+    --p-danger: #dc322f; --p-danger-tint: #fae6d5; --p-selection: rgba(38,139,210,0.25);
+    --t-kw: #859900; --t-str: #2aa198; --t-com: #93a1a1; --t-fn: #268bd2; --t-num: #d33682;
+    --t-head-font: Georgia, "Times New Roman", serif; --t-title-bg: transparent; --t-title-color: var(--p-accent); --t-title-rule: var(--p-accent);
+  }
+  :root:has(.solarized-light) body { font-family: Georgia, "Times New Roman", serif; }
+  :root:has(.rose-pine) {
+    --p-bg: #191724; --p-text: #e0def4; --p-dim: #908caa; --p-accent: #c4a7e7; --p-accent2: #ebbcba;
+    --p-well: #16141f; --p-s0: #1f1d2e; --p-s1: #26233a; --p-rule: #403d52;
+    --p-info: #9ccfd8; --p-info-tint: #292d3a; --p-success: #9ccfd8; --p-success-tint: #292d3a;
+    --p-accent2-tint: #322b36; --p-warning: #f6c177; --p-warning-tint: #342b2e;
+    --p-danger: #eb6f92; --p-danger-tint: #322231; --p-selection: rgba(196,167,231,0.25);
+    --t-kw: #c4a7e7; --t-str: #f6c177; --t-com: #6e6a86; --t-fn: #9ccfd8; --t-num: #ebbcba;
+    --t-head-font: Georgia, "Times New Roman", serif; --t-title-bg: transparent; --t-title-color: var(--p-accent); --t-title-rule: var(--p-accent);
+  }
+  :root:has(.rose-pine) body { font-family: Georgia, "Times New Roman", serif; }
+  :root:has(.rose-pine-dawn) {
+    --p-bg: #faf4ed; --p-text: #575279; --p-dim: #797593; --p-accent: #907aa9; --p-accent2: #d7827e;
+    --p-well: #f2e9e1; --p-s0: #fffaf3; --p-s1: #f4ede8; --p-rule: #dfdad9;
+    --p-info: #56949f; --p-info-tint: #edece7; --p-success: #286983; --p-success-tint: #e9e9e5;
+    --p-accent2-tint: #f7ebe4; --p-warning: #ea9d34; --p-warning-tint: #f9edde;
+    --p-danger: #b4637a; --p-danger-tint: #f4e8e4; --p-selection: rgba(144,122,169,0.25);
+    --t-kw: #286983; --t-str: #56949f; --t-com: #9893a5; --t-fn: #907aa9; --t-num: #d7827e;
+    --t-head-font: Georgia, "Times New Roman", serif; --t-title-bg: transparent; --t-title-color: var(--p-accent); --t-title-rule: var(--p-accent);
+  }
+  :root:has(.rose-pine-dawn) body { font-family: Georgia, "Times New Roman", serif; }
+
+  /* — shared template structure (any .doc template) — */
+  :root:has(.doc) body { page: doc; padding-top: 0; padding-bottom: 0; }
+  :root:has(.doc) h1, :root:has(.doc) h2, :root:has(.doc) h3, :root:has(.doc) h4 { font-family: var(--t-head-font); }
+  :root:has(.doc) h1:first-of-type {
+    background: var(--t-title-bg); color: var(--t-title-color);
+    border-bottom: 2px solid var(--t-title-rule);
+    margin: 0 0 4px; padding: 14px 16px 10px; font-size: 1.75em; line-height: 1.2; letter-spacing: -.01em;
+  }
+  :root:has(.doc) h1:first-of-type + p {
+    color: var(--p-dim); font-size: .82em; margin: 8px 0 22px; padding: 0 16px;
+  }
+  :root:has(.doc) h2 { color: var(--p-accent); border-bottom: 1px solid var(--p-rule); padding-bottom: 4px; }
+  :root:has(.doc) h3, :root:has(.doc) h4 { color: var(--p-accent2); }
+
+  /* syntax tokens follow the template, not pandoc's tango / breezedark pick */
+  :root:has(.doc) code span.kw, :root:has(.doc) code span.cf, :root:has(.doc) code span.dt { color: var(--t-kw); }
+  :root:has(.doc) code span.st, :root:has(.doc) code span.ss, :root:has(.doc) code span.ch,
+  :root:has(.doc) code span.vs, :root:has(.doc) code span.sc { color: var(--t-str); }
+  :root:has(.doc) code span.co, :root:has(.doc) code span.do, :root:has(.doc) code span.an,
+  :root:has(.doc) code span.cv, :root:has(.doc) code span.in { color: var(--t-com); }
+  :root:has(.doc) code span.fu, :root:has(.doc) code span.bu, :root:has(.doc) code span.ex,
+  :root:has(.doc) code span.at { color: var(--t-fn); }
+  :root:has(.doc) code span.dv, :root:has(.doc) code span.bn, :root:has(.doc) code span.fl,
+  :root:has(.doc) code span.cn { color: var(--t-num); }
+  :root:has(.doc) code span.op, :root:has(.doc) code span.va, :root:has(.doc) code span.pp { color: var(--p-text); }
+
+  /* — page furniture: PDF only (@page is ignored on screen) —
+     page 1 has no running header (the title block is the header);
+     pages 2+: title left, subtitle right; footer: note left, "Page n of N" right */
+  @page doc {
+    size: letter; margin: 24mm 18mm 22mm; background-color: var(--p-bg);
+    @top-left { content: string(doc-title); font: 600 9pt var(--t-head-font); color: var(--p-accent);
+                border-bottom: .5pt solid var(--p-rule); padding-bottom: 3mm; vertical-align: bottom; width: 35%; }
+    @top-right { content: string(doc-sub); font: 9pt var(--t-head-font); color: var(--p-dim);
+                 border-bottom: .5pt solid var(--p-rule); padding-bottom: 3mm; vertical-align: bottom; width: 65%; text-align: right; }
+    @bottom-left { content: string(doc-foot); font: 8.5pt var(--t-head-font); color: var(--p-dim);
+                   border-top: .5pt solid var(--p-rule); padding-top: 3mm; vertical-align: top; width: 60%; }
+    @bottom-right { content: "Page " counter(page) " of " counter(pages); font: 8.5pt var(--t-head-font); color: var(--p-dim);
+                    border-top: .5pt solid var(--p-rule); padding-top: 3mm; vertical-align: top; width: 40%; text-align: right; }
+    @bottom-center { content: none; }
+  }
+  @page doc:first {
+    margin-top: 18mm;
+    @top-left { content: none; border: none; } @top-right { content: none; border: none; }
+  }
+
+  /* — copy-friendly PDF: `clean: true` (or class="doc paper clean") drops the
+     icon-font glyphs (private-use characters copy as junk), so a copied snippet
+     or sentence is only text — */
+  :root:has(.doc.clean) div.code > .code-label::before { content: none; }
+  :root:has(.doc.clean) div.note > div.title::before, :root:has(.doc.clean) div.tip > div.title::before,
+  :root:has(.doc.clean) div.important > div.title::before, :root:has(.doc.clean) div.warning > div.title::before,
+  :root:has(.doc.clean) div.caution > div.title::before { content: none !important; }
+
+  /* — page breaks (PDF) — headings never strand at a page bottom, short blocks
+     stay whole, paragraphs keep ≥3 lines on each side of a break, long URLs
+     wrap. Tables may split (rows stay whole, the header repeats) instead of
+     jumping to the next page and leaving a gap. — */
+  h1, h2, h3, h4, h5, h6 { break-after: avoid; break-inside: avoid; }
+  p, li, blockquote { orphans: 3; widows: 3; }
+  li, tr, figure, img, blockquote, dt, details, div.note, div.tip, div.important, div.warning, div.caution { break-inside: avoid; }
+  h2 + pre, h3 + pre, h2 + table, h3 + table, h2 + div.code, h3 + div.code,
+  p:has(+ pre), p:has(+ table), p:has(+ div.code) { break-after: avoid; }
+  thead { display: table-header-group; }
+  a { overflow-wrap: anywhere; }
+
+  @media print {
+    /* code wraps on paper (scrolls on screen); weasyprint still splits a block taller than a page */
+    pre, pre > code.sourceCode { white-space: pre-wrap; overflow-wrap: anywhere; }
+    pre { break-inside: avoid; }
+
+    /* tables never run off the page: cells wrap anywhere (URLs, code), and wide
+       tables (6+ / 10+ columns) shrink their text and padding so they still read */
+    table { max-width: 100% !important; }
+    th, td { overflow-wrap: anywhere !important; hyphens: manual !important; }
+    th code, td code { white-space: normal !important; overflow-wrap: anywhere !important; }
+    table:has(tr > :nth-child(6)) { font-size: .82em !important; }
+    table:has(tr > :nth-child(6)) th, table:has(tr > :nth-child(6)) td { padding: 5px 7px !important; }
+    table:has(tr > :nth-child(10)) { font-size: .66em !important; }
+    table:has(tr > :nth-child(10)) th, table:has(tr > :nth-child(10)) td { padding: 3px 4px !important; }
+  }
+
+  </style>
+  <style>
+
+
+.codeblock { display: flex; align-items: stretch; margin: .8em 0; }
+.codeblock pre { flex: 1 1 auto; min-width: 0; margin: 0; }
+div.code .codeblock { margin: 0; }
+.copy-btn { flex: 0 0 auto; align-self: stretch; width: 34px; margin: 0 8px 0 0;
+display: flex; align-items: center; justify-content: center; padding: 0;
+border: none; border-radius: 8px; background: var(--p-s0); color: var(--p-dim);
+cursor: pointer; transition: background .15s, color .15s; }
+.copy-btn:hover { background: var(--p-s1); color: var(--p-text); }
+.copy-btn:active { background: var(--p-s1); }
+.copy-btn.copied { background: var(--p-success-tint); color: var(--p-success); }
+.copy-btn:focus { outline: none; }
+.copy-btn:focus-visible { outline: 2px solid var(--p-accent); outline-offset: 2px; }
+.copy-btn svg { width: 16px; height: 16px; }
+
+h2[id], h3[id], h4[id], h5[id], h6[id] { scroll-margin-top: 1.2em; }
+.anchor { margin-left: .35em; border: none; color: var(--p-dim); opacity: 0; font-weight: 400;
+text-decoration: none; transition: opacity .15s; }
+h2:hover > .anchor, h3:hover > .anchor, h4:hover > .anchor, h5:hover > .anchor, h6:hover > .anchor,
+.anchor:focus-visible { opacity: 1; }
+@media print { .copy-btn, .anchor { display: none !important; } }
+</style>
+</head>
+<body>
+<h1 id="lens-usability-ux--copy-audit-handoff-for-opus">Lens: Usability,
+UX &amp; Copy Audit (Handoff for Opus)</h1>
+<p>Date: 2026-12-06 Scope: Read-only audit of all user-facing UI, copy,
+context detection, and interaction flows on <code>main</code>
+(<code>c329bb9</code>). <strong>No code was modified.</strong>
+Complements <a href="FRICTION-AUDIT.md">FRICTION-AUDIT.md</a> (which
+focused on latency, auth, and architecture) by focusing specifically on
+<strong>usability gaps, confusing behavior, misleading UI chrome, and
+vague/inconsistent writing</strong>.</p>
+<hr />
+<h2 id="executive-summary">Executive Summary</h2>
+<p>Lens&#39;s underlying safety plumbing (quoted-thread splitting, pre-paste
+verification, clipboard fallback) is solid, but the user-facing layer
+reads and behaves like a <strong>developer diagnostic tool</strong>:</p>
+<ol type="1">
+<li><strong>The popup header dumps raw Accessibility telemetry</strong>
+(<code>Ghostty · Daniels-MacBook-Air.local: lens · field, 9782 chars · path /src/lens/docs/ACTIONS...</code>)
+— wasting the bar on your Mac&#39;s hostname and terminal scrollback length
+while truncating the one thing that matters.</li>
+<li><strong>Terminal path detection silently breaks and hides
+actions.</strong> Ghostty&#39;s scrollback exceeds the 4,000-char AX cap →
+falls back to Vision OCR → a clipped/misread path like
+<code>/src/lens/docs/ACTIONS.md</code> fails <code>fileExists()</code> →
+all local actions vanish and it gets misclassified as a remote server
+file, while the popup stays stuck at 1 row tall because <code>ctx</code>
+updates never trigger a layout resize.</li>
+<li><strong>Silent filtering makes the app look broken.</strong> When
+hidden preconditions fail (no selection, relative filename instead of
+<code>/abs/path</code>, Webex disconnected), actions simply disappear
+with no hint why.</li>
+<li><strong>Action titles, prompts, and error messages are vague,
+inconsistent, and full of developer jargon</strong>
+(<code>via scp…</code>, <code>mdgen email</code>,
+<code>role=AXGroup</code>, <code>Bearer token</code>, <code>401</code>,
+<code>AppleScript</code>, raw shell commands dumped into popups, and a
+<code>&quot;Rewrite as…&quot;</code> action that hides <code>&quot;Polish&quot;</code> so
+badly that searching <code>&quot;polish&quot;</code> returns zero matches).</li>
+</ol>
+<hr />
+<h2 id="p0--broken-or-actively-misleading-ux-fix-first">P0 — Broken or
+Actively Misleading UX (Fix First)</h2>
+<h3 id="p01-terminal-path-detection-flips-local-files-into-remote-and-hides-local-actions">P0.1
+Terminal path detection flips local files into &quot;remote&quot; (and hides local
+actions)</h3>
+<ul>
+<li><strong>Where:</strong>
+<code>Sources/Lens/Core/ContextCapture.swift:363-364</code>,
+<code>Sources/Lens/Core/OCR.swift:10-50</code>,
+<code>Sources/LensCore/Entities.swift:38</code>,
+<code>Sources/LensCore/Actions.swift:225-231</code></li>
+<li><strong>What happens:</strong>
+<ol type="1">
+<li>In Ghostty, <code>AXUIElementCopyElementAtPosition</code> returns
+the terminal pane whose <code>AXValue</code> is the entire scrollback
+buffer (e.g. <code>9782 chars</code>). <code>readUnderMouse</code> skips
+any attribute <code>&gt;= 4000</code> chars, so AX under-mouse finds
+nothing.</li>
+<li>Lens falls back to Vision OCR (<code>OCR.linesNear</code>, 1200×120
+pt strip around the mouse). If OCR drops/splits the leading
+<code>/Users/&lt;name&gt;</code> or <code>~</code> (or the path wraps
+across lines), <code>Entities.detect</code> extracts a partial path like
+<code>/src/lens/docs/ACTIONS.md</code>.</li>
+<li><code>ActionMatcher</code> checks
+<code>FileManager.default.fileExists(atPath: &quot;/src/lens/docs/ACTIONS.md&quot;)</code>
+→ <code>false</code>.</li>
+<li>All 3 local actions (<code>path-outlook</code>,
+<code>path-webex</code>, <code>path-scp-up</code>) are hidden by
+<code>path_scope = &quot;local&quot;</code>, and Lens instead treats the local
+file as a <strong>remote server path</strong>
+(<code>path-scp-down</code> →
+<code>Download /src/lens/docs/ACTIONS.md via scp…</code>).</li>
+<li>Relative filenames (<code>ls</code> output like
+<code>ACTIONS.md</code> or <code>docs/ACTIONS.md</code>) <strong>never
+match</strong> because <code>Entities.path</code> requires
+<code>~/…</code> or at least two leading slash segments
+(<code>/a/b</code>).</li>
+</ol></li>
+<li><strong>Fix direction:</strong> Stop using full-buffer AX
+<code>AXValue</code> + OCR for Ghostty. Use Ghostty&#39;s
+<code>AXRangeForLine</code> / <code>AXBoundsForRange</code> (already
+noted in <code>FRICTION-AUDIT.md</code> A13) + <code>herdr</code> pane
+<code>foreground_cwd</code> to resolve both full and relative paths
+cleanly without OCR misreads. Also, if a detected path matches a suffix
+of <code>cwd</code> or starts with <code>/src/...</code> when a local
+match exists, don&#39;t blindly classify it as remote.</li>
+</ul>
+<h3 id="p02-popup-window-never-resizes-after-async-ocr-updates-modelctx">P0.2
+Popup window never resizes after async OCR updates
+<code>model.ctx</code></h3>
+<ul>
+<li><strong>Where:</strong>
+<code>Sources/Lens/UI/Palette.swift:98-102</code>,
+<code>Sources/Lens/App/LensApp.swift:228-235</code></li>
+<li><strong>What happens:</strong>
+<ul>
+<li><code>PaletteModel.query</code> and <code>PaletteModel.mode</code>
+call <code>onLayout?()</code> in <code>didSet</code>, resizing
+<code>LensPanel</code>.</li>
+<li><strong><code>PaletteModel.ctx</code> has NO
+<code>didSet { onLayout?() }</code>.</strong></li>
+<li>When opening Lens over Ghostty, <code>ctx.entities</code> is
+initially empty → only 1 row matches (<code>scp-down</code>) → panel
+sizes to <strong>1 row tall</strong> (<code>153 pt</code>).</li>
+<li>When <code>ocrUnderMouse()</code> finishes ~200–1000 ms later and
+sets <code>model.ctx = ctx</code>, entity rows (score +8) are inserted
+at the top, pushing other rows off the bottom of a 1-row
+<code>ScrollView</code> — <strong>and</strong> silently replacing row
+<code>0</code> under the user&#39;s cursor right before they press
+<code>⏎</code>.</li>
+</ul></li>
+<li><strong>Fix direction:</strong> Add
+<code>didSet { onLayout?() }</code> to <code>ctx</code> (or explicitly
+resize on OCR completion), and preserve selection identity (by
+<code>PaletteItem.id</code>) instead of blindly keeping index
+<code>0</code> when async results arrive.</li>
+</ul>
+<h3 id="p03-popup-header-appcontextsummary-is-a-developer-debug-dump">P0.3
+Popup header (<code>AppContext.summary</code>) is a developer debug
+dump</h3>
+<ul>
+<li><strong>Where:</strong>
+<code>Sources/LensCore/Context.swift:62-73</code>,
+<code>Sources/Lens/UI/Palette.swift:159</code></li>
+<li><strong>Current output (real example):</strong>
+<code>Ghostty · Daniels-MacBook-Air.local: lens · field, 9782 chars · path /src/lens/docs/ACTIONS...</code></li>
+<li><strong>What is wrong:</strong>
+<ul>
+<li><strong>Window title noise:</strong> In terminals, the shell sets
+the window title to <code>&lt;hostname&gt;: &lt;dir&gt;</code>. Knowing
+your MacBook&#39;s hostname adds zero value.</li>
+<li><strong>Nonsensical char counts:</strong>
+<code>field, 9782 chars</code> was designed for email compose fields,
+but Ghostty reports its whole scrollback buffer as an editable
+<code>AXTextArea</code>. Even in Outlook, &quot;field, 412 chars&quot; is debug
+telemetry, not user-facing context.</li>
+<li><strong>Truncates the only useful signal:</strong> Because
+<code>.lineLimit(1)</code> tail-truncates the whole concatenated string,
+the hostname and char count push <code>entities.first</code> off the
+right edge.</li>
+<li><strong>Omits the signals that actually explain which actions
+appear:</strong> Doesn&#39;t show whether you&#39;re in a <em>reply</em>
+(<code>hasQuotedThread</code>), whether <em>Markdown is on your
+clipboard</em> (<code>clipboardHasMarkdown</code>), or how many
+<em>Finder files</em> are selected
+(<code>selectedFiles.count</code>).</li>
+</ul></li>
+<li><strong>Fix direction:</strong> Replace
+<code>AppContext.summary</code> in the UI with a concise, task-aware
+context line (keep the verbose summary for <code>Lens probe</code> CLI
+only):
+<ul>
+<li><strong>Outlook / Webmail:</strong>
+<code>Outlook · Reply draft</code> / <code>Outlook · New message</code>
+(+ <code>· Selection</code> if text selected,
+<code>+ · Markdown on clipboard</code> if true)</li>
+<li><strong>Webex:</strong> <code>Webex</code> (+
+<code>· Selection</code> or <code>· Message draft</code>)</li>
+<li><strong>Terminals:</strong> <code>Ghostty · ACTIONS.md</code>
+(basename of detected file, or <code>Selection (14 lines)</code>, or
+just <code>Ghostty</code>) — <strong>never</strong> hostname or
+scrollback char count</li>
+<li><strong>Finder:</strong> <code>Finder · 3 files selected</code> (or
+<code>Finder · report.md</code>)</li>
+</ul></li>
+</ul>
+<h3 id="p04-12-second-auto-dismiss-destroys-clipboard-fallback-instructions">P0.4
+1.2-second auto-dismiss destroys clipboard-fallback instructions</h3>
+<ul>
+<li><strong>Where:</strong>
+<code>Sources/Lens/App/LensApp.swift:407-417</code>,
+<code>Sources/Lens/Core/Executor.swift:380-393,404-407</code>,
+<code>Sources/Lens/Core/Outlook.swift:53-56</code></li>
+<li><strong>What happens:</strong>
+<ul>
+<li>When <code>webex-attach</code>, <code>webex-attach-here</code>,
+<code>webex-code</code>, or <code>outlook-attach</code> fails to focus
+the compose box and falls back to <code>.clipboardOnly</code>,
+<code>Executor</code> returns
+<code>.done(&quot;Files are on the clipboard (…). Click the message box in … and press ⌘V.&quot;)</code>
+instead of <code>.failed(...)</code>.</li>
+<li><code>LensApp</code> shows <code>.done</code> messages for
+<strong>1.2 seconds</strong>
+(<code>Task.sleep(for: .milliseconds(1200))</code>) and then
+automatically hides the popup.</li>
+<li>Nobody can read a two-sentence recovery instruction in 1.2 seconds.
+The same happens for
+<code>&quot;running in the background. The menu bar shows it; you&#39;ll get a notification when it&#39;s done.&quot;</code></li>
+</ul></li>
+<li><strong>Fix direction:</strong> Keep actionable fallback/warning
+messages open until dismissed (or show a clear macOS notification /
+persistent <code>.message</code> banner with an explicit
+<code>Done / esc</code> action). Reserve 1.2 s auto-dismiss strictly for
+3-word confirmations like <code>&quot;Copied&quot;</code> or
+<code>&quot;Attached&quot;</code>.</li>
+</ul>
+<h3 id="p05-searching-polish-returns-zero-results">P0.5 Searching
+<code>&quot;polish&quot;</code> returns ZERO results</h3>
+<ul>
+<li><strong>Where:</strong>
+<code>Sources/LensCore/DefaultActions.swift:65,117,134</code></li>
+<li><strong>What happens:</strong>
+<ul>
+<li><code>Rewrite as…</code> explicitly tells the user
+<code>&quot;⏎ alone = polish&quot;</code> in its placeholder — polishing is
+literally its default behavior.</li>
+<li>Yet <code>&quot;polish&quot;</code> is <strong>missing from
+<code>keywords</code></strong> on all three rewrite actions
+(<code>webex-rewrite</code>, <code>rewrite-email</code>,
+<code>rewrite-email-desktop</code>).</li>
+<li>Typing <code>polish</code> in the popup shows
+<code>&quot;No actions match \&quot;polish\&quot;&quot;</code>.</li>
+</ul></li>
+<li><strong>Fix direction:</strong> Either include <code>&quot;polish&quot;</code>
+in the title (e.g. <code>Polish or rewrite…</code>) or at minimum add
+<code>&quot;polish&quot;</code> / <code>&quot;improve&quot;</code> / <code>&quot;clean&quot;</code> to
+<code>keywords</code>. Better yet, make the title itself communicate
+what it does (see P2).</li>
+</ul>
+<hr />
+<h2 id="p1--high-impact-usability--discoverability-gaps">P1 —
+High-Impact Usability &amp; Discoverability Gaps</h2>
+<h3 id="p11-silent-filtering--wrong-app-empty-state-copy">P1.1 Silent
+filtering + wrong-app empty-state copy</h3>
+<ul>
+<li><strong>Where:</strong>
+<code>Sources/Lens/UI/Palette.swift:282-300</code>,
+<code>Sources/LensCore/Actions.swift:204-267</code></li>
+<li><strong>What happens:</strong>
+<ul>
+<li>In Finder with nothing selected, Lens opens and displays:
+<blockquote>
+<p><strong>No actions for Finder here</strong> Lens only shows actions
+that fit the current app, focused compose field, selection, or item
+under the mouse. Mentioning <em>&quot;focused compose field&quot;</em> inside
+Finder is jarring and unhelpful.</p>
+</blockquote></li>
+<li>In a Terminal with no highlighted text and no hovered absolute path,
+the user only sees <code>Download file via scp…</code> with zero hint
+that selecting text or pointing at a file path unlocks 5 more
+actions.</li>
+<li>In Outlook/Webmail when focus is in the inbox list or Subject line
+(not <code>AXTextArea</code>), every email action disappears
+silently.</li>
+</ul></li>
+<li><strong>Fix direction:</strong> Provide app-specific empty/hint
+copy:
+<ul>
+<li><strong>Finder:</strong>
+<code>&quot;Select one or more files in Finder to attach, send to a server, or convert Markdown to an Outlook draft.&quot;</code></li>
+<li><strong>Outlook / Gmail:</strong>
+<code>&quot;Click inside an email body (or highlight text) to fix grammar, rewrite, or draft a reply.&quot;</code></li>
+<li><strong>Terminal:</strong> When no path/selection is detected, show
+a subtle muted footer/hint (e.g.
+<code>&quot;Select text or point at a file path for attach &amp; send actions&quot;</code>),
+or fix terminal context capture (P0.1).</li>
+</ul></li>
+</ul>
+<h3 id="p12-writing-workflows-are-muddled-and-asymmetric-across-apps">P1.2
+Writing workflows are muddled and asymmetric across apps</h3>
+<ul>
+<li><strong>Where:</strong>
+<code>Sources/LensCore/DefaultActions.swift:61-174</code>,
+<code>Sources/Lens/App/LensApp.swift:420</code></li>
+<li><strong>Gaps:</strong>
+<ol type="1">
+<li><strong>Surprise auto-replace on
+<code>Fix spelling and grammar</code>:</strong>
+<code>instant_unless_reply = true</code> means hitting <code>⏎</code> in
+a new draft mutates the email immediately after a 7–9 s spinner, while
+hitting <code>⏎</code> in a reply opens a diff preview. Nothing in the
+row title, subtitle, or UI indicates whether an action will preview or
+apply immediately.</li>
+<li><strong>Hidden dual mode on <code>Rewrite as…</code>:</strong> You
+cannot tell from the action list that pressing <code>⏎</code> on an
+empty prompt polishes the text. Only after entering the
+<code>.ask</code> screen do you see <code>⏎ alone = polish</code>.</li>
+<li><strong>Webex has no grammar fix:</strong> Email has
+<code>Fix spelling and grammar</code>, <code>Rewrite as…</code>, and
+<code>Draft reply from my notes</code>. Webex only has
+<code>Rewrite as…</code>. A user wanting typo-only fixes in Webex has to
+pick <code>Rewrite as…</code> and manually type
+<code>&quot;fix grammar&quot;</code> (which still uses the rewrite prompt rather
+than the strict wording-preserving grammar prompt).</li>
+<li><strong><code>Draft reply from my notes</code> shows on finished
+replies:</strong> Only checks <code>hasQuotedThread</code>, so even a
+completed 3-paragraph reply still offers
+<code>&quot;Draft reply from my notes&quot;</code>.</li>
+<li><strong>Gmail is half-supported silently:</strong>
+<code>Fix spelling and grammar</code>, <code>Rewrite as…</code>, and
+<code>Draft reply from my notes</code> all match
+<code>mail.google.com</code>, while
+<code>Paste Markdown as Outlook formatting</code> only matches Outlook
+Web hosts — and the floating <code>AppButton</code> only appears on
+Outlook Web, never Gmail (<code>AppButton.swift:44</code>).</li>
+</ol></li>
+</ul>
+<h3 id="p13-preview-note-bar-clips-safety-warnings-and-leaks-agent-chatter">P1.3
+Preview <code>note</code> bar clips safety warnings and leaks agent
+chatter</h3>
+<ul>
+<li><strong>Where:</strong>
+<code>Sources/Lens/UI/Palette.swift:241-244</code>,
+<code>Sources/Lens/Core/Executor.swift:233,260-264</code></li>
+<li><strong>What happens:</strong>
+<ul>
+<li><code>note</code> concatenates up to 4 different things into one
+string: (1) <code>mdgen</code> stdout (often 2–3 lines of chatty agent
+explanation), (2) stripped frontmatter, (3) quoted-thread/safety
+warnings, and (4) <code>&quot;Outlook HTML ready (mdgen email).&quot;</code>.</li>
+<li><code>Palette.swift:243</code> clamps <code>Text(note)</code> to
+<code>.lineLimit(3)</code>. If the agent&#39;s stdout is 3 lines long,
+<strong>the safety warning</strong> (<em>&quot;Whole-field replace is
+disabled to keep the thread safe — press ⌘C to copy&quot;</em>) gets silently
+truncated off the end!</li>
+</ul></li>
+<li><strong>Fix direction:</strong> Separate safety warnings into a
+dedicated, non-truncated banner (amber/orange), drop the
+<code>&quot;Outlook HTML ready (mdgen email).&quot;</code> debug string (or show a
+compact <code>&quot;Formatted&quot;</code> badge), and collapse verbose agent
+notes behind a disclosure or omit them.</li>
+</ul>
+<h3 id="p14-keyboard-navigation-esc--c-is-inconsistent-in-message-and-result">P1.4
+Keyboard navigation (<code>Esc</code>, <code>⏎</code>, <code>⌘C</code>)
+is inconsistent in <code>.message</code> and <code>.result</code></h3>
+<ul>
+<li><strong>Where:</strong>
+<code>Sources/Lens/App/LensApp.swift:255-306,555-562</code></li>
+<li><strong>Gaps:</strong>
+<ol type="1">
+<li><strong>Double-Esc to close:</strong> In <code>.message</code> mode
+(after <code>&quot;No changes.&quot;</code>, an error, or clicking
+<code>&quot;Copy ⌘C&quot;</code>), both <code>esc</code> and <code>⏎</code> call
+<code>stepBack()</code> instead of <code>hide()</code>. You get bounced
+back to the ask/pick/list screen and have to press <code>esc</code> 2–3
+times just to get back to your app.</li>
+<li><strong><code>Copy ⌘C</code> leaves the popup stuck open:</strong>
+Clicking <code>&quot;Copy ⌘C&quot;</code> switches to
+<code>.message(&quot;Copied to the clipboard.&quot;, error: false)</code> and
+never auto-closes, unlike <code>.done</code> messages.</li>
+<li><strong>Dead <code>⏎</code> in view-only
+<code>.result</code>:</strong> When <code>replace == nil</code> (e.g.,
+<code>finder-eml</code> output or a safety-blocked rewrite), pressing
+<code>⏎</code> is silently swallowed (<code>LensApp.swift:270</code>).
+It should either copy (when a rewrite was blocked) or close.</li>
+<li><strong>No visible shortcut hint for <code>Diff</code> vs
+<code>Final</code>:</strong> The segmented picker in
+<code>.result</code> is mouse-only; there&#39;s no keyboard shortcut to
+toggle between Diff and Final.</li>
+</ol></li>
+</ul>
+<h3 id="p15-empty-pickers-lie-and-say-no-match">P1.5 Empty pickers lie
+and say <code>&quot;No match&quot;</code></h3>
+<ul>
+<li><strong>Where:</strong>
+<code>Sources/Lens/UI/Palette.swift:219</code></li>
+<li><strong>What happens:</strong> When <code>options.isEmpty</code> in
+<code>.pick</code> mode, the UI unconditionally displays
+<code>&quot;No match&quot;</code> — even when <code>model.query</code> is empty!
+<ul>
+<li>If a Webex chat has no files, or
+<code>Downloads/Desktop/Documents</code> has no files modified in the
+last 14 days, seeing <code>&quot;No match&quot;</code> looks like a broken filter
+instead of an empty source.</li>
+</ul></li>
+<li><strong>Fix direction:</strong> Distinguish empty source
+(<code>&quot;No files found in this chat&quot;</code> /
+<code>&quot;No recent files in the last 14 days&quot;</code>) from empty filter
+(<code>&quot;No match for \&quot;\(query)\&quot;&quot;</code>).</li>
+</ul>
+<h3 id="p16-generic-icons-provide-zero-visual-scannability">P1.6 Generic
+icons provide zero visual scannability</h3>
+<ul>
+<li><strong>Where:</strong>
+<code>Sources/Lens/UI/Palette.swift:394-406</code></li>
+<li><strong>What happens:</strong>
+<ul>
+<li>Every <code>output == .replace</code> action gets
+<code>wand.and.stars</code> (all 3 email writing rows look
+identical).</li>
+<li>Every <code>entity == .path</code> action gets <code>doc</code>
+(Attach to Outlook, Attach to Webex, Send via scp, Download via scp all
+look identical).</li>
+<li>Every other <code>lens:</code> action gets <code>viewfinder</code>
+(Webex files, Webex attach, Webex connect, Finder scp, Finder Webex,
+Finder Outlook, Terminal Webex code, and scp download all share the same
+icon).</li>
+</ul></li>
+<li><strong>Fix direction:</strong> Assign meaningful per-action SF
+Symbols (e.g. <code>checkmark.circle</code> /
+<code>textformat.abc</code> for grammar, <code>sparkles</code> for
+rewrite, <code>arrowshape.turn.up.left</code> for draft reply,
+<code>paperclip</code> for attach, <code>arrow.up.doc</code> for upload,
+<code>arrow.down.doc</code> for download, <code>curlybraces</code> for
+code snippet, <code>envelope</code> for Outlook).</li>
+</ul>
+<h3 id="p17-clipboard-markdown-action-is-buried-at-the-bottom-of-the-list">P1.7
+Clipboard Markdown action is buried at the bottom of the list</h3>
+<ul>
+<li><strong>Where:</strong>
+<code>Sources/LensCore/Actions.swift:218-261</code>,
+<code>Sources/LensCore/DefaultActions.swift:82-201</code></li>
+<li><strong>What happens:</strong> When the cursor is in an Outlook
+compose field with no selection, all four email rows score exactly
+<code>10</code>. Order falls back to TOML file order, so
+<code>Paste Markdown as Outlook formatting</code> is always #4 — even
+though it only appears when you specifically have Markdown on your
+clipboard.</li>
+<li><strong>Fix direction:</strong> Boost <code>clipboardMarkdown</code>
+actions (especially when the field is empty or cursor is on a blank
+line) so it ranks #1 or #2 when relevant.</li>
+</ul>
+<h3 id="p18-image-viewer-viewerswift-has-no-clickable-closenavigation-controls">P1.8
+Image Viewer (<code>Viewer.swift</code>) has no clickable
+close/navigation controls</h3>
+<ul>
+<li><strong>Where:</strong>
+<code>Sources/Lens/UI/Viewer.swift:113-131</code></li>
+<li><strong>What happens:</strong>
+<ul>
+<li>Borderless floating panel with <strong>no close button
+(<code>×</code>)</strong>, no previous/next buttons, and no
+click-outside-to-dismiss. A mouse user who downloads a Webex photo has
+no visible button to close it — only tiny 11pt grey text:
+<code>←/→  ⌘C copy  ⌘R reveal  esc close</code>.</li>
+<li>Pressing <code>⌘C</code> copies the image with <strong>zero visual
+confirmation</strong> (no toast/badge).</li>
+<li>Always opens at 70% × 80% of the screen regardless of image
+dimensions, with no zoom or actual-size control.</li>
+</ul></li>
+</ul>
+<h3 id="p19-servers-window-has-stale-state-silent-data-loss-and-destructive-saves">P1.9
+<code>Servers</code> window has stale state, silent data loss, and
+destructive saves</h3>
+<ul>
+<li><strong>Where:</strong>
+<code>Sources/Lens/Support/Servers.swift:44-62,102-171</code></li>
+<li><strong>What happens:</strong>
+<ol type="1">
+<li><code>ServersWindow.show()</code> builds <code>ServersView()</code>
+only once (<code>if window == nil</code>). If <code>~/.ssh/config</code>
+or <code>~/external/lens/ssh_config</code> changes later, reopening
+<code>&quot;Servers…&quot;</code> displays <strong>stale state</strong> until Lens
+restarts. (By contrast, <code>WebexConnectWindow.show()</code> rebuilds
+its view every time.)</li>
+<li>Closing the window with unsaved edits silently discards them — only
+a tiny <code>&quot;Not saved&quot;</code> caption appears.</li>
+<li>Saving rewrites <code>~/external/lens/ssh_config</code> keeping only
+5 fields (<code>Host</code>, <code>HostName</code>, <code>User</code>,
+<code>Port</code>, <code>IdentityFile</code>), silently deleting
+comments or other SSH options (<code>ProxyJump</code>,
+<code>ForwardAgent</code>, etc.).</li>
+<li><code>&quot;Also offered (from ~/.ssh/config, edit there)&quot;</code> renders
+all hosts as an unreadable space-separated wall of text with no button
+to open <code>~/.ssh/config</code>.</li>
+</ol></li>
+</ul>
+<h3 id="p110-floating-appbutton--grammarbadge-inconsistencies">P1.10
+Floating <code>AppButton</code> &amp; <code>GrammarBadge</code>
+inconsistencies</h3>
+<ul>
+<li><strong>Where:</strong>
+<code>Sources/Lens/UI/AppButton.swift:12-46</code>,
+<code>Sources/Lens/UI/GrammarBadge.swift:136-169</code>,
+<code>Sources/Lens/App/LensApp.swift:609-619</code></li>
+<li><strong>Gaps:</strong>
+<ol type="1">
+<li><strong>Hardcoded hotkey in tooltip:</strong>
+<code>GrammarBadge.swift:168</code> hardcodes
+<code>&quot;Lens (or hyper+space) · × hides it until you come back to this app&quot;</code>
+instead of reading <code>config.hotkey</code>.</li>
+<li><strong>Supported-app mismatch:</strong> <code>DefaultActions</code>
+supports Chrome, Edge, Safari, Brave, Ghostty, Terminal, iTerm2, and
+Gmail — yet <code>AppButton.apps</code> only supports Outlook desktop,
+Chrome (Outlook Web only, not Gmail), Webex, Ghostty, and Finder.</li>
+<li><strong>Empty promise:</strong> <code>AppButton</code> still appears
+in Finder when nothing is selected and in Outlook when browsing the
+inbox, so clicking it leads straight to an empty state.</li>
+<li><strong>Accidental dismiss hitbox:</strong> The <code>×</code>
+dismiss zone is the top-right 16×16 px of a 40×40 px button
+(<code>GrammarBadge.swift:138</code>), making it easy to dismiss the
+button when aiming to click it.</li>
+<li><strong>Hidden toggle for <code>grammar_badge</code>:</strong>
+<code>AppButton</code> has a menu-bar submenu, while
+<code>grammar_badge</code> is off by default and only discoverable by
+editing <code>settings.toml</code>.</li>
+</ol></li>
+</ul>
+<h3 id="p111-undo-is-hidden-and-doesnt-actually-undo">P1.11 &quot;Undo&quot; is
+hidden and doesn&#39;t actually undo</h3>
+<ul>
+<li><strong>Where:</strong>
+<code>Sources/Lens/App/LensApp.swift:606-608,671-675</code></li>
+<li><strong>What happens:</strong> After an edit (especially an instant
+grammar fix with no preview), the only recovery mechanism is a menu-bar
+item <code>&quot;Copy last pre-edit text (Undo)&quot;</code> that only copies the
+old text to the clipboard (and only keeps 1 slot). Nothing tells the
+user it exists.</li>
+</ul>
+<hr />
+<h2 id="p2--copy-naming--writing-consistency-audit">P2 — Copy, Naming
+&amp; Writing Consistency Audit</h2>
+<h3 id="p21-action-titles--prompts-current-vs-problems-vs-suggested-copy">P2.1
+Action Titles &amp; Prompts (Current vs. Problems vs. Suggested
+Copy)</h3>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Current Title / Prompt</th>
+<th>What&#39;s Vague or Inconsistent</th>
+<th>Suggested Copy</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>fix-grammar-email</code> / <code>-desktop</code></td>
+<td><code>Fix spelling and grammar</code></td>
+<td>Doesn&#39;t distinguish instant (new draft) vs preview (reply); clear
+otherwise, though &quot;Proofread&quot; / &quot;Fix typos &amp; grammar&quot; is
+punchier</td>
+<td><code>Fix spelling &amp; grammar</code> (with subtle badge/subtitle
+<code>Instant</code> or <code>Preview</code>)</td>
+</tr>
+<tr>
+<td><code>rewrite-email</code> / <code>-desktop</code>,
+<code>webex-rewrite</code></td>
+<td><code>Rewrite as…</code> / Ask: <code>How should it change?</code> /
+Placeholder:
+<code>⏎ alone = polish · or: shorter, more direct, decline politely</code></td>
+<td>Hides &quot;Polish&quot; completely (and <code>&quot;polish&quot;</code> isn&#39;t even a
+keyword); <code>.ask</code> view appends
+<code>: type it above, ⏎ to run</code> creating
+<strong><code>How should it change?:</code></strong> (broken double
+punctuation)</td>
+<td>Title: <code>Polish or rewrite…</code> (add <code>&quot;polish&quot;</code>
+keyword); Ask label:
+<code>Leave blank to polish, or describe how to rewrite (e.g. shorter, more direct, decline politely)</code></td>
+</tr>
+<tr>
+<td><code>draft-reply</code> / <code>-desktop</code></td>
+<td><code>Draft reply from my notes</code></td>
+<td>Accurate, slightly wordy; shows even when no notes exist or reply is
+already drafted</td>
+<td><code>Draft reply from notes</code></td>
+</tr>
+<tr>
+<td><code>paste-md-outlook</code> / <code>-desktop</code></td>
+<td><code>Paste Markdown as Outlook formatting</code></td>
+<td>Clunky grammar (&quot;as Outlook formatting&quot;)</td>
+<td><code>Paste Markdown as formatted email</code></td>
+</tr>
+<tr>
+<td><code>webex-files</code></td>
+<td><code>Files in a chat…</code></td>
+<td>Ambiguous vs <code>docs/ACTIONS.md</code> (&quot;Files in this chat…&quot;);
+doesn&#39;t say it downloads</td>
+<td><code>Download file from a Webex chat…</code> or
+<code>Browse chat files…</code></td>
+</tr>
+<tr>
+<td><code>webex-attach</code></td>
+<td><code>Attach a file to this chat…</code></td>
+<td>Good, clear — contrasts nicely once <code>webex-files</code> is
+clearer</td>
+<td><code>Attach recent file to this chat…</code> (clarifies it only
+lists recent files, not a full Finder browser)</td>
+</tr>
+<tr>
+<td><code>webex-connect</code></td>
+<td><code>Connect Webex</code></td>
+<td>Missing <code>…</code> even though it opens a window (menu bar uses
+<code>Connect Webex…</code>)</td>
+<td><code>Connect Webex…</code></td>
+</tr>
+<tr>
+<td><code>path-outlook</code> / <code>finder-outlook</code></td>
+<td><code>Attach {entity} to Outlook</code> /
+<code>Attach selected files to Outlook</code></td>
+<td>Inconsistent with <code>finder-eml</code> (&quot;Make Outlook draft…&quot;)
+and Webex (&quot;to Webex…&quot;)</td>
+<td><code>Attach {entity} to Outlook draft</code> /
+<code>Attach selected files to Outlook draft</code></td>
+</tr>
+<tr>
+<td><code>path-webex</code> / <code>finder-webex</code></td>
+<td><code>Attach {entity} to Webex…</code> /
+<code>Attach selected files to Webex…</code></td>
+<td>Says &quot;to Webex…&quot; here, &quot;to this chat…&quot; / &quot;in a chat…&quot; inside Webex,
+and picker labels rooms <code>&quot;person&quot;</code> /
+<code>&quot;space&quot;</code></td>
+<td><code>Attach {entity} to a Webex chat…</code> /
+<code>Attach selected files to a Webex chat…</code> (use &quot;chat&quot; or &quot;DM /
+Space&quot; consistently)</td>
+</tr>
+<tr>
+<td><code>terminal-webex-code</code></td>
+<td><code>Share to Webex as code…</code></td>
+<td>Uses &quot;Share&quot; instead of &quot;Paste&quot; or &quot;Send&quot; (and remember it pastes
+into the box, never sends)</td>
+<td><code>Paste selection to Webex as code…</code></td>
+</tr>
+<tr>
+<td><code>path-scp-up</code> / <code>finder-scp</code></td>
+<td><code>Send {entity} via scp…</code> /
+<code>Send selected files via scp…</code></td>
+<td>Exposes protocol jargon (<code>via scp…</code>) while every
+prompt/menu says <code>&quot;server&quot;</code> / <code>&quot;Servers…&quot;</code></td>
+<td><code>Upload {entity} to server…</code> /
+<code>Upload selected files to server…</code> (keep <code>&quot;scp&quot;</code>
+in <code>keywords</code>)</td>
+</tr>
+<tr>
+<td><code>path-scp-down</code> / <code>scp-down</code></td>
+<td><code>Download {entity} via scp…</code> /
+<code>Download file via scp…</code></td>
+<td>Same <code>via scp…</code> jargon</td>
+<td><code>Download {entity} from server…</code> /
+<code>Download file from server…</code> (keep <code>&quot;scp&quot;</code> in
+<code>keywords</code>)</td>
+</tr>
+<tr>
+<td><code>finder-eml</code></td>
+<td><code>Make Outlook draft from Markdown</code></td>
+<td>Odd verb (<code>Make</code>) compared to all other actions</td>
+<td><code>Open Markdown as Outlook draft</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="p22-developer-jargon--telemetry-leaked-into-user-facing-strings">P2.2
+Developer Jargon &amp; Telemetry Leaked Into User-Facing Strings</h3>
+<table>
+<thead>
+<tr>
+<th>Location</th>
+<th>Current User-Facing String</th>
+<th>Issue</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Palette.swift:229</code></td>
+<td><code>&quot;\(prompt): type it above, ⏎ to run&quot;</code></td>
+<td>Produces
+<code>&quot;How should it change?: type it above, ⏎ to run&quot;</code> (awkward
+<code>?:</code> punctuation) and duplicates the placeholder for
+<code>&quot;Folder on the server&quot;</code> /
+<code>&quot;Path on the server&quot;</code>.</td>
+</tr>
+<tr>
+<td><code>Palette.swift:365-370</code> vs <code>269-270</code></td>
+<td>Footer: <code>⏎ replace in app   ⌘C copy   esc back</code>
+(lowercase) vs Buttons: <code>Copy  ⌘C</code>,
+<code>Replace in app  ⏎</code> (Sentence case)</td>
+<td>Mixed capitalization right next to each other; also repeats the
+exact same shortcuts twice in <code>.result</code> mode.</td>
+</tr>
+<tr>
+<td><code>Palette.swift:386</code></td>
+<td><code>Search actions…</code></td>
+<td>Always shown even when only 1–3 actions exist; makes a tiny
+contextual menu look like Spotlight.</td>
+</tr>
+<tr>
+<td><code>Executor.swift:227</code></td>
+<td><code>&quot;\(a.title) failed (\(why)).\n\(msg)\n\nCommand: \(command)\nLog: ~/Library/Logs/lens/lens.log&quot;</code></td>
+<td>Dumps a huge shell-escaped command line directly into the popup.
+Keep the command/log behind a <code>&quot;Show details&quot;</code> /
+<code>&quot;Open log&quot;</code> button.</td>
+</tr>
+<tr>
+<td><code>Executor.swift:264</code></td>
+<td><code>&quot;Outlook HTML ready (mdgen email).&quot;</code></td>
+<td>Leaks internal CLI tool name into the email preview bar.</td>
+</tr>
+<tr>
+<td><code>Executor.swift:293,296,345</code></td>
+<td><code>&quot;mdgen is not installed (expected in ~/.local/bin or PATH). Install it via ~/.dotfiles or run setup.sh check.&quot;</code></td>
+<td>Hardcodes personal repo conventions (<code>~/.dotfiles</code>,
+<code>setup.sh check</code>) in runtime error messages.</td>
+</tr>
+<tr>
+<td><code>TextIO.swift:169,201,217</code></td>
+<td><code>&quot;Webex message box is not focused (role=AXGroup)&quot;</code> /
+<code>&quot;(role=none)&quot;</code></td>
+<td>Leaks macOS Accessibility role names (<code>AXGroup</code>,
+<code>AXTextArea</code>, <code>role=none</code>) to users.</td>
+</tr>
+<tr>
+<td><code>Outlook.swift:33</code></td>
+<td><code>&quot;Outlook desktop didn&#39;t accept AppleScript (New Outlook or Automation denied).&quot;</code></td>
+<td>Exposes AppleScript internals; just say
+<code>&quot;Couldn&#39;t attach directly in Outlook. Files were copied to your clipboard — click your draft and press ⌘V.&quot;</code></td>
+</tr>
+<tr>
+<td><code>WebexConnect.swift:32-51</code></td>
+<td><code>&quot;401&quot;</code>, <code>&quot;Keychain&quot;</code>,
+<code>&quot;Bearer token&quot;</code>, <code>&quot;developer.webex.com&quot;</code>,
+<code>&quot;Webex API&quot;</code></td>
+<td>Reads like an engineering spec. Plain English:
+<code>&quot;Sign in token expired&quot;</code>,
+<code>&quot;Paste your Webex token&quot;</code>, etc.</td>
+</tr>
+<tr>
+<td><code>LensApp.swift:600</code></td>
+<td><code>&quot;Show Lens (hyper+space)&quot;</code></td>
+<td>Raw config syntax <code>hyper+space</code> instead of readable
+shortcut formatting.</td>
+</tr>
+<tr>
+<td><code>LensApp.swift:605</code></td>
+<td><code>&quot;Show over the app in front in 3 s&quot;</code></td>
+<td>Developer screenshot/testing helper exposed in the production menu
+bar.</td>
+</tr>
+<tr>
+<td><code>LensApp.swift:603-604</code></td>
+<td><code>&quot;Missing: mdgen (needed for email/Webex polish)&quot;</code>,
+<code>&quot;Missing: herdr (needed for mdgen polish)&quot;</code></td>
+<td>Disabled, unactionable menu items referencing internal tool
+names.</td>
+</tr>
+<tr>
+<td><code>LensApp.swift:641</code></td>
+<td><code>&quot;Edit ~/external/lens/settings.toml&quot;</code></td>
+<td>Raw filesystem path in a menu item. Use
+<code>&quot;Open Settings File…&quot;</code> (or <code>&quot;Settings…&quot;</code>).</td>
+</tr>
+<tr>
+<td><code>Actions.swift:117</code></td>
+<td><code>&quot;lens.toml \(error)&quot;</code></td>
+<td>Stale filename — config was moved to
+<code>~/external/lens/settings.toml</code>.</td>
+</tr>
+<tr>
+<td><code>AskPass.swift:31,112</code></td>
+<td><code>&quot;Lens · ssh&quot;</code></td>
+<td>Uses <code>·</code> separator, while other windows use
+<code>&quot;Lens: Servers&quot;</code> and <code>&quot;Lens: Connect Webex&quot;</code>.
+Pick one window-title convention (<code>Lens — ...</code> or
+<code>Lens: ...</code>).</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="p3--documentation--codebase-drift-for-opuss-awareness">P3 —
+Documentation &amp; Codebase Drift (For Opus&#39;s Awareness)</h2>
+<ul>
+<li><strong><code>docs/ACTIONS.md</code> is out of date vs
+<code>Sources/LensCore/DefaultActions.swift</code>:</strong>
+<ul>
+<li>Lists <code>&quot;Files in this chat…&quot;</code> (actual title is
+<code>&quot;Files in a chat…&quot;</code> and requires picking a chat).</li>
+<li>Omits <code>&quot;Attach a file to this chat…&quot;</code>
+(<code>webex-attach</code>), <code>&quot;Connect Webex&quot;</code>
+(<code>webex-connect</code>), and <code>&quot;Open Jira {entity}&quot;</code>
+(<code>jira-open</code>).</li>
+<li>Lists <code>&quot;Attach to a Webex chat…&quot;</code> and
+<code>&quot;Send to server (scp)…&quot;</code> (actual titles are
+<code>&quot;Attach {entity} to Webex…&quot;</code> and
+<code>&quot;Send {entity} via scp…&quot;</code>).</li>
+<li>Omits Gmail (<code>mail.google.com</code>), even though
+<code>DefaultActions.webmailURLPattern</code> includes Gmail for 3 of
+the 4 email actions.</li>
+</ul></li>
+<li><strong>Leftover Apple Mail references:</strong> Apple Mail was
+removed from <code>DefaultActions.mailAppIDs</code>, yet
+<code>Config.swift:61</code> (<code>template</code>) still lists
+<code>&quot;com.apple.mail&quot;</code> and <code>TextUtils.swift:364</code> still
+includes <code>&quot;Mail&quot;</code> in <code>emailAppNames</code>.</li>
+<li><strong>Stale <code>lens.toml</code> references:</strong>
+<code>Actions.swift:4</code> and <code>Actions.swift:117</code> still
+refer to <code>lens.toml</code> instead of
+<code>~/external/lens/settings.toml</code>.</li>
+</ul>
+<hr />
+<h2 id="suggested-work-breakdown-for-opus">Suggested Work Breakdown for
+Opus</h2>
+<ol type="1">
+<li><strong>PR 1 — Popup Header, Copy &amp; Naming Cleanup (Low risk,
+highest perceived polish)</strong>
+<ul>
+<li>Replace <code>AppContext.summary</code> in <code>PaletteView</code>
+with task-aware context labels (drop hostname and scrollback char
+counts).</li>
+<li>Standardize all action titles, ellipses, ask prompts (fix
+<code>?:</code>), window titles, menu items, and error messages per
+P2.1/P2.2; add <code>&quot;polish&quot;</code> keyword to rewrite actions; remove
+<code>&quot;Show over the app in front in 3 s&quot;</code> from non-dev
+builds.</li>
+<li>Give every action type a distinct SF Symbol
+(<code>Palette.swift:394-406</code>).</li>
+<li>Fix <code>AppButton</code> tooltip to use <code>config.hotkey</code>
+instead of hardcoded <code>&quot;hyper+space&quot;</code>.</li>
+</ul></li>
+<li><strong>PR 2 — Popup Layout, Navigation &amp; Feedback
+Fixes</strong>
+<ul>
+<li>Add <code>didSet { onLayout?() }</code> to
+<code>PaletteModel.ctx</code> and preserve selected item ID across async
+updates (P0.2).</li>
+<li>Stop auto-dismissing <code>.clipboardOnly</code> fallback
+instructions in 1.2 s (P0.4).</li>
+<li>Fix <code>Esc</code> / <code>⏎</code> / post-copy behavior in
+<code>.message</code> and non-replace <code>.result</code> (P1.4).</li>
+<li>Separate safety warnings from truncated 3-line <code>note</code> in
+<code>.result</code> (P1.3).</li>
+<li>Distinguish empty picker source from <code>&quot;No match&quot;</code> (P1.5),
+add app-specific empty states (P1.1), boost <code>Paste Markdown</code>
+ranking (P1.7).</li>
+<li>Add close button + copy feedback to <code>Viewer.swift</code> (P1.8)
+and fix stale reload/unsaved warning in <code>ServersWindow</code>
+(P1.9).</li>
+</ul></li>
+<li><strong>PR 3 — Terminal Context &amp; Writing Symmetry</strong>
+<ul>
+<li>Replace Ghostty full-buffer AX + OCR path detection with Ghostty AX
+line bounds + <code>herdr</code> cwd/argv resolution (P0.1 +
+<code>FRICTION-AUDIT.md</code> C1).</li>
+<li>Add <code>fix-grammar-webex</code> (or unify grammar fix across
+Email &amp; Webex) and surface instant-vs-preview clearly (P1.2).</li>
+</ul></li>
+</ol>
+<script>
+// Screen-only enhancements for the opened .html (weasyprint runs no JS):
+//   · copy button beside each code block
+//   · # permalink on hover for h2–h6
+//   · Cmd+P opens every <details> so printed copies show the hidden content
+(function () {
+  var COPY_ICON =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>';
+  var CHECK_ICON =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+
+  function addCopyButtons() {
+    document.querySelectorAll("pre").forEach(function (pre) {
+      if (pre.classList.contains("diagram-error")) return;
+      if (pre.parentElement && pre.parentElement.classList.contains("codeblock")) return;
+      var code = pre.querySelector("code") || pre;
+      var btn = document.createElement("button");
+      btn.className = "copy-btn";
+      btn.type = "button";
+      btn.innerHTML = COPY_ICON;
+      btn.setAttribute("aria-label", "Copy code to clipboard");
+      btn.addEventListener("click", function () {
+        var text = code.innerText;
+        function done(ok) {
+          btn.classList.toggle("copied", ok);
+          btn.innerHTML = ok ? CHECK_ICON : COPY_ICON;
+          setTimeout(function () {
+            btn.innerHTML = COPY_ICON;
+            btn.classList.remove("copied");
+          }, 1500);
+        }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(
+            function () { done(true); },
+            function () { done(false); }
+          );
+        } else {
+          var ta = document.createElement("textarea");
+          ta.value = text;
+          document.body.appendChild(ta);
+          ta.select();
+          try { document.execCommand("copy"); done(true); }
+          catch (e) { done(false); }
+          document.body.removeChild(ta);
+        }
+      });
+      var wrap = document.createElement("div");
+      wrap.className = "codeblock";
+      pre.parentNode.insertBefore(wrap, pre);
+      wrap.appendChild(btn);
+      wrap.appendChild(pre);
+    });
+  }
+
+  function addAnchors() {
+    document.querySelectorAll("h2[id], h3[id], h4[id], h5[id], h6[id]").forEach(function (h) {
+      if (h.closest("#TOC") || h.querySelector(".anchor")) return;
+      var a = document.createElement("a");
+      a.className = "anchor";
+      a.href = "#" + h.id;
+      a.textContent = "#";
+      a.setAttribute("aria-label", "Link to this section");
+      h.appendChild(a);
+    });
+  }
+
+  var opened = [];
+  window.addEventListener("beforeprint", function () {
+    document.querySelectorAll("details:not([open])").forEach(function (d) {
+      d.open = true;
+      opened.push(d);
+    });
+  });
+  window.addEventListener("afterprint", function () {
+    opened.forEach(function (d) { d.open = false; });
+    opened = [];
+  });
+
+  function init() { addCopyButtons(); addAnchors(); }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init);
+  } else {
+    init();
+  }
+})();
+</script>
+</body>
+</html>

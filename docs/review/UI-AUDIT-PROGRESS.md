@@ -7,9 +7,9 @@ Status: `todo`, `doing`, `partial`, `done`, `waiting` (blocked on an owner quest
 | F | Status | Commit | Note |
 |---|---|---|---|
 | F1 | waiting | | Q1: where a set's files appear over an email |
-| F2 | todo | | Footer "Esc Back" / "Esc Close" is unblocked; keeping marks waits on Q2 |
-| F3 | todo | | One Esc rule: drawer stack, preview → ready job, no silent pick clear |
-| F4 | todo | | Finder add → Save to… → Saved; window New Set inline |
+| F2 | partial | 09e7543 | Footer now says Esc Back / Esc Close truthfully; keeping marks after Esc waits on Q2 |
+| F3 | done | 09e7543 | One Esc rule: Esc returns to the drawer, a left preview waits in Activity, picks are never cleared by Esc |
+| F4 | done | 7201dee | Finder add → Save to… (counts) → Saved; window New Set… names the set inline |
 | F5 | todo | | One selection grammar is unblocked; ⌫ in the palette waits on Q8 |
 | F6 | todo | | One set menu builder, Rename everywhere |
 | F7 | todo | | Remove "current" |
@@ -24,3 +24,7 @@ Status: `todo`, `doing`, `partial`, `done`, `waiting` (blocked on an owner quest
 | F16 | todo | | Glossary and one name per concept |
 | F17 | todo | | File Sets window status line, columns, float level |
 | F18 | todo | | SHOWCASE / README fixed with each change; guard on action titles |
+
+## Also done (not audit findings)
+
+- a59d37c Strip formatting: every line Aptos 12 pt, black, no styling (Outlook's default), instead of Paste and Match Style. VM check on the Outlook Web copy pending.
