@@ -406,7 +406,8 @@ struct DirectoryHistoryTests {
     }
 
     @Test func uploadHeaderIgnoresTheServer() {
-        let a = ActionConfig.load(user: nil).actions.first { $0.id == "path-scp-up" }!
+        var a = Action(id: "my-upload", title: "Upload {entity} to server…", run: "lens:scp-up")
+        a.entity = .path; a.input = .entity
         let item = PaletteItem(action: a, entity: Entity(.path, "/Users/me/a.txt"), score: 12)
         #expect(PaletteSections.header(for: item, sshHost: "mediaserver") == "Upload to server")
     }

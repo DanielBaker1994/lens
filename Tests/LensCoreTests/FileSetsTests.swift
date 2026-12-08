@@ -316,8 +316,7 @@ import Testing
         c.refreshEntities(home: "/Users/me", fileExists: { $0.hasPrefix("/Users/me/src/lens/") }, isFolder: { _ in false })
         #expect(c.capabilities.contains(AppContext.screenFilesCapability))
         let rows = ActionMatcher.items(ActionConfig.load(user: nil).actions, for: c) { _ in true }.map(\.action.id)
-        #expect(rows.first == "terminal-mark-files")
-        #expect(rows.contains("path-scp-up"))
+        #expect(Array(rows.prefix(2)) == ["terminal-mark-files", "terminal-scp-up"])   // the one upload row comes right after
     }
 
     @Test func noMarkRowWhenTheScreenShowsNoFiles() {
@@ -340,17 +339,10 @@ import Testing
         #expect(DefaultActions.webmailURL(fromTitle: nil) == nil)
     }
 
-    @Test func uploadSetRowInTerminalsOnceASetExists() {
-        var c = AppContext()
-        c.bundleID = "com.mitchellh.ghostty"
-        let actions = ActionConfig.load(user: nil).actions
-        #expect(!ActionMatcher.items(actions, for: c).contains { $0.action.id == "terminal-scp-set" })
-        c.capabilities.append(AppContext.fileSetsCapability)
-        let a = actions.first { $0.id == "terminal-scp-set" }
-        #expect(ActionMatcher.items(actions, for: c).contains { $0.action.id == "terminal-scp-set" })
-        #expect(a?.pick == "lens:file-sets" && a?.pick2 == "lens:ssh-hosts" && a?.ask != nil)
-        c.bundleID = "com.apple.finder"
-        #expect(!ActionMatcher.items(actions, for: c).contains { $0.action.id == "terminal-scp-set" })   // terminals only
+    @Test func oneUploadRowAndNoOldOnes() {
+        let ids = Set(ActionConfig.load(user: nil).actions.map(\.id))
+        #expect(ids.contains("terminal-scp-up"))
+        #expect(!ids.contains("path-scp-up") && !ids.contains("terminal-scp-set"))
     }
 
     @Test func attachSetRowOnlyWhenThereAreSets() {

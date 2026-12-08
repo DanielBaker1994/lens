@@ -122,7 +122,14 @@ import Testing
 
 @Suite struct PathRowTests {
     let home = "/Users/danielbaker"
-    var up: Action { ActionConfig.load(user: nil).actions.first { $0.id == "path-scp-up" }! }
+    /// a single-path upload row (the built-in one is gone; the title and section logic still serve user actions)
+    var up: Action { Self.upAction }
+    static let upAction: Action = {
+        var a = Action(id: "path-scp-up", title: "Upload {entity} to server…", run: "lens:scp-up")
+        a.entity = .path; a.input = .entity; a.pathScope = .local; a.pick = "lens:ssh-hosts"
+        a.keywords = ["scp", "ssh", "upload", "send", "server"]
+        return a
+    }()
     var down: Action { ActionConfig.load(user: nil).actions.first { $0.id == "path-scp-down" }! }
     func item(_ a: Action, _ path: String) -> PaletteItem { PaletteItem(action: a, entity: Entity(.path, path), score: 12) }
 

@@ -177,17 +177,13 @@ public enum DefaultActions {
     run = "lens:mark-files"
 
     [[action]]
-    id = "path-scp-up"
-    title = "Upload {entity} to server…"
-    keywords = ["scp", "ssh", "upload", "send", "server"]
+    id = "terminal-scp-up"
+    title = "Upload files to server…"
+    keywords = ["scp", "ssh", "upload", "send", "server", "files", "put", "copy"]
     apps = \(terminals)
-    entity = "path"
-    path_scope = "local"
-    pick = "lens:ssh-hosts"
-    ask = "Destination folder on the server"
-    ask_default = "~"
-    run = "lens:scp-up"
-    output = "show"
+    needs = "local-screen-files"
+    priority = 9
+    run = "lens:mark-upload"
 
     [[action]]
     id = "path-scp-down"
@@ -199,18 +195,6 @@ public enum DefaultActions {
     pick = "lens:ssh-hosts"
     run = "lens:scp-down"
     output = "show"
-
-    [[action]]
-    id = "terminal-scp-set"
-    title = "Upload a file set to server…"
-    keywords = ["scp", "ssh", "upload", "send", "server", "set", "group", "marked", "files"]
-    apps = \(terminals)
-    needs = "file-sets"
-    pick = "lens:file-sets"
-    pick2 = "lens:ssh-hosts"
-    ask = "Destination folder on the server"
-    ask_default = "~"
-    run = "lens:file-set-upload"
 
     [[action]]
     id = "terminal-scp-down-saved"

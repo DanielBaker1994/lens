@@ -158,6 +158,8 @@ final class PaletteModel {
     }
     /// Mark files on screen: every file the terminal shows, the filter, cursor and marks (by file, so they survive filtering).
     var marks = FileMarks([])
+    /// Mark files on screen opened as "Upload files to server…": ⏎ uploads the marks instead of saving them to a set.
+    var markUpload = false
     /// True while typing in the filter: Space types a space. Any move, Tab, ⏎ or Esc goes back to marking (Space marks).
     var markTyping = false
     /// The files an "Upload to server" run sends (marks or set files), kept apart from `ctx` so a late herdr refresh of
@@ -342,7 +344,7 @@ struct PaletteView: View {
                 if let icon = appIcon { Image(nsImage: icon).resizable().frame(width: 18, height: 18) }
                 Text(headerTitle).font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary).lineLimit(1)
                 Spacer()
-                if case .mark = model.mode { markSetChip }
+                if case .mark = model.mode, !model.markUpload { markSetChip }
                 let running = JobCenter.shared.backgroundActive.count
                 if running > 0 {
                     Button(action: openActivity) {
@@ -911,7 +913,9 @@ struct PaletteView: View {
         case .mark:
             model.markTyping
                 ? "Space Types a space   ⏎ Done   ⌃N/⌃P Move   Tab Mark   Esc Clear"
-                : "Space Mark   ⌃A All shown   ⏎ Add to set   ⌃G Pick set   ⌃U Upload   ⌃O Sets"
+                : model.markUpload
+                    ? "Space Mark   ⌃A All shown   ⏎ Upload marked (or this row)   ⌘L Filter   Esc Close"
+                    : "Space Mark   ⌃A All shown   ⏎ Add to set   ⌃G Pick set   ⌃U Upload   ⌃O Sets"
         }
     }
 
@@ -1054,7 +1058,9 @@ struct PaletteView: View {
     }
 
     private var headerTitle: String {
-        if case .mark = model.mode { return "\(model.ctx.appName.isEmpty ? "Terminal" : model.ctx.appName) · Mark files on screen" }
+        if case .mark = model.mode {
+            return "\(model.ctx.appName.isEmpty ? "Terminal" : model.ctx.appName) · " + (model.markUpload ? "Upload files to server" : "Mark files on screen")
+        }
         return model.ctx.headerSummary
     }
 

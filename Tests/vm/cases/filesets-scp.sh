@@ -1,6 +1,6 @@
 # filesets-scp: upload what you marked, and a whole file set, to a server over the loopback alias `selftest`.
-# Terminal shows `ls`; Mark files on screen; filter '*.png', ⌃A, ⌃U → host → folder; then the terminal row
-# "Upload a file set to server…" (set → host → folder). Files must land, missing files must be left out.
+# Terminal shows `ls`; Mark files on screen; filter '*.png', ⌃A, ⌃U → host → folder; then the one upload row
+# "Upload files to server…" (the same picker, ⏎ uploads). Files must land, a deleted file must not be offered.
 # Needs the ssh alias `selftest` (Tests/vm/README.md). Usage: Tests/vm/lens-vm run filesets-scp 180
 . ~/lens/bin/g.sh
 fails=0
@@ -16,6 +16,7 @@ if ! ssh -o BatchMode=yes -o ConnectTimeout=5 selftest true 2>/dev/null; then
 fi
 rm -rf $M $UP $SETUP $LENS_SETS ~/lens/zdot2; mkdir -p $M $UP $SETUP
 for f in a.png b.png notes.txt report.pdf; do echo "$f $RANDOM" > $M/$f; done
+mkdir -p $M/photos/2026; echo "deep $RANDOM" > $M/photos/2026/inner.txt   # a folder with a nested file: scp -r
 relaunch
 START=$(wc -l < $LOG)
 new() { tail -n +$((START+1)) $LOG; }
@@ -42,25 +43,25 @@ L dev-choose $UP
 waitfile $UP/b.png 40; sleep 1
 ls -la $UP
 check "marked files landed on the server" '[ -f $UP/a.png ] && [ -f $UP/b.png ]'
-check "only the marked files went" '[ ! -e $UP/notes.txt ] && [ ! -e $UP/report.pdf ]'
+check "only the marked files went" '[ ! -e $UP/notes.txt ] && [ ! -e $UP/report.pdf ] && [ ! -e $UP/photos ]'
 check "content matches" 'cmp -s $M/a.png $UP/a.png && cmp -s $M/b.png $UP/b.png'
 
-# 2. a set with a missing file, uploaded from the terminal row: set → host → folder
-L dev-run terminal-mark-files; waitlog "mark: [0-9]+ files on screen" 10
-~/lens/bin/keytap 0 ctrl; sleep 0.3                     # ⌃A: all 4
-~/lens/bin/keytap 36; sleep 1; ~/lens/bin/keytap 36; sleep 0.8; ~/lens/bin/keytap 36   # ⏎ → New set… → name
-waitlog "mark: saved" 6
-rm $M/report.pdf                                        # now missing: must be left out, not fail the upload
-sleep 2
+# 2. the one upload row, "Upload files to server…": the same picker, ⏎ uploads (a deleted file is not offered)
+rm $M/report.pdf
 open -a Terminal; sleep 0.8
-L dev-run terminal-scp-set; waitlog "pick: terminal-scp-set" 8
-L dev-choose scptest; waitlog "pick: .*lens:ssh-hosts" 8
+~/lens/bin/typekeys $'clear; ls\n'; sleep 1.2
+L dev-run terminal-scp-up; waitlog "mark: [0-9]+ files on screen" 10
+shot scp-3-upload-row
+check "the upload row opens the picker in upload mode (3 files + 1 folder on screen)" 'new | grep "mark: .* files on screen" | tail -1 | grep -q "mark: 4 files"'
+~/lens/bin/keytap 0 ctrl; sleep 0.3                     # ⌃A: all 4, the folder too
+~/lens/bin/keytap 36; waitlog "pick: .*lens:ssh-hosts" 8   # ⏎ = upload
 L dev-choose selftest; sleep 1
 L dev-choose $SETUP
 waitfile $SETUP/notes.txt 40; sleep 1
 ls -la $SETUP
-check "set upload: present files landed" '[ -f $SETUP/a.png ] && [ -f $SETUP/b.png ] && [ -f $SETUP/notes.txt ]'
-check "set upload: the missing file was left out (logged)" 'new | grep -q "upload 3 of 4 from scptest to selftest:$SETUP, 1 skipped"'
+check "upload row: the 3 files landed" '[ -f $SETUP/a.png ] && [ -f $SETUP/b.png ] && [ -f $SETUP/notes.txt ]'
+check "upload row: the marked folder went whole (scp -r), nested file included" 'cmp -s $M/photos/2026/inner.txt $SETUP/photos/2026/inner.txt'
+check "upload row: second upload reused the open connection" 'new | grep -q "reusing the open connection to selftest"'
 check "no transfer failed" '! new | grep -q "ERROR scp"'
 
 [ $fails = 0 ] && echo PASS || echo "FAIL ($fails)"

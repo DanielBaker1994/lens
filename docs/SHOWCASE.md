@@ -205,7 +205,7 @@ Relative names (`CLAUDE.md`, `docs/a.md`) resolve against the folder of the prom
 `/Users/you/src/lens/CLAUDE.md`, offered only when it exists on this Mac. In a pane running `ssh` (herdr reports the
 foreground process), paths are on the server: they resolve against the remote prompt's folder and only **Download** is offered.
 
-- **Local file(s) detected** → grouped under a single **`UPLOAD TO SERVER`** section header, with bold filename-first rows (`setup.sh`) and whole-folder `~`-abbreviated parent paths (`~/…/Lens.app/Contents/Resources`) — zero repeated `"Upload … to server…"` boilerplate and zero mid-folder truncation; full path stays searchable and visible on hover.
+- **Upload files to server…** → the Mark-files picker over the terminal: mark what's on screen (Space, ⌃A, `*.png`, `!rejects`), ⏎ → server → folder, one scp in the background.
 - **Remote path(s) detected** → grouped under **`DOWNLOAD FROM SERVER`** (lands safely in `~/Downloads`, auto-numbering if a file already exists so nothing is ever overwritten).
 
 ![Terminal Path Detection and Upload Action](images/08-terminal-scp.png)
@@ -298,7 +298,7 @@ panel. Text-editing keys in the search field stay native (`⌃A` `⌃E` `⌃B` `
 | Mark files on screen | `⌘L` · type | Filter: words, globs `*.png` `**.png` `docs/**/*.pdf` `[A-Z]*`, rejects `!draft`, `*/` = folders |
 | Mark files on screen | `↑` / `↓` · `⌃P` / `⌃N` · `⏎` (typing) | Move (and stop typing: `Space` marks again) · Done filtering |
 | Mark files on screen | `⏎` · `⌃G` · `⌃O` | Add marks (or the row) to the current set · Pick / name a set · Open File Sets |
-| Mark files on screen | `⌃U` | Upload the marks (or the row) to a server: pick the host, then the folder; one scp in the background |
+| Mark files on screen | `⌃U` | Upload the marks (or the row) to a server, like ⏎ in **Upload files to server…**: host, then folder; one scp |
 | Mark files on screen | `Esc` · `⌫` on an empty filter | Clear the filter, then close · Back to the list |
 | File set in the palette (Attach a file set…) | drag a row · `Space` / `⌘-click` · `⌘A` | Drag files into the mail (dragging a picked row takes every picked file; a set row in the pick list drags the whole set) · Pick · Pick all |
 | File set in the palette | `⏎` · `⌘C` · right-click · type | Copy the files (⌘V where files are accepted) · Copy paths · Copy / Show in Finder / Zip / Remove / Open window / Delete set · Filter |
@@ -342,7 +342,7 @@ Lens probe --at 1036,300      # Read "under the mouse" at a screen point (mouse 
 Lens check-ai [--bench]       # Transparently report Apple Foundation Models status (--bench times warm FM)
 Lens doctor [--bench] [--json]# Full diagnostic report (permissions, Apple FM, tools, settings, SSH; --bench times both)
 Lens jobs                     # Background jobs + recent activity (--json); Lens activity opens the panel
-Lens run path-scp-up … --live # Run an action from a terminal, streaming its output (scp's meter)
+Lens run path-scp-down … --live # Run an action from a terminal, streaming its output (scp's meter)
 make install                  # Build, sign, and install to /Applications
 make test                     # Run all Swift Testing unit tests
 Tests/vm/lens-vm run popup    # Run headless macOS VM GUI verification suite

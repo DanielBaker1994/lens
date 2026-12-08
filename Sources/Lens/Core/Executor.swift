@@ -627,7 +627,7 @@ enum Executor {
         let e = sshEnv(env)
         let names = sources.count == 1 ? URL(fileURLWithPath: sources[0]).lastPathComponent : "\(sources.count) items"
         let spec = scpRemoteSpec(host: host, path: remoteDest)
-        var rec = JobRecord(actionID: ctx.bundleID == "com.apple.finder" ? "finder-scp" : "path-scp-up",
+        var rec = JobRecord(actionID: ctx.bundleID == "com.apple.finder" ? "finder-scp" : "terminal-scp-up",
                             title: "↑ \(names) → \(host):\(remoteDest)", kind: .transfer, appName: ctx.appName, bundleID: ctx.bundleID,
                             key: "scp-up:\(host):\(remoteDest):\(sources.joined(separator: "|"))", host: host,
                             retry: .scpUp(host: host, sources: sources, dest: remoteDest))

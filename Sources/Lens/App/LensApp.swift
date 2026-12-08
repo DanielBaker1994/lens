@@ -747,13 +747,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return true
         }
         if k.ctrlOnly && NavigationKey.key(k, "g", 5, control: "\u{07}") { chooseSetForMarks(); return true }
-        if k.ctrlOnly && NavigationKey.key(k, "u", 32, control: "\u{15}") {   // ⌃U: upload the marks to a server
-            var files = model.marks.markedFiles
-            if files.isEmpty, let cur = model.marks.current { files = [cur] }
-            model.markTyping = false
-            startUpload(files.map { FileSetItem($0) }, from: "marked files")
-            return true
-        }
+        if k.ctrlOnly && NavigationKey.key(k, "u", 32, control: "\u{15}") { uploadMarks(); return true }   // ⌃U: upload the marks
         if k.ctrlOnly && NavigationKey.key(k, "o", 31, control: "\u{0F}") {
             hide(restoreFocus: false)
             FileSetWindow.shared.show(set: FileSetLibrary.shared.current?.name)
@@ -767,7 +761,9 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             else if navStack.isEmpty { hide() } else { stepBack() }
             return true
         case .accept:
-            if model.markTyping { model.markTyping = false } else { saveMarks(to: FileSetLibrary.shared.current?.name) }
+            if model.markTyping { model.markTyping = false }
+            else if model.markUpload { uploadMarks() }
+            else { saveMarks(to: FileSetLibrary.shared.current?.name) }
             return true
         case .backOnEmpty:
             guard !navStack.isEmpty else { return false }
@@ -792,13 +788,23 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    /// The marks (or the row under the cursor) → server pick → folder → one scp.
+    private func uploadMarks() {
+        var files = model.marks.markedFiles
+        if files.isEmpty, let cur = model.marks.current { files = [cur] }
+        guard !files.isEmpty else { return }
+        model.markTyping = false
+        startUpload(files.map { FileSetItem($0) }, from: "marked files")
+    }
+
     /// Opens Mark files on screen over the terminal: every file and folder its screen shows, resolved to full paths.
-    private func openMarking() {
+    private func openMarking(upload: Bool = false) {
         let ctx = model.ctx
         let files = ctx.screenFiles()
         navStack.append((model.mode, model.query))
         model.marks = FileMarks(files)
         model.markTyping = false
+        model.markUpload = upload
         let folder = ctx.inRemoteShell ? (ctx.terminalRecent.flatMap(TerminalText.lastPromptFolder)).map { "\(ctx.terminalSSHHost ?? ""):\($0)" }
             : ctx.terminalCwd ?? ctx.terminalRecent.flatMap(TerminalText.lastPromptFolder).map { TerminalText.expand($0, home: NSHomeDirectory()) }
         model.markFolder = folder.map { ($0, ctx.terminalCwd != nil && !ctx.inRemoteShell ? "from herdr" : "from the prompt") }
@@ -928,14 +934,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             flash("Added \(added) file\(added == 1 ? "" : "s") to “\(lib.current?.name ?? name)” · \(lib.current?.items.count ?? added) in the set")
         case "lens:file-set-open":
             openFileSetInPalette(name)
-        case "lens:file-set-upload":
-            // terminal row: pick = the set, pick2 = the server, input = the folder
-            guard let set = FileSetLibrary.shared.set(named: name), let host = pick2, let dest = input else { return }
-            let (paths, skipped) = Self.uploadable(set.items)
-            guard !paths.isEmpty else { return flash("Nothing to upload: every file in “\(name)” is missing or on a server") }
-            model.uploadFiles = paths
-            Log.info("sets", "upload \(paths.count) of \(set.items.count) from \(name) to \(host.value):\(dest)\(skipped > 0 ? ", \(skipped) skipped" : "")")
-            proceed(PaletteItem(action: Self.uploadAction, entity: nil, score: 0), pick: host, pick2: nil, input: dest)
         default:
             Log.error("sets", "unknown \(item.action.run)")
         }
@@ -947,14 +945,13 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if item.action.askOptional { return History.shared.rewriteSuggestions() }
         if item.action.id == Self.uploadAction.id, let host = pick?.value { return Self.folderSuggestions(for: host) }
         if item.action.run == "lens:scp-up", let host = pick?.value { return History.shared.dirSuggestions(for: host) }
-        if item.action.run == "lens:file-set-upload", let host = pick2?.value { return Self.folderSuggestions(for: host) }
         return []
     }
 
     private func openAsk(_ item: PaletteItem, pick: PickOption?, pick2: PickOption?, prompt: String) {
         let suggestions = askSuggestions(for: item, pick: pick, pick2: pick2)
         model.mode = .ask(item, pick, pick2, prompt, suggestions: suggestions)
-        if item.action.run == "lens:scp-up" || item.action.run == "lens:file-set-upload", let firstDir = suggestions.first {
+        if item.action.run == "lens:scp-up", let firstDir = suggestions.first {
             model.query = firstDir
         } else {
             model.query = item.action.askDefault
@@ -976,6 +973,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         if item.action.run == "lens:mark-files" { openMarking(); return }
+        if item.action.run == "lens:mark-upload" { openMarking(upload: true); return }
         if let spec = item.action.pick {
             navStack.append((model.mode, model.query))
             loadPick(item, spec: spec, first: nil)
@@ -2170,11 +2168,10 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 ("Attach Recent File to Chat…", "Files changed in the last 14 days"),
             ]),
             ("Terminal (Ghostty, Terminal, iTerm2)", [
-                ("Upload File to Server…", "Select or hover a local path"),
+                ("Upload Files to Server…", "Pick from what's on screen (Space, ⌃A, *.png), ⏎ → server → folder"),
                 ("Download File from Server…", "Select or hover a remote path"),
                 ("Download from Saved Folder…", "Lists a pinned or recent server folder"),
-                ("Mark Files on Screen…", "ls, then ⇪ space: mark, filter (*.png !x), save as a set, ⌃U upload"),
-                ("Upload a File Set to Server…", "Set → server → folder, one scp"),
+                ("Mark Files on Screen…", "ls, then ⇪ space: mark, filter (*.png !x), save as a set"),
             ]),
             ("Finder", [
                 ("Upload Selected Files to Server…", "Select files in Finder"),

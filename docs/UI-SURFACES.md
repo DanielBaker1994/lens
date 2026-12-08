@@ -67,8 +67,8 @@ Adding an engine: add its action(s) to `DefaultActions.swift`, then every row ab
 
 | Feature | Palette | Menu bar | Header ⚙ `.scp` | Other |
 |---|---|---|---|---|
-| Upload (`path-scp-up`, `finder-scp`) | `UPLOAD TO SERVER` rows, host pick (`lens:ssh-hosts`) → ask folder | `Features by App ▸` | — | `PickSources`, `ssh.ini`, `~/.ssh/config` |
-| Upload many (marks, sets: `terminal-scp-set`, `LensApp.uploadAction`) | `.mark` `⌃U`; `Upload a file set to server…` (set → host → folder); `.fileSet` / set-row right-click `Upload … to Server…` → host → folder | `Features by App ▸` Terminal | — | File Sets window right-click (`onUpload` → `startUpload`); one scp via `scpUpload`, files in `model.uploadFiles`; missing / server files left out |
+| Upload (`terminal-scp-up`, `finder-scp`) | Terminal: one row `Upload files to server…` (local panes with files on screen) → `.mark` in upload mode (Space / ⌃A / filter, ⏎ = marks or the row) → host pick (`lens:ssh-hosts`) → folder (`folderSuggestions`: folders only). Finder: selected files → host → folder | `Features by App ▸` | — | `PickSources`, `ssh.ini`, `~/.ssh/config`; one scp via `scpUpload` |
+| Upload marks / sets | `.mark` `⌃U` (same as ⏎ in upload mode); `.fileSet` / set-row right-click `Upload … to Server…` → host → folder | — | — | File Sets window right-click (`onUpload` → `startUpload`); files in `model.uploadFiles`; missing / server files left out |
 | Download (`path-scp-down`) | `DOWNLOAD FROM SERVER` rows | `Features by App ▸`; remote folder rows click → list files | — | `PickSources` |
 | Saved folder (`terminal-scp-down-saved`) | `Download from saved folder…` (only when `saved-remote-dirs`) | `Directories & Paths ▸` server rows | same sections | `syncSavedRemoteDirs()` after every ⚙ menu |
 | Folder sections | — | `Directories & Paths ▸` → `addDirectorySections(8, 8)` | `buildFolderSettings` → `addDirectorySections(6, 5)` | `DirectoryHistory` |
@@ -135,7 +135,7 @@ Status rows (`Apple FM: Ready`) and unusable engines (`— Unavailable` with a t
 
 | Feature | Palette | Menu bar | Header ⚙ `.scp` | Other |
 |---|---|---|---|---|
-| Upload marks / a set (`terminal-scp-set`, `⌃U`) | `.mark` `⌃U` → host → folder; terminal row (set → host → folder); `.fileSet` right-click | `Features by App ▸` Terminal | — | window right-click `Upload … to Server…`; same transfer as §2.2 Upload |
+| Upload (`terminal-scp-up`, `⌃U`) | `Upload files to server…` = this picker in upload mode (⏎ uploads); `⌃U` in `.mark`; `.fileSet` right-click | `Features by App ▸` Terminal | — | window right-click `Upload … to Server…`; same transfer as §2.2 Upload |
 | Mark files on screen (`terminal-mark-files`) | row 1 in terminals when the screen shows files (`screen-files` capability, `priority = 10`) → `.mark` | `Features by App ▸` Terminal | — | `AppContext.screenFiles` (`ScreenFiles.find`), keys `LensApp.handleMark` |
 | Save marks to a set | `⏎` (current set) / `⌃G` → pick `lens:file-sets-new` → ask name (`fileSetRun`) | — | — | `FileSetLibrary.add` |
 | Add Finder files (`finder-add-to-set`) | yes (files selected) → pick set / new | `Features by App ▸` Finder | — | — |
@@ -165,9 +165,8 @@ Machine-checked: every built-in action id in `DefaultActions.swift` must have a 
 | `webex-fix-grammar` | Webex | #1 | group C #1, `Features by App ▸` | #1 | drawer Apple FM chip |
 | `webex-rewrite` | Webex | #2 | group C `· Sonnet`, `Features by App ▸` | — | drawer Sonnet chip |
 | `webex-attach` | Webex | yes (`lens:recent-files`) | `Features by App ▸` | — | — |
-| `path-scp-up` | Terminals | `UPLOAD TO SERVER` | `Features by App ▸` | — | ⚙ `.scp`, `PickSources` |
+| `terminal-scp-up` | Terminals (local panes, `local-screen-files`) | `Upload files to server…` (row 2, after Mark files) → `.mark` upload mode → host → folder | `Features by App ▸` | — | ⚙ `.scp`, `PickSources`, `.mark` `⌃U` |
 | `path-scp-down` | Terminals | `DOWNLOAD FROM SERVER` | `Features by App ▸` | — | ⚙ `.scp` |
-| `terminal-scp-set` | Terminals | once a set exists (`file-sets`): set → host → folder | `Features by App ▸` | — | `.mark` `⌃U`, `.fileSet` + window right-click (§2.2, §2.6) |
 | `terminal-scp-down-saved` | Terminals | `Download from saved folder…` | `Features by App ▸`, `Directories & Paths ▸` | — | ⚙ `.scp` |
 | `finder-scp` | Finder | yes | `Features by App ▸` | — | ⚙ `.scp` |
 | `finder-eml` | Finder (`.md`) | yes | `Features by App ▸` | — | — |

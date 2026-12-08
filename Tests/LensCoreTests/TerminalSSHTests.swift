@@ -230,15 +230,16 @@ import Testing
         #expect(c.entities.first == Entity(.path, "/srv/media/notes.md"))
         let items = ActionMatcher.items(ActionConfig.load(user: nil).actions, for: c, fileExists: { _ in true })
         #expect(items.contains { $0.action.id == "path-scp-down" && $0.entity?.value == "/srv/media/notes.md" })
-        #expect(!items.contains { $0.action.id == "path-scp-up" })
+        #expect(!items.contains { $0.action.id == "terminal-scp-up" })   // server files: nothing to upload from here
     }
 
     @Test func localPaneOffersUploadForExistingFile() {
         var c = ghostty()
         c.underMouse = "/Users/me/src/lens/CLAUDE.md"
-        c.refreshEntities(home: "/Users/me", fileExists: { $0 == "/Users/me/src/lens/CLAUDE.md" })
+        c.terminalRecent = "~/src/lens ❯ ls\nCLAUDE.md"
+        c.refreshEntities(home: "/Users/me", fileExists: { $0 == "/Users/me/src/lens/CLAUDE.md" }, isFolder: { _ in false })
         let items = ActionMatcher.items(ActionConfig.load(user: nil).actions, for: c, fileExists: { $0 == "/Users/me/src/lens/CLAUDE.md" })
-        #expect(items.contains { $0.action.id == "path-scp-up" })
+        #expect(items.contains { $0.action.id == "terminal-scp-up" })
         #expect(!items.contains { $0.action.id == "path-scp-down" })
     }
 }

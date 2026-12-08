@@ -36,3 +36,16 @@ apps = ["com.apple.TextEdit"]
 input = "field"
 run = "sleep 4; tr a-z A-Z < {file} > {file}.u && mv {file}.u {file}"
 output = "replace"
+
+# scp-transfer: the upload engine (lens:scp-up) from the CLI, now that the built-in single-path row is gone
+[[action]]
+id = "test-scp-up"
+title = "Upload {entity} to server (test)"
+apps = ["com.mitchellh.ghostty", "com.apple.Terminal", "com.googlecode.iterm2"]
+entity = "path"
+path_scope = "local"
+pick = "lens:ssh-hosts"
+ask = "Destination folder on the server"
+ask_default = "~"
+run = "lens:scp-up"
+output = "show"

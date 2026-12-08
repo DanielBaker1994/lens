@@ -26,15 +26,15 @@ printf 'lens scp test %s\nline two\n' "$RANDOM" > $D/src.txt
 printf 'second file %s\n' "$RANDOM" > $D/src2.txt
 want=$(sum $D/src.txt); want2=$(sum $D/src2.txt)
 relaunch
-# path-scp-up/down are apps = ["terminal"] actions: Terminal must be in front for `Lens run` to offer them
+# test-scp-up (test.toml) / path-scp-down are apps = ["terminal"] actions: Terminal must be in front for `Lens run` to offer them
 open -a Terminal; sleep 1.5
 
 # a. upload + ControlMaster reuse
-L run path-scp-up --entity "$D/src.txt" --pick selftest --input "$D/up.txt" --live > /tmp/scp-up1.out 2>&1
+L run test-scp-up --entity "$D/src.txt" --pick selftest --input "$D/up.txt" --live > /tmp/scp-up1.out 2>&1
 check "upload landed"                    '[ -f $D/up.txt ]'
 check "upload content matches"           '[ "$(sum $D/up.txt)" = "$want" ]'
 n=$(wc -l < $LOG)
-L run path-scp-up --entity "$D/src2.txt" --pick selftest --input "$D/up2.txt" --live > /tmp/scp-up2.out 2>&1
+L run test-scp-up --entity "$D/src2.txt" --pick selftest --input "$D/up2.txt" --live > /tmp/scp-up2.out 2>&1
 check "second upload content matches"    '[ "$(sum $D/up2.txt)" = "$want2" ]'
 check "second upload reuses the open connection" \
   'grep -q "Using the open connection" /tmp/scp-up2.out || tail -n +$((n+1)) $LOG | grep -q "reusing the open connection to selftest"'

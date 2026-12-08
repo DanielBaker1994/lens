@@ -208,7 +208,7 @@ struct MatcherTests {
     @Test func localPathOffersUploadNotDownload() {
         let c = ctx { $0.bundleID = "com.mitchellh.ghostty"; $0.selection = "/Users/me/q3.pdf"; $0.selectionReliable = true }
         let ids = ActionMatcher.items(actions, for: c, fileExists: { $0 == "/Users/me/q3.pdf" }).map(\.action.id)
-        #expect(ids == ["path-scp-up"])
+        #expect(ids.isEmpty)   // one selected path, nothing listed on screen: no upload row (it picks from the screen)
     }
 
     @Test func remotePathOffersDownloadOnly() {
@@ -225,8 +225,8 @@ struct MatcherTests {
         c.underMouse = "edited docs/ACTIONS.md just now"
         c.refreshEntities(fileExists: { $0 == "/Users/me/proj/docs/ACTIONS.md" })
         let items = ActionMatcher.items(actions, for: c, fileExists: { $0 == "/Users/me/proj/docs/ACTIONS.md" })
-        #expect(items.map(\.action.id) == ["path-scp-up"])
-        #expect(items.first?.entity?.value == "/Users/me/proj/docs/ACTIONS.md")
+        #expect(c.entities.first?.value == "/Users/me/proj/docs/ACTIONS.md")
+        #expect(items.isEmpty)
     }
 
     @Test func pathRowsOnlyInTheTerminal() {
@@ -276,8 +276,8 @@ struct MatcherTests {
         }
         #expect(ids == Set(["fix-grammar-email", "rewrite-email", "draft-reply", "paste-md-outlook", "strip-formatting",
                             "webex-fix-grammar", "webex-rewrite", "webex-attach",
-                            "path-scp-up", "path-scp-down", "terminal-scp-down-saved", "finder-scp", "finder-eml", "jira-open",
-                            "terminal-mark-files", "finder-add-to-set", "email-file-set", "terminal-scp-set"]))
+                            "path-scp-down", "terminal-scp-down-saved", "finder-scp", "finder-eml", "jira-open",
+                            "terminal-mark-files", "finder-add-to-set", "email-file-set", "terminal-scp-up"]))
     }
 
     @Test func sshHostsFollowIncludesAndGlobs() {

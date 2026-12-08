@@ -68,6 +68,8 @@ public struct AppContext: Sendable, Codable, Equatable {
 
     /// `capabilities` entry set when the terminal screen shows files or folders (gates "Mark files on screen…").
     public static let screenFilesCapability = "screen-files"
+    /// Set when a local (not ssh) terminal screen shows files: gates "Upload files to server…".
+    public static let localScreenFilesCapability = "local-screen-files"
     /// `capabilities` entry set when at least one file set exists (gates "Attach a file set…").
     public static let fileSetsCapability = "file-sets"
 
@@ -119,9 +121,10 @@ public struct AppContext: Sendable, Codable, Equatable {
         }
         var seen = Set<Entity>()
         entities = all.filter { seen.insert($0).inserted }
-        capabilities.removeAll { $0 == Self.screenFilesCapability }
+        capabilities.removeAll { $0 == Self.screenFilesCapability || $0 == Self.localScreenFilesCapability }
         if !screenFiles(home: home, kind: { p in fileExists(p) ? (isFolder(p) ? .folder : .file) : nil }).isEmpty {
             capabilities.append(Self.screenFilesCapability)
+            if !inRemoteShell { capabilities.append(Self.localScreenFilesCapability) }
         }
     }
 
