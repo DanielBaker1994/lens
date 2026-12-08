@@ -205,6 +205,24 @@ struct UIConsistencyGuardTests {
         #expect(Self.doc.contains("The one Esc rule"), "docs/UI-SURFACES.md §2.3 lost the one Esc rule")
     }
 
+    // MARK: 4c. one file set menu in the palette and the window, and no "current" set anywhere (UI audit F6 / F7)
+
+    @Test func fileSetMenusShareOneBuilder() {
+        let palette = Self.body(of: "fileSetMenu", in: Self.lensApp) ?? ""
+        let window = Self.body(of: "menuNeedsUpdate", in: Self.read("Sources/Lens/UI/FileSetWindow.swift")) ?? ""
+        for (surface, code) in [("Palette (LensApp.fileSetMenu)", palette), ("File Sets window (menuNeedsUpdate)", window)] {
+            #expect(code.contains("FileSetActions.menu("), "\(surface) must build its right-click menu with FileSetActions.menu (FileSetMenu): docs/UI-SURFACES.md §2.6")
+            #expect(!code.contains("ClosureMenuItem("), "\(surface) adds its own menu rows: put them in FileSetMenu so both surfaces get them")
+        }
+        for (file, code) in [("PickSources.swift", Self.read("Sources/Lens/Core/PickSources.swift")),
+                             ("FileSetWindow.swift", Self.read("Sources/Lens/UI/FileSetWindow.swift")),
+                             ("main.swift", Self.read("Sources/Lens/main.swift"))] {
+            #expect(!code.contains("current\""), "\(file) still shows a “current” set (removed: sets are ordered by last use)")
+            #expect(!code.contains("library.current?.name ?"), "\(file) still marks the current set")
+        }
+        #expect(!(Self.body(of: "buildFileSets", in: Self.lensApp) ?? "").contains("checked:"), "menu bar File Sets ▸ still ticks a “current” set")
+    }
+
     // MARK: 5. movable panels drag from their header on macOS 27 and by background
 
     @Test func movablePanelsDrag() {

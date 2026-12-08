@@ -43,12 +43,11 @@ enum PickSources {
             }
             return dirs.isEmpty ? [] : dirs + [editSSHConfig]   // empty: emptyMessage says where folders come from
         case "lens:file-sets":
-            // current set first (it is the top of the list), each with its file count
+            // most recently used first, each with its item count
             let lib = FileSetLibrary.shared
             lib.reload()
             let sets = lib.sets.map { s in
-                PickOption(title: "\(s.name)  ·  \(s.items.count) file\(s.items.count == 1 ? "" : "s")\(s.name == lib.current?.name ? "  ·  current" : "")",
-                           value: s.name)
+                PickOption(title: "\(s.name)  ·  \(s.items.count) \(FileSetMenu.noun(s.items, plural: s.items.count != 1).lowercased())", value: s.name)
             }
             return sets
         case "lens:remote-files":

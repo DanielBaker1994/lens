@@ -379,3 +379,41 @@ struct FileSetUntitledNameTests {
         #expect(s.untitledName() == "Untitled set 3")
     }
 }
+
+@Suite("FileSetMenu · one menu for palette and window")
+struct FileSetMenuTests {
+    let files = [FileSetItem(path: "/a/Makefile"), FileSetItem(path: "/a/notes.pdf"), FileSetItem(path: "/a/docs", isFolder: true)]
+    func titles(_ e: [FileSetMenu.Entry]) -> [String] { e.filter { !$0.isSeparator }.map(\.title) }
+
+    @Test func wholeSetHasRenameAndDeleteInOrder() {
+        let e = FileSetMenu.entries(set: "proj 2", all: files, chosen: [], present: 3)
+        #expect(titles(e) == ["Copy All 3 Items", "Copy Paths", "Show in Finder", "Upload Set to Server…", "Zip Set",
+                              "Rename “proj 2”…", "Delete Set “proj 2”…"])
+        #expect(e.first { $0.title == "Zip Set" }?.submenu.map(\.title) == ["Flat", "Keep Folders"])
+    }
+
+    @Test func someItemsHaveRemoveAndTrashInTheSameOrder() {
+        let e = FileSetMenu.entries(set: "proj", all: files, chosen: Array(files.prefix(2)), present: 2)
+        #expect(titles(e) == ["Copy 2 Files", "Copy Paths", "Show in Finder", "Upload 2 Files to Server…", "Zip 2 Files",
+                              "Remove 2 Files from Set", "Move 2 Files to Trash…"])
+    }
+
+    @Test func aFolderIsNeverAFile() {
+        let e = FileSetMenu.entries(set: "proj", all: files, chosen: [files[2]], present: 1)
+        #expect(titles(e).first == "Copy “docs/”")
+        #expect(FileSetMenu.noun([files[2]], plural: false) == "Folder")
+        #expect(FileSetMenu.noun(files, plural: true) == "Items")
+    }
+
+    @Test func allChosenIsTheWholeSet() {
+        #expect(FileSetMenu.isWholeSet(all: files, chosen: files))
+        #expect(!FileSetMenu.isWholeSet(all: files, chosen: [files[0]]))
+    }
+
+    @Test func nothingPresentDisablesWhatNeedsFiles() {
+        let e = FileSetMenu.entries(set: "s", all: files, chosen: [], present: 0)
+        #expect(e.first { $0.command == .copy }?.enabled == false)
+        #expect(e.first { $0.command == .copyPaths }?.enabled == true)
+        #expect(e.first { $0.command == .rename }?.enabled == true)
+    }
+}

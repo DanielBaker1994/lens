@@ -617,6 +617,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             case nil: return false
             }
         case .ask(let item, let pick, let pick2, _, _):
+            if k.cmdOnly && NavigationKey.key(k, "a", 0) { selectAllInField(); return true }   // ⌘A: the whole field (no Edit menu)
             let intent = NavigationKey.classify(k, allowTabCycle: !model.askSuggestions.isEmpty, isQueryEmpty: queryEmpty)
             switch intent {
             case .escape:
@@ -661,6 +662,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// A file set in the palette (Attach a file set…): the set's files over the mail, small enough to drag them into it.
     private func openFileSetInPalette(_ name: String) {
+        FileSetLibrary.shared.use(name)   // sets are listed by last use
         navStack.append((model.mode, model.query))
         model.setSelection = []
         model.mode = .fileSet(name)
@@ -727,48 +729,93 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    /// Right-click menu for a set, or some of its files (palette): copy, reveal, zip, remove, open the window, delete.
+    /// Right-click menu for a set, or some of its items (palette): the one menu the File Sets window shows too
+    /// (`FileSetMenu`): copy, paths, Finder, upload, zip ▸, rename, remove, trash, delete.
     private func fileSetMenu(_ name: String, _ items: [FileSetItem]) -> NSMenu {
-        let m = NSMenu()
         let all = FileSetLibrary.shared.set(named: name)?.items ?? []
-        let some = !items.isEmpty && items.count < all.count
-        let what = some ? "\(items.count) File\(items.count == 1 ? "" : "s")" : "All \(all.count)"
-        let present = FileSetActions.urls(items).count
-        m.addItem(ClosureMenuItem("Copy \(what)", symbol: "doc.on.doc", enabled: present > 0) { [weak self] in
-            let n = FileSetActions.copyFiles(items); self?.flash("Copied \(n) file\(n == 1 ? "" : "s"): ⌘V where files are accepted")
-        })
-        m.addItem(ClosureMenuItem("Copy Paths", symbol: "text.page") { [weak self] in
-            let n = FileSetActions.copyPaths(items); self?.flash("Copied \(n) path\(n == 1 ? "" : "s")")
-        })
-        m.addItem(ClosureMenuItem("Show in Finder", symbol: "folder", enabled: present > 0) { FileSetActions.reveal(items) })
-        m.addItem(ClosureMenuItem(some ? "Upload \(what) to Server…" : "Upload Set to Server…", symbol: "arrow.up.doc", enabled: present > 0) { [weak self] in
-            self?.startUpload(items, from: "files of \(name)")
-        })
-        m.addItem(.separator())
-        m.addItem(ClosureMenuItem(some ? "Zip \(what)" : "Zip Set", symbol: "doc.zipper", enabled: present > 0) { [weak self] in
-            FileSetActions.zip(items, set: name) { line, url in
-                self?.flash(line)
-                if let url { NSWorkspace.shared.activateFileViewerSelecting([url]) }
-            }
-        })
-        if some {
-            m.addItem(ClosureMenuItem("Remove \(what) from Set", symbol: "minus.circle") { [weak self] in
-                FileSetLibrary.shared.remove(Set(items.map(\.id)), from: name)
-                self?.model.setSelection = []
-                self?.model.selected = 0
-            })
-        }
-        m.addItem(.separator())
-        m.addItem(ClosureMenuItem("Delete Set “\(name)”…", symbol: "trash") { [weak self] in
+        let target = FileSetMenu.isWholeSet(all: all, chosen: items) ? all : items
+        return FileSetActions.menu(set: name, all: all, chosen: items) { [weak self] cmd in
             guard let self else { return }
-            self.isPresentingMenu = true
-            defer { self.isPresentingMenu = false }
-            if FileSetActions.confirmDelete(name) {
-                if case .fileSet = self.model.mode { self.stepBack() }
+            switch cmd {
+            case .copy:
+                let n = FileSetActions.copyFiles(target)
+                self.flash("Copied \(n) \(FileSetMenu.noun(target, plural: n != 1).lowercased()): ⌘V where files are accepted")
+            case .copyPaths:
+                let n = FileSetActions.copyPaths(target); self.flash("Copied \(n) path\(n == 1 ? "" : "s")")
+            case .showInFinder: FileSetActions.reveal(target)
+            case .upload: self.startUpload(target, from: "items of \(name)")
+            case .zipFlat, .zipFolders:
+                FileSetActions.zip(target, set: name, layout: cmd == .zipFolders ? .folders : .flat) { line, url in
+                    self.flash(line)
+                    if let url { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                }
+            case .rename: self.renameInPalette(name)
+            case .remove:
+                FileSetLibrary.shared.remove(Set(target.map(\.id)), from: name)
+                self.model.setSelection = []
+                self.model.selected = 0
+            case .trash:
+                self.isPresentingMenu = true
+                defer { self.isPresentingMenu = false }
+                if FileSetActions.confirmTrash(target, from: name) > 0 { self.model.setSelection = [] }
+                self.panel.makeKeyAndOrderFront(nil)
+            case .deleteSet:
+                self.isPresentingMenu = true
+                defer { self.isPresentingMenu = false }
+                if FileSetActions.confirmDelete(name) {
+                    if case .fileSet = self.model.mode { self.stepBack() }
+                    else if case .pick(let it, _, let first, let spec) = self.model.mode { self.loadPick(it, spec: spec, first: first) }
+                }
                 self.panel.makeKeyAndOrderFront(nil)
             }
-        })
-        return m
+        }
+    }
+
+    /// The row behind Rename… in the palette: the name field, filled with the set's name (like Save to…).
+    private static let renameAction: Action = {
+        var a = Action(id: "file-set-rename", title: "Rename set", run: "lens:file-set-rename")
+        a.ask = "New name"
+        a.askPlaceholder = "Name for the set"
+        return a
+    }()
+
+    /// Rename… on a set row (Attach a file set…) or in the set view: an inline name step; ⏎ renames, Esc keeps it.
+    private func renameInPalette(_ name: String) {
+        navStack.append((model.mode, model.query))
+        var a = Self.renameAction
+        a.title = "Rename “\(name)”"
+        model.mode = .ask(PaletteItem(action: a, entity: nil, score: 0), PickOption(title: name, value: name), nil,
+                          "Type the new name for “\(name)”", suggestions: [])
+        model.query = name
+        model.focusTick += 1
+        selectAllInField()   // typing replaces the old name
+    }
+
+    /// Selects everything in the palette's text field (next turn, once focus landed): Lens has no Edit menu, so ⌘A
+    /// never arrives as a menu action.
+    private func selectAllInField() {
+        DispatchQueue.main.async { NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil) }
+    }
+
+    /// ⏎ on the rename step: rename, then back to where Rename… was chosen (the set list reloads; the set view follows).
+    private func commitRename(from old: String, to typed: String) {
+        let new = FileSetStore.clean(typed)
+        guard new == old || FileSetLibrary.shared.rename(old, to: new) else {
+            _ = navStack.popLast()   // stay on the name step, say why
+            if case .ask(let item, let p1, let p2, _, _) = model.mode {
+                model.mode = .ask(item, p1, p2, "A set named “\(new)” already exists: type another name", suggestions: [])
+            }
+            return
+        }
+        Log.info("sets", "renamed \(old) → \(new) (palette)")
+        _ = navStack.popLast()   // the name step
+        guard let back = navStack.popLast() else { return hide() }
+        model.query = ""
+        switch back.mode {
+        case .pick(let item, _, let first, let spec): loadPick(item, spec: spec, first: first)
+        case .fileSet: model.mode = .fileSet(new); model.focusTick += 1
+        default: model.mode = back.mode; model.focusTick += 1
+        }
     }
 
     /// Mark files on screen. Marking (the default): Space / Tab mark and step down (⇧ steps up), ⌃A marks every row
@@ -1027,6 +1074,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let name = pick?.value ?? input?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard !name.isEmpty else { return }
         switch item.action.run {
+        case "lens:file-set-rename":
+            commitRename(from: name, to: input ?? name)
         case "lens:file-set-open":
             openFileSetInPalette(name)
         default:
@@ -2356,9 +2405,9 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if lib.sets.isEmpty {
             addItem("No file sets yet", nil, to: sub, tip: "In a terminal: ⇪ space › Mark files on screen…  ·  In Finder: Add selected files to a set…")
         }
-        for s in lib.sets.prefix(10) {
+        for s in lib.sets.prefix(10) {   // most recently used first
             let missing = s.items.filter { !FileSetLibrary.exists($0) }.count
-            let item = addItem(s.name, #selector(menuOpenFileSet(_:)), to: sub, symbol: "folder", checked: s.name == lib.current?.name, object: s.name,
+            let item = addItem(s.name, #selector(menuOpenFileSet(_:)), to: sub, symbol: "folder", object: s.name,
                                tip: "\(s.items.count) files · click to open, drag files out")
             item.subtitle = "\(s.items.count) file\(s.items.count == 1 ? "" : "s")" + (missing > 0 ? " · \(missing) missing" : "")
         }

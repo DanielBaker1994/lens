@@ -54,7 +54,7 @@ sync_in() {
     grsync "$ROOT/Tests/vm/test.toml" ":$G/test.toml"
     grsync --delete "$ROOT/Tests/vm/cases/" ":$G/cases/"
     mkdir -p "$STATE/bin"   # the VM has no swiftc: build the live-test helpers here
-    for t in axfocus click wins axanswer typetext keytap mouse axcount drag typekeys; do
+    for t in axfocus click rclick dclick wins axanswer typetext keytap mouse axcount drag typekeys; do
         [ "$STATE/bin/$t" -nt "$ROOT/Tests/live/$t.swift" ] || swiftc -O -o "$STATE/bin/$t" "$ROOT/Tests/live/$t.swift"
     done
     grsync "$STATE/bin/" ":$G/bin/"

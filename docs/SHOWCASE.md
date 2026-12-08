@@ -257,13 +257,15 @@ says so and saves nothing. A file is never added twice.
 ![Saved: Done, Open here, Upload, Mark more](images/16-saved.png)
 
 A set opens **inside the palette** (here over Finder; in Outlook through **Attach a file set…**): drag one row, or every
-picked row, into the app; right-click for Copy, Show in Finder, Upload, Zip, Remove, Delete set. Missing files are
-struck through with a ✕ and never dragged.
+picked row, into the app; right-click for the same menu as the File Sets window: Copy, Copy Paths, Show in Finder,
+Upload, Zip ▸ (Flat / Keep Folders), Rename…, Remove from Set, Move to Trash…, Delete Set…. Missing files are struck
+through with a ✕ and never dragged.
 
 ![A set in the palette](images/18-set-in-palette.png)
 
 The **File Sets** window (menu bar **File Sets ▸** only) manages every set: compact, beside the mouse, never full
-screen; right-click for zip, upload, remove, trash, delete.
+screen; the same right-click menu on a set or its rows; double-click a set (or ⏎) to rename it in place, **New Set…**
+starts one as `Untitled set` with its name ready to type. Sets are listed most recently used first.
 
 ![File Sets window with a missing file](images/20-file-sets-window.png)
 
@@ -339,8 +341,9 @@ panel. Text-editing keys in the search field stay native (`⌃A` `⌃E` `⌃B` `
 | Mark files on screen | `⌃U` | Upload the marks (or the row): host, then folder (⏎ takes the highlighted recent one; type any path to use it instead); one scp |
 | Mark files on screen | `Esc` · `⌫` on an empty filter | Clear the filter, then back to the action list · Back to the list |
 | File set in the palette (Attach a file set…) | drag a row · `Space` / `⌘-click` · `⌘A` | Drag files into the mail (dragging a picked row takes every picked file; a set row in the pick list drags the whole set) · Pick · Pick all |
-| File set in the palette | `⏎` · `⌘C` · right-click · type · `Esc` | Copy the files (⌘V where files are accepted) · Copy paths · Copy / Show in Finder / Zip / Remove / Delete set · Filter · Clear the filter, then back (picks stay) |
-| File Sets window | `⌘A` · `⌘-click` · drag · right-click | Pick files; drag them out as the real files (missing / server files stay behind); right-click for Copy, Show in Finder, Zip, Remove, Move to Trash, or (on a set) Zip / Delete |
+| File set in the palette | `⏎` · `⌘C` · right-click · type · `Esc` | Copy the files (⌘V where files are accepted) · Copy paths · Copy / Copy Paths / Show in Finder / Upload / Zip ▸ / Rename / Remove / Trash / Delete set · Filter · Clear the filter, then back (picks stay) |
+| File Sets window | `⌘A` · `⌘-click` · drag · right-click | Pick files; drag them out as the real files (missing / server files stay behind); right-click a set or rows for the palette's menu (Copy, Copy Paths, Show in Finder, Upload, Zip ▸, Rename / Remove, Move to Trash, Delete Set) |
+| File Sets window (sidebar) | double-click · `⏎` · `Esc` while renaming | Rename the set in place (⏎ keeps the new name, Esc the old one) |
 | File Sets window | `⌫` · `⌘Z` · `⏎` · `⌃N`/`⌃P` · `Esc` | Remove from the set (file stays) · Put back · Show in Finder · Move · Close |
 | Review Drawer | `↑` / `↓` · `⌃P` / `⌃N` · `K` / `J` | Navigate detected spelling, grammar, and clarity issues |
 | Review Drawer | `⌥↑` / `⌥↓` · `PageUp` / `PageDown` · `⌘↑` / `⌘↓` · `Home` / `End` | Page · First / last issue |

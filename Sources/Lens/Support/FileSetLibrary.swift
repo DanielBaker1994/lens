@@ -206,6 +206,50 @@ enum FileSetActions {
         }
     }
 
+    /// The shared right-click menu (`FileSetMenu.entries`) as an NSMenu; `perform` gets the chosen command.
+    static func menu(set name: String, all: [FileSetItem], chosen: [FileSetItem], perform: @escaping (FileSetMenu.Command) -> Void) -> NSMenu {
+        let whole = FileSetMenu.isWholeSet(all: all, chosen: chosen)
+        let entries = FileSetMenu.entries(set: name, all: all, chosen: chosen, present: urls(whole ? all : chosen).count)
+        func items(_ list: [FileSetMenu.Entry]) -> [NSMenuItem] {
+            list.map { e in
+                if e.isSeparator { return NSMenuItem.separator() }
+                if let c = e.command { return ClosureMenuItem(e.title, symbol: e.symbol, enabled: e.enabled) { perform(c) } }
+                let parent = NSMenuItem(title: e.title, action: nil, keyEquivalent: "")
+                parent.image = NSImage(systemSymbolName: e.symbol, accessibilityDescription: nil)
+                let sub = NSMenu()
+                for i in items(e.submenu) { sub.addItem(i) }
+                parent.submenu = sub
+                parent.isEnabled = e.enabled
+                return parent
+            }
+        }
+        let m = NSMenu()
+        m.autoenablesItems = false
+        for i in items(entries) { m.addItem(i) }
+        return m
+    }
+
+    /// Asks, then moves the local files that still exist to the Trash and takes them out of the set. Returns how many moved.
+    static func confirmTrash(_ chosen: [FileSetItem], from name: String) -> Int {
+        let local = chosen.filter { $0.host == nil && FileSetLibrary.exists($0) }
+        guard !local.isEmpty else { return 0 }
+        let alert = NSAlert()
+        alert.messageText = local.count == 1 ? "Move “\(local[0].name)” to the Trash?" : "Move \(local.count) \(FileSetMenu.noun(local, plural: true).lowercased()) to the Trash?"
+        alert.informativeText = "This moves the files themselves, from their folders, to the Trash. They leave the set too."
+        alert.addButton(withTitle: "Move to Trash").hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else { return 0 }
+        var moved: [FileSetItem] = []
+        for it in local {
+            do { try FileManager.default.trashItem(at: URL(fileURLWithPath: it.path), resultingItemURL: nil); moved.append(it) }
+            catch { Log.error("sets", "trash \(it.path): \(error.localizedDescription)") }
+        }
+        FileSetLibrary.shared.remove(Set(moved.map(\.id)), from: name)
+        Log.info("sets", "moved \(moved.count) item(s) of \(name) to the Trash")
+        return moved.count
+    }
+
     /// Asks before deleting a set (the list only; files stay). True when deleted.
     static func confirmDelete(_ name: String) -> Bool {
         let n = FileSetLibrary.shared.set(named: name)?.items.count ?? 0

@@ -12,7 +12,7 @@ final class FileSetWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NS
     static let shared = FileSetWindow()
 
     private var window: NSWindow?
-    private let setsTable = NSTableView()
+    private let setsTable = FileSetTableView()
     private let itemsTable = FileSetTableView()
     private let titleLabel = NSTextField(labelWithString: "")
     private let countLabel = NSTextField(labelWithString: "")
@@ -39,7 +39,7 @@ final class FileSetWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NS
     func show(set name: String? = nil) {
         library.reload()
         if window == nil { build() }
-        selectedName = name ?? selectedName ?? library.current?.name ?? library.sets.first?.name
+        selectedName = name ?? selectedName ?? library.sets.first?.name   // most recently used first
         if let n = selectedName, library.set(named: n) == nil { selectedName = library.sets.first?.name }
         if observer == nil { observer = library.observe { [weak self] in self?.reloadAll() } }
         checkPresence(animated: false)
@@ -98,6 +98,9 @@ final class FileSetWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NS
         setsTable.dataSource = self
         setsTable.delegate = self
         setsTable.setAccessibilityLabel("File sets")
+        setsTable.target = self
+        setsTable.doubleAction = #selector(renameClickedSet)   // double-click a set: rename it in place
+        setsTable.keys = { [weak self] k in self?.handleSidebar(k) ?? false }
         let sideScroll = NSScrollView()
         sideScroll.documentView = setsTable
         sideScroll.drawsBackground = false
@@ -140,7 +143,7 @@ final class FileSetWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NS
         titleLabel.font = .systemFont(ofSize: 15, weight: .semibold)
         countLabel.textColor = .secondaryLabelColor
         countLabel.font = .systemFont(ofSize: 12)
-        // everything else is on right-click (rows: copy, reveal, zip, remove, trash; sets: zip, Finder, delete)
+        // everything else is on right-click: the one FileSetMenu (sets and rows alike)
         let itemsMenu = NSMenu()
         itemsMenu.delegate = self
         itemsTable.menu = itemsMenu
@@ -275,8 +278,8 @@ final class FileSetWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NS
             let cell = Self.textCell(tableView, id: "set")
             cell.textField?.stringValue = s.name
             cell.imageView?.image = NSImage(systemSymbolName: "folder", accessibilityDescription: nil)
-            cell.imageView?.contentTintColor = s.name == library.current?.name ? .systemOrange : .secondaryLabelColor
-            cell.toolTip = "\(s.items.count) files"
+            cell.imageView?.contentTintColor = .secondaryLabelColor
+            cell.toolTip = "\(s.items.count) \(FileSetMenu.noun(s.items, plural: s.items.count != 1).lowercased()) · double-click to rename"
             return cell
         }
         guard items.indices.contains(row) else { return nil }
@@ -379,6 +382,21 @@ final class FileSetWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NS
             return true
         default: return false
         }
+    }
+
+    /// Sidebar keys: ⏎ renames the set in place, Esc closes; arrows are the table's own.
+    private func handleSidebar(_ k: KeyStroke) -> Bool {
+        switch NavigationKey.classify(k) {
+        case .accept: if let n = selectedName { beginRename(n) }; return true
+        case .escape: close(); return true
+        default: return false
+        }
+    }
+
+    @objc private func renameClickedSet() {
+        let r = setsTable.clickedRow
+        guard library.sets.indices.contains(r) else { return }
+        beginRename(library.sets[r].name)
     }
 
     // MARK: actions
@@ -505,82 +523,53 @@ final class FileSetWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NS
     }
 
     @objc private func trashSelected() {
-        guard let w = window, let name = selectedName else { return }
-        let chosen = selectedItems.filter { $0.host == nil && isPresent($0) }
-        guard !chosen.isEmpty else { return }
-        let alert = NSAlert()
-        alert.messageText = chosen.count == 1 ? "Move “\(chosen[0].name)” to the Trash?" : "Move \(chosen.count) files to the Trash?"
-        alert.informativeText = "This moves the files themselves, from their folders, to the Trash. They leave the set too."
-        alert.addButton(withTitle: "Move to Trash").hasDestructiveAction = true
-        alert.addButton(withTitle: "Cancel")
-        alert.beginSheetModal(for: w) { [weak self] resp in
-            MainActor.assumeIsolated {
-                guard resp == .alertFirstButtonReturn, let self else { return }
-                var moved: [FileSetItem] = []
-                for it in chosen {
-                    do { try FileManager.default.trashItem(at: URL(fileURLWithPath: it.path), resultingItemURL: nil); moved.append(it) }
-                    catch { Log.error("sets", "trash \(it.path): \(error.localizedDescription)") }
-                }
-                self.library.remove(Set(moved.map(\.id)), from: name)
-                self.lastRemoved = nil
-                self.status("Moved \(moved.count) to the Trash")
-                Log.info("sets", "moved \(moved.count) file(s) of \(name) to the Trash")
-            }
-        }
+        guard let name = selectedName else { return }
+        let n = FileSetActions.confirmTrash(selectedItems, from: name)
+        guard n > 0 else { return }
+        lastRemoved = nil
+        status("Moved \(n) to the Trash")
     }
 
-    /// Right-click: on files, what they can do (the clicked row joins the selection); on a set, the set's actions.
+    /// Right-click: the one set / items menu the palette shows too (`FileSetMenu`). On a set in the sidebar: the whole
+    /// set; on rows: the chosen items (the clicked row joins the selection), or the whole set when all or none are chosen.
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
+        let name: String, all: [FileSetItem], chosen: [FileSetItem]
         if menu === setsTable.menu {
             let r = setsTable.clickedRow
             guard library.sets.indices.contains(r) else { return }
-            let name = library.sets[r].name
-            let all = library.sets[r].items
-            menu.addItem(ClosureMenuItem("Copy All \(all.count) Files", symbol: "doc.on.doc", enabled: !FileSetActions.urls(all).isEmpty) { [weak self] in
-                let n = FileSetActions.copyFiles(all); self?.status("Copied \(n) files: ⌘V where files are accepted")
-            })
-            menu.addItem(ClosureMenuItem("Upload Set to Server…", symbol: "arrow.up.doc", enabled: !FileSetActions.urls(all).isEmpty) { [weak self] in
-                self?.onUpload?(all, name)
-            })
-            menu.addItem(ClosureMenuItem("Zip Set", symbol: "doc.zipper") { [weak self] in self?.selectedName = name; self?.zip(all, layout: .flat) })
-            menu.addItem(ClosureMenuItem("Zip Set · Keep Folders", symbol: "doc.zipper") { [weak self] in self?.selectedName = name; self?.zip(all, layout: .folders) })
-            menu.addItem(ClosureMenuItem("Show as Finder Folder", symbol: "folder") { [weak self] in self?.selectedName = name; self?.showInFinder() })
-            menu.addItem(.separator())
-            menu.addItem(ClosureMenuItem("Delete Set “\(name)”…", symbol: "trash") { [weak self] in self?.selectedName = name; self?.deleteSet() })
-            return
+            name = library.sets[r].name
+            all = library.sets[r].items
+            chosen = []
+        } else {
+            guard let n = selectedName else { return }
+            let r = itemsTable.clickedRow
+            if r >= 0, !itemsTable.selectedRowIndexes.contains(r) { itemsTable.selectRowIndexes([r], byExtendingSelection: false) }
+            name = n
+            all = items
+            chosen = selectedItems
         }
-        let r = itemsTable.clickedRow
-        if r >= 0, !itemsTable.selectedRowIndexes.contains(r) { itemsTable.selectRowIndexes([r], byExtendingSelection: false) }
-        let chosen = selectedItems
-        guard !chosen.isEmpty else {
-            menu.addItem(ClosureMenuItem("Zip All · Flat", symbol: "doc.zipper") { [weak self] in self?.zipFlat() })
-            menu.addItem(ClosureMenuItem("Zip All · Keep Folders", symbol: "doc.zipper") { [weak self] in self?.zipFolders() })
-            return
+        let target = FileSetMenu.isWholeSet(all: all, chosen: chosen) ? all : chosen
+        let built = FileSetActions.menu(set: name, all: all, chosen: chosen) { [weak self] cmd in
+            guard let self else { return }
+            switch cmd {
+            case .copy:
+                let c = FileSetActions.copyFiles(target)
+                self.status("Copied \(c) \(FileSetMenu.noun(target, plural: c != 1).lowercased()): ⌘V where files are accepted")
+            case .copyPaths:
+                let c = FileSetActions.copyPaths(target); self.status("Copied \(c) path\(c == 1 ? "" : "s")")
+            case .showInFinder: FileSetActions.reveal(target)
+            case .upload: self.onUpload?(target, name)
+            case .zipFlat, .zipFolders: self.selectedName = name; self.zip(target, layout: cmd == .zipFolders ? .folders : .flat)
+            case .rename: self.beginRename(name)
+            case .remove: self.removeSelected()
+            case .trash: self.trashSelected()
+            case .deleteSet: self.selectedName = name; self.deleteSet()
+            }
         }
-        let n = chosen.count
-        let what = n == 1 ? "“\(chosen[0].name)”" : "\(n) Files"
-        let present = FileSetActions.urls(chosen).count
-        menu.addItem(ClosureMenuItem("Copy \(what)", symbol: "doc.on.doc", enabled: present > 0) { [weak self] in
-            let c = FileSetActions.copyFiles(chosen); self?.status("Copied \(c) file\(c == 1 ? "" : "s"): ⌘V where files are accepted")
-        })
-        menu.addItem(ClosureMenuItem("Copy Path\(n == 1 ? "" : "s")", symbol: "text.page") { [weak self] in self?.copyPaths() })
-        menu.addItem(ClosureMenuItem("Show in Finder", symbol: "folder", enabled: present > 0) { [weak self] in self?.openSelected() })
-        menu.addItem(ClosureMenuItem("Upload \(what) to Server…", symbol: "arrow.up.doc", enabled: present > 0) { [weak self] in
-            self?.onUpload?(chosen, self?.selectedName ?? "set")
-        })
-        menu.addItem(.separator())
-        menu.addItem(ClosureMenuItem(n > 1 ? "Zip \(n) Files" : "Zip \(what)", symbol: "doc.zipper", enabled: present > 0) { [weak self] in self?.zipSelected() })
-        menu.addItem(ClosureMenuItem("Zip All · Flat", symbol: "doc.zipper") { [weak self] in self?.zipFlat() })
-        menu.addItem(ClosureMenuItem("Zip All · Keep Folders", symbol: "doc.zipper") { [weak self] in self?.zipFolders() })
-        menu.addItem(.separator())
-        menu.addItem(ClosureMenuItem("Remove \(what) from Set", symbol: "minus.circle") { [weak self] in self?.removeSelected() })
-        menu.addItem(ClosureMenuItem("Move \(what) to Trash…", symbol: "trash", enabled: present > 0) { [weak self] in self?.trashSelected() })
+        for item in built.items { built.removeItem(item); menu.addItem(item) }
     }
 
-    @objc private func zipFlat() { zip(items, layout: .flat) }
-    @objc private func zipFolders() { zip(items, layout: .folders) }
-    @objc private func zipSelected() { zip(selectedItems.count > 0 ? selectedItems : items, layout: .flat) }
 
     private func zip(_ chosen: [FileSetItem], layout: FileSetZip.Layout) {
         guard let name = selectedName, !chosen.isEmpty else { return }
@@ -605,27 +594,6 @@ final class FileSetWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NS
     @objc private func revealZip() {
         guard let z = lastZip else { return }
         NSWorkspace.shared.activateFileViewerSelecting([z])
-    }
-
-    /// A Finder folder of links to the set's files (~/Library/Caches/lens/sets/<name>), for apps that want a folder.
-    /// Deleting it never touches the files.
-    @objc private func showInFinder() {
-        guard let name = selectedName else { return }
-        let keep = items.filter { $0.host == nil && isPresent($0) }
-        let fm = FileManager.default
-        let dir = fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Caches/lens/sets")
-            .appendingPathComponent(UniquePath.sanitizeFolder(name, fallback: "files"))
-        try? fm.removeItem(at: dir)
-        do {
-            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
-            for (it, n) in Swift.zip(keep, FileSetZip.names(keep, layout: .flat)) {
-                try fm.createSymbolicLink(atPath: dir.appendingPathComponent(n).path, withDestinationPath: it.path)
-            }
-            NSWorkspace.shared.open(dir)
-            status("Opened a folder of links in Finder · dragging from this window gives apps the files themselves")
-        } catch {
-            status("Could not make the folder: \(error.localizedDescription)")
-        }
     }
 
     // MARK: helpers

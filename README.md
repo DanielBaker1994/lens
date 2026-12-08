@@ -31,9 +31,11 @@ Finder (**Add selected files to a set…**, the same Save to… step) or by drop
 the menu bar only; sets otherwise open inside the palette). It opens small beside the mouse (never
 full screen, so the app you drag into stays in view) and lists a set's files with the folder each lives in: `⌘A` /
 `⌘-click`, then drag them into Outlook, Slack, Finder or an upload box; `⌫` takes files out of the set (they stay on
-disk, `⌘Z` puts them back). Right-click for **Zip** (`~/Downloads/<set>.zip`, flat with `Makefile (twigly)` for
-clashing names, or one folder per parent), Show in Finder, Copy, Remove, and **Delete Set…** (the list only, Undo for
-30 s); **Move to Trash…** is the one action that touches files, and asks first. A file that is moved or deleted stays listed, struck
+disk, `⌘Z` puts them back). A set and its items get the same right-click menu here and in the palette: Copy · Copy
+Paths · Show in Finder · Upload… · **Zip ▸** Flat / Keep Folders (`~/Downloads/<set>.zip`, flat with `Makefile (twigly)`
+for clashing names, or one folder per parent) · **Rename…** · Remove from Set · **Move to Trash…** (the one action that
+touches files, and asks first) · **Delete Set…** (the list only, Undo for 30 s). Rename a set in place: double-click it
+or press ⏎ in the sidebar (in the palette, Rename… opens the name field). Sets are listed most recently used first. A file that is moved or deleted stays listed, struck
 through with a ✕ (animated when it happens while you look), and is left out of drags and zips; it comes back if the
 file does. Server files (`host:path`) are listed but can't be dragged.
 
@@ -81,7 +83,6 @@ pve-226
 | `~/Library/LaunchAgents/dev.danielbaker.lens.plist` | login item |
 | `~/Library/Preferences/dev.danielbaker.lens.plist` | app preferences |
 | `~/Library/Application Support/lens/sets.json` | file sets: names and full paths (`$LENS_SETS` overrides it for tests) |
-| `~/Library/Caches/lens/sets/<set>/` | links made by **Show in Finder** in the File Sets window (safe to delete) |
 | `~/Library/Application Support/lens/history.json` | recent rewrite instructions, hosts, remote folders, pinned / frequent folders and recently moved files |
 | `~/Library/Application Support/lens/activity.json` | Activity history (newest 50 jobs, 7 days) |
 | `~/Library/Caches/lens/activity/<id>.log` | each job's output (last ~1 MB) |

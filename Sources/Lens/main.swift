@@ -235,7 +235,7 @@ case "sets":
     default:
         if lib.sets.isEmpty { print("No file sets (\(FileSetLibrary.url.path))") }
         for s in lib.sets {
-            print("\(s.name)\(s.name == lib.current?.name ? "  (current)" : "")")
+            print(s.name)
             for it in s.items {
                 print("  \(FileSetLibrary.exists(it) ? " " : "✕") \(it.host.map { "\($0):" } ?? "")\(it.path)")
             }
