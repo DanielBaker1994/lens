@@ -13,9 +13,9 @@ Status: `todo`, `doing`, `partial`, `done`, `waiting` (blocked on an owner quest
 | F5 | todo | | One selection grammar is unblocked; ⌫ in the palette waits on Q8 |
 | F6 | done | 93da5dd | One right-click menu for sets in palette and window; Rename in both (inline in the window) |
 | F7 | done | 93da5dd | "current" gone from picks, menu bar, window and Lens sets; sets ordered by last use |
-| F8 | todo | | Task breadcrumb headers, verb footers |
+| F8 | done | 5618c18 | Headers show a › breadcrumb of the task after the first step; footers name the verb |
 | F9 | todo | | Icon per action |
-| F10 | todo | | Set view hint follows the app |
+| F10 | done | 5618c18 | Set view hint follows the app; in a terminal ⏎ types the quoted paths at the prompt |
 | F11 | todo | | No timed messages, payload job titles |
 | F12 | todo | | "Review N issues" row in palette and menu bar |
 | F13 | todo | | One ssh.ini name, ⚙ = this app's settings; Features by App waits on Q5, Apple FM rows on Q6 |
