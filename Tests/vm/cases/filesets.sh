@@ -41,17 +41,18 @@ check "marking view lists the 8 files and folders on screen (got $n)" '[ "$n" = 
 check "names resolved against the prompt folder" 'echo "$line" | grep -q "folder $M"'
 shot filesets-1-mark
 
-# 2. filter *.png, ⌃A: only the 2 shown rows are marked, then ⏎ → New set… → name → saved
+# 2. filter *.png, ⌃A: only the 2 shown rows are marked, then ⏎ → Save to… (new set "marktest" first) → ⏎ → Saved → ⏎ Done
 ~/lens/bin/keytap 37 cmd; sleep 0.3          # ⌘L
 ~/lens/bin/typekeys '*.png'; sleep 0.6
 shot filesets-2-filter
 ~/lens/bin/keytap 0 ctrl; sleep 0.4          # ⌃A
 check "⌃A under '*.png' marks only the 2 rows shown" 'new | grep "⌃A:" | tail -1 | grep -q "2 marked, 2 shown, 0 hidden"'
 ~/lens/bin/keytap 53; sleep 0.4              # Esc: clears the filter, marks stay
-~/lens/bin/keytap 36; sleep 1.2              # ⏎: no set yet → pick (New set… first)
-~/lens/bin/keytap 36; sleep 0.8              # New set… → name, prefilled "marktest"
-shot filesets-3-name
-~/lens/bin/keytap 36; waitlog "mark: saved" 6
+~/lens/bin/keytap 36; sleep 1.2              # ⏎: Save to…, the name field holds "marktest", row 1 = New set
+shot filesets-3-saveto
+~/lens/bin/keytap 36; waitlog "mark: saved" 6   # ⏎: create it
+sleep 0.8; shot filesets-3b-saved
+~/lens/bin/keytap 36; sleep 0.6              # ⏎ on Saved = Done: closes
 check "saved 2 to the new set marktest" 'new | grep "mark: saved" | tail -1 | grep -q "saved 2 to marktest: 2 new"'
 check "set holds the two PNGs as absolute paths" 'has PRODUCT.png && has docs/SHOWCASE.png'
 check "set holds nothing the filter hid" '! has PRODUCT.pdf && ! has Makefile'
@@ -70,8 +71,25 @@ shot filesets-4-reject
 ~/lens/bin/keytap 0 ctrl; sleep 0.4
 check "typed space kept: 'pdf !review' shows 2 rows, ⌃A marks them + the hidden Makefile" 'new | grep "⌃A:" | tail -1 | grep -q "3 marked, 2 shown, 1 hidden"'
 ~/lens/bin/keytap 125; sleep 0.2             # ↓ leaves typing mode
+~/lens/bin/keytap 36; sleep 1                # ⏎: Save to… (row 1 = a new "marktest 2"; row 2 = marktest, 3 new)
+~/lens/bin/keytap 125; sleep 0.3             # ↓ to marktest
+shot filesets-4b-existing
 ~/lens/bin/keytap 36; waitlog "mark: saved" 6
-check "⏎ adds to the current set (3 new)" 'new | grep "mark: saved" | tail -1 | grep -q "saved 3 to marktest: 3 new"'
+check "adding to an existing set from Save to… (3 new)" 'new | grep "mark: saved" | tail -1 | grep -q "saved 3 to marktest: 3 new"'
+~/lens/bin/keytap 53; sleep 0.5              # Esc on Saved closes
+
+# 3b. the same files again: Save to… shows "all already in it" and ⏎ there saves nothing
+before=$(sets | grep -c '"path"')
+open -a Terminal; sleep 0.8
+L dev-run terminal-mark-files; waitlog "mark: [0-9]+ files on screen" 10
+~/lens/bin/keytap 37 cmd; sleep 0.3; ~/lens/bin/typekeys '*.png'; sleep 0.4
+~/lens/bin/keytap 0 ctrl; sleep 0.3; ~/lens/bin/keytap 125; sleep 0.2
+n0=$(new | grep -c "mark: saved")
+~/lens/bin/keytap 36; sleep 1; ~/lens/bin/keytap 125; sleep 0.3   # Save to… → ↓ marktest (has both PNGs)
+~/lens/bin/keytap 36; sleep 1
+shot filesets-4c-already
+check "files already in the set are not added twice (nothing saved)" '[ "$(new | grep -c "mark: saved")" = "$n0" ] && [ "$(sets | grep -c "\"path\"")" = "$before" ]'
+~/lens/bin/keytap 53; sleep 0.3; ~/lens/bin/keytap 53; sleep 0.3; ~/lens/bin/keytap 53; sleep 0.3
 check "set now has Makefile, PRODUCT.pdf, docs/SHOWCASE.pdf" 'has Makefile && has PRODUCT.pdf && has docs/SHOWCASE.pdf'
 check "AUDIT.pdf (rejected by !review), README.md and the docs folder stay out" '! has docs/review/AUDIT.pdf && ! has README.md && ! has docs'
 L sets

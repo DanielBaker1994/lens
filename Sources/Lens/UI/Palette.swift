@@ -102,6 +102,11 @@ final class LensPanel: LensMovablePanel {
             let headers = PaletteView.markSections(shown).filter { $0.header != nil }.count
             let rows = CGFloat(max(1, shown.count)) * PaletteView.markRowHeight + CGFloat(headers) * sectionHeaderStepMark
             return NSSize(width: 660, height: chrome + 74 + rows)
+        case .saveTo:
+            let n = min(model.saveRows.count, 8)
+            return NSSize(width: w, height: chrome + 64 + CGFloat(n) * 42 + (model.saveNote == nil ? 0 : 44))
+        case .saved:
+            return NSSize(width: w, height: 330)
         case .fileSet:
             let n = max(1, min(model.fileSetItems.count, 9))
             return NSSize(width: w, height: chrome + 46 + CGFloat(n) * PaletteView.fileRowHeight)
@@ -130,6 +135,20 @@ final class PaletteModel {
         case mark
         /// One file set's files, over the app in front: drag rows out (the selection, or the row), right-click for more
         case fileSet(String)
+        /// ⏎ after marking: the search field is the new set's name; row 0 = new set (or the existing one of that
+        /// name), then every existing set with how many of the marks are new to it
+        case saveTo
+        /// After saving: what happened, then Done (⏎) · Open here · Upload · Mark more
+        case saved(set: String, title: String, detail: String)
+    }
+
+    /// One row of the Save to… step.
+    struct SaveRow: Equatable {
+        var name: String
+        var isNew: Bool
+        var new: Int
+        var already: Int
+        var total: Int
     }
 
     var ctx = AppContext() {
@@ -162,6 +181,25 @@ final class PaletteModel {
     var markUpload = false
     /// True while typing in the filter: Space types a space. Any move, Tab, ⏎ or Esc goes back to marking (Space marks).
     var markTyping = false
+    /// Save to…: a note under the rows ("All 3 are already in tax-2026").
+    var saveNote: String?
+    /// Save to… rows: the typed name first (a new set, or the existing set of that name), then the other sets.
+    var saveRows: [SaveRow] {
+        let items = (marks.markedFiles.isEmpty ? (marks.current.map { [$0] } ?? []) : marks.markedFiles).map { FileSetItem($0) }
+        let store = FileSetLibrary.shared.store
+        let typed = FileSetStore.clean(query)
+        let p = store.preview(items, into: typed)
+        let exists = store.set(named: typed) != nil
+        var rows = [SaveRow(name: typed, isNew: !exists, new: p.new, already: p.already, total: store.set(named: typed)?.items.count ?? 0)]
+        for s in store.sets where s.name != typed {
+            let q = store.preview(items, into: s.name)
+            rows.append(SaveRow(name: s.name, isNew: false, new: q.new, already: q.already, total: s.items.count))
+        }
+        return rows
+    }
+    /// How many files ⏎ would save (the marks, or the row under the cursor).
+    var saveCount: Int { marks.markedFiles.isEmpty ? (marks.current == nil ? 0 : 1) : marks.markedFiles.count }
+
     /// The files an "Upload to server" run sends (marks or set files), kept apart from `ctx` so a late herdr refresh of
     /// the terminal context can't drop them.
     var uploadFiles: [String] = []
@@ -319,6 +357,10 @@ struct PaletteView: View {
     var openSettingsMenu: () -> Void = {}
     /// Right-click menu of a file set (or some of its files) in the palette.
     var fileSetMenu: (String, [FileSetItem]) -> NSMenu? = { _, _ in nil }
+    /// Save to…: row i chosen (click); Saved: option i chosen.
+    var chooseSaveRow: (Int) -> Void = { _ in }
+    var chooseSaved: (Int) -> Void = { _ in }
+
     @FocusState private var searchFocused: Bool
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -344,7 +386,10 @@ struct PaletteView: View {
                 if let icon = appIcon { Image(nsImage: icon).resizable().frame(width: 18, height: 18) }
                 Text(headerTitle).font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary).lineLimit(1)
                 Spacer()
-                if case .mark = model.mode, !model.markUpload { markSetChip }
+                if case .mark = model.mode, !model.marks.marked.isEmpty {
+                    Text("\(model.marks.marked.count) marked").font(.system(size: 11, weight: .semibold)).foregroundStyle(.orange)
+                        .padding(.horizontal, 8).padding(.vertical, 2).background(Color.orange.opacity(0.14), in: Capsule())
+                }
                 let running = JobCenter.shared.backgroundActive.count
                 if running > 0 {
                     Button(action: openActivity) {
@@ -503,6 +548,10 @@ struct PaletteView: View {
             markContent
         case .fileSet(let name):
             fileSetContent(name)
+        case .saveTo:
+            saveToContent
+        case .saved(let set, let title, let detail):
+            savedContent(set: set, title: title, detail: detail)
         case .running(let title):
             VStack(spacing: 12) {
                 ProgressView()
@@ -910,19 +959,23 @@ struct PaletteView: View {
         case .message: "Esc Close"
         case .fileSet:
             "Drag rows out   Space Pick   ⌘A All   ⏎ Copy files   Right-click More   Esc Back"
+        case .saveTo:
+            "Type a name   ↑↓ Choose   ⏎ Save   Esc Back to marks"
+        case .saved:
+            "⏎ Done   ↑↓ Choose   Esc Close"
         case .mark:
             model.markTyping
                 ? "Space Types a space   ⏎ Done   ⌃N/⌃P Move   Tab Mark   Esc Clear"
                 : model.markUpload
                     ? "Space Mark   ⌃A All shown   ⏎ Upload marked (or this row)   ⌘L Filter   Esc Close"
-                    : "Space Mark   ⌃A All shown   ⏎ Add to set   ⌃G Pick set   ⌃U Upload   ⌃O Sets"
+                    : "Space Mark   ⌃A All shown   ⏎ Save…   ⌃U Upload   Esc Close"
         }
     }
 
     /// Show the search/input field only where typing does something (list, pick, ask).
     private var showsSearch: Bool {
         switch model.mode {
-        case .list, .pick, .ask, .mark, .fileSet: true
+        case .list, .pick, .ask, .mark, .fileSet, .saveTo: true
         default: false
         }
     }
@@ -932,6 +985,7 @@ struct PaletteView: View {
         case .pick: "Filter…"
         case .mark: "Filter:  *.png   !draft   docs/**/*.pdf"
         case .fileSet(let name): "Filter \(name)…"
+        case .saveTo: "New set name"
         case .ask(let item, _, _, let prompt, _): item.action.askPlaceholder ?? prompt
         default: "Filter actions…"
         }
@@ -1061,25 +1115,107 @@ struct PaletteView: View {
         if case .mark = model.mode {
             return "\(model.ctx.appName.isEmpty ? "Terminal" : model.ctx.appName) · " + (model.markUpload ? "Upload files to server" : "Mark files on screen")
         }
+        if case .saveTo = model.mode { return "Mark files › Save \(model.saveCount) file\(model.saveCount == 1 ? "" : "s") to…" }
+        if case .saved = model.mode { return "Mark files › Saved" }
         return model.ctx.headerSummary
     }
 
-    private var markSetChip: some View {
-        let lib = FileSetLibrary.shared
-        let label = lib.current.map { "Set: \($0.name) · \($0.items.count)" } ?? "New set"
-        return HStack(spacing: 4) {
-            Image(systemName: "folder").font(.system(size: 10, weight: .semibold))
-            Text(label).font(.system(size: 11, weight: .semibold)).lineLimit(1)
+    /// ⏎ after marking: the typed name's row first (new set, or the existing one of that name), then every set with
+    /// how many of the marks are new to it. A set that already has them all is dimmed (⏎ there says so, saves nothing).
+    @ViewBuilder private var saveToContent: some View {
+        let rows = model.saveRows
+        let n = model.saveCount
+        VStack(alignment: .leading, spacing: 0) {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(Array(rows.enumerated()), id: \.offset) { i, r in
+                            if i == 1 { sectionHeader("Or add to an existing set") }
+                            saveRow(r, first: i == 0, count: n, selected: i == model.selected)
+                                .id(i)
+                                .onTapGesture { model.selected = i; chooseSaveRow(i) }
+                        }
+                        if let note = model.saveNote {
+                            Label(note, systemImage: "info.circle").font(.system(size: 12.5)).foregroundStyle(.primary)
+                                .padding(.horizontal, 10).padding(.vertical, 8)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(Color.orange.opacity(0.13), in: RoundedRectangle(cornerRadius: 8))
+                                .padding(.top, 6)
+                        }
+                    }
+                    .padding(8)
+                }
+                .onChange(of: model.selected) { _, s in withAnimation(nil) { proxy.scrollTo(s) } }
+            }
         }
-        .foregroundStyle(.orange)
-        .padding(.horizontal, 8).padding(.vertical, 2)
-        .background(Color.orange.opacity(0.14), in: Capsule())
-        .help("⏎ adds the marked files to this set · ⌃G picks another set")
+    }
+
+    private func saveRow(_ r: PaletteModel.SaveRow, first: Bool, count: Int, selected: Bool) -> some View {
+        let label = first ? (r.isNew ? "New set “\(r.name)”" : "Add to existing “\(r.name)”") : r.name
+        let pill: String = r.new == 0 ? (r.isNew ? "\(count) files" : "all \(r.already) already in it")
+            : r.isNew ? "\(r.new) file\(r.new == 1 ? "" : "s")" : "\(r.new) new" + (r.already > 0 ? " · \(r.already) already in it" : "")
+        let full = !r.isNew && r.new == 0
+        return HStack(spacing: 10) {
+            Image(systemName: first ? (r.isNew ? "plus.circle.fill" : "arrow.turn.down.right") : "folder")
+                .foregroundStyle(selected ? AnyShapeStyle(.white) : AnyShapeStyle(first ? Color.accentColor : .secondary))
+                .frame(width: 18)
+            Text(label).fontWeight(first ? .semibold : .regular).lineLimit(1).truncationMode(.middle)
+            if !first { Text("\(r.total) files").font(.system(size: 12)).foregroundStyle(selected ? AnyShapeStyle(.white.opacity(0.75)) : AnyShapeStyle(.secondary)) }
+            Spacer(minLength: 8)
+            Text(pill).font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(selected ? AnyShapeStyle(.white) : r.new > 0 && !r.isNew ? AnyShapeStyle(Color.green) : AnyShapeStyle(.secondary))
+                .padding(.horizontal, 7).padding(.vertical, 2)
+                .background(selected ? Color.white.opacity(0.2) : Color.primary.opacity(0.06), in: Capsule())
+        }
+        .font(.system(size: 14))
+        .foregroundStyle(selected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+        .padding(.horizontal, 10)
+        .frame(height: first ? 46 : 38)
+        .background(selected ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 7))
+        .opacity(full && !selected ? 0.55 : 1)
+        .contentShape(Rectangle())
+    }
+
+    /// After saving: what happened, then Done (⏎) · Open here · Upload · Mark more.
+    @ViewBuilder private func savedContent(set: String, title: String, detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 12) {
+                Image(systemName: "checkmark.circle.fill").font(.system(size: 26)).foregroundStyle(.green)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.system(size: 15, weight: .semibold))
+                    Text(detail).font(.system(size: 12.5)).foregroundStyle(.secondary).lineLimit(2)
+                }
+            }
+            .padding(16)
+            Divider().opacity(0.4)
+            VStack(spacing: 2) {
+                ForEach(Array(PaletteView.savedOptions(set).enumerated()), id: \.offset) { i, o in
+                    HStack(spacing: 10) {
+                        Image(systemName: o.symbol).frame(width: 18)
+                        Text(o.title)
+                        Spacer()
+                        if i == 0 { Text("⏎").font(.system(size: 11, weight: .medium)).opacity(0.7) }
+                    }
+                    .font(.system(size: 14))
+                    .foregroundStyle(i == model.selected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+                    .padding(.horizontal, 10).frame(height: 38)
+                    .background(i == model.selected ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 7))
+                    .contentShape(Rectangle())
+                    .onTapGesture { model.selected = i; chooseSaved(i) }
+                }
+            }
+            .padding(8)
+        }
+    }
+
+    static func savedOptions(_ set: String) -> [(title: String, symbol: String)] {
+        [("Done", "checkmark"), ("Open “\(set)” here", "folder"), ("Upload “\(set)” to server…", "arrow.up.doc"), ("Mark more files", "checklist")]
     }
 
     @ViewBuilder private var markContent: some View {
         let m = model.marks
-        let inSet = Set(FileSetLibrary.shared.current?.items.map(\.id) ?? [])
+        let inSet: [String: String] = Dictionary(FileSetLibrary.shared.sets.reversed().flatMap { set in set.items.map { ($0.id, set.name) } },
+                                                 uniquingKeysWith: { _, newer in newer })
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
                 if let f = model.markFolder {
@@ -1101,7 +1237,7 @@ struct PaletteView: View {
                             if let h = section.header { sectionHeader(h) }
                             ForEach(Array(section.files.enumerated()), id: \.element.id) { j, f in
                                 let i = section.start + j
-                                markRow(f, selected: i == m.cursor, marked: m.isMarked(f), inSet: inSet.contains(f.id))
+                                markRow(f, selected: i == m.cursor, marked: m.isMarked(f), inSet: inSet[f.id])
                                     .id(f.id)
                                     .onTapGesture {
                                         model.marks.setCursor(i)
@@ -1135,7 +1271,7 @@ struct PaletteView: View {
         }
     }
 
-    private func markRow(_ f: ScreenFile, selected: Bool, marked: Bool, inSet: Bool) -> some View {
+    private func markRow(_ f: ScreenFile, selected: Bool, marked: Bool, inSet: String?) -> some View {
         HStack(spacing: 10) {
             Image(systemName: marked ? "checkmark.square.fill" : "square")
                 .font(.system(size: 15))
@@ -1146,8 +1282,8 @@ struct PaletteView: View {
                 .foregroundStyle(selected ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary)).frame(width: 16)
             Text(f.display).font(.system(size: 13, design: .monospaced)).lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 8)
-            if inSet {
-                Text("in set").font(.system(size: 10, weight: .medium))
+            if let inSet {
+                Text("in \(inSet)").font(.system(size: 10, weight: .medium))
                     .foregroundStyle(selected ? .white.opacity(0.85) : .secondary)
                     .padding(.horizontal, 6).padding(.vertical, 2)
                     .background((selected ? Color.white.opacity(0.18) : Color.primary.opacity(0.06)), in: Capsule())

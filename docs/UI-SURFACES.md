@@ -18,7 +18,7 @@ Machine-checked: every `.swift` file in `Sources/Lens/UI/` must have a row here 
 | File | Surfaces | Window class | Drag | Glass | Keys / events | ⚙ menu |
 |---|---|---|---|---|---|---|
 | `Sources/Lens/App/LensApp.swift` | Top menu bar (`NSStatusItem` + 7 submenus), header ⚙ menus (`showActionSettingsMenu`), palette key handler (`handle(_:)`), global hotkey | `NSStatusItem`, `NSMenu` | — | native menu | `hyper+space` (`hotkey`), menu `⌘Y` `⌘,` `⌘R` `⌘Z` `⌘Q` | builds them |
-| `Sources/Lens/UI/Palette.swift` | Actions Palette: `.list`, `.pick`, `.ask`, `.result` (diff / final), `.running`, `.message`, `.mark` (Mark files on screen), `.fileSet` (a set's files: drag out, right-click `fileSetMenu`) | `LensPanel: LensMovablePanel` (key) | `.windowDragArea()` + `isMovableByWindowBackground` (off while draggable file rows show: `FileDragNSView`) | regular (`lensGlass`) | `NavigationKey` (see §2.3) via `LensApp.handle` | yes, header ⚙ / `⌘K` |
+| `Sources/Lens/UI/Palette.swift` | Actions Palette: `.list`, `.pick`, `.ask`, `.result` (diff / final), `.running`, `.message`, `.mark` (Mark files on screen), `.saveTo`, `.saved`, `.fileSet` (a set's files: drag out, right-click `fileSetMenu`) | `LensPanel: LensMovablePanel` (key) | `.windowDragArea()` + `isMovableByWindowBackground` (off while draggable file rows show: `FileDragNSView`) | regular (`lensGlass`) | `NavigationKey` (see §2.3) via `LensApp.handle` | yes, header ⚙ / `⌘K` |
 | `Sources/Lens/UI/ReviewDrawer.swift` | Review Drawer: issue list, batch CTA, engine bar (Apple FM · Sonnet · Strip) | `ReviewDrawerPanel: LensMovablePanel` (key), 392 pt wide | `.windowDragArea()` + `isMovableByWindowBackground` | regular | `NavigationKey` + `⏎` fix, `⇧⏎` fix all safe, `d`/`⌫` dismiss, `a` add word, `Tab` → palette | yes, `.writing` / `⌘K` |
 | `Sources/Lens/UI/ActivityPanel.swift` | Activity Panel: jobs list + detail | private `Panel: NSPanel` (key) | `.windowDragArea()` + `isMovableByWindowBackground` | regular | `NavigationKey` (bare `j`/`k`), `⌘.` cancel, `c` copy, `r` retry, `z` undo, `⌘,` settings | — |
 | `Sources/Lens/UI/ChangeToast.swift` | Post-apply diff toast with Undo, 316 pt wide | private `ToastPanel: NSPanel` (key) | — (auto-hides; hover pauses) | regular (`lensGlass`) | `NavigationKey` Esc, `⌘Z` undo | — |
@@ -96,7 +96,8 @@ Every interactive panel classifies keys with `NavigationKey.classify` — never 
 
 Mark files on screen (`.mark`, `LensApp.handleMark`) claims `Space` (unless typing in the filter), `Tab`/`⇧Tab` (mark and
 step), `⌃A` (mark every row shown) and `⌃U` (upload the marks to a server): the two text-editing keys Lens claims, only
-here; plus `⌃G` (pick set) and `⌃O` (File Sets).
+here. `⏎` opens Save to… (`.saveTo`, `LensApp.handleSaveTo`: typing names the new set, ↑↓ choose, ⏎ save, Esc back to the
+marks); Saved (`.saved`, `handleSaved`): ⏎ Done (closes), ↑↓ Open here / Upload / Mark more, Esc closes.
 File set in the palette (`.fileSet`, `LensApp.handleFileSet`): `Space` picks a row, `⌘A` picks all, `⏎` copies the files,
 `⌘C` copies paths, typing filters (globs, `!rejects`), moves via `NavigationKey.classify`.
 File Sets window (`FileSetTableView`): `⌃N`/`⌃P`, `⏎` reveal, `Esc` close via `NavigationKey.classify`; `⌫`, `⌘Z`, `⌘A`, `⌘C`.
@@ -113,7 +114,7 @@ User-facing table: `docs/SHOWCASE.md` "Keyboard Reference" — update it with th
 | `ssh.ini`, `~/.ssh/config` | `SSHServers`, `PickSources` | `Edit Servers & Common Paths…`, `Edit Servers & Folders…`, `Edit SSH Config…` |
 | `settings.toml` (`hotkey`, `jira_url`, actions) | `ActionConfig`, `Hotkey` | `Open Settings…` `⌘,`, `Reload Settings` `⌘R`, ⚙ `.general` |
 | `AppVersion` | — | `Settings & Files ▸ Version …` (click copies) |
-| File sets (`~/Library/Application Support/lens/sets.json`, `$LENS_SETS`) | `FileSetLibrary` → palette `.mark` chip / `.fileSet`, `lens:file-sets` picks, `File Sets ▸`, File Sets window, `file-sets` capability | `.mark` `⏎` / `⌃G`, `finder-add-to-set`, window drop / `⌫` / New Set… / Delete Set…, palette and window right-click (Remove, Delete Set) |
+| File sets (`~/Library/Application Support/lens/sets.json`, `$LENS_SETS`) | `FileSetLibrary` → palette `.mark` (`in <set>` badges), `.saveTo`, `.fileSet`, `lens:file-sets` picks, `File Sets ▸`, File Sets window, `file-sets` capability | `.saveTo` (`⏎` after marking), `finder-add-to-set`, window drop / `⌫` / New Set… / Delete Set…, palette and window right-click (Remove, Delete Set) |
 
 No dead ends: a management menu row is either actionable or absent — never a greyed-out `Clear` / `Reset`.
 Status rows (`Apple FM: Ready`) and unusable engines (`— Unavailable` with a tooltip) are the only disabled rows.
@@ -137,10 +138,10 @@ Status rows (`Apple FM: Ready`) and unusable engines (`— Unavailable` with a t
 |---|---|---|---|---|
 | Upload (`terminal-scp-up`, `⌃U`) | `Upload files to server…` = this picker in upload mode (⏎ uploads); `⌃U` in `.mark`; `.fileSet` right-click | `Features by App ▸` Terminal | — | window right-click `Upload … to Server…`; same transfer as §2.2 Upload |
 | Mark files on screen (`terminal-mark-files`) | row 1 in terminals when the screen shows files (`screen-files` capability, `priority = 10`) → `.mark` | `Features by App ▸` Terminal | — | `AppContext.screenFiles` (`ScreenFiles.find`), keys `LensApp.handleMark` |
-| Save marks to a set | `⏎` (current set) / `⌃G` → pick `lens:file-sets-new` → ask name (`fileSetRun`) | — | — | `FileSetLibrary.add` |
+| Save marks to a set | `⏎` → `.saveTo`: row 1 = new set named by the field (the folder to start; an existing name turns it into “Add to existing”), then every set with `n new · m already in it` (`FileSetStore.preview`); a set that has them all says so and saves nothing → `.saved` (⏎ Done · Open here · Upload · Mark more) | — | — | `FileSetLibrary.add` (each file once, by full path) |
 | Add Finder files (`finder-add-to-set`) | yes (files selected) → pick set / new | `Features by App ▸` Finder | — | — |
 | Attach a set (`email-file-set`) | email, once a set exists (`file-sets` capability) → pick (a set row drags all its files) → `.fileSet` in the palette: drag rows into the mail | `Features by App ▸` Email | — | not in group C: the 20-row ceiling; `File Sets ▸` is one level away |
-| Open File Sets window | `⌃O` in `.mark` | `File Sets ▸` rows + `Open File Sets…` (`addFileSetsShortcut`) | `Open File Sets…` (`addFileSetsShortcut`) | — |
+| Open File Sets window | — (sets open in the palette: `.saved` Open here, Attach a file set…) | `File Sets ▸` rows + `Open File Sets…` (`addFileSetsShortcut`) | `Open File Sets…` (`addFileSetsShortcut`) | — |
 | Copy / reveal / zip / remove / delete | `.fileSet` right-click (`LensApp.fileSetMenu`), `⏎` copies files, `⌘C` paths | `File Sets ▸ Undo Delete “x”` (30 s) | — | File Sets window right-click (`menuNeedsUpdate`); Move to Trash only there |
 | Missing files | `.fileSet`: struck through + ✕, `missing` | `File Sets ▸` subtitle `n missing` | — | window: struck through + ✕, animated (`FileNameCell.setMissing`), skipped by drag and zip |
 | CLI | — | — | — | `Lens sets` (list, ✕ = missing), `sets open NAME` (window), `sets attach NAME` (`.fileSet` over the app in front), `sets zip NAME [--folders] [--to FILE]` |

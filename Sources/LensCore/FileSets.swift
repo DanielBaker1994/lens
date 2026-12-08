@@ -142,6 +142,16 @@ public struct FileSetStore: Sendable, Equatable, Codable {
         return true
     }
 
+    /// What saving `items` into `name` would do, before doing it: how many are new to that set and how many it
+    /// already has (by full path). A set that doesn't exist yet takes them all. Usage: `store.preview(items, into: "q4")`
+    public func preview(_ items: [FileSetItem], into name: String) -> (new: Int, already: Int) {
+        var seen = Set<String>()
+        let unique = items.filter { seen.insert($0.id).inserted }
+        let have = Set(set(named: Self.clean(name))?.items.map(\.id) ?? [])
+        let new = unique.filter { !have.contains($0.id) }.count
+        return (new, unique.count - new)
+    }
+
     /// Makes `name` the set ⏎ adds to (it moves to the top).
     public mutating func use(_ name: String) {
         guard let i = sets.firstIndex(where: { $0.name == name }) else { return }

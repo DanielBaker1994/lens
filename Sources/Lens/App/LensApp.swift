@@ -82,7 +82,9 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 guard let self else { return }
                 self.showActionSettingsMenu(ActionSettingsScope(bundleID: self.model.ctx.bundleID, url: self.model.ctx.url))
             },
-            fileSetMenu: { [weak self] name, items in self?.fileSetMenu(name, items) }
+            fileSetMenu: { [weak self] name, items in self?.fileSetMenu(name, items) },
+            chooseSaveRow: { [weak self] in self?.chooseSaveRow($0) },
+            chooseSaved: { [weak self] in self?.chooseSaved($0) }
         ))
         FileSetLibrary.shared.observe { [weak self] in self?.model.fileSetTick += 1 }
         FileSetWindow.shared.onUpload = { [weak self] items, name in self?.startUpload(items, from: "files of \(name)") }
@@ -606,6 +608,10 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return handleMark(k)
         case .fileSet(let name):
             return handleFileSet(k, name: name)
+        case .saveTo:
+            return handleSaveTo(k)
+        case .saved:
+            return handleSaved(k)
         }
     }
 
@@ -709,10 +715,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             })
         }
         m.addItem(.separator())
-        m.addItem(ClosureMenuItem("Open in File Sets Window", symbol: "macwindow") { [weak self] in
-            self?.hide(restoreFocus: false)
-            FileSetWindow.shared.show(set: name)
-        })
         m.addItem(ClosureMenuItem("Delete Set “\(name)”…", symbol: "trash") { [weak self] in
             guard let self else { return }
             self.isPresentingMenu = true
@@ -746,13 +748,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Log.info("mark", "⌃A: \(model.marks.marked.count) marked, \(model.marks.shown.count) shown, \(model.marks.hiddenMarkedCount) hidden")
             return true
         }
-        if k.ctrlOnly && NavigationKey.key(k, "g", 5, control: "\u{07}") { chooseSetForMarks(); return true }
         if k.ctrlOnly && NavigationKey.key(k, "u", 32, control: "\u{15}") { uploadMarks(); return true }   // ⌃U: upload the marks
-        if k.ctrlOnly && NavigationKey.key(k, "o", 31, control: "\u{0F}") {
-            hide(restoreFocus: false)
-            FileSetWindow.shared.show(set: FileSetLibrary.shared.current?.name)
-            return true
-        }
         let intent = NavigationKey.classify(k, isQueryEmpty: queryEmpty)
         switch intent {
         case .escape:
@@ -763,7 +759,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .accept:
             if model.markTyping { model.markTyping = false }
             else if model.markUpload { uploadMarks() }
-            else { saveMarks(to: FileSetLibrary.shared.current?.name) }
+            else { openSaveTo() }
             return true
         case .backOnEmpty:
             guard !navStack.isEmpty else { return false }
@@ -814,38 +810,87 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Log.info("mark", "\(files.count) files on screen (\(Set(files.map(\.source)).count) commands), folder \(folder ?? "-")\(ctx.inRemoteShell ? " on \(ctx.terminalSSHHost ?? "?")" : "")")
     }
 
-    /// The row behind ⏎ / ⌃G in Mark files on screen: picks a set (or names a new one), then adds the marks.
-    private static let fileSetSaveAction: Action = {
-        var a = Action(id: "terminal-mark-files", title: "Add marked files to a set", run: "lens:file-set-save")
-        a.pick = "lens:file-sets-new"
-        return a
-    }()
-
-    private func chooseSetForMarks() {
-        model.markTyping = false
+    /// ⏎ after marking: Save … to (the search field is the new set's name, the folder's name to start).
+    private func openSaveTo() {
+        guard model.saveCount > 0 else { return }
         navStack.append((model.mode, model.query))
-        loadPick(PaletteItem(action: Self.fileSetSaveAction, entity: nil, score: 0), spec: "lens:file-sets-new", first: nil)
+        model.saveNote = nil
+        model.mode = .saveTo
+        model.query = suggestedSetName()
+        model.selected = 0
+        model.focusTick += 1
     }
 
-    /// ⏎ in Mark files on screen: the marks (or the row under the cursor when nothing is marked) go into `name`;
-    /// with no set yet, the pick step asks which one.
-    private func saveMarks(to name: String?) {
-        guard !model.marks.markedFiles.isEmpty || model.marks.current != nil else { return }
-        guard let name else { return chooseSetForMarks() }
-        commitMarks(to: name)
+    /// Save to…: ⏎ / click on row `i` (0 = the typed name: new set, or the existing set of that name).
+    private func chooseSaveRow(_ i: Int) {
+        let rows = model.saveRows
+        guard rows.indices.contains(i) else { return }
+        let r = rows[i]
+        if !r.isNew && r.new == 0 {   // nothing to add: say so, stay
+            model.saveNote = "All \(r.already) \(r.already == 1 ? "is" : "are") already in “\(r.name)”. Nothing to add: pick another set or type a new name."
+            return
+        }
+        commitMarks(to: r.name)
     }
 
+    /// Adds the marks (or the row under the cursor) to `name`, each file once, then shows Saved.
     private func commitMarks(to name: String) {
         var files = model.marks.markedFiles
         if files.isEmpty, let cur = model.marks.current { files = [cur] }
         guard !files.isEmpty else { return }
         let lib = FileSetLibrary.shared
+        let isNew = lib.set(named: FileSetStore.clean(name)) == nil
         let added = lib.add(files.map { FileSetItem($0) }, to: name)
-        let set = lib.current
-        let total = set?.items.count ?? added
+        let set = lib.current?.name ?? FileSetStore.clean(name)
+        let total = lib.current?.items.count ?? added
         let already = files.count - added
-        Log.info("mark", "saved \(files.count) to \(set?.name ?? name): \(added) new, \(already) already there")
-        flash("Added \(added) file\(added == 1 ? "" : "s") to “\(set?.name ?? name)”\(already > 0 ? " (\(already) already in it)" : "") · \(total) in the set")
+        Log.info("mark", "saved \(files.count) to \(set): \(added) new, \(already) already there")
+        let title = isNew ? "Saved \(added) file\(added == 1 ? "" : "s") as “\(set)”" : "Added \(added) file\(added == 1 ? "" : "s") to “\(set)”"
+        let names = files.prefix(4).map { ($0.display as NSString).lastPathComponent }.joined(separator: ", ") + (files.count > 4 ? "…" : "")
+        let detail = isNew ? names : "\(already > 0 ? "\(already) already in it · " : "")\(total) files in the set now"
+        navStack = navStack.filter { if case .list = $0.mode { return true }; return false }   // Esc from Saved closes, never back into Save
+        model.saveNote = nil
+        model.mode = .saved(set: set, title: title, detail: detail)
+        model.query = ""
+        model.selected = 0
+    }
+
+    /// Saved: 0 Done (⏎) · 1 Open here · 2 Upload · 3 Mark more.
+    private func chooseSaved(_ i: Int) {
+        guard case .saved(let set, _, _) = model.mode else { return }
+        switch i {
+        case 1: openFileSetInPalette(set)
+        case 2: startUpload(FileSetLibrary.shared.set(named: set)?.items ?? [], from: "files of \(set)")
+        case 3:
+            model.marks.clearMarks()
+            model.mode = .mark
+            model.query = ""
+            model.focusTick += 1
+        default: hide()
+        }
+    }
+
+    private func handleSaveTo(_ k: KeyStroke) -> Bool {
+        let n = model.saveRows.count
+        switch NavigationKey.classify(k, isQueryEmpty: model.query.isEmpty) {
+        case .escape: stepBack(); return true
+        case .accept: chooseSaveRow(model.selected); return true
+        case let i?:
+            if let t = ListCursor.index(for: i, from: model.selected, count: n) { model.selected = t; model.saveNote = nil; return true }
+            return handleCommon(i)
+        case nil: model.saveNote = nil; return false   // typing renames the new set
+        }
+    }
+
+    private func handleSaved(_ k: KeyStroke) -> Bool {
+        switch NavigationKey.classify(k) {
+        case .escape: hide(); return true
+        case .accept: chooseSaved(model.selected); return true
+        case let i?:
+            if let t = ListCursor.index(for: i, from: model.selected, count: 4) { model.selected = t; return true }
+            return false
+        case nil: return true
+        }
     }
 
     /// The row behind ⌃U (marking), "Upload to Server…" (file set menus): pick a server, type / pick the folder, then
@@ -854,7 +899,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var a = Action(id: "terminal-scp-marked", title: "Upload to server", run: "lens:scp-up")
         a.input = .files
         a.pick = "lens:ssh-hosts"
-        a.ask = "Destination folder on the server"
+        a.ask = "Folder on the server: pick a recent one, or type any path (empty = home)"
+        a.askPlaceholder = "Type a folder, e.g. /srv/media/incoming or ~/drop"
         a.askDefault = "~"
         a.output = .show
         return a
@@ -920,8 +966,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let name = pick?.value == PickSources.newFileSet || pick == nil ? typed : pick!.value   // upload: pick = the set
         guard !name.isEmpty else { return }
         switch item.action.run {
-        case "lens:file-set-save":
-            commitMarks(to: name)
         case "lens:file-set-add":
             let files = model.ctx.selectedFiles
             guard !files.isEmpty else { return flash("Select files in Finder first") }
@@ -951,7 +995,12 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func openAsk(_ item: PaletteItem, pick: PickOption?, pick2: PickOption?, prompt: String) {
         let suggestions = askSuggestions(for: item, pick: pick, pick2: pick2)
         model.mode = .ask(item, pick, pick2, prompt, suggestions: suggestions)
-        if item.action.run == "lens:scp-up", let firstDir = suggestions.first {
+        if item.action.id == Self.uploadAction.id {
+            // marks / sets: nothing pre-typed; the first recent folder is highlighted (⏎ takes it), typing any path
+            // drops the highlight and ⏎ takes what you typed
+            model.query = ""
+            model.askSelectedSuggestion = suggestions.isEmpty ? nil : 0
+        } else if item.action.run == "lens:scp-up", let firstDir = suggestions.first {
             model.query = firstDir
         } else {
             model.query = item.action.askDefault

@@ -272,6 +272,19 @@ import Testing
         #expect(s.sets.map(\.name) == ["two", "one"])
     }
 
+    @Test func previewCountsNewAndAlreadyBeforeSaving() {
+        var s = FileSetStore()
+        s.add([item("/a"), item("/b")], to: "q4")
+        let marks = [item("/a"), item("/c"), item("/c"), item("/b", host: "box")]   // /c twice = once
+        #expect(s.preview(marks, into: "q4") == (new: 2, already: 1))
+        #expect(s.preview(marks, into: "brand new") == (new: 3, already: 0))
+        #expect(s.preview([item("/a"), item("/b")], into: "q4") == (new: 0, already: 2))
+        // saving the same marks twice adds nothing the second time
+        #expect(s.add(marks, to: "q4") == 2)
+        #expect(s.add(marks, to: "q4") == 0)
+        #expect(s.set(named: "q4")?.items.count == 4)
+    }
+
     @Test func renameRefusesATakenName() {
         var s = FileSetStore()
         s.add([item("/a")], to: "one")
