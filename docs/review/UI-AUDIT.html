@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lens UI audit: usability and cohesion (2026-12-08)</title>
+<meta name="claude:search" content="A usability and cohesion audit of the Lens macOS palette app: a five-problem summary, a journey map with screenshots, evidenced finding cards with progress status, a cross-surface consistency table, an action inventory and a prioritised plan with open questions. A UX review report with light and dark screenshots.">
 <style>
 :root{--bg:#fbfbfd;--fg:#1d1d1f;--muted:#6e6e73;--card:#fff;--line:#e3e3e8;--accent:#0a66d8;--bad:#c62828;--badbg:#fdecea;--warn:#9a5b00;--warnbg:#fff4e0;--ok:#1b7f3b;--okbg:#e7f6ec;--code:#f2f2f5}
 @media (prefers-color-scheme:dark){:root{--bg:#141416;--fg:#ececf0;--muted:#a0a0a8;--card:#1d1d21;--line:#33333a;--accent:#5aa2ff;--bad:#ff7b72;--badbg:#3a1d1d;--warn:#f0b35a;--warnbg:#3a2c14;--ok:#6fd38f;--okbg:#17321f;--code:#26262c}}
@@ -38,6 +39,17 @@ td.x{background:var(--badbg)}td.w{background:var(--warnbg)}
 ol.plan>li{margin-bottom:12px}.q{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:10px 0}
 .q ul{margin:6px 0 0}
 </style>
+
+<style id="progress-css">
+.card.st-done{opacity:.62}.card.st-done h3{text-decoration:line-through;text-decoration-thickness:2px}
+.status{margin:.2em 0 .6em;font-size:14px;font-weight:600}
+.status .pill{display:inline-block;padding:1px 8px;border-radius:99px;margin-right:6px;color:#fff}
+.pill.done{background:#1e8e3e}.pill.partial{background:#b06000}.pill.doing{background:#1a73e8}
+.pill.todo{background:#80868b}.pill.waiting{background:#a142f4}
+#progress{border:1px solid color-mix(in srgb,currentColor 20%,transparent);border-radius:10px;padding:12px 16px;margin:16px 0}
+#progress ol{columns:2;margin:.4em 0 0;padding-left:1.4em}#progress li.done{text-decoration:line-through;opacity:.7}
+@media(max-width:600px){#progress ol{columns:1}}
+</style>
 </head>
 <body>
 <main>
@@ -47,6 +59,8 @@ ol.plan>li{margin-bottom:12px}.q{background:var(--card);border:1px solid var(--l
 <a href="#summary">1 · Summary</a><a href="#journeys">2 · Journey map</a><a href="#findings">3 · Findings</a><a href="#cohesion">4 · Cohesion table</a><a href="#inventory">5 · Action inventory</a><a href="#plan">6 · Plan and owner questions</a><a href="#decisions">Open questions / decisions</a>
 </nav>
 
+
+<!--progress--><section id="progress"><h2>Progress</h2><p>16 todo · 2 waiting. Crossed out = done. Source: <code>docs/review/UI-AUDIT-PROGRESS.md</code>.</p><ol><li class="waiting"><a href="#F1">F1</a> <span class="pill waiting">waiting</span> Q1: where a set&#x27;s files appear over an email</li><li class="todo"><a href="#F2">F2</a> <span class="pill todo">todo</span> Footer &quot;Esc Back&quot; / &quot;Esc Close&quot; is unblocked; keeping marks waits on Q2</li><li class="todo"><a href="#F3">F3</a> <span class="pill todo">todo</span> One Esc rule: drawer stack, preview → ready job, no silent pick clear</li><li class="todo"><a href="#F4">F4</a> <span class="pill todo">todo</span> Finder add → Save to… → Saved; window New Set inline</li><li class="todo"><a href="#F5">F5</a> <span class="pill todo">todo</span> One selection grammar is unblocked; ⌫ in the palette waits on Q8</li><li class="todo"><a href="#F6">F6</a> <span class="pill todo">todo</span> One set menu builder, Rename everywhere</li><li class="todo"><a href="#F7">F7</a> <span class="pill todo">todo</span> Remove &quot;current&quot;</li><li class="todo"><a href="#F8">F8</a> <span class="pill todo">todo</span> Task breadcrumb headers, verb footers</li><li class="todo"><a href="#F9">F9</a> <span class="pill todo">todo</span> Icon per action</li><li class="todo"><a href="#F10">F10</a> <span class="pill todo">todo</span> Set view hint follows the app</li><li class="todo"><a href="#F11">F11</a> <span class="pill todo">todo</span> No timed messages, payload job titles</li><li class="todo"><a href="#F12">F12</a> <span class="pill todo">todo</span> &quot;Review N issues&quot; row in palette and menu bar</li><li class="todo"><a href="#F13">F13</a> <span class="pill todo">todo</span> One ssh.ini name, ⚙ = this app&#x27;s settings; Features by App waits on Q5, Apple FM rows on Q6</li><li class="waiting"><a href="#F14">F14</a> <span class="pill waiting">waiting</span> Q4: where downloads land (whole download redesign)</li><li class="todo"><a href="#F15">F15</a> <span class="pill todo">todo</span> Glyph on the pip</li><li class="todo"><a href="#F16">F16</a> <span class="pill todo">todo</span> Glossary and one name per concept</li><li class="todo"><a href="#F17">F17</a> <span class="pill todo">todo</span> File Sets window status line, columns, float level</li><li class="todo"><a href="#F18">F18</a> <span class="pill todo">todo</span> SHOWCASE / README fixed with each change; guard on action titles</li></ol></section><!--/progress-->
 <h2 id="summary">1 · Summary: the five problems that matter most</h2>
 <div class="top5">
 <div class="p"><span class="n">1 · F1 · blocks a task</span><b>The set covers the mail it's meant to be dragged into.</b>Attach a file set opens a 600 × 490 palette over the compose body, which is the drop target. Principle 3 was fixed for the window, and the palette re-created the problem.</div>
@@ -167,7 +181,7 @@ ol.plan>li{margin-bottom:12px}.q{background:var(--card);border:1px solid var(--l
 <h2 id="findings">3 · Findings</h2>
 <p>Ordered by severity, then by reach. 18 findings. “§2.x” refers to the rows of <code>docs/UI-SURFACES.md</code> that must change in the same commit. <span class="tag blocks">blocks a task</span><span class="tag slows">slows it</span><span class="tag cosmetic">cosmetic</span></p>
 
-<div class="card" id="F1"><h3>F1 · The open set covers the message you're told to drag into <span class="tag blocks">blocks a task</span></h3><dl>
+<div class="card st-waiting" id="F1"><h3>F1 · The open set covers the message you're told to drag into <span class="tag blocks">blocks a task</span></h3><p class="status" data-f="F1"><span class="pill waiting">waiting</span>Q1: where a set&#x27;s files appear over an email</p><dl>
 <dt>Journey · surface</dt><dd>S5 Attach a file set · Palette <code>.fileSet</code> (also <code>.mark</code>)</dd>
 <dt>Expect vs happens</dt><dd>Expect: a small list beside the mail, so a row can be dragged into the body. Happens: the palette grows to 600 × 490 pt under the orb, right over the compose body. Only a ~30 pt strip of the body stays visible, and the header line says “Drag a row into your message”. In Terminal the marking picker runs to the bottom of the screen and hides the listing it was built from.</dd>
 <dt>Evidence</dt><dd><div class="ev"><a href="ui-audit/j4-03-owa-set-open.png"><img src="ui-audit/j4-03-owa-set-open.png" alt=""></a><a href="ui-audit/d-03-owa-set-dark.png"><img src="ui-audit/d-03-owa-set-dark.png" alt=""></a><a href="ui-audit/d-01-mark-dark.png"><img src="ui-audit/d-01-mark-dark.png" alt=""></a></div><code>Palette.swift:1018-1024</code> (the hint), placement inherited from the list step.</dd>
@@ -176,7 +190,7 @@ ol.plan>li{margin-bottom:12px}.q{background:var(--card);border:1px solid var(--l
 <dt>Why this change</dt><dd>The owner already fixed this once for the window (“when you attach a file in any app, is it ever full screen?”). The palette re-created the same problem one surface over. One placement rule for every drag-out surface stops it coming back.</dd>
 <dt>Change with it</dt><dd>§2.5 invariant “Never a full-screen window over the app you drag into” (extend it to Palette <code>.fileSet</code> / <code>.mark</code>), §2.6 “Attach a set”, <code>WindowFrameMath</code>, and the VM hit-test row in §2.5.</dd></dl></div>
 
-<div class="card" id="F2"><h3>F2 · Esc after marking throws the marks away, and the footer says “Close” <span class="tag slows">slows it</span></h3><dl>
+<div class="card st-todo" id="F2"><h3>F2 · Esc after marking throws the marks away, and the footer says “Close” <span class="tag slows">slows it</span></h3><p class="status" data-f="F2"><span class="pill todo">todo</span>Footer &quot;Esc Back&quot; / &quot;Esc Close&quot; is unblocked; keeping marks waits on Q2</p><dl>
 <dt>Journey · surface</dt><dd>S1 / S2 · Palette <code>.mark</code></dd>
 <dt>Expect vs happens</dt><dd>Expect, from the footer “Esc Close”: Lens closes (and ideally keeps the 2 marks). Happens: the palette goes back to the action list, which is a different outcome from the one the footer promises. Re-running Mark files shows “0 marked”: the marks are gone with no warning.</dd>
 <dt>Evidence</dt><dd><div class="ev"><a href="ui-audit/j1-03-marked2.png"><img src="ui-audit/j1-03-marked2.png" alt=""></a><a href="ui-audit/j1-05-after-esc.png"><img src="ui-audit/j1-05-after-esc.png" alt=""></a><a href="ui-audit/j1-04-reopen-marks-lost.png"><img src="ui-audit/j1-04-reopen-marks-lost.png" alt=""></a></div><code>LensApp.swift:754-757</code> (<code>navStack.isEmpty ? hide() : stepBack()</code>) vs <code>Palette.swift:971</code> (“Esc Close”).</dd>
@@ -185,7 +199,7 @@ ol.plan>li{margin-bottom:12px}.q{background:var(--card);border:1px solid var(--l
 <dt>Why this change</dt><dd>Marking a dozen files with globs is real work. Keeping the state follows principle 8 (state, not errors), and it fixes the footer lie without adding a dialog.</dd>
 <dt>Change with it</dt><dd>§2.3 Navigation (escape row; the <code>.mark</code> paragraph), SHOWCASE Keyboard Reference (“Mark files on screen · Esc”).</dd></dl></div>
 
-<div class="card" id="F3"><h3>F3 · Esc means “back” in some places, “close everything” or “discard” in others <span class="tag slows">slows it</span></h3><dl>
+<div class="card st-todo" id="F3"><h3>F3 · Esc means “back” in some places, “close everything” or “discard” in others <span class="tag slows">slows it</span></h3><p class="status" data-f="F3"><span class="pill todo">todo</span>One Esc rule: drawer stack, preview → ready job, no silent pick clear</p><dl>
 <dt>Journey · surface</dt><dd>S6, S7 · Review Drawer → Palette, preview (<code>.result</code>), <code>.fileSet</code></dd>
 <dt>Expect vs happens</dt><dd>(a) Drawer → Tab → palette → Esc: expect the drawer again, get everything closed. (b) Sonnet preview → Esc: expect what SHOWCASE promises (“Back (a ready result stays in Activity)”), get the note step back while the result is dropped and nothing appears in <code>Lens jobs</code>. (c) <code>.fileSet</code>: the first Esc silently clears the picks, and only the second goes back.</dd>
 <dt>Evidence</dt><dd><div class="ev"><a href="ui-audit/j5-02-drawer-tab-palette.png"><img src="ui-audit/j5-02-drawer-tab-palette.png" alt=""></a><a href="ui-audit/j5-03-palette-esc.png"><img src="ui-audit/j5-03-palette-esc.png" alt=""></a><a href="ui-audit/j6-08-preview-esc.png"><img src="ui-audit/j6-08-preview-esc.png" alt=""></a></div><a href="ui-audit/jobs-after-preview-esc.txt">jobs-after-preview-esc.txt</a> (no entry for the 14:49 Sonnet run); <code>docs/SHOWCASE.md:330</code>; <code>LensApp.swift:667-668</code>.</dd>
@@ -194,7 +208,7 @@ ol.plan>li{margin-bottom:12px}.q{background:var(--card);border:1px solid var(--l
 <dt>Why this change</dt><dd>The owner's rule is already “Esc = back one step”. Each exception above is small, but together they make Esc unpredictable, so people stop trusting it.</dd>
 <dt>Change with it</dt><dd>§2.3 (escape row, every column), Review Drawer, Activity (ready jobs), SHOWCASE Keyboard Reference.</dd></dl></div>
 
-<div class="card" id="F4"><h3>F4 · Finder's “Add selected files to a set…” still runs the old three-step flow <span class="tag slows">slows it</span></h3><dl>
+<div class="card st-todo" id="F4"><h3>F4 · Finder's “Add selected files to a set…” still runs the old three-step flow <span class="tag slows">slows it</span></h3><p class="status" data-f="F4"><span class="pill todo">todo</span>Finder add → Save to… → Saved; window New Set inline</p><dl>
 <dt>Journey · surface</dt><dd>S4 · Palette <code>.pick</code> → <code>.ask</code> → <code>.message</code></dd>
 <dt>Expect vs happens</dt><dd>Expect the step the terminal path uses: <em>Save to…</em> with the name filled in, counts (“1 new · 1 already in it”), then <em>Saved</em>. Happens: a pick list with “New set…” plus sets marked “· current” and no counts, then a separate name step with “⏎ Run”, then a 1.4 s flash. The file set window's “New Set…” button is a third way again (a modal alert).</dd>
 <dt>Evidence</dt><dd><div class="ev"><a href="ui-audit/j2-02-finder-pick-set.png"><img src="ui-audit/j2-02-finder-pick-set.png" alt=""></a><a href="ui-audit/j2-03-finder-name-step.png"><img src="ui-audit/j2-03-finder-name-step.png" alt=""></a><a href="ui-audit/j2-04-finder-flash.png"><img src="ui-audit/j2-04-finder-flash.png" alt=""></a><a href="ui-audit/d-02b-saveto-existing-dark.png"><img src="ui-audit/d-02b-saveto-existing-dark.png" alt=""></a></div><code>PickSources.swift:47-55</code>, <code>LensApp.swift:1069-1074</code>, <code>LensApp.swift:964-978</code>; window <code>FileSetWindow.swift:437-443</code>.</dd>
@@ -203,7 +217,7 @@ ol.plan>li{margin-bottom:12px}.q{background:var(--card);border:1px solid var(--l
 <dt>Why this change</dt><dd>The owner already accepted <em>Save to…</em> as the right step. Two flows for one task is the exact complaint behind principle 1, and the old one lacks the duplicate counts the owner asked for.</dd>
 <dt>Change with it</dt><dd>§2.6 “Save marks to a set” and “Add Finder files”, §3 <code>finder-add-to-set</code>, the menu bar Features by App hint, SHOWCASE §4 (which doesn't mention the action at all) and README.</dd></dl></div>
 
-<div class="card" id="F5"><h3>F5 · Selecting files uses two grammars, and ⌫ does opposite things <span class="tag slows">slows it</span></h3><dl>
+<div class="card st-todo" id="F5"><h3>F5 · Selecting files uses two grammars, and ⌫ does opposite things <span class="tag slows">slows it</span></h3><p class="status" data-f="F5"><span class="pill todo">todo</span>One selection grammar is unblocked; ⌫ in the palette waits on Q8</p><dl>
 <dt>Journey · surface</dt><dd>S1, S5, S10 · <code>.mark</code>, <code>.fileSet</code>, File Sets window</dd>
 <dt>Expect vs happens</dt><dd>Marking uses square orange checkboxes, “Space Mark”, ⌃A. The set view uses round radio-like circles, “Space Pick”, ⌘A. The window uses ⌘-click and ⌘A. ⌫ in the palette set view <em>goes back</em> to the set list, while ⌫ in the File Sets window <em>removes the file from the set</em>. Someone used to the window who presses ⌫ in the palette navigates away; the reverse removes files.</dd>
 <dt>Evidence</dt><dd><div class="ev"><a href="ui-audit/j1-03-marked2.png"><img src="ui-audit/j1-03-marked2.png" alt=""></a><a href="ui-audit/j1-08-open-here.png"><img src="ui-audit/j1-08-open-here.png" alt=""></a><a href="ui-audit/j4-05-owa-backspace.png"><img src="ui-audit/j4-05-owa-backspace.png" alt=""></a><a href="ui-audit/j10-04-window-removed.png"><img src="ui-audit/j10-04-window-removed.png" alt=""></a></div><code>Palette.swift:961</code>, <code>:971</code>; <code>LensApp.swift:670-672</code> (<code>.backOnEmpty → stepBack</code>); UI-SURFACES §2.3 (window ⌫ = remove).</dd>
@@ -212,7 +226,7 @@ ol.plan>li{margin-bottom:12px}.q{background:var(--card);border:1px solid var(--l
 <dt>Why this change</dt><dd>A set is the same object on every surface, so the same key should do the same thing to it. ⌫ = remove matches Finder and the window and is the safer default, because it can be undone.</dd>
 <dt>Change with it</dt><dd>§2.3 (the <code>.fileSet</code> and window paragraphs), §2.6 “Copy / reveal / zip / remove / delete”, <code>LensApp.handleFileSet</code>, <code>FileSetTableView</code>, SHOWCASE Keyboard Reference.</dd></dl></div>
 
-<div class="card" id="F6"><h3>F6 · The same set gets different right-click menus, and you can't rename it anywhere <span class="tag slows">slows it</span></h3><dl>
+<div class="card st-todo" id="F6"><h3>F6 · The same set gets different right-click menus, and you can't rename it anywhere <span class="tag slows">slows it</span></h3><p class="status" data-f="F6"><span class="pill todo">todo</span>One set menu builder, Rename everywhere</p><dl>
 <dt>Journey · surface</dt><dd>S3, S5, S10 · palette <code>fileSetMenu</code>, window set menu, window row menu</dd>
 <dt>Expect vs happens</dt><dd>Palette set menu: Copy All N · Copy Paths · Show in Finder · Upload Set to Server… · Zip Set · Delete Set…. Window set menu: Copy All N Files · Upload Set to Server… · Zip Set · <em>Zip Set · Keep Folders</em> · <em>Show as Finder Folder</em> · Delete Set…. <em>Move to Trash</em> exists only in the window, <em>Copy Paths</em> only in the palette. A folder row says “Copy 1 File” / “Zip 1 File”. No surface offers Rename, although <code>FileSetStore.rename</code> exists.</dd>
 <dt>Evidence</dt><dd><div class="ev"><a href="ui-audit/j4-04-owa-row-menu.png"><img src="ui-audit/j4-04-owa-row-menu.png" alt=""></a><a href="ui-audit/j10-02-window-set-menu.png"><img src="ui-audit/j10-02-window-set-menu.png" alt=""></a><a href="ui-audit/j10-03-window-dblclick-set.png"><img src="ui-audit/j10-03-window-dblclick-set.png" alt=""></a></div><code>LensApp.swift:687-728</code>, <code>FileSetWindow.swift:508-546</code>, <code>FileSets.swift:137</code>, <code>FileSetLibrary.swift:91</code> (called only by tests). Double-clicking the set name does nothing (j10-03).</dd>
@@ -221,7 +235,7 @@ ol.plan>li{margin-bottom:12px}.q{background:var(--card);border:1px solid var(--l
 <dt>Why this change</dt><dd>Sets get auto-names like “proj 2”, so without rename the user lives with them. One builder also stops the two menus drifting apart, which the parity guard can test.</dd>
 <dt>Change with it</dt><dd>§2.6 “Copy / reveal / zip / remove / delete”, §2.4 File sets “UI that writes it”, the menu bar File Sets ▸ (Undo row text), the <code>UIConsistencyGuardTests</code> marker list.</dd></dl></div>
 
-<div class="card" id="F7"><h3>F7 · A hidden “current set” still shows on three surfaces <span class="tag cosmetic">cosmetic</span></h3><dl>
+<div class="card st-todo" id="F7"><h3>F7 · A hidden “current set” still shows on three surfaces <span class="tag cosmetic">cosmetic</span></h3><p class="status" data-f="F7"><span class="pill todo">todo</span>Remove &quot;current&quot;</p><dl>
 <dt>Journey · surface</dt><dd>S4, S5, S10 · pick lists, menu bar File Sets ▸, window sidebar</dd>
 <dt>Expect vs happens</dt><dd>The silent “last used set” default was removed (principle 5), but its marker stayed: “· current” in the Finder and Attach pick lists, a ✓ in the menu bar File Sets ▸, and an orange (rather than grey) folder icon in the window sidebar. None of them explains what “current” changes, and it changes nothing the user can act on.</dd>
 <dt>Evidence</dt><dd><div class="ev"><a href="ui-audit/j2-02-finder-pick-set.png"><img src="ui-audit/j2-02-finder-pick-set.png" alt=""></a><a href="ui-audit/j4-02-owa-pick-set.png"><img src="ui-audit/j4-02-owa-pick-set.png" alt=""></a><a href="ui-audit/j8-02-sub4.png"><img src="ui-audit/j8-02-sub4.png" alt=""></a><a href="ui-audit/j10-01-window.png"><img src="ui-audit/j10-01-window.png" alt=""></a></div><code>PickSources.swift:52</code>.</dd>
@@ -230,7 +244,7 @@ ol.plan>li{margin-bottom:12px}.q{background:var(--card);border:1px solid var(--l
 <dt>Why this change</dt><dd>A leftover of a removed concept makes users wonder what they're missing.</dd>
 <dt>Change with it</dt><dd>§2.6 (pick rows), menu bar <code>buildFileSets</code>, <code>FileSetWindow</code> sidebar, <code>Lens sets</code> “(current)”.</dd></dl></div>
 
-<div class="card" id="F8"><h3>F8 · After the first step the header names the context, not the task, and footers say “⏎ Run” <span class="tag slows">slows it</span></h3><dl>
+<div class="card st-todo" id="F8"><h3>F8 · After the first step the header names the context, not the task, and footers say “⏎ Run” <span class="tag slows">slows it</span></h3><p class="status" data-f="F8"><span class="pill todo">todo</span>Task breadcrumb headers, verb footers</p><dl>
 <dt>Journey · surface</dt><dd>S2, S3, S4, S8 · Palette header and footer, every step after the list</dd>
 <dt>Expect vs happens</dt><dd>Expect a header that says where you are in the task (“Upload 2 files › selftest › Folder”). Happens: the host and folder steps read “Terminal · proj” (the set or prompt folder), and the download steps read “Terminal · lens-audit-up”. The task appears as a small grey line in the body. Breadcrumbs come in three styles: “Terminal · Mark files on screen” (·), “Mark files › Saved” (›), and an in-body “Upload 2 files to server › selftest”. Opening a set after Saved drops the breadcrumb altogether. Footers: “⏎ Run” on the folder step and the Finder name step, “⏎ Choose” on picks. Neither says what ⏎ will do.</dd>
 <dt>Evidence</dt><dd><div class="ev"><a href="ui-audit/j3-01-set-upload-host.png"><img src="ui-audit/j3-01-set-upload-host.png" alt=""></a><a href="ui-audit/j3-02-set-upload-folder.png"><img src="ui-audit/j3-02-set-upload-folder.png" alt=""></a><a href="ui-audit/j11-03-saved-folder-files.png"><img src="ui-audit/j11-03-saved-folder-files.png" alt=""></a><a href="ui-audit/j1-08-open-here.png"><img src="ui-audit/j1-08-open-here.png" alt=""></a></div><code>Palette.swift:1114-1121</code> (<code>headerTitle</code> falls back to <code>ctx.headerSummary</code>), <code>Palette.swift:953-955</code>.</dd>
@@ -239,7 +253,7 @@ ol.plan>li{margin-bottom:12px}.q{background:var(--card);border:1px solid var(--l
 <dt>Why this change</dt><dd>The header is where eyes go. Today it repeats something the user already knows (they're in Terminal) and hides what they need (which step of what).</dd>
 <dt>Change with it</dt><dd>Palette all modes, §2.3 (add a header / footer row), SHOWCASE screenshots 08b and 19.</dd></dl></div>
 
-<div class="card" id="F9"><h3>F9 · Rows carry a Terminal icon in Outlook and Finder <span class="tag cosmetic">cosmetic</span></h3><dl>
+<div class="card st-todo" id="F9"><h3>F9 · Rows carry a Terminal icon in Outlook and Finder <span class="tag cosmetic">cosmetic</span></h3><p class="status" data-f="F9"><span class="pill todo">todo</span>Icon per action</p><dl>
 <dt>Journey · surface</dt><dd>S4, S5, S1 · Palette list rows</dd>
 <dt>Expect vs happens</dt><dd>“Attach a file set…” in Outlook Web and “Add selected files to a set…” in Finder show a <code>&gt;_</code> Terminal glyph. All three terminal rows (Mark, Upload, Download from saved folder) share that same glyph, so they can't be told apart at a glance. Remote files in the download list show a server-rack icon.</dd>
 <dt>Evidence</dt><dd><div class="ev"><a href="ui-audit/j4-01-owa-palette.png"><img src="ui-audit/j4-01-owa-palette.png" alt=""></a><a href="ui-audit/j2-01-finder-palette.png"><img src="ui-audit/j2-01-finder-palette.png" alt=""></a><a href="ui-audit/j11-03-saved-folder-files.png"><img src="ui-audit/j11-03-saved-folder-files.png" alt=""></a></div><code>Palette.swift:1307-1325</code>: any action without an entity falls through to <code>"terminal"</code>.</dd>
@@ -248,7 +262,7 @@ ol.plan>li{margin-bottom:12px}.q{background:var(--card);border:1px solid var(--l
 <dt>Why this change</dt><dd>Cheap, and it makes the three terminal rows distinguishable without reading.</dd>
 <dt>Change with it</dt><dd>Palette; §3 Action Registry (add an icon column so the guard checks it).</dd></dl></div>
 
-<div class="card" id="F10"><h3>F10 · The set view says “Drag a row into your message” in a terminal <span class="tag cosmetic">cosmetic</span></h3><dl>
+<div class="card st-todo" id="F10"><h3>F10 · The set view says “Drag a row into your message” in a terminal <span class="tag cosmetic">cosmetic</span></h3><p class="status" data-f="F10"><span class="pill todo">todo</span>Set view hint follows the app</p><dl>
 <dt>Journey · surface</dt><dd>S1 step 5 (Saved → Open here), <code>Lens sets attach</code> over Finder · Palette <code>.fileSet</code></dd>
 <dt>Expect vs happens</dt><dd>The hint is hard-coded for email, and ⏎ “Copy files” is the default even where pasting files makes no sense (a shell).</dd>
 <dt>Evidence</dt><dd><div class="ev"><a href="ui-audit/j1-08-open-here.png"><img src="ui-audit/j1-08-open-here.png" alt=""></a></div><code>Palette.swift:1023</code>.</dd>
@@ -257,7 +271,7 @@ ol.plan>li{margin-bottom:12px}.q{background:var(--card);border:1px solid var(--l
 <dt>Why this change</dt><dd>The same set view is reached from three apps, so its wording must follow the app.</dd>
 <dt>Change with it</dt><dd>§2.6 “Attach a set” / Saved “Open here”, SHOWCASE §5.</dd></dl></div>
 
-<div class="card" id="F11"><h3>F11 · Results vanish after 1.2–1.4 s, and success is hard to tell apart <span class="tag slows">slows it</span></h3><dl>
+<div class="card st-todo" id="F11"><h3>F11 · Results vanish after 1.2–1.4 s, and success is hard to tell apart <span class="tag slows">slows it</span></h3><p class="status" data-f="F11"><span class="pill todo">todo</span>No timed messages, payload job titles</p><dl>
 <dt>Journey · surface</dt><dd>S2, S4, S8, S9 · Palette <code>.message</code>, menu bar icon, Activity, menu bar Activity rows</dd>
 <dt>Expect vs happens</dt><dd>Which messages close by themselves isn't predictable. Marking ends in a persistent <em>Saved</em> step, while Finder's add ends in a 1.4 s flash. Upload and download show “Started ↑ 2 items → selftest:/tmp/lens-audit-up in the background.” in a full-size panel for 1.2 s, which is too short to read and has nothing to press. Afterwards, the menu bar icon was already a green ✓ from earlier jobs, so a new success looks the same as no change. Jobs are titled “↑ 2 items → selft…mp/lens-audit-up”: no file or set name, with the host cut in half. Activity calls the app “Google Chrome” where the palette says “Outlook Web”.</dd>
 <dt>Evidence</dt><dd><div class="ev"><a href="ui-audit/j3-03-after-upload-0s.png"><img src="ui-audit/j3-03-after-upload-0s.png" alt=""></a><a href="ui-audit/j3-04-after-upload-2s.png"><img src="ui-audit/j3-04-after-upload-2s.png" alt=""></a><a href="ui-audit/j2-04-finder-flash.png"><img src="ui-audit/j2-04-finder-flash.png" alt=""></a><a href="ui-audit/j8-01-menubar.png"><img src="ui-audit/j8-01-menubar.png" alt=""></a><a href="ui-audit/j7-01-activity.png"><img src="ui-audit/j7-01-activity.png" alt=""></a></div><code>LensApp.swift:939-950</code> (<code>flash</code>, 1400 ms), <code>LensApp.swift:1232-1243</code> (non-persistent <code>.done</code>, 1200 ms), <code>Executor.swift:594-621</code> (job title).</dd>
@@ -266,7 +280,7 @@ ol.plan>li{margin-bottom:12px}.q{background:var(--card);border:1px solid var(--l
 <dt>Why this change</dt><dd>It answers the owner's open question with one predictable rule. A 1.2 s panel is the worst of both: it interrupts, but it can't be read.</dd>
 <dt>Change with it</dt><dd>§2.2 Upload / Download (“Other” column), §2.6 Saved, Activity Panel, the menu bar Activity group (group E), ActivityPip, <code>Jobs</code> titles, SHOWCASE §6.</dd></dl></div>
 
-<div class="card" id="F12"><h3>F12 · The Review Drawer can only be opened by clicking the orb <span class="tag slows">slows it</span></h3><dl>
+<div class="card st-todo" id="F12"><h3>F12 · The Review Drawer can only be opened by clicking the orb <span class="tag slows">slows it</span></h3><p class="status" data-f="F12"><span class="pill todo">todo</span>&quot;Review N issues&quot; row in palette and menu bar</p><dl>
 <dt>Journey · surface</dt><dd>S7 · Orb, Palette, menu bar</dd>
 <dt>Expect vs happens</dt><dd>Someone who opens Lens with <kbd>hyper+space</kbd> sees no “Review 4 issues” row. The drawer → palette path exists (Tab), but palette → drawer doesn't. “Hide Orb in Google Chrome” removes the only way in.</dd>
 <dt>Evidence</dt><dd><div class="ev"><a href="ui-audit/j5-00-orb.png"><img src="ui-audit/j5-00-orb.png" alt=""></a><a href="ui-audit/j6-01-reply-palette.png"><img src="ui-audit/j6-01-reply-palette.png" alt=""></a><a href="ui-audit/j9-01-orb-menu.png"><img src="ui-audit/j9-01-orb-menu.png" alt=""></a></div><code>LensApp.swift:114</code> (<code>button.onOpenReview</code> is the only caller of <code>openReviewDrawer</code>, <code>LensApp.swift:1414</code>).</dd>
@@ -275,7 +289,7 @@ ol.plan>li{margin-bottom:12px}.q{background:var(--card);border:1px solid var(--l
 <dt>Why this change</dt><dd>The drawer is the cheapest, fastest fix path (local, no AI). Hiding it from the keyboard pushes keyboard users to the heavier engines.</dd>
 <dt>Change with it</dt><dd>§2.1 (all rows), §3 (a new built-in row), the menu bar group C 20-row budget.</dd></dl></div>
 
-<div class="card" id="F13"><h3>F13 · Settings and management have no single home; there are dead and duplicate menus <span class="tag slows">slows it</span></h3><dl>
+<div class="card st-todo" id="F13"><h3>F13 · Settings and management have no single home; there are dead and duplicate menus <span class="tag slows">slows it</span></h3><p class="status" data-f="F13"><span class="pill todo">todo</span>One ssh.ini name, ⚙ = this app&#x27;s settings; Features by App waits on Q5, Apple FM rows on Q6</p><dl>
 <dt>Journey · surface</dt><dd>S11 · Menu bar (7 submenus), header ⚙, Review Drawer ⚙, orb menu</dd>
 <dt>Expect vs happens</dt><dd>
 <b>⚙ in Terminal / Finder</b> isn't settings: it's a second copy of Directories &amp; Paths (pinned, recent, files), with greyed rows. It runs off the screen, and the only set entry, “Open File Sets…”, is below the fold.
@@ -295,7 +309,7 @@ ol.plan>li{margin-bottom:12px}.q{background:var(--card);border:1px solid var(--l
 <dt>Why this change</dt><dd>Seven submenus under a 20-row ceiling are already full. Moving the duplicates out frees room for F12 and gives each setting one place to look.</dd>
 <dt>Change with it</dt><dd>§1 menu groups, §2.2 “Folder sections”, “Pin / edit”, “Clear”, §2.4, the <code>UIConsistencyGuardTests</code> guard that <code>buildDirectories</code> and <code>buildFolderSettings</code> both call <code>addFolderManagement</code> (it must change with the design), and SHOWCASE §1.</dd></dl></div>
 
-<div class="card" id="F14"><h3>F14 · Download is still the old model, the mirror of upload in name only <span class="tag slows">slows it</span></h3><dl>
+<div class="card st-waiting" id="F14"><h3>F14 · Download is still the old model, the mirror of upload in name only <span class="tag slows">slows it</span></h3><p class="status" data-f="F14"><span class="pill waiting">waiting</span>Q4: where downloads land (whole download redesign)</p><dl>
 <dt>Journey · surface</dt><dd>S8 · Palette <code>.pick</code> (saved folders, remote files), File Sets (server items)</dd>
 <dt>Expect vs happens</dt><dd>Upload is: pick many on screen → host → folder. Download is: a “saved folder” list that also contains <em>file</em> paths (<code>/tmp/lens-scp-test/up2.txt</code>) with the newest last → one file → <code>~/Downloads</code>, with no choice of destination and no multi-select. Server files kept in a set (<code>host:path</code>) can be listed and their paths copied, but not downloaded, dragged or zipped, and no menu offers to fetch them.</dd>
 <dt>Evidence</dt><dd><div class="ev"><a href="ui-audit/j11-02-saved-folder-pick.png"><img src="ui-audit/j11-02-saved-folder-pick.png" alt=""></a><a href="ui-audit/j11-03-saved-folder-files.png"><img src="ui-audit/j11-03-saved-folder-files.png" alt=""></a><a href="ui-audit/j11-04-download-started.png"><img src="ui-audit/j11-04-download-started.png" alt=""></a></div><code>FileSetWindow.swift:323-325</code> (drag refused), <code>FileSetLibrary.swift:100-102</code>, <code>:162-165</code>; <code>DefaultActions.swift:189-210</code>.</dd>
@@ -304,7 +318,7 @@ ol.plan>li{margin-bottom:12px}.q{background:var(--card);border:1px solid var(--l
 <dt>Why this change</dt><dd>One picker for every multi-file task is the model the owner has already accepted for upload. It also gives server items in sets a purpose.</dd>
 <dt>Change with it</dt><dd>§2.2 Download and “Saved folder” rows, §2.6 Missing files / server items, §3 <code>path-scp-down</code> and <code>terminal-scp-down-saved</code> (merge them), Features by App, SHOWCASE §5.</dd></dl></div>
 
-<div class="card" id="F15"><h3>F15 · Two green dots beside the orb mean different things <span class="tag cosmetic">cosmetic</span></h3><dl>
+<div class="card st-todo" id="F15"><h3>F15 · Two green dots beside the orb mean different things <span class="tag cosmetic">cosmetic</span></h3><p class="status" data-f="F15"><span class="pill todo">todo</span>Glyph on the pip</p><dl>
 <dt>Journey · surface</dt><dd>S6, S9 · ActivityPip + orb (GrammarBadge), menu bar icon</dd>
 <dt>Expect vs happens</dt><dd>After a terminal upload, Outlook shows a plain green dot (the pip: “a job finished somewhere”) right beside the orb's green ✓ (“text is clean”). The menu bar uses a third green ✓ for “jobs done, unseen”.</dd>
 <dt>Evidence</dt><dd><div class="ev"><a href="ui-audit/j6-04-orb-two-greens.png"><img src="ui-audit/j6-04-orb-two-greens.png" alt=""></a><a href="ui-audit/j3-05-menubar-icon.png"><img src="ui-audit/j3-05-menubar-icon.png" alt=""></a></div></dd>
@@ -313,7 +327,7 @@ ol.plan>li{margin-bottom:12px}.q{background:var(--card);border:1px solid var(--l
 <dt>Why this change</dt><dd>Colour alone has two meanings here, and colour-blind users get neither.</dd>
 <dt>Change with it</dt><dd>§2.5 (interactive glass: orb, pip), ActivityPip, the menu bar icon state.</dd></dl></div>
 
-<div class="card" id="F16"><h3>F16 · One concept, many names <span class="tag cosmetic">cosmetic</span></h3><dl>
+<div class="card st-todo" id="F16"><h3>F16 · One concept, many names <span class="tag cosmetic">cosmetic</span></h3><p class="status" data-f="F16"><span class="pill todo">todo</span>Glossary and one name per concept</p><dl>
 <dt>Journey · surface</dt><dd>All</dd>
 <dt>Expect vs happens</dt><dd>
 The same context is “Outlook Web” (palette), “Google Chrome” (Activity, “Hide Orb in Google Chrome”) and “Outlook Web / Gmail (Chrome)” (Floating Orb ▸).
@@ -330,7 +344,7 @@ Menu vs palette: “Download File from Server…” vs “Download {entity} from
 <dt>Why this change</dt><dd>Small on its own, but these are what make the product feel stitched together.</dd>
 <dt>Change with it</dt><dd>UI-SURFACES (new glossary), every surface's strings, SHOWCASE.</dd></dl></div>
 
-<div class="card" id="F17"><h3>F17 · The File Sets window clips its own status line and floats over every app <span class="tag cosmetic">cosmetic</span></h3><dl>
+<div class="card st-todo" id="F17"><h3>F17 · The File Sets window clips its own status line and floats over every app <span class="tag cosmetic">cosmetic</span></h3><p class="status" data-f="F17"><span class="pill todo">todo</span>File Sets window status line, columns, float level</p><dl>
 <dt>Journey · surface</dt><dd>S10 · File Sets window</dd>
 <dt>Expect vs happens</dt><dd>At the default 560 pt the status reads “Drag rows out · right-click for…s from the set, never from disk”, and the Size column is off screen. The window is <code>.floating</code>, so after you switch to Terminal or Outlook it stays on top of them until closed. The Undo button appears only after a removal and turns into a plain “Put back 1 file” line.</dd>
 <dt>Evidence</dt><dd><div class="ev"><a href="ui-audit/j10-01-window.png"><img src="ui-audit/j10-01-window.png" alt=""></a><a href="ui-audit/j10-04-window-removed.png"><img src="ui-audit/j10-04-window-removed.png" alt=""></a><a href="ui-audit/j10-06-window-floats.png"><img src="ui-audit/j10-06-window-floats.png" alt=""></a></div><code>FileSetWindow.swift:222-224</code>.</dd>
@@ -339,7 +353,7 @@ Menu vs palette: “Download File from Server…” vs “Download {entity} from
 <dt>Why this change</dt><dd>The window is the management home, so it should read cleanly at its own default size.</dd>
 <dt>Change with it</dt><dd>§1 (FileSetWindow row), §2.5 (the “never full screen” invariant).</dd></dl></div>
 
-<div class="card" id="F18"><h3>F18 · What users are told doesn't match the app <span class="tag cosmetic">cosmetic</span></h3><dl>
+<div class="card st-todo" id="F18"><h3>F18 · What users are told doesn't match the app <span class="tag cosmetic">cosmetic</span></h3><p class="status" data-f="F18"><span class="pill todo">todo</span>SHOWCASE / README fixed with each change; guard on action titles</p><dl>
 <dt>Journey · surface</dt><dd>docs/SHOWCASE.md, README</dd>
 <dt>Expect vs happens</dt><dd>
 SHOWCASE says “Six one-level submenus” (there are 7, <code>SHOWCASE.md:40</code>).
