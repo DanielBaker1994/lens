@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lens UI audit: usability and cohesion (2026-12-08)</title>
+<style>
+:root{--bg:#fbfbfd;--fg:#1d1d1f;--muted:#6e6e73;--card:#fff;--line:#e3e3e8;--accent:#0a66d8;--bad:#c62828;--badbg:#fdecea;--warn:#9a5b00;--warnbg:#fff4e0;--ok:#1b7f3b;--okbg:#e7f6ec;--code:#f2f2f5}
+@media (prefers-color-scheme:dark){:root{--bg:#141416;--fg:#ececf0;--muted:#a0a0a8;--card:#1d1d21;--line:#33333a;--accent:#5aa2ff;--bad:#ff7b72;--badbg:#3a1d1d;--warn:#f0b35a;--warnbg:#3a2c14;--ok:#6fd38f;--okbg:#17321f;--code:#26262c}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",sans-serif}
+main{max-width:1180px;margin:0 auto;padding:28px 22px 80px}
+h1{font-size:28px;margin:0 0 4px}h2{font-size:22px;margin:44px 0 12px;padding-top:12px;border-top:1px solid var(--line)}h3{font-size:17px;margin:22px 0 8px}
+nav.toc{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 6px}nav.toc a{padding:4px 10px;border:1px solid var(--line);border-radius:14px;text-decoration:none;color:var(--fg);font-size:13px}
+a{color:var(--accent)}code,kbd{font:12.5px ui-monospace,"SF Mono",Menlo,monospace;background:var(--code);padding:1px 5px;border-radius:4px}
+.muted{color:var(--muted)}.small{font-size:13px}
+.top5{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
+.top5 .p{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.top5 .p b{display:block;margin-bottom:4px}.top5 .n{font-size:12px;color:var(--muted)}
+.tag{display:inline-block;font-size:11.5px;font-weight:600;padding:1px 7px;border-radius:9px;margin-right:4px;white-space:nowrap}
+.blocks{background:var(--badbg);color:var(--bad)}.slows{background:var(--warnbg);color:var(--warn)}.cosmetic{background:var(--code);color:var(--muted)}
+.keep{background:var(--okbg);color:var(--ok)}.merge{background:var(--warnbg);color:var(--warn)}.remove{background:var(--badbg);color:var(--bad)}
+.journey{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:14px 0}
+.journey h3{margin:0 0 4px}.journey .meta{font-size:13px;color:var(--muted);margin-bottom:10px}
+.steps{display:flex;gap:10px;overflow-x:auto;padding-bottom:6px}
+.step{flex:0 0 210px;border:1px solid var(--line);border-radius:10px;padding:8px;font-size:13px;background:var(--bg)}
+.step.bad{border:2px solid var(--bad)}.step.warn{border:2px solid var(--warn)}
+.step img{width:100%;height:118px;object-fit:cover;object-position:top left;border-radius:6px;border:1px solid var(--line);display:block;margin-bottom:6px}
+.step .k{font-weight:600}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin:16px 0}
+.card h3{margin:0 0 8px}.card dl{display:grid;grid-template-columns:150px 1fr;gap:6px 14px;margin:0}
+.card dt{color:var(--muted);font-size:13px}.card dd{margin:0}
+.ev{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}.ev a img{height:150px;border-radius:6px;border:1px solid var(--line)}
+table{border-collapse:collapse;width:100%;font-size:13px;background:var(--card)}
+th,td{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}th{background:var(--code)}
+td.x{background:var(--badbg)}td.w{background:var(--warnbg)}
+.scroll{overflow-x:auto}
+ol.plan>li{margin-bottom:12px}.q{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:10px 0}
+.q ul{margin:6px 0 0}
+</style>
+</head>
+<body>
+<main>
+<h1>Lens UI audit: usability and cohesion</h1>
+<p class="muted">Lens 1.0.118 (<code>98b1dba</code>), branch <code>ui-audit</code>. Audited on 2026-12-08 in the headless VM <code>lens-test</code> (macOS 26.6, 1024 × 768 pt), Light and Dark Mode, keyboard and mouse. No app code was changed. Every finding links its evidence: a screenshot under <code>ui-audit/</code> or a <code>file:line</code>.</p>
+<nav class="toc">
+<a href="#summary">1 · Summary</a><a href="#journeys">2 · Journey map</a><a href="#findings">3 · Findings</a><a href="#cohesion">4 · Cohesion table</a><a href="#inventory">5 · Action inventory</a><a href="#plan">6 · Plan and owner questions</a><a href="#decisions">Open questions / decisions</a>
+</nav>
+
+<h2 id="summary">1 · Summary: the five problems that matter most</h2>
+<!-- SUMMARY -->
+
+<h2 id="journeys">2 · Journey map</h2>
+<p>Each stream runs from what the user wants, through every step and key, to how they know it worked. Every step has a reason it exists. Red border: a step that can't be justified, or that breaks a principle. Amber border: the step is needed, but the way it works costs the user. Click a picture to open it full size.</p>
+
+<div class="journey"><h3>S1 · Mark files on screen and keep them as a set</h3>
+<div class="meta">Who: someone in a terminal who has just run <code>ls</code> / <code>git status</code> and wants those files in Outlook later. Starts from: Terminal / Ghostty, <kbd>hyper+space</kbd>. Found via: row 1 when the screen shows files. Backing out: Esc. Knowing it worked: the <em>Saved</em> step.</div>
+<div class="steps">
+<div class="step"><a href="ui-audit/j1-01-palette-terminal.png"><img src="ui-audit/j1-01-palette-terminal.png" alt=""></a><span class="k">1 · Palette, ⏎ on “Mark files on screen…”</span><br>Why: the screen already shows the names, so the user doesn't retype them. Tied to the terminal in front.</div>
+<div class="step"><a href="ui-audit/j1-03-marked2.png"><img src="ui-audit/j1-03-marked2.png" alt=""></a><span class="k">2 · Mark: Space / Tab / ⌃A, ⌘L filter, globs</span><br>Why: picks a subset of what's on screen. Needed.</div>
+<div class="step bad"><a href="ui-audit/j1-04-reopen-marks-lost.png"><img src="ui-audit/j1-04-reopen-marks-lost.png" alt=""></a><span class="k">2b · Esc (the footer says “Close”)</span><br>The palette goes back to the action list and the 2 marks are gone (F2). Losing work on Esc can't be justified.</div>
+<div class="step"><a href="ui-audit/j1-06-saveto.png"><img src="ui-audit/j1-06-saveto.png" alt=""></a><span class="k">3 · ⏎ → Save 2 files to…</span><br>Why: picks the destination: new set (name filled in) or an existing one, with counts. Needed and good.</div>
+<div class="step"><a href="ui-audit/j1-07-saved.png"><img src="ui-audit/j1-07-saved.png" alt=""></a><span class="k">4 · Saved: ⏎ Done · Open here · Upload · Mark more</span><br>Why: confirms the save and offers the likely next steps. Needed.</div>
+<div class="step warn"><a href="ui-audit/j1-08-open-here.png"><img src="ui-audit/j1-08-open-here.png" alt=""></a><span class="k">5 · (optional) Open “proj” here</span><br>Why: look at what was kept. But the breadcrumb is lost (“Terminal · proj”), the hint says “Drag a row into your message” in a terminal, and Space now means “Pick” rather than “Mark” (F5, F8, F10).</div>
+</div></div>
+
+<div class="journey"><h3>S2 · Upload files from the terminal to a server</h3>
+<div class="meta">Who: someone in a local shell who wants files on a host. Starts from: a terminal. Found via: row 2 “Upload files to server…” (or ⌃U while marking, or Saved → Upload). Backing out: Esc, one step at a time. Knowing it worked: a “Started …” message for 1.2 s, then Activity.</div>
+<div class="steps">
+<div class="step"><a href="ui-audit/j1-01-palette-terminal.png"><img src="ui-audit/j1-01-palette-terminal.png" alt=""></a><span class="k">1 · ⏎ on “Upload files to server…”</span><br>Why: users look for the task word. It opens the same picker as row 1 (Q3).</div>
+<div class="step"><a href="ui-audit/j1-02-mark.png"><img src="ui-audit/j1-02-mark.png" alt=""></a><span class="k">2 · Mark (upload mode): ⏎ uploads the marks or the row</span><br>Why: picks the files. Needed. The picker is as tall as the terminal and covers it (F1).</div>
+<div class="step warn"><a href="ui-audit/j3-01-set-upload-host.png"><img src="ui-audit/j3-01-set-upload-host.png" alt=""></a><span class="k">3 · Host</span><br>Why: the destination host. Needed. The header says “Terminal · proj”, not the task (F8).</div>
+<div class="step warn"><a href="ui-audit/j3-02-set-upload-folder.png"><img src="ui-audit/j3-02-set-upload-folder.png" alt=""></a><span class="k">4 · Folder: a recent folder is highlighted, or type a path</span><br>Why: the destination folder. Needed. The footer says “⏎ Run”, the rows are styled differently from step 3, and the breadcrumb sits in the body (F8).</div>
+<div class="step bad"><a href="ui-audit/j3-03-after-upload-0s.png"><img src="ui-audit/j3-03-after-upload-0s.png" alt=""></a><span class="k">5 · “Started ↑ 2 items → selftest:… in the background.”</span><br>A whole panel for one line that closes by itself after 1.2 s, with nothing to press (F11). The panel could just close, or the result could be shown properly.</div>
+<div class="step warn"><a href="ui-audit/j7-01-activity.png"><img src="ui-audit/j7-01-activity.png" alt=""></a><span class="k">6 · Activity / menu bar</span><br>Why: proof that it finished. But the job is called “↑ 2 items → selft…mp/lens-audit-up”, and the menu bar icon was already green (F11).</div>
+</div></div>
+
+<div class="journey"><h3>S3 · Upload a whole set</h3>
+<div class="meta">From Saved → “Upload “proj” to server…”, or right-click a set (palette pick list, palette set view, File Sets window). Then the same host → folder steps as S2.</div>
+<div class="steps">
+<div class="step"><a href="ui-audit/j1-07-saved.png"><img src="ui-audit/j1-07-saved.png" alt=""></a><span class="k">1 · Saved → Upload</span><br>Why: the set was just made, and upload is a likely next step. Justified.</div>
+<div class="step"><a href="ui-audit/j4-04-owa-row-menu.png"><img src="ui-audit/j4-04-owa-row-menu.png" alt=""></a><span class="k">1′ · Right-click → Upload … to Server…</span><br>Why: acts where the set is (principle 4). The menu reads differently on each surface (F6).</div>
+<div class="step warn"><a href="ui-audit/j3-02-set-upload-folder.png"><img src="ui-audit/j3-02-set-upload-folder.png" alt=""></a><span class="k">2–3 · Host, folder</span><br>Same as S2: the header names the set, not the task.</div>
+</div></div>
+
+<div class="journey"><h3>S4 · Add Finder files to a set</h3>
+<div class="meta">Who: someone who has files selected in Finder. Found via: palette row 2 “Add selected files to a set…”. Knowing it worked: a 1.4 s flash.</div>
+<div class="steps">
+<div class="step warn"><a href="ui-audit/j2-01-finder-palette.png"><img src="ui-audit/j2-01-finder-palette.png" alt=""></a><span class="k">1 · ⏎ on “Add selected files to a set…”</span><br>Why: tied to the Finder selection. Justified, but the row shows a Terminal <code>&gt;_</code> icon (F9).</div>
+<div class="step bad"><a href="ui-audit/j2-02-finder-pick-set.png"><img src="ui-audit/j2-02-finder-pick-set.png" alt=""></a><span class="k">2 · “New set…” or a set (“· current”)</span><br>An old step that <em>Save to…</em> replaced in the terminal: no counts, no duplicate warning, and a meaningless “current” (F4, F7).</div>
+<div class="step bad"><a href="ui-audit/j2-03-finder-name-step.png"><img src="ui-audit/j2-03-finder-name-step.png" alt=""></a><span class="k">3 · Name step, “⏎ Run”</span><br>An extra step: Save to… names the set in the same step that picks it (F4).</div>
+<div class="step bad"><a href="ui-audit/j2-04-finder-flash.png"><img src="ui-audit/j2-04-finder-flash.png" alt=""></a><span class="k">4 · “Added 9 files to “proj 2” · 9 in the set”, 1.4 s</span><br>The terminal path ends in a persistent Saved step with next actions. This one vanishes (F4, F11).</div>
+</div></div>
+
+<div class="journey"><h3>S5 · Attach a file set to an email</h3>
+<div class="meta">Who: someone writing in Outlook / Outlook Web / Gmail. Found via: row 1 once a set exists. Steps: pick a set (or drag a set row) → the set's files in the palette → drag rows into the mail. Backing out: Esc / ⌫. Knowing it worked: the attachment appears in the mail.</div>
+<div class="steps">
+<div class="step warn"><a href="ui-audit/j4-01-owa-palette.png"><img src="ui-audit/j4-01-owa-palette.png" alt=""></a><span class="k">1 · ⏎ on “Attach a file set…”</span><br>Why: tied to the compose window. Justified. Terminal icon again (F9).</div>
+<div class="step"><a href="ui-audit/j4-02-owa-pick-set.png"><img src="ui-audit/j4-02-owa-pick-set.png" alt=""></a><span class="k">2 · Pick a set (dragging a set row attaches all of it)</span><br>Why: the user has several sets. Justified. Dragging the set row is explained only in a tooltip.</div>
+<div class="step bad"><a href="ui-audit/j4-03-owa-set-open.png"><img src="ui-audit/j4-03-owa-set-open.png" alt=""></a><span class="k">3 · The set's files: “Drag a row into your message”</span><br>The palette now covers the message body it tells you to drag into (F1). This step is the reason for the journey, and its placement defeats it.</div>
+<div class="step warn"><a href="ui-audit/j4-05-owa-backspace.png"><img src="ui-audit/j4-05-owa-backspace.png" alt=""></a><span class="k">3b · ⌫</span><br>Goes back to the set list. In the File Sets window ⌫ removes the file from the set (F5).</div>
+</div></div>
+
+<div class="journey"><h3>S6 · Fix grammar, polish, or draft a reply</h3>
+<div class="meta">Who: someone writing an email or Webex message. Found via: palette rows 2–5, the orb's right-click (Apple FM only), menu bar group C. Steps: row → optional note → word diff → ⏎ Replace → toast with Undo.</div>
+<div class="steps">
+<div class="step"><a href="ui-audit/j6-01-reply-palette.png"><img src="ui-audit/j6-01-reply-palette.png" alt=""></a><span class="k">1 · Row (Apple FM greyed in the VM)</span><br>Why: picks the engine explicitly. Justified.</div>
+<div class="step"><a href="ui-audit/j6-06-ask-note.png"><img src="ui-audit/j6-06-ask-note.png" alt=""></a><span class="k">2 · Optional note, recent notes</span><br>Why: steers Sonnet. ⏎ alone skips it. Justified.</div>
+<div class="step"><a href="ui-audit/j6-02-draft-reply-preview.png"><img src="ui-audit/j6-02-draft-reply-preview.png" alt=""></a><span class="k">3 · Word diff, per-paragraph keep</span><br>Why: nothing changes without consent. Justified.</div>
+<div class="step bad"><a href="ui-audit/j6-08-preview-esc.png"><img src="ui-audit/j6-08-preview-esc.png" alt=""></a><span class="k">3b · Esc on the preview</span><br>Back to the note step. The Sonnet result is thrown away and nothing appears in Activity, although the docs promise it does (F3).</div>
+<div class="step"><a href="ui-audit/j6-03-toast.png"><img src="ui-audit/j6-03-toast.png" alt=""></a><span class="k">4 · ⏎ Replace → toast + Undo</span><br>Why: shows what changed and offers Undo. Justified. A drafted reply is announced as “9 fixes applied”.</div>
+</div></div>
+
+<div class="journey"><h3>S7 · Review live issues (Review Drawer)</h3>
+<div class="meta">Who: someone writing in email or Webex while live checking is on. Found via: the orb's count only. Steps: click the orb → drawer → ⏎ / ⇧⏎ / ⌫ / A → Tab to the palette.</div>
+<div class="steps">
+<div class="step warn"><a href="ui-audit/j5-00-orb.png"><img src="ui-audit/j5-00-orb.png" alt=""></a><span class="k">1 · Orb “4”, click</span><br>The only way in. There's no palette row and no key for it (F12).</div>
+<div class="step"><a href="ui-audit/j5-01-drawer.png"><img src="ui-audit/j5-01-drawer.png" alt=""></a><span class="k">2 · Drawer</span><br>Why: fix issues one by one or in a batch. Justified.</div>
+<div class="step"><a href="ui-audit/j5-02-drawer-tab-palette.png"><img src="ui-audit/j5-02-drawer-tab-palette.png" alt=""></a><span class="k">3 · Tab → palette</span><br>Why: reach the heavier engines. Justified.</div>
+<div class="step bad"><a href="ui-audit/j5-03-palette-esc.png"><img src="ui-audit/j5-03-palette-esc.png" alt=""></a><span class="k">4 · Esc</span><br>Closes everything rather than going back to the drawer (F3).</div>
+</div></div>
+
+<div class="journey"><h3>S8 · Download a file from a server</h3>
+<div class="meta">Who: someone in a terminal who wants a file from a host. Found via: “DOWNLOAD FROM SERVER” rows (ssh pane + path under the mouse) or “Download from saved folder…” (once a transfer was made). The ssh-pane rows weren't reproducible in the VM (see decisions); the saved-folder path was walked.</div>
+<div class="steps">
+<div class="step"><a href="ui-audit/j11-01-ssh-palette.png"><img src="ui-audit/j11-01-ssh-palette.png" alt=""></a><span class="k">1 · ⏎ on “Download from saved folder…”</span><br>Why: re-use a folder you've sent files to. Justified.</div>
+<div class="step bad"><a href="ui-audit/j11-02-saved-folder-pick.png"><img src="ui-audit/j11-02-saved-folder-pick.png" alt=""></a><span class="k">2 · “Folder” list</span><br>Contains file paths (<code>…/up2.txt</code>), and the newest folder is last (F14).</div>
+<div class="step warn"><a href="ui-audit/j11-03-saved-folder-files.png"><img src="ui-audit/j11-03-saved-folder-files.png" alt=""></a><span class="k">3 · One file, server-rack icons</span><br>One file per trip. Upload uses the marking picker, download doesn't (F14).</div>
+<div class="step bad"><a href="ui-audit/j11-04-download-started.png"><img src="ui-audit/j11-04-download-started.png" alt=""></a><span class="k">4 · “Started ↓ …” for 1.2 s → <code>~/Downloads</code></span><br>Same message that closes by itself; the destination is never shown (F11).</div>
+</div></div>
+
+<div class="journey"><h3>S9 · See background jobs</h3>
+<div class="meta">Entry points: menu bar Activity rows / “Show All Activity (9 More)…” ⌘Y, the pip beside the orb, ⌘Y in the palette, <code>Lens activity</code>.</div>
+<div class="steps">
+<div class="step warn"><a href="ui-audit/j8-01-menubar.png"><img src="ui-audit/j8-01-menubar.png" alt=""></a><span class="k">Menu bar</span><br>Four identical-looking “↑ N items → selftest:/tmp/…” rows (F11).</div>
+<div class="step warn"><a href="ui-audit/j6-04-orb-two-greens.png"><img src="ui-audit/j6-04-orb-two-greens.png" alt=""></a><span class="k">Pip</span><br>A green dot from a terminal upload, shown in Outlook next to the orb's green ✓ (F15).</div>
+<div class="step"><a href="ui-audit/j7-01-activity.png"><img src="ui-audit/j7-01-activity.png" alt=""></a><span class="k">Activity panel</span><br>Why: progress, output, Cancel, Retry. Justified. It has no key footer, unlike the palette and drawer.</div>
+</div></div>
+
+<div class="journey"><h3>S10 · Manage sets (File Sets window)</h3>
+<div class="meta">Found via: menu bar File Sets ▸ Open File Sets…, ⚙ (Terminal / Finder) at the bottom of a long list, <code>Lens sets open</code>.</div>
+<div class="steps">
+<div class="step warn"><a href="ui-audit/j8-02-sub4.png"><img src="ui-audit/j8-02-sub4.png" alt=""></a><span class="k">1 · Menu bar File Sets ▸</span><br>Why: the one home for managing sets. The ✓ marks a hidden “current” set (F7).</div>
+<div class="step warn"><a href="ui-audit/j10-01-window.png"><img src="ui-audit/j10-01-window.png" alt=""></a><span class="k">2 · Window</span><br>Why: rename, prune, delete. But there's no rename, the status line is clipped, and the Size column is off screen (F6, F17).</div>
+<div class="step"><a href="ui-audit/j10-02-window-set-menu.png"><img src="ui-audit/j10-02-window-set-menu.png" alt=""></a><span class="k">3 · Right-click a set</span><br>Different items from the palette's menu for the same set (F6).</div>
+<div class="step"><a href="ui-audit/j10-04-window-removed.png"><img src="ui-audit/j10-04-window-removed.png" alt=""></a><span class="k">4 · ⌫ removes, Undo / ⌘Z</span><br>Why: prune. Good, and the palette can't do it (F5).</div>
+</div></div>
+
+<div class="journey"><h3>S11 · Change a setting</h3>
+<div class="meta">There are five places: menu bar submenus (7), header ⚙ (depends on the app), Review Drawer ⚙ / chips, the orb's right-click, and <code>settings.toml</code>.</div>
+<div class="steps">
+<div class="step"><a href="ui-audit/j8-02-sub1.png"><img src="ui-audit/j8-02-sub1.png" alt=""></a><span class="k">Menu bar Writing &amp; AI</span><br>Why: global writing toggles. “Use Apple Intelligence” is ticked while “Apple FM: Unavailable”.</div>
+<div class="step"><a href="ui-audit/j9-02-gear-writing.png"><img src="ui-audit/j9-02-gear-writing.png" alt=""></a><span class="k">⚙ in email</span><br>Why: writing settings in context. Justified. Nothing for file sets, although Attach is row 1 (F13).</div>
+<div class="step bad"><a href="ui-audit/j9-03-gear-terminal.png"><img src="ui-audit/j9-03-gear-terminal.png" alt=""></a><span class="k">⚙ in Terminal</span><br>Not settings: a second copy of the menu bar's folder history, with greyed rows, running off the screen (F13).</div>
+<div class="step bad"><a href="ui-audit/j8-02-sub6.png"><img src="ui-audit/j8-02-sub6.png" alt=""></a><span class="k">Features by App ▸</span><br>A whole submenu of disabled rows (F13).</div>
+<div class="step"><a href="ui-audit/j9-01-orb-menu.png"><img src="ui-audit/j9-01-orb-menu.png" alt=""></a><span class="k">Orb right-click</span><br>Why: quick fixes and pause / hide. Justified. “Hide Orb in Google Chrome” is a third name for this context (F16).</div>
+</div></div>
+
+<!-- FINDINGS -->
+</main>
+</body>
+</html>
