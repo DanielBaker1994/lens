@@ -72,6 +72,8 @@ public struct AppContext: Sendable, Codable, Equatable {
     public static let localScreenFilesCapability = "local-screen-files"
     /// `capabilities` entry set when at least one file set exists (gates "Attach a file set…").
     public static let fileSetsCapability = "file-sets"
+    /// the orb found writing issues in the field in front (the palette's "Review N issues" row)
+    public static let writingIssuesCapability = "writing-issues"
 
     /// The files and folders the terminal screen shows, with the path Lens keeps for each (see `ScreenFiles`).
     public func screenFiles(home: String = NSHomeDirectory(),

@@ -39,6 +39,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var previewJob: (id: UUID, ready: ReadyResult)?
     /// The drawer a palette was opened from (Tab): Esc on its list reopens it with these issues.
     private var drawerBehind: (target: WritingTargetSnapshot, issues: [WritingIssue])?
+    /// what the palette's "Review N issues" row opens (captured when the palette opens: the orb resets on hide)
+    private var paletteReview: (target: WritingTargetSnapshot, issues: [WritingIssue])?
     /// Pre-edit text saved before the most recent accepted replace, for Undo recovery.
     private var lastOriginalText: String?
     /// Full context for true one-click in-place Undo (restores words in place while preserving rich formatting).
@@ -340,6 +342,9 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ctx.hasSavedRemoteDirs = History.shared.hasSavedRemoteDirs
         FileSetLibrary.shared.reload()
         if !FileSetLibrary.shared.sets.isEmpty { ctx.capabilities.append(AppContext.fileSetsCapability) }
+        paletteReview = reviewable(pid: ctx.pid)
+        model.reviewIssueCount = paletteReview?.issues.count ?? 0
+        if model.reviewIssueCount > 0 { ctx.capabilities.append(AppContext.writingIssuesCapability) }
         model.ctx = ctx
         model.query = ""
         model.selected = model.firstEnabledIndex()
@@ -1140,6 +1145,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if item.action.run == "lens:mark-files" { openMarking(); return }
         if item.action.run == "lens:mark-upload" { openMarking(upload: true); return }
         if item.action.run == "lens:file-set-add" { openFinderSaveTo(); return }
+        if item.action.run == DefaultActions.reviewIssuesRun { openReviewFromPalette(); return }
         if let spec = item.action.pick {
             navStack.append((model.mode, model.query))
             loadPick(item, spec: spec, first: nil)
@@ -1569,6 +1575,23 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         )
     }
 
+    /// The field the orb checked in app `pid` and its issues (nil when the orb is over another app or found none).
+    private func reviewable(pid: pid_t?) -> (target: WritingTargetSnapshot, issues: [WritingIssue])? {
+        guard let pid, let target = button.activeTarget, target.pid == pid, !button.currentIssues.isEmpty else { return nil }
+        return (target, button.currentIssues)
+    }
+    private func reviewableIssueCount(pid: pid_t?) -> Int { reviewable(pid: pid)?.issues.count ?? 0 }
+
+    /// The palette's "Review N issues" row: the drawer over the field the orb checked when the palette opened.
+    private func openReviewFromPalette() {
+        guard let review = paletteReview else { return }
+        Log.info("nav", "palette → Review Drawer (\(review.issues.count) issues)")
+        hide()
+        openReviewDrawer(target: review.target, issues: review.issues)
+    }
+
+    @objc private func menuOpenReview() { openReviewDrawer() }
+
     private func openPaletteFromDrawer() {
         let behind = (reviewTarget ?? button.activeTarget).map { ($0, reviewDrawer.model.issues) }
         leaveDrawer { [weak self] anchor in
@@ -1981,7 +2004,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Hard ceiling (§3.4): 20 visible rows. Trim the front-app header first, then unseen jobs, then running jobs;
         // `Show All Activity (n More)…` always stays.
         let fixedRows = healthRowCount + 1 + (hasLastEdit ? 2 : 0) + 8
-        var actionCount = kind == .email ? 5 : kind == .webex ? 2 : 0
+        let reviewCount = kind == .email || kind == .webex ? reviewableIssueCount(pid: front?.processIdentifier) : 0
+        var actionCount = (kind == .email ? 5 : kind == .webex ? 2 : 0) + (reviewCount > 0 ? 1 : 0)
         // when even a 1-row activity group would not fit, the Apple FM row goes first
         let showAppleFM = actionCount == 0 || fixedRows + actionCount + 1 <= 20
         if !showAppleFM { actionCount -= 1 }
@@ -1997,7 +2021,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         func endGroup() { if let last = m.items.last, !last.isSeparatorItem { m.addItem(.separator()) } }
         addHealth(to: m); endGroup()
         addOpenLens(to: m); endGroup()
-        addFrontApp(to: m, kind: kind, name: front?.localizedName ?? "", header: frontHeader, appleFM: showAppleFM); endGroup()
+        addFrontApp(to: m, kind: kind, name: front?.localizedName ?? "", header: frontHeader, appleFM: showAppleFM, review: reviewCount); endGroup()
         if hasLastEdit { addLastEdit(to: m); endGroup() }
         addActivity(to: m, running: running, unseen: unseen, shownRunning: shownRunning, shownUnseen: shownUnseen); endGroup()
         addSubmenus(to: m); endGroup()
@@ -2091,9 +2115,12 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// Group C: actions for the email app / Webex in front; nothing for other apps.
-    private func addFrontApp(to m: NSMenu, kind: FrontKind, name: String, header: Bool, appleFM: Bool = true) {
+    private func addFrontApp(to m: NSMenu, kind: FrontKind, name: String, header: Bool, appleFM: Bool = true, review: Int = 0) {
         guard kind != .other else { return }
         if header { m.addItem(.sectionHeader(title: name)) }
+        if review > 0 {   // the palette's row 1, in the menu's Title Case
+            addItem("Review \(review) Issue\(review == 1 ? "" : "s")…", #selector(menuOpenReview), to: m, symbol: "text.badge.checkmark")
+        }
         let fm = LocalAI.status(config: model.config)
         let sonnet = Executor.isSonnetAvailable
         let sonnetTip = sonnet ? nil : "mdgen / herdr not installed on PATH"

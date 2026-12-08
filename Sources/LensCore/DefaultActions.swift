@@ -10,6 +10,7 @@ public enum DefaultActions {
     public static let webmailURLPattern = outlookWebURLPattern + #"|mail\.google\.com"#
 
     static let emailApps = "[" + (mailAppIDs + browserIDs).map { "\"\($0)\"" }.joined(separator: ", ") + "]"
+    static let reviewApps = "[" + (mailAppIDs + browserIDs + ["Cisco-Systems.Spark"]).map { "\"\($0)\"" }.joined(separator: ", ") + "]"
     static let terminals = "[" + terminalIDs.map { "\"\($0)\"" }.joined(separator: ", ") + "]"
     static let outlookWebURLTOML = outlookWebURLPattern.replacingOccurrences(of: "\\", with: "\\\\")
     static let webmailURLTOML = webmailURLPattern.replacingOccurrences(of: "\\", with: "\\\\")
@@ -42,8 +43,23 @@ public enum DefaultActions {
         return url.range(of: webmailURLPattern, options: .regularExpression) != nil
     }
 
+    /// The palette row that opens the Review Drawer: "Review 4 issues" (the count is filled in when the palette opens).
+    public static let reviewIssuesRun = "lens:review-issues"
+    public static func reviewTitle(_ n: Int) -> String { "Review \(n) issue\(n == 1 ? "" : "s")" }
+
     public static let toml = """
     # ---- Email: Outlook desktop, Outlook Web, and Gmail ----
+
+    [[action]]
+    id = "review-issues"
+    title = "Review issues"
+    icon = "text.badge.checkmark"
+    keywords = ["review", "issues", "grammar", "spelling", "typo", "check", "drawer", "fix"]
+    apps = \(reviewApps)
+    url = "\(webmailURLTOML)"
+    needs = "writing-issues"
+    priority = 20
+    run = "lens:review-issues"
 
     [[action]]
     id = "fix-grammar-email"

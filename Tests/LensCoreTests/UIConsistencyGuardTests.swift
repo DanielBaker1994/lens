@@ -86,6 +86,20 @@ struct UIConsistencyGuardTests {
         }
     }
 
+    /// UI audit F12: the Review Drawer is reachable from the keyboard: palette row 1 and menu bar group C's first row.
+    @Test func reviewRowLeadsPaletteAndGroupC() {
+        let actions = ActionConfig.load(user: nil).actions
+        guard let review = actions.first(where: { $0.id == "review-issues" }) else { Issue.record("no review-issues action"); return }
+        #expect(review.run == DefaultActions.reviewIssuesRun)
+        #expect(review.needs == AppContext.writingIssuesCapability)
+        for a in actions where a.id != review.id && !Set(a.apps).isDisjoint(with: review.apps) {
+            #expect(review.priority > a.priority, "`review-issues` must outrank `\(a.id)` (row 1 in email / Webex)")
+        }
+        #expect(DefaultActions.reviewTitle(1) == "Review 1 issue" && DefaultActions.reviewTitle(4) == "Review 4 issues")
+        Self.expectOrder(["Review \\(review) Issue", "Fix Grammar & Spelling · Apple FM"], in: Self.body(of: "addFrontApp", in: Self.lensApp),
+                         surface: "Menu bar group C", section: Self.engineSection)
+    }
+
     @Test func everyBuiltInActionHasItsOwnIcon() {
         guard let a = Self.doc.range(of: "<!-- guard:actions:begin -->"),
               let b = Self.doc.range(of: "<!-- guard:actions:end -->") else { Issue.record("§3 table missing"); return }

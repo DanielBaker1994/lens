@@ -33,7 +33,7 @@ Machine-checked: every `.swift` file in `Sources/Lens/UI/` must have a row here 
 <!-- guard:surface-files:end -->
 
 Top menu bar groups (fixed order, empty groups drop out, ≤ 20 rows): A health · B Open Lens · C front-app actions
-(`addFrontApp`) · D last edit · E activity · F submenus `Writing & AI ▸` (`buildWritingAI`), `Floating Orb ▸`,
+(`addFrontApp`; first `Review N Issues…` when the orb found issues in the app in front, counted in the 20 rows) · D last edit · E activity · F submenus `Writing & AI ▸` (`buildWritingAI`), `Floating Orb ▸`,
 `Directories & Paths ▸` (`buildDirectories`), `File Sets ▸` (`buildFileSets`), `Recent History ▸`, `Features by App ▸` (`buildFeatures`),
 `Settings & Files ▸` (`buildSettingsFiles`) · G Quit.
 
@@ -50,6 +50,7 @@ Header ⚙ menus (`showActionSettingsMenu`, scope from `ActionSettingsScope`): `
 
 | Surface | Where (anchor) | Apple FM | Sonnet | Guarded |
 |---|---|---|---|---|
+| Review Drawer entry | palette row 1 `review-issues` (“Review N issues”, `writing-issues` capability: the orb found issues in the field in front) · menu bar group C `Review N Issues…` · orb click / orb menu `Review N Issues…` | — | — | yes |
 | Palette · Email | `DefaultActions.swift` `fix-grammar-email` → `rewrite-email` (below `email-file-set`, row 1 once a set exists) | #1 of the engines | #2 | yes |
 | Palette · Webex | `webex-fix-grammar` → `webex-rewrite` | #1 | #2 | yes |
 | Menu bar group C | `LensApp.addFrontApp` | #1 (`— Unavailable`; dropped first when over 20 rows) | #2 (`— Not Set Up`) | yes |
@@ -169,6 +170,7 @@ app it isn't for. User actions without `icon` fall back to their kind (`Action.s
 <!-- guard:actions:begin -->
 | Action id | Icon | App | Palette | Menu bar | Orb menu | Other surfaces |
 |---|---|---|---|---|---|---|
+| `review-issues` | `text.badge.checkmark` | Email, Webex (orb found issues: `writing-issues`) | row 1, “Review N issues” (`priority = 20`) → Review Drawer; Tab there → palette, Esc → drawer | group C first row `Review N Issues…` | `Review N Issues…` | orb click |
 | `fix-grammar-email` | `checkmark.circle` | Email | #2 (row 1 without sets) | group C #1, `Features by App ▸` | #1 | drawer Apple FM chip |
 | `rewrite-email` | `sparkles` | Email | #3 (#2 without sets; ask, optional note) | group C `· Sonnet`, `Features by App ▸` | — | drawer Sonnet chip |
 | `draft-reply` | `arrowshape.turn.up.left` | Email reply | reply threads only | group C, `Features by App ▸` | — | — |

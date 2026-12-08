@@ -18,10 +18,10 @@
 
 | Surface | Trigger Context | Supported Actions | Engine / Safety |
 |---|---|---|---|
-| **Email** *(Outlook Desktop, Outlook Web, Gmail)* | Typing in message body | **Attach a file set…** *(#1 once a set exists)* · **Fix spelling & grammar · Apple FM** · **Polish or rewrite…** · **Strip formatting** | Apple on-device `FoundationModels` (~0.7 s) or `mdgen polish` on request; signatures & quoted threads untouched |
+| **Email** *(Outlook Desktop, Outlook Web, Gmail)* | Typing in message body | **Review N issues** *(#1 when the orb found issues: opens the Review Drawer)* · **Attach a file set…** *(#1 once a set exists)* · **Fix spelling & grammar · Apple FM** · **Polish or rewrite…** · **Strip formatting** | Apple on-device `FoundationModels` (~0.7 s) or `mdgen polish` on request; signatures & quoted threads untouched |
 | **Email** *(Replies)* | Typing above a quoted thread | **Draft reply from notes** (reads thread as read-only context) | Word-level diff preview before applying; never auto-sends |
 | **Email** *(Outlook + Markdown clipboard)* | Clipboard contains Markdown | **Paste Markdown as formatted email** *(auto-ranked #1)* | Local `mdgen email` HTML conversion (no AI) |
-| **Webex** *(100% token-free)* | Typing in chat / any chat | **Attach a file set…** *(#1 once a set exists)* · **Fix spelling & grammar · Apple FM** · **Polish or rewrite…** · **Attach recent file to this chat…** | Keeps valid Webex Markdown; 14-day recent file picker; never auto-sends |
+| **Webex** *(100% token-free)* | Typing in chat / any chat | **Review N issues** *(#1 when the orb found issues)* · **Attach a file set…** *(#1 once a set exists)* · **Fix spelling & grammar · Apple FM** · **Polish or rewrite…** · **Attach recent file to this chat…** | Keeps valid Webex Markdown; 14-day recent file picker; never auto-sends |
 | **Terminal** *(Ghostty, Terminal, iTerm2)* | Local or remote path selected, hovered, or cwd-resolved | **Upload `{file}` to server…** · **Download `{path}` from server…** · **Download from saved folder…** | Hosts from active `ssh` + `~/external/lens/ssh.ini` + MRU + `~/.ssh/config`; per-host folders from `ssh.ini` + pinned/recent transfers; `ControlMaster` passphrase reuse; never overwrites downloads; `⌃C` copies the full path; in an `ssh` pane the header names the server; after the first step the header is the task's breadcrumb (**Download › mediaserver:/srv › File**); header `⚙` menu for saved/common folders, `ssh.ini`, and `~/.ssh/config` |
 | **Finder** | One or more files selected | **Upload selected files to server…** · **Open Markdown as Outlook draft** *(for `.md`)* · **Add selected files to a set…** | Background `scp` upload; local `mdgen email --open` `.eml` draft |
 | **Anywhere** | Jira key (`PROJ-123`) selected or hovered | **Open Jira `{key}`** *(when `jira_url` is configured)* | Opens directly in default browser |
@@ -34,7 +34,7 @@ Clicking the **Lens iris icon** in the top macOS menu bar opens a short native m
 
 - **Health banner (only when something needs you):** **Allow Accessibility Access…** (raises the macOS prompt with Lens already listed), **Hotkey Not Registered**, **Settings Error** (opens `settings.toml`), or **Live Checking Paused Until 15:42 — Resume**.
 - **Open Lens** with the global hotkey (`⌃⌥⇧⌘Space`) right-aligned.
-- **Front-app section:** headed by the app in front. In Outlook, Outlook Web or Gmail: **Fix Grammar & Spelling · Apple FM**, **Fix & Polish Writing · Sonnet**, **Draft Reply from Notes · Sonnet**, **Paste Markdown as Formatted Email**, **Strip Formatting**; in Webex, the first three. An engine that can't run shows the row disabled (`— Unavailable` / `— Not Set Up`). Other apps get no section; their actions live in the palette.
+- **Front-app section:** headed by the app in front. First **Review N Issues…** when the orb found issues there (opens the Review Drawer). In Outlook, Outlook Web or Gmail: **Fix Grammar & Spelling · Apple FM**, **Fix & Polish Writing · Sonnet**, **Draft Reply from Notes · Sonnet**, **Paste Markdown as Formatted Email**, **Strip Formatting**; in Webex, the first three. An engine that can't run shows the row disabled (`— Unavailable` / `— Not Set Up`). Other apps get no section; their actions live in the palette.
 - **Last edit (after Lens edited text):** **Undo Last Edit** (`⌘Z`) and **Show Last Diff Card**.
 - **Activity:** **Activity…** (`⌘Y`), or a live block of running transfers (click shows the job, hold ⌥ to turn the row into **Cancel**) and unseen results.
 - **Six one-level submenus:**
@@ -70,7 +70,7 @@ While composing an email, Lens docks a translucent **Liquid Glass capsule** dire
 
 ### 2.1b Anchored Review Drawer & Hover Micro-Popover
 
-Clicking the orb when issues are present opens the **Anchored Review Drawer** directly beneath the Subject line:
+Clicking the orb when issues are present, or the palette's row 1 **Review N issues** (menu bar: **Review N Issues…**), opens the **Anchored Review Drawer** directly beneath the Subject line:
 
 - **Instant local check (<30 ms via `WritingChecker`):** Two offline tiers in priority order: Lens's own rules, then macOS spelling & grammar.
   - **One-click batch fix (`⇧⏎`):** **`Fix N spelling & grammar issues`** applies all deterministic correctness fixes in reverse-offset order directly in place, preserving bold text, hyperlinks, fonts, signatures, and quoted threads.

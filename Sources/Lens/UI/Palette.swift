@@ -231,6 +231,8 @@ final class PaletteModel {
     var canGoBack = false
     /// Opened from the Review Drawer (Tab): the drawer is the step behind the action list ("Review › Actions").
     var fromDrawer = false
+    /// issues the orb found in the field in front when the palette opened (the "Review N issues" row)
+    var reviewIssueCount = 0
     /// The modes behind this one (LensApp's navStack), oldest first: the header breadcrumb continues from them.
     var backModes: [Mode] = []
 
@@ -367,7 +369,14 @@ final class PaletteModel {
         return false
     }
 
-    var allItems: [PaletteItem] { ActionMatcher.items(config.actions, for: ctx) }
+    var allItems: [PaletteItem] {
+        ActionMatcher.items(config.actions, for: ctx).map { item in
+            guard item.action.run == DefaultActions.reviewIssuesRun else { return item }
+            var a = item.action
+            a.title = DefaultActions.reviewTitle(reviewIssueCount)   // "Review 4 issues"
+            return PaletteItem(action: a, entity: item.entity, score: item.score)
+        }
+    }
     /// The list as shown: filtered, path rows of one action gathered under a header. `items` is the same rows flat
     /// (in display order), so `selected` indexes both.
     var sections: [PaletteSection] { PaletteSections.build(ActionMatcher.filter(allItems, query: query), sshHost: ctx.terminalSSHHost) }
