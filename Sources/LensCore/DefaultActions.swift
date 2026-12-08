@@ -125,6 +125,16 @@ public enum DefaultActions {
     keep_lines = true
     preview = false
 
+    [[action]]
+    id = "email-file-set"
+    title = "Attach a file set…"
+    keywords = ["attach", "set", "files", "group", "drag", "outlook", "email"]
+    apps = \(emailApps)
+    url = "\(webmailURLTOML)"
+    needs = "file-sets"
+    pick = "lens:file-sets"
+    run = "lens:file-set-open"
+
     # ---- Webex (token-free local actions) ----
 
     [[action]]
@@ -171,6 +181,15 @@ public enum DefaultActions {
     run = "lens:webex-attach-here"
 
     # ---- Terminals (detected paths: selection, AX line under mouse, or cwd-resolved filename) ----
+
+    [[action]]
+    id = "terminal-mark-files"
+    title = "Mark files on screen…"
+    keywords = ["mark", "select", "pick", "files", "set", "group", "ls", "glob", "collect"]
+    apps = \(terminals)
+    needs = "screen-files"
+    priority = 10
+    run = "lens:mark-files"
 
     [[action]]
     id = "path-scp-up"
@@ -230,6 +249,15 @@ public enum DefaultActions {
     file_ext = ["md", "markdown"]
     run = "for f in {files}; do case \\"$f\\" in *.md|*.markdown) b=\\"${f%.*}\\"; mdgen email \\"$f\\" \\"$b\\" --open --no-clipboard && echo \\"draft: $b.eml\\";; *) echo \\"skipped (not Markdown): $f\\";; esac; done; [ -d '/Applications/Microsoft Outlook.app' ] || open -R \\"$b.eml\\""
     output = "show"
+
+    [[action]]
+    id = "finder-add-to-set"
+    title = "Add selected files to a set…"
+    keywords = ["set", "group", "mark", "collect", "files", "attach", "later"]
+    apps = ["com.apple.finder"]
+    input = "files"
+    pick = "lens:file-sets-new"
+    run = "lens:file-set-add"
 
     # ---- Anywhere (detected Jira key) ----
 

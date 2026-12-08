@@ -295,6 +295,14 @@ panel. Text-editing keys in the search field stay native (`⌃A` `⌃E` `⌃B` `
 | Diff preview | `⌘D` · `⌘C` | Toggle **Diff** vs. **Final** view · Copy result |
 | Diff preview | `⌘K` · `Esc` | `⚙` settings menu · Back (a ready result stays in Activity) |
 | Message | `Esc` · `⏎` | Dismiss |
+| Mark files on screen | `Space` · `Tab` (`⇧` = up) | Mark / unmark the row and step down. While typing in the filter, `Space` types a space |
+| Mark files on screen | `⌃A` | Mark every row the filter shows (again: unmark them); rows the filter hides are never touched |
+| Mark files on screen | `⌘L` · type | Filter: words, globs `*.png` `**.png` `docs/**/*.pdf` `[A-Z]*`, rejects `!draft`, `*/` = folders |
+| Mark files on screen | `↑` / `↓` · `⌃P` / `⌃N` · `⏎` (typing) | Move (and stop typing: `Space` marks again) · Done filtering |
+| Mark files on screen | `⏎` · `⌃G` · `⌃O` | Add marks (or the row) to the current set · Pick / name a set · Open File Sets |
+| Mark files on screen | `Esc` · `⌫` on an empty filter | Clear the filter, then close · Back to the list |
+| File Sets window | `⌘A` · `⌘-click` · drag | Pick files; drag them out as the real files (missing / server files stay behind) |
+| File Sets window | `⌫` · `⌘Z` · `⏎` · `⌃N`/`⌃P` · `Esc` | Remove from the set (file stays) · Put back · Show in Finder · Move · Close |
 | Review Drawer | `↑` / `↓` · `⌃P` / `⌃N` · `K` / `J` | Navigate detected spelling, grammar, and clarity issues |
 | Review Drawer | `⌥↑` / `⌥↓` · `PageUp` / `PageDown` · `⌘↑` / `⌘↓` · `Home` / `End` | Page · First / last issue |
 | Review Drawer | `⌘1` – `⌘9` | Select issue 1–9 (never fixes by itself) |

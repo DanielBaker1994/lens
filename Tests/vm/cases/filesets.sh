@@ -1,0 +1,124 @@
+# filesets: Mark files on screen in Terminal → a file set → the File Sets window → drag the real files into Finder.
+# Real keys throughout: ⌘L + typed globs/rejects (a space typed into the filter must stay a space), ⌃A marks only the
+# rows the filter shows, Space/Tab mark the row under the cursor, ⏎ saves; then a file is deleted while the window is
+# open (it must stay listed, marked missing, not dragged, not zipped).
+# Usage: Tests/vm/lens-vm run filesets 180
+. ~/lens/bin/g.sh
+fails=0
+check() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; fails=$((fails+1)); fi; }
+M=~/lens/marktest
+DROP=~/lens/dropzone
+export LENS_SETS=~/lens/sets-test.json
+sets() { cat $LENS_SETS 2>/dev/null; }
+has() { sets | grep -q "\"$M/$1\""; }
+tidy() { pkill -x Terminal 2>/dev/null; killall Finder 2>/dev/null; defaults delete dev.danielbaker.lens "NSWindow Frame LensFileSets" 2>/dev/null; true; }
+trap tidy EXIT
+
+killall Finder 2>/dev/null; sleep 2           # a Finder window left on an old (deleted) dropzone refuses drops (-8060)
+rm -rf $M $DROP $LENS_SETS ~/lens/zdot ~/lens/marktest.zip
+mkdir -p $M/docs/review $DROP
+for f in Makefile README.md PRODUCT.pdf PRODUCT.png docs/SHOWCASE.pdf docs/SHOWCASE.png docs/review/AUDIT.pdf; do echo "$f $RANDOM" > $M/$f; done
+relaunch
+START=$(wc -l < $LOG)
+new() { tail -n +$((START+1)) $LOG; }
+
+# a Terminal showing `ls` and `find docs -type f` under a `~/lens/marktest ❯` prompt (no AppleScript: ssh has no
+# Automation grant for Terminal; a .command file + a throwaway ZDOTDIR sets the prompt)
+pkill -x Terminal; sleep 1
+mkdir -p ~/lens/zdot
+printf "PROMPT='%%~ ❯ '\ncd %s\nclear\n" "$M" > ~/lens/zdot/.zshrc
+printf '#!/bin/zsh\nexport ZDOTDIR=%s/lens/zdot\nexec zsh -i\n' "$HOME" > ~/lens/marktest.command; chmod +x ~/lens/marktest.command
+open -a Terminal ~/lens/marktest.command
+sleep 3
+~/lens/bin/typekeys $'ls\n'; sleep 0.6
+~/lens/bin/typekeys $'find docs -type f\n'; sleep 1.2
+
+# 1. the row, then the marking view with every file on screen
+L dev-run terminal-mark-files; waitlog "mark: [0-9]+ files on screen" 10
+line=$(new | grep "mark: .* files on screen" | tail -1); echo "$line"
+n=$(echo "$line" | sed -E 's/.*mark: ([0-9]+) files.*/\1/')
+check "marking view lists the 8 files and folders on screen (got $n)" '[ "$n" = 8 ]'
+check "names resolved against the prompt folder" 'echo "$line" | grep -q "folder $M"'
+shot filesets-1-mark
+
+# 2. filter *.png, ⌃A: only the 2 shown rows are marked, then ⏎ → New set… → name → saved
+~/lens/bin/keytap 37 cmd; sleep 0.3          # ⌘L
+~/lens/bin/typekeys '*.png'; sleep 0.6
+shot filesets-2-filter
+~/lens/bin/keytap 0 ctrl; sleep 0.4          # ⌃A
+check "⌃A under '*.png' marks only the 2 rows shown" 'new | grep "⌃A:" | tail -1 | grep -q "2 marked, 2 shown, 0 hidden"'
+~/lens/bin/keytap 53; sleep 0.4              # Esc: clears the filter, marks stay
+~/lens/bin/keytap 36; sleep 1.2              # ⏎: no set yet → pick (New set… first)
+~/lens/bin/keytap 36; sleep 0.8              # New set… → name, prefilled "marktest"
+shot filesets-3-name
+~/lens/bin/keytap 36; waitlog "mark: saved" 6
+check "saved 2 to the new set marktest" 'new | grep "mark: saved" | tail -1 | grep -q "saved 2 to marktest: 2 new"'
+check "set holds the two PNGs as absolute paths" 'has PRODUCT.png && has docs/SHOWCASE.png'
+check "set holds nothing the filter hid" '! has PRODUCT.pdf && ! has Makefile'
+
+# 3. reopen: type "Make", Tab marks it (and stops typing), Esc clears the filter; then a typed space must stay in the
+#    filter ("pdf !review"), ⌃A marks the 2 shown rows (Makefile stays marked, hidden), ⏎ adds all 3 to marktest
+sleep 1.5
+open -a Terminal; sleep 0.8
+L dev-run terminal-mark-files; waitlog "mark: [0-9]+ files on screen" 10
+~/lens/bin/typekeys 'Make'; sleep 0.4
+~/lens/bin/keytap 48; sleep 0.3              # Tab: mark Makefile
+~/lens/bin/keytap 53; sleep 0.3              # Esc: clear the filter, marks stay
+~/lens/bin/keytap 37 cmd; sleep 0.3
+~/lens/bin/typekeys 'pdf !review'; sleep 0.6
+shot filesets-4-reject
+~/lens/bin/keytap 0 ctrl; sleep 0.4
+check "typed space kept: 'pdf !review' shows 2 rows, ⌃A marks them + the hidden Makefile" 'new | grep "⌃A:" | tail -1 | grep -q "3 marked, 2 shown, 1 hidden"'
+~/lens/bin/keytap 125; sleep 0.2             # ↓ leaves typing mode
+~/lens/bin/keytap 36; waitlog "mark: saved" 6
+check "⏎ adds to the current set (3 new)" 'new | grep "mark: saved" | tail -1 | grep -q "saved 3 to marktest: 3 new"'
+check "set now has Makefile, PRODUCT.pdf, docs/SHOWCASE.pdf" 'has Makefile && has PRODUCT.pdf && has docs/SHOWCASE.pdf'
+check "AUDIT.pdf (rejected by !review), README.md and the docs folder stay out" '! has docs/review/AUDIT.pdf && ! has README.md && ! has docs'
+L sets
+
+# 4. the File Sets window (placed bottom-left so a Finder window stays reachable for the drag); a file disappears
+defaults write dev.danielbaker.lens "NSWindow Frame LensFileSets" "0 0 600 360 0 0 1024 768"
+L sets open marktest; sleep 2
+read wx wy ww wh <<< "$(~/lens/bin/wins Lens | awk -F'\t' '$6>=500 && $7>=280 {print $4,$5,$6,$7; exit}')"
+echo "window $wx,$wy ${ww}x$wh"
+check "File Sets window is open" '[ -n "$wx" ]'
+shot filesets-5-window
+rm $M/PRODUCT.pdf
+waitlog "missing now: .*PRODUCT.pdf" 6
+check "deleted file noticed as missing (not an error)" 'new | grep -q "missing now: $M/PRODUCT.pdf" && ! tail -5 $LOG | grep -q " ERROR "'
+sleep 1; shot filesets-6-missing
+check "set still remembers the missing file" 'has PRODUCT.pdf'
+
+# 5. zip leaves the missing file out
+z=$(L sets zip marktest --to ~/lens/marktest.zip | head -1)
+check "zip written" '[ -f ~/lens/marktest.zip ]'
+check "zip has the 4 present files, not the missing one" '[ "$(unzip -Z1 ~/lens/marktest.zip | sort | tr "\n" " ")" = "Makefile PRODUCT.png SHOWCASE.pdf SHOWCASE.png " ]'
+check "zip reports the missing file left out" 'L sets zip marktest --to /tmp/x.zip | grep -q "left out: $M/PRODUCT.pdf"'
+
+# 6. ⌘A then drag the rows into a Finder window: the files arrive as copies, originals untouched
+open $DROP; sleep 2
+read fx fy fw fh <<< "$(~/lens/bin/wins Finder | awk -F'\t' '$3==0 && $6>=300 {print $4,$5,$6,$7; exit}')"
+echo "finder $fx,$fy ${fw}x$fh"
+L sets open marktest; sleep 1.5
+read wx wy ww wh <<< "$(~/lens/bin/wins Lens | awk -F'\t' '$6>=500 && $7>=280 {print $4,$5,$6,$7; exit}')"
+rx=$((wx + 180 + 120)); ry=$((wy + 34 + 30 + 10 + 28 + 14))     # sidebar + 1st row (under the header and column titles)
+~/lens/bin/click $rx $ry; sleep 0.3
+~/lens/bin/keytap 0 cmd; sleep 0.4           # ⌘A
+shot filesets-7-selected
+~/lens/bin/drag $rx $ry $((fx + fw - 120)) $((fy + 140)); sleep 2.5   # Finder's part the window does not cover
+shot filesets-8-dropped
+ls -la $DROP
+check "dragged files landed in Finder's folder" '[ -f $DROP/Makefile ] && [ -f $DROP/PRODUCT.png ]'
+check "the missing file was not dragged" '[ ! -e $DROP/PRODUCT.pdf ]'
+check "originals are still in place (copied, not moved)" '[ -f $M/Makefile ] && [ -f $M/PRODUCT.png ] && [ -f $M/docs/SHOWCASE.png ]'
+check "drag logged from the window" 'new | grep -q "sets: drag out: 4 file"'
+
+# 7. ⌫ removes from the set only; the file stays (one click selects one row, even with the window inactive)
+L sets open marktest; sleep 1
+~/lens/bin/click $rx $ry; sleep 0.5
+~/lens/bin/keytap 51; sleep 0.6              # ⌫
+check "⌫ removed one file from the set" 'new | grep -q "sets: removed 1 from marktest (files untouched)"'
+check "the removed file is still on disk" '[ -f $M/Makefile ]'
+shot filesets-9-removed
+
+[ $fails = 0 ] && echo PASS || echo "FAIL ($fails)"

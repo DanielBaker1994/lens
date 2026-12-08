@@ -1,0 +1,155 @@
+import AppKit
+import Foundation
+import LensCore
+
+/// The file sets on this Mac (~/Library/Application Support/lens/sets.json): one shared copy for the palette, the Set
+/// window and the menu bar. Every change saves at once and tells the listeners. Removing files or deleting a set only
+/// changes the list; Move to Trash is the one action that touches a file, and the window asks first.
+/// Usage: `FileSetLibrary.shared.add(files, to: "q4-review")`
+@MainActor
+final class FileSetLibrary {
+    static let shared = FileSetLibrary()
+    /// $LENS_SETS overrides the file (tests, the VM).
+    static let url = ProcessInfo.processInfo.environment["LENS_SETS"].map { URL(fileURLWithPath: $0) } ?? FileSetStore.url
+
+    private(set) var store: FileSetStore
+    private var listeners: [UUID: () -> Void] = [:]
+    /// The last deleted set, for Undo (menu bar and the window), kept 30 s.
+    private(set) var lastDeleted: (set: FileSet, index: Int, at: Date)?
+
+    private init() { store = FileSetStore.load(from: Self.url) }
+
+    var sets: [FileSet] { store.sets }
+    var current: FileSet? { store.currentSet }
+    func set(named name: String) -> FileSet? { store.set(named: name) }
+
+    /// Re-reads the file (another Lens process, or a hand edit).
+    func reload() {
+        let fresh = FileSetStore.load(from: Self.url)
+        guard fresh != store else { return }
+        store = fresh
+        notify()
+    }
+
+    @discardableResult
+    func observe(_ f: @escaping () -> Void) -> UUID {
+        let id = UUID()
+        listeners[id] = f
+        return id
+    }
+
+    func stopObserving(_ id: UUID) { listeners[id] = nil }
+
+    private func notify() { for f in listeners.values { f() } }
+
+    private func mutate(_ change: (inout FileSetStore) -> Void) {
+        let before = store
+        change(&store)
+        guard store != before else { return }
+        do { try store.save(to: Self.url) } catch { Log.error("sets", "could not save \(Self.url.path): \(error.localizedDescription)") }
+        notify()
+    }
+
+    @discardableResult
+    func add(_ items: [FileSetItem], to name: String) -> Int {
+        var added = 0
+        mutate { added = $0.add(items, to: name) }
+        Log.info("sets", "added \(added) of \(items.count) to \(FileSetStore.clean(name))")
+        return added
+    }
+
+    @discardableResult
+    func remove(_ ids: Set<String>, from name: String) -> (items: [FileSetItem], positions: [Int]) {
+        let positions = (set(named: name)?.items ?? []).enumerated().filter { ids.contains($0.element.id) }.map(\.offset)
+        var gone: [FileSetItem] = []
+        mutate { gone = $0.remove(ids, from: name) }
+        Log.info("sets", "removed \(gone.count) from \(name) (files untouched)")
+        return (gone, positions)
+    }
+
+    func restore(_ items: [FileSetItem], to name: String, at positions: [Int]) {
+        mutate { $0.restore(items, to: name, at: positions) }
+    }
+
+    func delete(_ name: String) {
+        var d: (set: FileSet, index: Int)?
+        mutate { d = $0.delete(name) }
+        if let d { lastDeleted = (d.set, d.index, Date()) }
+        Log.info("sets", "deleted set \(name) (files untouched)")
+    }
+
+    /// Undo of the last delete, when it was under 30 s ago.
+    var canUndoDelete: Bool { lastDeleted.map { Date().timeIntervalSince($0.at) < 30 } ?? false }
+
+    func undoDelete() {
+        guard let d = lastDeleted, canUndoDelete else { return }
+        lastDeleted = nil
+        mutate { $0.undelete(d.set, at: d.index) }
+    }
+
+    @discardableResult
+    func rename(_ name: String, to new: String) -> Bool {
+        var ok = false
+        mutate { ok = $0.rename(name, to: new) }
+        return ok
+    }
+
+    func use(_ name: String) { mutate { $0.use(name) } }
+
+    /// True when a server file, or a local one that is still there. Server files are never checked from this Mac.
+    nonisolated static func exists(_ item: FileSetItem) -> Bool {
+        item.host != nil || FileManager.default.fileExists(atPath: item.path)
+    }
+
+    /// Zips the set's local files that still exist into `dest` (flat, or one folder per parent), following links so
+    /// the archive holds the files themselves. Returns the files left out (missing or on a server).
+    nonisolated static func zip(_ items: [FileSetItem], layout: FileSetZip.Layout, to dest: URL) async throws -> [FileSetItem] {
+        let keep = items.filter { $0.host == nil && FileManager.default.fileExists(atPath: $0.path) }
+        let skipped = items.filter { item in !keep.contains { $0.id == item.id } }
+        guard !keep.isEmpty else { throw ZipError.nothing }
+        let fm = FileManager.default
+        let stage = fm.temporaryDirectory.appendingPathComponent("lens-zip-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: stage) }
+        for (item, name) in Swift.zip(keep, FileSetZip.names(keep, layout: layout)) {
+            let link = stage.appendingPathComponent(name)
+            try fm.createDirectory(at: link.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try fm.createSymbolicLink(atPath: link.path, withDestinationPath: item.path)
+        }
+        try? fm.removeItem(at: dest)
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+        p.currentDirectoryURL = stage
+        p.arguments = ["-r", "-q", dest.path, "."]
+        let err = Pipe()
+        p.standardError = err
+        try p.run()
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+            p.terminationHandler = { _ in c.resume() }
+        }
+        guard p.terminationStatus == 0 else {
+            let msg = String(data: err.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+            throw ZipError.failed("zip exit \(p.terminationStatus): \(msg.trimmingCharacters(in: .whitespacesAndNewlines))")
+        }
+        return skipped
+    }
+
+    enum ZipError: LocalizedError {
+        case nothing
+        case failed(String)
+        var errorDescription: String? {
+            switch self {
+            case .nothing: "No files to zip: every file in the set is missing or on a server."
+            case .failed(let m): m
+            }
+        }
+    }
+
+    /// `~/Downloads/<name>.zip`, or `<name> 2.zip` … when that is taken.
+    static func zipDestination(for name: String) -> URL {
+        let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads")
+        let file = UniquePath.next(in: dir.path, name: UniquePath.sanitize(name, fallback: "files") + ".zip") {
+            FileManager.default.fileExists(atPath: $0)
+        }
+        return URL(fileURLWithPath: file)
+    }
+}

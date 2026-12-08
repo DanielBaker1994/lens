@@ -122,7 +122,7 @@ public enum NavigationKey {
 
     /// The printed character decides when there is one (any layout); a control character or none (synthetic
     /// CGEvent taps) falls back to the ANSI keyCode.
-    static func key(_ k: KeyStroke, _ char: String, _ code: UInt16, control: String? = nil) -> Bool {
+    public static func key(_ k: KeyStroke, _ char: String, _ code: UInt16, control: String? = nil) -> Bool {
         let c = k.characters.lowercased()
         if let control, c == control { return true }
         if let s = c.unicodeScalars.first, c.unicodeScalars.count == 1, !CharacterSet.controlCharacters.contains(s) {

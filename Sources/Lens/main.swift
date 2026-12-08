@@ -11,6 +11,7 @@ import LensCore
 //   Lens doctor [--bench] [--json]                             check permissions, Harper, Apple FM, tools, settings & SSH
 //   Lens check-ai [--bench]                                    is Apple FM usable (exit 0/1); --bench adds warm latency
 //   Lens servers                                               hosts from ~/.ssh/config (MRU first)
+//   Lens sets [open NAME | zip NAME [--folders] [--to FILE]]    file sets: list, open in the running app, zip
 //   Lens permissions                                           the running app asks for Accessibility
 //   Lens version                                               version and commit (also --version, -v)
 
@@ -24,6 +25,7 @@ Lens: app-aware popup (~/external/lens/settings.toml). No arguments = the menu b
   Lens activity                                          (open the Activity panel of the running app)
   Lens doctor [--bench] [--json]                         (diagnostics: permissions, Harper, Apple FM, tools, config, SSH)
   Lens servers                                           (hosts from ~/.ssh/config, MRU first)
+  Lens sets [open NAME | zip NAME [--folders] [--to FILE]]  (file sets: list, open the window, zip)
   Lens check-ai [--bench]                                (report Apple on-device Foundation Models status)
   Lens permissions                                       (the running app asks for Accessibility)
   Lens version                                           (also --version, -v: "Lens 1.0.N (sha)")
@@ -207,6 +209,37 @@ case "doctor":
     exit(report.accessibility ? 0 : 1)
 case "servers":
     for h in History.shared.sshHosts() { print(h) }
+case "sets":
+    args.removeFirst()
+    let lib = FileSetLibrary.shared
+    switch args.first {
+    case "open":
+        DistributedNotificationCenter.default().postNotificationName(LensApp.openFileSetNotification, object: nil,
+            userInfo: ["name": args.dropFirst().joined(separator: " ")], deliverImmediately: true)
+    case "zip":
+        args.removeFirst()
+        let folders = flag("--folders")
+        let to = option("--to")
+        guard let name = args.first, let set = lib.set(named: args.joined(separator: " ")) ?? lib.set(named: name) else {
+            print("Lens sets zip NAME [--folders] [--to FILE]: no such set"); exit(2)
+        }
+        let dest = to.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) } ?? FileSetLibrary.zipDestination(for: set.name)
+        do {
+            let skipped = try await FileSetLibrary.zip(set.items, layout: folders ? .folders : .flat, to: dest)
+            print(dest.path)
+            for s in skipped { print("left out: \(s.host.map { "\($0):" } ?? "")\(s.path)") }
+        } catch {
+            print("zip failed: \(error.localizedDescription)"); exit(1)
+        }
+    default:
+        if lib.sets.isEmpty { print("No file sets (\(FileSetLibrary.url.path))") }
+        for s in lib.sets {
+            print("\(s.name)\(s.name == lib.current?.name ? "  (current)" : "")")
+            for it in s.items {
+                print("  \(FileSetLibrary.exists(it) ? " " : "✕") \(it.host.map { "\($0):" } ?? "")\(it.path)")
+            }
+        }
+    }
 case "check-ai":
     args.removeFirst()
     let bench = flag("--bench")

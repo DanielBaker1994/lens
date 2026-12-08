@@ -66,6 +66,26 @@ public struct AppContext: Sendable, Codable, Equatable {
         }
     }
 
+    /// `capabilities` entry set when the terminal screen shows files or folders (gates "Mark files on screen…").
+    public static let screenFilesCapability = "screen-files"
+    /// `capabilities` entry set when at least one file set exists (gates "Attach a file set…").
+    public static let fileSetsCapability = "file-sets"
+
+    /// The files and folders the terminal screen shows, with the path Lens keeps for each (see `ScreenFiles`).
+    public func screenFiles(home: String = NSHomeDirectory(),
+                            kind: (String) -> ScreenFiles.Kind? = AppContext.diskKind) -> [ScreenFile] {
+        guard DefaultActions.terminalIDs.contains(bundleID), let text = terminalRecent, !text.isEmpty else { return [] }
+        let remote = inRemoteShell
+        let cwd = remote ? nil : terminalCwd
+        return ScreenFiles.find(text, cwd: cwd, home: home, host: remote ? terminalSSHHost : nil, kind: kind)
+    }
+
+    public static func diskKind(_ path: String) -> ScreenFiles.Kind? {
+        var d: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &d) else { return nil }
+        return d.boolValue ? .folder : .file
+    }
+
     /// True in a terminal whose focused pane runs `ssh`: paths there are on the server, not this Mac.
     public var inRemoteShell: Bool {
         DefaultActions.terminalIDs.contains(bundleID) && !(terminalSSHHost ?? "").isEmpty
@@ -99,6 +119,10 @@ public struct AppContext: Sendable, Codable, Equatable {
         }
         var seen = Set<Entity>()
         entities = all.filter { seen.insert($0).inserted }
+        capabilities.removeAll { $0 == Self.screenFilesCapability }
+        if !screenFiles(home: home, kind: { p in fileExists(p) ? (isFolder(p) ? .folder : .file) : nil }).isEmpty {
+            capabilities.append(Self.screenFilesCapability)
+        }
     }
 
     /// Diagnostic one-liner for `Lens probe` CLI.

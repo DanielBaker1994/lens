@@ -74,6 +74,8 @@ public struct Action: Sendable, Equatable, Identifiable {
     public var pathScope: PathScope?
     /// files input gating: require selected files to match these lowercase extensions (e.g. ["md", "markdown"])
     public var fileExtensions: [String] = []
+    /// added to the row's score: `priority = 10` puts a row above the entity rows of its app (Mark files on screen)
+    public var priority = 0
 
     public init(id: String, title: String, run: String) {
         self.id = id
@@ -201,6 +203,7 @@ public enum ActionConfig {
             a.fileExtensions = (t["file_ext"]?.strings ?? []).map { $0.lowercased() }
             if let codes = t["ok_exit"]?.ints, !codes.isEmpty { a.okExit = codes.map { Int32($0) } }
             if let v = t["background"]?.bool { a.background = v }
+            if let v = t["priority"]?.int { a.priority = v }
             out.append(a)
         }
         return out
@@ -224,7 +227,7 @@ public enum ActionMatcher {
             }
             if a.replyContext && !ctx.hasQuotedThread { continue }
             if a.clipboardMarkdown && !ctx.clipboardHasMarkdown { continue }
-            var score = 0
+            var score = a.priority
             if !a.apps.isEmpty { score += 4 }
             if a.url != nil { score += 4 }
             if a.clipboardMarkdown && ctx.clipboardHasMarkdown {

@@ -17,6 +17,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     static let devCancelNotification = Notification.Name("dev.danielbaker.lens.dev-cancel")
     /// Test hook: `Lens dev-open-ready` opens the newest ready result.
     static let devOpenReadyNotification = Notification.Name("dev.danielbaker.lens.dev-open-ready")
+    /// `Lens sets open NAME`: open the File Sets window on a set.
+    static let openFileSetNotification = Notification.Name("dev.danielbaker.lens.open-file-set")
     /// `Lens activity`: open the Activity panel.
     static let showActivityNotification = Notification.Name("dev.danielbaker.lens.activity")
 
@@ -185,6 +187,10 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             Log.info("dev", "dev-run hook on (LENS_DEV=1)")
         }
+        DistributedNotificationCenter.default().addObserver(forName: Self.openFileSetNotification, object: nil, queue: .main) { n in
+            let name = (n.userInfo?["name"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            MainActor.assumeIsolated { FileSetWindow.shared.show(set: name) }
+        }
         DistributedNotificationCenter.default().addObserver(forName: Self.showActivityNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.showActivity(nil) }
         }
@@ -317,6 +323,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if panel.isVisible { hide(); return }
         var ctx = ContextCapture.capture(config: model.config)
         ctx.hasSavedRemoteDirs = History.shared.hasSavedRemoteDirs
+        FileSetLibrary.shared.reload()
+        if !FileSetLibrary.shared.sets.isEmpty { ctx.capabilities.append(AppContext.fileSetsCapability) }
         model.ctx = ctx
         model.query = ""
         model.selected = model.firstEnabledIndex()
@@ -589,6 +597,169 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let intent = NavigationKey.classify(k)
             if intent == .escape || intent == .accept { hide(); return true }
             return false
+        case .mark:
+            return handleMark(k)
+        }
+    }
+
+    /// Mark files on screen. Marking (the default): Space / Tab mark and step down (⇧ steps up), ⌃A marks every row
+    /// shown (again: unmarks them), ⏎ adds the marks to the current set, ⌃G picks the set, ⌃O opens the File Sets
+    /// window, ⌘L or typing filters. Typing: Space is a space; ⏎, Esc, Tab or any move go back to marking.
+    private func handleMark(_ k: KeyStroke) -> Bool {
+        let chars = k.characters.lowercased()
+        let queryEmpty = model.query.isEmpty
+        if k.keyCode == NavigationKey.Code.tab && !k.cmd && !k.ctrl && !k.opt {
+            model.marks.toggleCurrent(advance: k.shift ? -1 : 1)
+            model.markTyping = false
+            return true
+        }
+        if k.keyCode == 49 && !model.markTyping && !k.cmd && !k.ctrl && !k.opt {   // Space marks unless you are typing
+            model.marks.toggleCurrent(advance: k.shift ? -1 : 1)
+            return true
+        }
+        if k.ctrlOnly && NavigationKey.key(k, "a", 0, control: "\u{01}") {   // ⌃A: all rows shown (the filter's), never hidden ones
+            model.marks.toggleAllShown()
+            model.markTyping = false
+            Log.info("mark", "⌃A: \(model.marks.marked.count) marked, \(model.marks.shown.count) shown, \(model.marks.hiddenMarkedCount) hidden")
+            return true
+        }
+        if k.ctrlOnly && NavigationKey.key(k, "g", 5, control: "\u{07}") { chooseSetForMarks(); return true }
+        if k.ctrlOnly && NavigationKey.key(k, "o", 31, control: "\u{0F}") {
+            hide(restoreFocus: false)
+            FileSetWindow.shared.show(set: FileSetLibrary.shared.current?.name)
+            return true
+        }
+        let intent = NavigationKey.classify(k, isQueryEmpty: queryEmpty)
+        switch intent {
+        case .escape:
+            if model.markTyping { model.markTyping = false; if !queryEmpty { model.query = "" } }
+            else if !queryEmpty { model.query = "" }
+            else if navStack.isEmpty { hide() } else { stepBack() }
+            return true
+        case .accept:
+            if model.markTyping { model.markTyping = false } else { saveMarks(to: FileSetLibrary.shared.current?.name) }
+            return true
+        case .backOnEmpty:
+            guard !navStack.isEmpty else { return false }
+            stepBack()
+            return true
+        case .focusSearch:
+            model.markTyping = true
+            model.focusTick += 1
+            return true
+        case let i? where model.marks.move(i):
+            model.markTyping = false
+            return true
+        case let i?:
+            return handleCommon(i)
+        case nil:
+            // a printable key goes into the filter (the field has the keyboard): typing mode until a move / ⏎ / Esc
+            if !k.cmd && !k.ctrl, let c = chars.unicodeScalars.first, !CharacterSet.controlCharacters.contains(c), k.keyCode != 49 {
+                model.markTyping = true
+            }
+            if k.keyCode == NavigationKey.Code.delete && !queryEmpty { model.markTyping = true }
+            return false
+        }
+    }
+
+    /// Opens Mark files on screen over the terminal: every file and folder its screen shows, resolved to full paths.
+    private func openMarking() {
+        let ctx = model.ctx
+        let files = ctx.screenFiles()
+        navStack.append((model.mode, model.query))
+        model.marks = FileMarks(files)
+        model.markTyping = false
+        let folder = ctx.inRemoteShell ? (ctx.terminalRecent.flatMap(TerminalText.lastPromptFolder)).map { "\(ctx.terminalSSHHost ?? ""):\($0)" }
+            : ctx.terminalCwd ?? ctx.terminalRecent.flatMap(TerminalText.lastPromptFolder).map { TerminalText.expand($0, home: NSHomeDirectory()) }
+        model.markFolder = folder.map { ($0, ctx.terminalCwd != nil && !ctx.inRemoteShell ? "from herdr" : "from the prompt") }
+        model.mode = .mark
+        model.query = ""
+        model.focusTick += 1
+        Log.info("mark", "\(files.count) files on screen (\(Set(files.map(\.source)).count) commands), folder \(folder ?? "-")\(ctx.inRemoteShell ? " on \(ctx.terminalSSHHost ?? "?")" : "")")
+    }
+
+    /// The row behind ⏎ / ⌃G in Mark files on screen: picks a set (or names a new one), then adds the marks.
+    private static let fileSetSaveAction: Action = {
+        var a = Action(id: "terminal-mark-files", title: "Add marked files to a set", run: "lens:file-set-save")
+        a.pick = "lens:file-sets-new"
+        return a
+    }()
+
+    private func chooseSetForMarks() {
+        model.markTyping = false
+        navStack.append((model.mode, model.query))
+        loadPick(PaletteItem(action: Self.fileSetSaveAction, entity: nil, score: 0), spec: "lens:file-sets-new", first: nil)
+    }
+
+    /// ⏎ in Mark files on screen: the marks (or the row under the cursor when nothing is marked) go into `name`;
+    /// with no set yet, the pick step asks which one.
+    private func saveMarks(to name: String?) {
+        guard !model.marks.markedFiles.isEmpty || model.marks.current != nil else { return }
+        guard let name else { return chooseSetForMarks() }
+        commitMarks(to: name)
+    }
+
+    private func commitMarks(to name: String) {
+        var files = model.marks.markedFiles
+        if files.isEmpty, let cur = model.marks.current { files = [cur] }
+        guard !files.isEmpty else { return }
+        let lib = FileSetLibrary.shared
+        let added = lib.add(files.map { FileSetItem($0) }, to: name)
+        let set = lib.current
+        let total = set?.items.count ?? added
+        let already = files.count - added
+        Log.info("mark", "saved \(files.count) to \(set?.name ?? name): \(added) new, \(already) already there")
+        flash("Added \(added) file\(added == 1 ? "" : "s") to “\(set?.name ?? name)”\(already > 0 ? " (\(already) already in it)" : "") · \(total) in the set")
+    }
+
+    /// A short confirmation in the popup, then it closes.
+    private func flash(_ text: String) {
+        runTask?.cancel()
+        runID &+= 1
+        let myRunID = runID
+        navStack.removeAll()
+        model.mode = .message(text, error: false)
+        runTask = Task {
+            do { try await Task.sleep(for: .milliseconds(1400)) } catch { return }
+            guard self.runID == myRunID, case .message = self.model.mode else { return }
+            self.hide()
+        }
+    }
+
+    /// A name to start a new set with: the folder the files came from (`lens`), else `files`.
+    private func suggestedSetName() -> String {
+        let folder = model.markFolder?.path ?? model.ctx.selectedFiles.first.map { ($0 as NSString).deletingLastPathComponent }
+        let base = folder.map { ($0 as NSString).lastPathComponent } ?? "files"
+        var name = base.isEmpty || base == "/" ? "files" : base
+        var n = 2
+        while FileSetLibrary.shared.set(named: name) != nil { name = "\(base) \(n)"; n += 1 }
+        return name
+    }
+
+    /// The file set rows: save marks (`lens:file-set-save`), add Finder's selection (`lens:file-set-add`), open a set
+    /// to drag from (`lens:file-set-open`). A new set's name comes from the ask step.
+    private func fileSetRun(_ item: PaletteItem, pick: PickOption?, input: String?) {
+        let typed = input?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let name = pick?.value == PickSources.newFileSet || pick == nil ? typed : pick!.value
+        guard !name.isEmpty else { return }
+        switch item.action.run {
+        case "lens:file-set-save":
+            commitMarks(to: name)
+        case "lens:file-set-add":
+            let files = model.ctx.selectedFiles
+            guard !files.isEmpty else { return flash("Select files in Finder first") }
+            let lib = FileSetLibrary.shared
+            let added = lib.add(files.map { p in
+                var d: ObjCBool = false
+                FileManager.default.fileExists(atPath: p, isDirectory: &d)
+                return FileSetItem(path: p, isFolder: d.boolValue)
+            }, to: name)
+            flash("Added \(added) file\(added == 1 ? "" : "s") to “\(lib.current?.name ?? name)” · \(lib.current?.items.count ?? added) in the set")
+        case "lens:file-set-open":
+            hide(restoreFocus: false)
+            FileSetWindow.shared.show(set: name)
+        default:
+            Log.error("sets", "unknown \(item.action.run)")
         }
     }
 
@@ -624,6 +795,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Log.info("run", "\(item.action.id) disabled: \(reason)")
             return
         }
+        if item.action.run == "lens:mark-files" { openMarking(); return }
         if let spec = item.action.pick {
             navStack.append((model.mode, model.query))
             loadPick(item, spec: spec, first: nil)
@@ -665,6 +837,13 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if option.value == PickSources.editSSHConfig.value {
             hide(restoreFocus: false)
             History.openSSHConfig()
+            return
+        }
+        if option.value == PickSources.newFileSet {
+            navStack.append((model.mode, model.query))
+            model.mode = .ask(item, option, nil, "Name for the new set", suggestions: [])
+            model.query = suggestedSetName()
+            model.focusTick += 1
             return
         }
         if option.value == PickSources.typeFilename, let first {
@@ -784,6 +963,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func proceed(_ item: PaletteItem, pick: PickOption?, pick2: PickOption?, input: String?) {
+        if item.action.run.hasPrefix("lens:file-set-") { return fileSetRun(item, pick: pick, input: input) }
         runTask?.cancel()
         runID &+= 1
         let myRunID = runID
@@ -1434,7 +1614,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         // Hard ceiling (§3.4): 20 visible rows. Trim the front-app header first, then unseen jobs, then running jobs;
         // `Show All Activity (n More)…` always stays.
-        let fixedRows = healthRowCount + 1 + (hasLastEdit ? 2 : 0) + 7
+        let fixedRows = healthRowCount + 1 + (hasLastEdit ? 2 : 0) + 8
         var actionCount = kind == .email ? 6 : kind == .webex ? 3 : 0
         // Harper is always row 1; when even a 1-row activity group would not fit, the Apple FM row goes first
         let showAppleFM = actionCount == 0 || fixedRows + actionCount + 1 <= 20
@@ -1597,7 +1777,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         addItem(more > 0 ? "Show All Activity (\(more) More)…" : "Show All Activity…", #selector(menuActivity), to: m, key: "y")
     }
 
-    /// Group F: the six one-level submenus.
+    /// Group F: the seven one-level submenus.
     private func addSubmenus(to m: NSMenu) {
         addSubmenu("Writing & AI", to: m, build: buildWritingAI)
         addSubmenu("Floating Orb", to: m) { sub in
@@ -1607,6 +1787,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
         addSubmenu("Directories & Paths", to: m, build: buildDirectories)
+        addSubmenu("File Sets", to: m, build: buildFileSets)
         addSubmenu("Recent History", to: m, build: buildRecentHistory)
         addSubmenu("Features by App", to: m, build: buildFeatures)
         addSubmenu("Settings & Files", to: m, build: buildSettingsFiles)
@@ -1807,6 +1988,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 ("Draft Reply from Notes", "Shown on reply threads"),
                 ("Paste Markdown as Formatted Email", "When the clipboard holds Markdown"),
                 ("Strip Formatting", "Clears bold, shadows, foreign fonts"),
+                ("Attach a File Set…", "Opens a set to drag its files into the mail"),
             ]),
             ("Webex", [
                 ("Fix Grammar & Spelling · Harper", "Instant offline (~2 ms), keeps Markdown"),
@@ -1818,10 +2000,12 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 ("Upload File to Server…", "Select or hover a local path"),
                 ("Download File from Server…", "Select or hover a remote path"),
                 ("Download from Saved Folder…", "Lists a pinned or recent server folder"),
+                ("Mark Files on Screen…", "ls, then ⇪ space: mark, filter (*.png !x), save as a set"),
             ]),
             ("Finder", [
                 ("Upload Selected Files to Server…", "Select files in Finder"),
                 ("Open Markdown as Outlook Draft", "Select .md files"),
+                ("Add Selected Files to a Set…", "Group files from anywhere, drag them later"),
             ]),
             ("Anywhere", [
                 ("Open Jira Ticket", "Select or hover KEY-123 (needs jira_url)"),
@@ -1881,6 +2065,45 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         m.addItem(.separator())
         addFolderManagement(to: m, sshConfig: true)
         addClearDirectories(to: m)
+        m.addItem(.separator())
+        addFileSetsShortcut(to: m)
+    }
+
+    /// File Sets ▸ (menu bar): every set (click opens it in the File Sets window, with its count and missing files),
+    /// then the window itself and Undo of a delete in its 30 s. Empty: one line on how to make a set.
+    private func buildFileSets(_ sub: NSMenu) {
+        let lib = FileSetLibrary.shared
+        lib.reload()
+        if lib.sets.isEmpty {
+            addItem("No file sets yet", nil, to: sub, tip: "In a terminal: ⇪ space › Mark files on screen…  ·  In Finder: Add selected files to a set…")
+        }
+        for s in lib.sets.prefix(10) {
+            let missing = s.items.filter { !FileSetLibrary.exists($0) }.count
+            let item = addItem(s.name, #selector(menuOpenFileSet(_:)), to: sub, symbol: "folder", checked: s.name == lib.current?.name, object: s.name,
+                               tip: "\(s.items.count) files · click to open, drag files out")
+            item.subtitle = "\(s.items.count) file\(s.items.count == 1 ? "" : "s")" + (missing > 0 ? " · \(missing) missing" : "")
+        }
+        sub.addItem(.separator())
+        addFileSetsShortcut(to: sub)
+        if lib.canUndoDelete, let name = lib.lastDeleted?.set.name {
+            addItem("Undo Delete “\(name)”", #selector(menuUndoDeleteFileSet), to: sub)
+        }
+    }
+
+    /// Opens the File Sets window (menu bar File Sets ▸ and the Terminal / Finder ⚙ menu).
+    private func addFileSetsShortcut(to m: NSMenu) {
+        addItem("Open File Sets…", #selector(menuOpenFileSet(_:)), to: m, tip: "Drag files out · ⌫ removes from a set · zip")
+    }
+
+    @objc private func menuOpenFileSet(_ sender: NSMenuItem) {
+        if panel.isVisible { hide(restoreFocus: false) }
+        FileSetWindow.shared.show(set: sender.representedObject as? String)
+    }
+
+    @objc private func menuUndoDeleteFileSet() {
+        let name = FileSetLibrary.shared.lastDeleted?.set.name
+        FileSetLibrary.shared.undoDelete()
+        if FileSetWindow.shared.isVisible { FileSetWindow.shared.show(set: name) }
     }
 
     /// Review drawer, email and Webex: personal dictionary, dismissed suggestions, live checking, engine.

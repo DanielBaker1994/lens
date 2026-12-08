@@ -252,18 +252,18 @@ struct MatcherTests {
 
         let pdf = ctx { $0.bundleID = "com.apple.finder"; $0.selectedFilesReliable = true; $0.selectedFiles = ["/Users/me/a.pdf"] }
         let pdfIDs = ActionMatcher.items(actions, for: pdf).map(\.action.id)
-        #expect(pdfIDs == ["finder-scp"])
+        #expect(pdfIDs == ["finder-scp", "finder-add-to-set"])
         #expect(!pdfIDs.contains("finder-eml"))
 
         let mixed = ctx { $0.bundleID = "com.apple.finder"; $0.selectedFilesReliable = true; $0.selectedFiles = ["/Users/me/a.md", "/Users/me/b.pdf"] }
         #expect(!ActionMatcher.items(actions, for: mixed).map(\.action.id).contains("finder-eml"))
 
         let md = ctx { $0.bundleID = "com.apple.finder"; $0.selectedFilesReliable = true; $0.selectedFiles = ["/Users/me/note.md"] }
-        #expect(ActionMatcher.items(actions, for: md).map(\.action.id) == ["finder-scp", "finder-eml"])
+        #expect(ActionMatcher.items(actions, for: md).map(\.action.id) == ["finder-scp", "finder-eml", "finder-add-to-set"])
 
         // Finder selection unreadable: offer Finder actions
         let unknown = ctx { $0.bundleID = "com.apple.finder" }
-        #expect(ActionMatcher.items(actions, for: unknown).map(\.action.id) == ["finder-scp", "finder-eml"])
+        #expect(ActionMatcher.items(actions, for: unknown).map(\.action.id) == ["finder-scp", "finder-eml", "finder-add-to-set"])
     }
 
     @Test func rejectedRowsStayOut() {
@@ -276,7 +276,8 @@ struct MatcherTests {
         }
         #expect(ids == Set(["fix-grammar-harper-email", "fix-grammar-email", "rewrite-email", "draft-reply", "paste-md-outlook", "strip-formatting",
                             "webex-fix-grammar-harper", "webex-fix-grammar", "webex-rewrite", "webex-attach",
-                            "path-scp-up", "path-scp-down", "terminal-scp-down-saved", "finder-scp", "finder-eml", "jira-open"]))
+                            "path-scp-up", "path-scp-down", "terminal-scp-down-saved", "finder-scp", "finder-eml", "jira-open",
+                            "terminal-mark-files", "finder-add-to-set", "email-file-set"]))
     }
 
     @Test func sshHostsFollowIncludesAndGlobs() {

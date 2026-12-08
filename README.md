@@ -17,11 +17,24 @@ Every action belongs to the app in front. Nothing generic. See **[docs/SHOWCASE.
 |---|---|
 | **Outlook desktop, Outlook Web, Gmail** | **Fix grammar & spelling · Harper** (always first: embedded offline harper-core, ~2 ms, never greyed out; pastes at once on a new message, word-level diff preview on a reply), **Fix spelling & grammar** with a heavier engine (you pick it explicitly: **Apple FM**, on-device in ~0.7 s offline with zero Markdown, greyed out when unavailable, or **Sonnet** via `mdgen polish`; there is no automatic fallback; protects signatures and quoted threads; a diff preview before anything is applied), **Polish or rewrite…** (`⏎` alone polishes; remembers recent instructions), **Draft reply from notes** (replies only), **Paste Markdown as formatted email** (Outlook desktop & Outlook Web when clipboard holds Markdown; ranked #1), **Strip formatting** (instantly clears bold, underlines, shadows, and foreign fonts/sizes back to the email's default body font) |
 | **Webex** *(token-free)* | **Fix grammar & spelling · Harper** (first, offline, keeps Markdown), **Fix spelling & grammar · Apple FM**, **Polish or rewrite…** (keeps valid Webex Markdown), **Attach recent file to this chat…** (pastes into the open chat box; never sends) |
-| **Ghostty / Terminal / iTerm2** | **Upload `{entity}` to server…** (local file) and **Download `{entity}` from server…** (in an `ssh` pane): the path comes from the selection, the word under the mouse (in the split pane under it), or the focused pane's recent output; relative names resolve against `herdr`'s cwd or the shell prompt's folder. Hosts: active `ssh` host, `ssh.ini`, recent, `~/.ssh/config`; folders: recent + `ssh.ini`. `⌃C` (or `⌘C` with an empty search) copies a path row's full path (`/Users/…`, or the server path as written). **Download from saved folder…** (once a transfer was made) lists a pinned or recent server folder's files and downloads the one you pick; menu bar **Directories & Paths ▸** pins folders (⌥) and lists recent files |
-| **Finder** *(files selected)* | **Upload selected files to server…**, **Open Markdown as Outlook draft** (when `.md`/`.markdown` files are selected) |
+| **Ghostty / Terminal / iTerm2** | **Upload `{entity}` to server…** (local file) and **Download `{entity}` from server…** (in an `ssh` pane): the path comes from the selection, the word under the mouse (in the split pane under it), or the focused pane's recent output; relative names resolve against `herdr`'s cwd or the shell prompt's folder. Hosts: active `ssh` host, `ssh.ini`, recent, `~/.ssh/config`; folders: recent + `ssh.ini`. `⌃C` (or `⌘C` with an empty search) copies a path row's full path (`/Users/…`, or the server path as written). **Download from saved folder…** (once a transfer was made) lists a pinned or recent server folder's files and downloads the one you pick; menu bar **Directories & Paths ▸** pins folders (⌥) and lists recent files. **Mark files on screen…** (row 1 when the screen shows files): every file and folder the terminal shows (`ls`, `git status`, `grep -n`, `ls -l`…), each kept as its full path (prompt folder or `herdr` cwd + the name; in an `ssh` pane `host:path`, from the prompt, nothing checked). Filter with words, globs (`*.png`, `**.png`, `docs/**/*.pdf`) and rejects (`!draft`); `Space`/`Tab` mark, `⌃A` marks every row shown (only those), `⏎` adds to the current set, `⌃G` picks / names a set |
+| **Finder** *(files selected)* | **Upload selected files to server…**, **Open Markdown as Outlook draft** (when `.md`/`.markdown` files are selected), **Add selected files to a set…** |
+| **Outlook / Outlook Web / Gmail** *(once a set exists)* | **Attach a file set…** opens the set in the **File Sets** window: drag its files (the originals) into the mail |
 | **Anywhere** | **Open Jira `{entity}`** when `jira_url` is set in settings |
 
 Keys in the popup: type to filter, `↑`/`↓` (`⌃N`/`⌃P`, `Tab`), `⌥↑`/`⌥↓` page, `⌘↑`/`⌘↓` first/last, `⌘1`–`⌘9` run row, `⏎` run, `⌘K` ⚙ settings, `Esc` clears the filter, then goes back / closes (in preview: `⏎` replace, `⌘C` copy, `⌘D` toggle Diff/Final, `Esc` back). Full table: `docs/SHOWCASE.md` → Keyboard Reference.
+
+## File sets: files from anywhere, as one folder
+
+A set is a named list of full paths (nothing is copied). Make one from a terminal (**Mark files on screen…**), from
+Finder (**Add selected files to a set…**) or by dropping files on the **File Sets** window (menu bar **File Sets ▸**,
+`⌃O` in the marking view, or **Attach a file set…** in a mail). The window lists a set's files with the folder each
+lives in: `⌘A` / `⌘-click`, then drag them into Outlook, Slack, Finder or an upload box; `⌫` takes files out of the
+set (they stay on disk, `⌘Z` puts them back); **Zip…** writes `~/Downloads/<set>.zip` (flat, with `Makefile (twigly)`
+for clashing names, or one folder per parent); **Delete Set…** removes only the list (Undo for 30 s); **Move to
+Trash…** is the one action that touches files, and asks first. A file that is moved or deleted stays listed, struck
+through with a ✕ (animated when it happens while you look), and is left out of drags and zips; it comes back if the
+file does. Server files (`host:path`) are listed but can't be dragged.
 
 ## Activity: nothing blocks you
 
@@ -66,6 +79,8 @@ pve-226
 | `~/Downloads/` | where `scp` downloads land (existing names are never overwritten: `name (2).ext`) |
 | `~/Library/LaunchAgents/dev.danielbaker.lens.plist` | login item |
 | `~/Library/Preferences/dev.danielbaker.lens.plist` | app preferences |
+| `~/Library/Application Support/lens/sets.json` | file sets: names and full paths (`$LENS_SETS` overrides it for tests) |
+| `~/Library/Caches/lens/sets/<set>/` | links made by **Show in Finder** in the File Sets window (safe to delete) |
 | `~/Library/Application Support/lens/history.json` | recent rewrite instructions, hosts, remote folders, pinned / frequent folders and recently moved files |
 | `~/Library/Application Support/lens/activity.json` | Activity history (newest 50 jobs, 7 days) |
 | `~/Library/Caches/lens/activity/<id>.log` | each job's output (last ~1 MB) |

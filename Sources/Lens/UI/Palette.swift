@@ -83,6 +83,7 @@ final class LensPanel: LensMovablePanel {
     }
 
     /// The size each mode wants: list fits its rows; preview takes most of the window so a whole reply fits.
+    private static let sectionHeaderStepMark: CGFloat = PaletteView.sectionHeaderStep
     @MainActor static func size(for model: PaletteModel, window axFrame: CGRect?) -> NSSize {
         let w: CGFloat = 600, chrome: CGFloat = 120, row: CGFloat = 33
         switch model.mode {
@@ -96,6 +97,11 @@ final class LensPanel: LensMovablePanel {
         case .ask(_, _, _, _, let suggestions):
             let extra = suggestions.isEmpty ? 0 : min(suggestions.count, 5) * 30 + 26
             return NSSize(width: w, height: CGFloat(190 + extra))
+        case .mark:
+            let shown = Array(model.marks.shown.prefix(PaletteView.markVisibleRows))
+            let headers = PaletteView.markSections(shown).filter { $0.header != nil }.count
+            let rows = CGFloat(max(1, shown.count)) * PaletteView.markRowHeight + CGFloat(headers) * sectionHeaderStepMark
+            return NSSize(width: 660, height: chrome + 74 + rows)
         case .running: return NSSize(width: w, height: 170)
         case .message: return NSSize(width: w, height: 220)
         case .result:
@@ -117,6 +123,8 @@ final class PaletteModel {
         case pick(PaletteItem, [PickOption], first: PickOption?, spec: String)
         /// third step: type a value ({input}) into the search field, with optional MRU suggestions
         case ask(PaletteItem, PickOption?, PickOption?, String, suggestions: [String])
+        /// Mark files on screen: `marks` holds the files, the filter (the search field) and the marks
+        case mark
     }
 
     var ctx = AppContext() {
@@ -135,7 +143,20 @@ final class PaletteModel {
         }
     }
     var config = Config.load()
-    var query = "" { didSet { selected = 0; askSelectedSuggestion = nil; onLayout?() } }
+    var query = "" {
+        didSet {
+            selected = 0
+            askSelectedSuggestion = nil
+            if case .mark = mode { marks.query = query }
+            onLayout?()
+        }
+    }
+    /// Mark files on screen: every file the terminal shows, the filter, cursor and marks (by file, so they survive filtering).
+    var marks = FileMarks([])
+    /// True while typing in the filter: Space types a space. Any move, Tab, ⏎ or Esc goes back to marking (Space marks).
+    var markTyping = false
+    /// The folder the marked names are joined to (shown over the list), and where it came from.
+    var markFolder: (path: String, source: String)?
     var selected = 0
     var showDiff = true
     var mode: Mode = .list {
@@ -291,8 +312,9 @@ struct PaletteView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 if let icon = appIcon { Image(nsImage: icon).resizable().frame(width: 18, height: 18) }
-                Text(model.ctx.headerSummary).font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary).lineLimit(1)
+                Text(headerTitle).font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary).lineLimit(1)
                 Spacer()
+                if case .mark = model.mode { markSetChip }
                 let running = JobCenter.shared.backgroundActive.count
                 if running > 0 {
                     Button(action: openActivity) {
@@ -385,7 +407,7 @@ struct PaletteView: View {
                         Text(PickSources.title(item: item, first: first, spec: spec)).font(.system(size: 11)).foregroundStyle(.secondary).padding(.horizontal, 10).padding(.bottom, 4)
                         let options = model.pickOptions
                         ForEach(options.indices, id: \.self) { i in
-                            pickRow(options[i], selected: i == model.selected)
+                            pickRow(options[i], selected: i == model.selected, spec: spec)
                                 .onTapGesture {
                                     guard options[i].value != PickSources.errorMarker else { return }
                                     model.selected = i
@@ -436,6 +458,8 @@ struct PaletteView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding(16)
+        case .mark:
+            markContent
         case .running(let title):
             VStack(spacing: 12) {
                 ProgressView()
@@ -688,10 +712,12 @@ struct PaletteView: View {
         return out
     }
 
-    private func pickRow(_ option: PickOption, selected: Bool) -> some View {
+    private func pickRow(_ option: PickOption, selected: Bool, spec: String = "") -> some View {
         let isError = option.value == PickSources.errorMarker
         let icon = isError
             ? "exclamationmark.triangle"
+            : option.value == PickSources.newFileSet ? "plus.circle"
+            : spec.hasPrefix("lens:file-sets") ? "folder"
             : (option.value == PickSources.editSSHConfig.value ? "gearshape" : option.value.hasPrefix("/") ? "doc" : "server.rack")
         return HStack(spacing: 10) {
             Image(systemName: icon)
@@ -839,13 +865,17 @@ struct PaletteView: View {
         case .result(_, _, _, let original, _, _):
             original != nil ? "⌘D Toggle diff   Esc Back" : "Esc Back"
         case .message: "Esc Close"
+        case .mark:
+            model.markTyping
+                ? "Space Types a space   ⏎ Done   ⌃N/⌃P Move   Tab Mark   Esc Clear"
+                : "Space Mark   ⌃A All shown   ⏎ Add to set   ⌃G Pick set   ⌘L Filter   ⌃O Open sets"
         }
     }
 
     /// Show the search/input field only where typing does something (list, pick, ask).
     private var showsSearch: Bool {
         switch model.mode {
-        case .list, .pick, .ask: true
+        case .list, .pick, .ask, .mark: true
         default: false
         }
     }
@@ -853,9 +883,131 @@ struct PaletteView: View {
     private var placeholder: String {
         switch model.mode {
         case .pick: "Filter…"
+        case .mark: "Filter:  *.png   !draft   docs/**/*.pdf"
         case .ask(let item, _, _, let prompt, _): item.action.askPlaceholder ?? prompt
         default: "Filter actions…"
         }
+    }
+
+    // MARK: mark files on screen
+
+    static let markRowHeight: CGFloat = 30
+    static let markVisibleRows = 12
+
+    /// Consecutive rows from the same command under one header ("ls", "git status --short").
+    static func markSections(_ files: [ScreenFile]) -> [(header: String?, start: Int, files: [ScreenFile])] {
+        var out: [(header: String?, start: Int, files: [ScreenFile])] = []
+        for (i, f) in files.enumerated() {
+            if let last = out.last, last.header == f.source { out[out.count - 1].files.append(f); continue }
+            out.append((f.source, i, [f]))
+        }
+        if out.count == 1, out[0].header == "screen" { out[0].header = nil }
+        return out
+    }
+
+    private var headerTitle: String {
+        if case .mark = model.mode { return "\(model.ctx.appName.isEmpty ? "Terminal" : model.ctx.appName) · Mark files on screen" }
+        return model.ctx.headerSummary
+    }
+
+    private var markSetChip: some View {
+        let lib = FileSetLibrary.shared
+        let label = lib.current.map { "Set: \($0.name) · \($0.items.count)" } ?? "New set"
+        return HStack(spacing: 4) {
+            Image(systemName: "folder").font(.system(size: 10, weight: .semibold))
+            Text(label).font(.system(size: 11, weight: .semibold)).lineLimit(1)
+        }
+        .foregroundStyle(.orange)
+        .padding(.horizontal, 8).padding(.vertical, 2)
+        .background(Color.orange.opacity(0.14), in: Capsule())
+        .help("⏎ adds the marked files to this set · ⌃G picks another set")
+    }
+
+    @ViewBuilder private var markContent: some View {
+        let m = model.marks
+        let inSet = Set(FileSetLibrary.shared.current?.items.map(\.id) ?? [])
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                if let f = model.markFolder {
+                    Text("Folder").foregroundStyle(.secondary)
+                    Text(PathDisplay(f.path, home: NSHomeDirectory()).full).font(.system(size: 11.5, design: .monospaced)).lineLimit(1).truncationMode(.head)
+                    Text("· \(f.source)").foregroundStyle(.secondary)
+                }
+                Spacer()
+                let hidden = m.hiddenMarkedCount
+                Text("\(m.marked.count) marked" + (hidden > 0 ? " · \(hidden) hidden by the filter" : "") + " · \(m.shown.count) of \(m.files.count) shown")
+                    .foregroundStyle(.secondary)
+            }
+            .font(.system(size: 11.5))
+            .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 4)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(Self.markSections(m.shown).enumerated()), id: \.offset) { _, section in
+                            if let h = section.header { sectionHeader(h) }
+                            ForEach(Array(section.files.enumerated()), id: \.element.id) { j, f in
+                                let i = section.start + j
+                                markRow(f, selected: i == m.cursor, marked: m.isMarked(f), inSet: inSet.contains(f.id))
+                                    .id(f.id)
+                                    .onTapGesture {
+                                        model.marks.setCursor(i)
+                                        model.marks.toggleCurrent(advance: 0)
+                                        model.markTyping = false
+                                    }
+                            }
+                        }
+                        if m.shown.isEmpty {
+                            Text(m.files.isEmpty ? "No files on this screen. Run ls (or anything that prints names) and try again."
+                                                 : "Nothing matches “\(model.query)”. Marks you made stay.")
+                                .foregroundStyle(.secondary).padding(12)
+                        }
+                    }
+                    .padding(.horizontal, 8).padding(.bottom, 6)
+                }
+                .onChange(of: m.cursor) { _, _ in
+                    if let id = model.marks.current?.id { withAnimation(nil) { proxy.scrollTo(id) } }
+                }
+            }
+            Divider().opacity(0.4)
+            HStack(spacing: 6) {
+                Text("Lens keeps").foregroundStyle(.secondary)
+                Text(m.current.map { $0.host.map { h in "\(h):" } ?? "" }.map { $0 + (m.current?.path ?? "") } ?? "—")
+                    .font(.system(size: 11.5, design: .monospaced)).lineLimit(1).truncationMode(.head)
+                    .textSelection(.enabled)
+                Spacer()
+            }
+            .font(.system(size: 11.5))
+            .padding(.horizontal, 18).padding(.vertical, 7)
+        }
+    }
+
+    private func markRow(_ f: ScreenFile, selected: Bool, marked: Bool, inSet: Bool) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: marked ? "checkmark.square.fill" : "square")
+                .font(.system(size: 15))
+                .foregroundStyle(marked ? AnyShapeStyle(Color.orange) : selected ? AnyShapeStyle(.white.opacity(0.85)) : AnyShapeStyle(.tertiary))
+                .frame(width: 18)
+                .accessibilityHidden(true)
+            Image(systemName: f.host != nil ? "server.rack" : f.isFolder ? "folder" : "doc")
+                .foregroundStyle(selected ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary)).frame(width: 16)
+            Text(f.display).font(.system(size: 13, design: .monospaced)).lineLimit(1).truncationMode(.middle)
+            Spacer(minLength: 8)
+            if inSet {
+                Text("in set").font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(selected ? .white.opacity(0.85) : .secondary)
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background((selected ? Color.white.opacity(0.18) : Color.primary.opacity(0.06)), in: Capsule())
+            }
+        }
+        .foregroundStyle(selected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+        .padding(.horizontal, 10)
+        .frame(height: Self.markRowHeight)
+        .background(selected ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 7))
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(f.display)\(marked ? ", marked" : "")")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .help(f.host.map { "\($0):\(f.path)" } ?? f.path)
     }
 
     private var appIcon: NSImage? {

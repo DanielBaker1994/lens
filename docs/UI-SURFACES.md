@@ -18,7 +18,7 @@ Machine-checked: every `.swift` file in `Sources/Lens/UI/` must have a row here 
 | File | Surfaces | Window class | Drag | Glass | Keys / events | ⚙ menu |
 |---|---|---|---|---|---|---|
 | `Sources/Lens/App/LensApp.swift` | Top menu bar (`NSStatusItem` + 6 submenus), header ⚙ menus (`showActionSettingsMenu`), palette key handler (`handle(_:)`), global hotkey | `NSStatusItem`, `NSMenu` | — | native menu | `hyper+space` (`hotkey`), menu `⌘Y` `⌘,` `⌘R` `⌘Z` `⌘Q` | builds them |
-| `Sources/Lens/UI/Palette.swift` | Actions Palette: `.list`, `.pick`, `.ask`, `.result` (diff / final), `.running`, `.message` | `LensPanel: LensMovablePanel` (key) | `.windowDragArea()` + `isMovableByWindowBackground` | regular (`lensGlass`) | `NavigationKey` (see §2.3) via `LensApp.handle` | yes, header ⚙ / `⌘K` |
+| `Sources/Lens/UI/Palette.swift` | Actions Palette: `.list`, `.pick`, `.ask`, `.result` (diff / final), `.running`, `.message`, `.mark` (Mark files on screen) | `LensPanel: LensMovablePanel` (key) | `.windowDragArea()` + `isMovableByWindowBackground` | regular (`lensGlass`) | `NavigationKey` (see §2.3) via `LensApp.handle` | yes, header ⚙ / `⌘K` |
 | `Sources/Lens/UI/ReviewDrawer.swift` | Review Drawer: issue list, batch CTA, engine bar (`harperChip` · Apple FM · Sonnet · Strip) | `ReviewDrawerPanel: LensMovablePanel` (key), 392 pt wide | `.windowDragArea()` + `isMovableByWindowBackground` | regular | `NavigationKey` + `⏎` fix, `⇧⏎` fix all safe, `d`/`⌫` dismiss, `a` add word, `Tab` → palette | yes, `.writing` / `⌘K` |
 | `Sources/Lens/UI/ActivityPanel.swift` | Activity Panel: jobs list + detail | private `Panel: NSPanel` (key) | `.windowDragArea()` + `isMovableByWindowBackground` | regular | `NavigationKey` (bare `j`/`k`), `⌘.` cancel, `c` copy, `r` retry, `z` undo, `⌘,` settings | — |
 | `Sources/Lens/UI/ChangeToast.swift` | Post-apply diff toast with Undo, 316 pt wide | private `ToastPanel: NSPanel` (key) | — (auto-hides; hover pauses) | regular (`lensGlass`) | `NavigationKey` Esc, `⌘Z` undo | — |
@@ -27,12 +27,13 @@ Machine-checked: every `.swift` file in `Sources/Lens/UI/` must have a row here 
 | `Sources/Lens/UI/ActivityPip.swift` | Activity pip next to the orb (running / unseen jobs) | private `PipPanel: NSPanel`, never key | — | interactive capsule | click → Activity Panel | — |
 | `Sources/Lens/UI/IssuePopover.swift` | Hover micro-popover over an underlined word (fix / dismiss / add word) | private `IssuePopoverPanel: NSPanel`, never key, 272 pt wide | — | regular (`lensGlass`) | hover in / out, button clicks only | — |
 | `Sources/Lens/UI/LensSurface.swift` | Shared chrome: `LensGlass`, `lensGlass` / `lensGlassCapsule`, `windowDragArea`, `LensMovablePanel`, close / icon chips | — | defines it | defines it | — | — |
+| `Sources/Lens/UI/FileSetWindow.swift` | File Sets window: sets sidebar, a set's files (name · folder · size), Zip…, Show in Finder, Delete Set…, Remove from Set, Move to Trash… | titled `NSWindow`, `.floating`, autosaved frame | title bar (native) | sidebar `NSVisualEffectView` (`.sidebar`), no Lens glass: a document window you drag files out of | `FileSetTableView.keyDown` → `NavigationKey.classify` (`⌃N`/`⌃P`, `⏎` reveal, `Esc` close), `⌫` remove, `⌘Z` undo, `⌘A` native | — |
 | `Sources/Lens/UI/KeyStroke+NSEvent.swift` | Adapter: `NSEvent` → `KeyStroke` for `NavigationKey.classify` | — | — | — | every panel key monitor | — |
 <!-- guard:surface-files:end -->
 
 Top menu bar groups (fixed order, empty groups drop out, ≤ 20 rows): A health · B Open Lens · C front-app actions
 (`addFrontApp`) · D last edit · E activity · F submenus `Writing & AI ▸` (`buildWritingAI`), `Floating Orb ▸`,
-`Directories & Paths ▸` (`buildDirectories`), `Recent History ▸`, `Features by App ▸` (`buildFeatures`),
+`Directories & Paths ▸` (`buildDirectories`), `File Sets ▸` (`buildFileSets`), `Recent History ▸`, `Features by App ▸` (`buildFeatures`),
 `Settings & Files ▸` (`buildSettingsFiles`) · G Quit.
 
 Header ⚙ menus (`showActionSettingsMenu`, scope from `ActionSettingsScope`): `.scp` Terminal / Finder →
@@ -88,8 +89,12 @@ Every interactive panel classifies keys with `NavigationKey.classify` — never 
 | `⌘1`–`⌘9` | run row | select issue | select job | — |
 | `⌘K` actionMenu | ⚙ menu | ⚙ `.writing` | — | — |
 | `⌘,` openSettings | `settings.toml` | `settings.toml` | `settings.toml` | — |
-| `⌘L` focusSearch | yes | — (no field) | — (no field) | — |
+| `⌘L` focusSearch | yes (`.mark`: starts typing mode) | — (no field) | — (no field) | — |
 | `⌘Z` | — | — | `z` undo edit | Undo |
+
+Mark files on screen (`.mark`, `LensApp.handleMark`) claims `Space` (unless typing in the filter), `Tab`/`⇧Tab` (mark and
+step), `⌃A` (mark every row shown: the one text-editing key Lens claims, only here), `⌃G` (pick set) and `⌃O` (File Sets).
+File Sets window (`FileSetTableView`): `⌃N`/`⌃P`, `⏎` reveal, `Esc` close via `NavigationKey.classify`; `⌫`, `⌘Z`, `⌘A` native.
 
 User-facing table: `docs/SHOWCASE.md` "Keyboard Reference" — update it with this one.
 
@@ -119,6 +124,20 @@ Status rows (`Harper: Ready`) and unusable engines (`— Unavailable` with a too
 | Click targets ≥ 24 pt | every chip, close ×, row |
 | VM hit-test coordinates (`Tests/vm/cases/review.sh`) | drawer width `392`, batch CTA `dy + 69`, toast width `316`, Undo `tx + tw - 66, ty + 31` — change them with the layout |
 
+### 2.6 File Sets (Mark files on screen → sets → File Sets window)
+
+| Feature | Palette | Menu bar | Header ⚙ `.scp` | Other |
+|---|---|---|---|---|
+| Mark files on screen (`terminal-mark-files`) | row 1 in terminals when the screen shows files (`screen-files` capability, `priority = 10`) → `.mark` | `Features by App ▸` Terminal | — | `AppContext.screenFiles` (`ScreenFiles.find`), keys `LensApp.handleMark` |
+| Save marks to a set | `⏎` (current set) / `⌃G` → pick `lens:file-sets-new` → ask name (`fileSetRun`) | — | — | `FileSetLibrary.add` |
+| Add Finder files (`finder-add-to-set`) | yes (files selected) → pick set / new | `Features by App ▸` Finder | — | — |
+| Attach a set (`email-file-set`) | email, once a set exists (`file-sets` capability) → pick → File Sets window | `Features by App ▸` Email | — | not in group C: the 20-row ceiling; `File Sets ▸` is one level away |
+| Open File Sets window | `⌃O` in `.mark` | `File Sets ▸` rows + `Open File Sets…` (`addFileSetsShortcut`) | `Open File Sets…` (`addFileSetsShortcut`) | — |
+| Remove / undo / delete / zip / trash | — | `File Sets ▸ Undo Delete “x”` (30 s) | — | File Sets window only |
+| Missing files | — | `File Sets ▸` subtitle `n missing` | — | window: struck through + ✕, animated (`FileNameCell.setMissing`), skipped by drag and zip |
+
+`Lens doctor`: no row (sets are user data, not setup). Keys of `.mark` and the window: §2.3.
+
 ---
 
 ## 3. Action Registry
@@ -144,6 +163,9 @@ Machine-checked: every built-in action id in `DefaultActions.swift` must have a 
 | `finder-scp` | Finder | yes | `Features by App ▸` | — | ⚙ `.scp` |
 | `finder-eml` | Finder (`.md`) | yes | `Features by App ▸` | — | — |
 | `jira-open` | Anywhere (Jira key) | yes (`jira_url`) | `Features by App ▸` | — | — |
+| `terminal-mark-files` | Terminals | row 1 when files are on screen (`screen-files`) | `Features by App ▸` | — | `.mark`, File Sets window (§2.6) |
+| `finder-add-to-set` | Finder | yes (files selected), last | `Features by App ▸` | — | §2.6 |
+| `email-file-set` | Email | once a set exists (`file-sets`) | `Features by App ▸`, `File Sets ▸` | — | File Sets window (§2.6) |
 <!-- guard:actions:end -->
 
 Screens and actions shown to people: `docs/SHOWCASE.md` (every `images/*.png` it links must exist — guarded).

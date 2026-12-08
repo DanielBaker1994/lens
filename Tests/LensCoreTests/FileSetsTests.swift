@@ -1,0 +1,339 @@
+import Foundation
+import Testing
+@testable import LensCore
+
+/// Mark files on screen → file sets: what the terminal shows becomes absolute paths, the filter (globs, `!` rejects)
+/// narrows what is shown, marks key on the file (not the row), and sets only ever change their own list.
+@Suite struct ScreenFilesTests {
+    let home = "/Users/me"
+    /// a fake disk: these exist, folders end in /
+    let disk: Set<String> = [
+        "/Users/me/src/lens/Makefile", "/Users/me/src/lens/README.md", "/Users/me/src/lens/PRODUCT.pdf",
+        "/Users/me/src/lens/PRODUCT.png", "/Users/me/src/lens/docs/", "/Users/me/src/lens/docs/SHOWCASE.pdf",
+        "/Users/me/src/lens/docs/SHOWCASE.png", "/Users/me/src/lens/docs/review/", "/Users/me/src/lens/docs/review/AUDIT.pdf",
+        "/Users/me/src/twigly/Makefile", "/Users/me/notes.txt",
+    ]
+    func kind(_ p: String) -> ScreenFiles.Kind? { disk.contains(p) ? .file : disk.contains(p + "/") ? .folder : nil }
+
+    @Test func lsColumnsResolveAgainstThePromptFolder() {
+        let screen = """
+        ~/src/lens main ❯ ls
+        Makefile   PRODUCT.pdf   README.md   docs   nothere.txt
+        ~/src/lens main ❯ git status --short
+        ?? docs/SHOWCASE.pdf
+         M README.md
+        ~/src/lens main ❯
+        """
+        let f = ScreenFiles.find(screen, cwd: nil, home: home, kind: kind)
+        #expect(f.map(\.display) == ["Makefile", "PRODUCT.pdf", "README.md", "docs/", "docs/SHOWCASE.pdf"])
+        #expect(f[0].path == "/Users/me/src/lens/Makefile")
+        #expect(f[0].source == "ls")
+        #expect(f[3].isFolder)
+        #expect(f[4].source == "git status --short")
+    }
+
+    @Test func herdrCwdIsUsedWhenThePromptShowsNoFolder() {
+        let f = ScreenFiles.find("$ ls\nMakefile README.md\n$ ", cwd: "/Users/me/src/lens", home: home, kind: kind)
+        #expect(f.map(\.path) == ["/Users/me/src/lens/Makefile", "/Users/me/src/lens/README.md"])
+    }
+
+    @Test func outputAboveTheFirstPromptUsesThatPromptsFolder() {
+        let f = ScreenFiles.find("Makefile  README.md\n~/src/lens ❯ ", cwd: nil, home: home, kind: kind)
+        #expect(f.map(\.path) == ["/Users/me/src/lens/Makefile", "/Users/me/src/lens/README.md"])
+    }
+
+    @Test func aCdBetweenCommandsChangesTheFolderOfLaterOutput() {
+        let screen = """
+        ~/src/lens ❯ ls
+        Makefile
+        ~/src/twigly ❯ ls
+        Makefile
+        """
+        let f = ScreenFiles.find(screen, cwd: nil, home: home, kind: kind)
+        #expect(f.map(\.path) == ["/Users/me/src/lens/Makefile", "/Users/me/src/twigly/Makefile"])
+    }
+
+    @Test func sameFileSeenTwiceIsOneRow() {
+        let screen = "~/src/lens ❯ ls\nMakefile ./Makefile\n~/src/lens ❯ cat /Users/me/src/lens/Makefile ~/src/lens/Makefile"
+        let f = ScreenFiles.find(screen, cwd: nil, home: home, kind: kind)
+        #expect(f.map(\.path) == ["/Users/me/src/lens/Makefile"])
+    }
+
+    @Test func longListingKeepsOnlyTheName() {
+        let screen = """
+        ~/src/lens ❯ ls -la
+        total 48
+        drwxr-xr-x@  5 me  staff   160 Dec  5 13:27 docs
+        -rw-r--r--@  1 me  staff  3120 Dec  5 13:27 Makefile
+        lrwxr-xr-x   1 me  staff    11 Dec  5 13:27 README.md -> other.md
+        """
+        let f = ScreenFiles.find(screen, cwd: nil, home: home, kind: kind)
+        #expect(f.map(\.display) == ["docs/", "Makefile", "README.md"])
+    }
+
+    @Test func grepAndCompilerLocationsDropLineNumbers() {
+        let f = ScreenFiles.find("~/src/lens ❯ grep -n foo *\nREADME.md:12: foo\nMakefile:3:1: foo", cwd: nil, home: home, kind: kind)
+        #expect(f.map(\.display) == ["README.md", "Makefile"])
+    }
+
+    @Test func outputLinesStartingWithHashAreNotPrompts() {
+        // `# heading` in cat output must not reset the command to "heading"
+        let f = ScreenFiles.find("~/src/lens ❯ cat README.md\n# Makefile notes\nMakefile", cwd: nil, home: home, kind: kind)
+        #expect(f.allSatisfy { $0.source == "cat README.md" })
+    }
+
+    @Test func serverPaneTrustsLsAndKeepsPathsAsThePromptShows() {
+        let screen = """
+        admin@box:~/logs$ ls -F
+        app.log  archive/  run*  total
+        admin@box:~/logs$ echo done see /etc/hosts and the plan
+        """
+        let f = ScreenFiles.find(screen, cwd: nil, home: home, host: "box") { _ in nil }
+        #expect(f.map(\.id) == ["box:~/logs/app.log", "box:~/logs/archive", "box:~/logs/run", "box:~/logs/total", "box:/etc/hosts"])
+        #expect(f[1].isFolder && f[1].display == "archive/")
+        // prose on a non-listing line ("done", "see", "plan") is not a file
+        #expect(!f.contains { $0.display == "plan" })
+    }
+
+    @Test func serverFileAndLocalFileWithTheSamePathAreDifferent() {
+        let a = ScreenFile(display: "a", path: "/tmp/a"), b = ScreenFile(display: "a", path: "/tmp/a", host: "box")
+        #expect(a.id != b.id)
+    }
+
+    @Test func promptCommandParsing() {
+        #expect(ScreenFiles.commandOnPrompt("~/src/lens main ❯ ls -la") == "ls -la")
+        #expect(ScreenFiles.commandOnPrompt("admin@lens-test ~ % ls") == "ls")
+        #expect(ScreenFiles.commandOnPrompt("me@host:~/x$ git status") == "git status")
+        #expect(ScreenFiles.commandOnPrompt("❯ ls") == "ls")
+        #expect(ScreenFiles.commandOnPrompt("~/src/lens ❯") == "")
+        #expect(ScreenFiles.commandOnPrompt("# a comment") == nil)
+        #expect(ScreenFiles.commandOnPrompt("Makefile   README.md") == nil)
+    }
+}
+
+@Suite struct FileFilterTests {
+    func pass(_ q: String, _ s: String) -> Bool { FileFilter.parse(q).matches(s) }
+
+    @Test func globsWithoutASlashMatchTheName() {
+        #expect(pass("*.png", "PRODUCT.png"))
+        #expect(pass("*.png", "docs/SHOWCASE.png"))
+        #expect(pass("**.png", "docs/review/a.png"))
+        #expect(!pass("*.png", "PRODUCT.pdf"))
+        #expect(pass("*.PNG", "x.png"))                 // case-insensitive, like the Mac's disks
+        #expect(pass("PRODUCT.*", "PRODUCT.html"))
+        #expect(pass("[A-Z]*.md", "README.md"))
+        #expect(!pass("[!R]*.md", "README.md"))
+        #expect(pass("?akefile", "Makefile"))
+    }
+
+    @Test func globsWithASlashMatchThePathAndOnlyDoubleStarCrossesFolders() {
+        #expect(pass("docs/*.pdf", "docs/SHOWCASE.pdf"))
+        #expect(!pass("docs/*.pdf", "docs/review/AUDIT.pdf"))
+        #expect(pass("docs/**/*.pdf", "docs/review/AUDIT.pdf"))
+        #expect(pass("docs/**/*.pdf", "docs/SHOWCASE.pdf"))   // **/ also means no folder at all
+        #expect(pass("**/review/*", "docs/review/AUDIT.pdf"))
+    }
+
+    @Test func rejectsDropMatches() {
+        #expect(pass("!*.png", "PRODUCT.pdf"))
+        #expect(!pass("!*.png", "PRODUCT.png"))
+        #expect(!pass("*.pdf !review", "docs/review/AUDIT.pdf"))
+        #expect(pass("*.pdf !review", "docs/SHOWCASE.pdf"))
+        #expect(pass("!", "anything"))                          // a lone ! is ignored
+    }
+
+    @Test func plainWordsArePartsOfThePath() {
+        #expect(pass("show", "docs/SHOWCASE.pdf"))
+        #expect(pass("docs pdf", "docs/SHOWCASE.pdf"))          // every word must hold
+        #expect(!pass("docs png", "docs/SHOWCASE.pdf"))
+        #expect(pass(".png", "PRODUCT.png"))
+    }
+
+    @Test func trailingSlashGlobMeansFoldersOnly() {
+        #expect(pass("*/", "docs/"))
+        #expect(!pass("*/", "Makefile"))
+        #expect(pass("doc*", "docs/"))                          // the folder's name, not its slash
+    }
+}
+
+@Suite struct FileMarksTests {
+    let files = ["Makefile", "PRODUCT.pdf", "PRODUCT.png", "README.md", "docs/SHOWCASE.pdf", "docs/SHOWCASE.png"].map {
+        ScreenFile(display: $0, path: "/r/" + $0)
+    }
+
+    @Test func selectAllWhileFilteredMarksOnlyWhatIsShown() {
+        var m = FileMarks(files)
+        m.query = "*.png"
+        m.toggleAllShown()
+        #expect(m.markedFiles.map(\.display) == ["PRODUCT.png", "docs/SHOWCASE.png"])
+        m.query = ""
+        #expect(m.markedFiles.count == 2)   // nothing that was hidden got marked
+    }
+
+    @Test func selectAllAgainUnmarksOnlyWhatIsShownAndKeepsHiddenMarks() {
+        var m = FileMarks(files)
+        m.toggleCurrent()                   // Makefile
+        m.query = "*.png"
+        m.toggleAllShown()
+        m.toggleAllShown()                  // all shown were marked: unmark just those
+        #expect(m.markedFiles.map(\.display) == ["Makefile"])
+        #expect(m.hiddenMarkedCount == 1)
+    }
+
+    @Test func selectAllWithSomeShownAlreadyMarkedMarksTheRest() {
+        var m = FileMarks(files)
+        m.query = "pdf"
+        m.toggleCurrent(advance: 0)          // PRODUCT.pdf
+        m.toggleAllShown()
+        #expect(Set(m.markedFiles.map(\.display)) == ["PRODUCT.pdf", "docs/SHOWCASE.pdf"])
+    }
+
+    @Test func markingUnderAFilterMarksTheRowShownNotTheUnfilteredRow() {
+        var m = FileMarks(files)
+        m.query = "docs"
+        m.move(.moveDown)                    // row 1 shown = docs/SHOWCASE.png (row 1 unfiltered = PRODUCT.pdf)
+        m.toggleCurrent()
+        #expect(m.markedFiles.map(\.display) == ["docs/SHOWCASE.png"])
+    }
+
+    @Test func marksSurviveFilterChangesAndTheCursorFollowsItsFile() {
+        var m = FileMarks(files)
+        m.move(.moveDown); m.move(.moveDown) // PRODUCT.png
+        m.toggleCurrent(advance: 0)
+        m.query = "png"
+        #expect(m.current?.display == "PRODUCT.png")
+        m.query = "pdf"                      // PRODUCT.png is hidden: cursor goes to the top, mark stays
+        #expect(m.cursor == 0)
+        #expect(m.markedFiles.map(\.display) == ["PRODUCT.png"])
+        #expect(m.hiddenMarkedCount == 1)
+    }
+
+    @Test func markAndAdvanceStopsAtTheLastRow() {
+        var m = FileMarks(files)
+        m.move(.jumpLast)
+        m.toggleCurrent()
+        #expect(m.cursor == files.count - 1)
+        m.toggleCurrent()                    // second Space on the last row unmarks it, still there
+        #expect(m.marked.isEmpty)
+    }
+
+    @Test func nothingShownIsSafe() {
+        var m = FileMarks(files)
+        m.query = "zzz"
+        #expect(m.shown.isEmpty && m.current == nil)
+        m.toggleCurrent()
+        m.toggleAllShown()
+        let moved = m.move(.moveDown)
+        #expect(!moved)
+        #expect(m.marked.isEmpty)
+    }
+
+    @Test func duplicatePathsAreOneRow() {
+        let m = FileMarks([ScreenFile(display: "Makefile", path: "/r/Makefile"), ScreenFile(display: "./Makefile", path: "/r/Makefile")])
+        #expect(m.files.count == 1)
+    }
+
+    @Test func markOrderIsTheOrderOfMarking() {
+        var m = FileMarks(files)
+        m.move(.jumpLast); m.toggleCurrent(advance: 0)
+        m.move(.jumpFirst); m.toggleCurrent(advance: 0)
+        #expect(m.markedFiles.map(\.display) == ["docs/SHOWCASE.png", "Makefile"])
+    }
+}
+
+@Suite struct FileSetStoreTests {
+    let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+    func item(_ p: String, host: String? = nil) -> FileSetItem { FileSetItem(path: p, host: host, added: t0) }
+
+    @Test func addMakesTheSetCurrentAndSkipsWhatItHas() {
+        var s = FileSetStore()
+        #expect(s.add([item("/a"), item("/b")], to: "q4") == 2)
+        #expect(s.add([item("/b"), item("/c"), item("/b", host: "box")], to: "q4") == 2)
+        #expect(s.set(named: "q4")?.items.map(\.id) == ["/a", "/b", "/c", "box:/b"])
+        #expect(s.current == "q4")
+    }
+
+    @Test func removeTakesOutOnlyThoseAndUndoPutsThemBack() {
+        var s = FileSetStore()
+        s.add([item("/a"), item("/b"), item("/c")], to: "q4")
+        let gone = s.remove(["/b"], from: "q4")
+        #expect(s.set(named: "q4")?.items.map(\.path) == ["/a", "/c"])
+        s.restore(gone, to: "q4", at: [1])
+        #expect(s.set(named: "q4")?.items.map(\.path) == ["/a", "/b", "/c"])
+    }
+
+    @Test func deleteKeepsOtherSetsAndMovesCurrent() {
+        var s = FileSetStore()
+        s.add([item("/a")], to: "one")
+        s.add([item("/b")], to: "two")
+        let d = s.delete("two")
+        #expect(s.sets.map(\.name) == ["one"] && s.current == "one")
+        s.undelete(d!.set, at: d!.index)
+        #expect(s.sets.map(\.name) == ["two", "one"])
+    }
+
+    @Test func renameRefusesATakenName() {
+        var s = FileSetStore()
+        s.add([item("/a")], to: "one")
+        s.add([item("/b")], to: "two")
+        let taken = s.rename("one", to: "two")
+        #expect(!taken)
+        let renamed = s.rename("one", to: "uno")
+        #expect(renamed && s.set(named: "uno") != nil && s.current == "two")
+    }
+
+    @Test func namesAreCleaned() {
+        #expect(FileSetStore.clean("  q4/review: final ") == "q4-review- final")
+        #expect(FileSetStore.clean("   ") == "files")
+    }
+
+    @Test func saveAndLoadRoundTrip() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("sets-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        var s = FileSetStore()
+        s.add([item("/a"), item("~/x", host: "box")], to: "q4", now: t0)
+        try s.save(to: url)
+        #expect(FileSetStore.load(from: url) == s)
+        #expect(FileSetStore.load(from: url.appendingPathExtension("missing")) == FileSetStore())
+    }
+
+    @Test func itemFolderShowsHomeAsTilde() {
+        #expect(FileSetItem(path: "/Users/me/src/lens/Makefile").folder(home: "/Users/me") == "~/src/lens")
+        #expect(FileSetItem(path: "~/logs/a.log", host: "box").folder(home: "/Users/me") == "box:~/logs")
+    }
+
+    @Test func zipNamesNeverCollide() {
+        let items = ["/u/lens/Makefile", "/u/lens/PRODUCT.pdf", "/u/twigly/Makefile", "/v/twigly/Makefile", "/w/a/README"].map { item($0) }
+        #expect(FileSetZip.names(items, layout: .flat) == ["Makefile", "PRODUCT.pdf", "Makefile (twigly)", "Makefile (twigly 2)", "README"])
+        #expect(FileSetZip.names(items, layout: .folders) == ["lens/Makefile", "lens/PRODUCT.pdf", "twigly/Makefile", "twigly 2/Makefile", "a/README"])
+        #expect(FileSetZip.names([item("/a/x.pdf"), item("/b/x.pdf")], layout: .flat) == ["x.pdf", "x (b).pdf"])
+    }
+
+    @Test func markFilesRowLeadsTheTerminalPalette() {
+        var c = AppContext()
+        c.bundleID = "com.mitchellh.ghostty"
+        c.terminalRecent = "~/src/lens ❯ ls\nMakefile README.md"
+        c.refreshEntities(home: "/Users/me", fileExists: { $0.hasPrefix("/Users/me/src/lens/") }, isFolder: { _ in false })
+        #expect(c.capabilities.contains(AppContext.screenFilesCapability))
+        let rows = ActionMatcher.items(ActionConfig.load(user: nil).actions, for: c) { _ in true }.map(\.action.id)
+        #expect(rows.first == "terminal-mark-files")
+        #expect(rows.contains("path-scp-up"))
+    }
+
+    @Test func noMarkRowWhenTheScreenShowsNoFiles() {
+        var c = AppContext()
+        c.bundleID = "com.mitchellh.ghostty"
+        c.terminalRecent = "~/src/lens ❯ echo hi\nhi"
+        c.refreshEntities(home: "/Users/me", fileExists: { _ in false }, isFolder: { _ in false })
+        #expect(!ActionMatcher.items(ActionConfig.load(user: nil).actions, for: c).contains { $0.action.id == "terminal-mark-files" })
+    }
+
+    @Test func attachSetRowOnlyWhenThereAreSets() {
+        var c = AppContext()
+        c.bundleID = "com.microsoft.Outlook"
+        let actions = ActionConfig.load(user: nil).actions
+        #expect(!ActionMatcher.items(actions, for: c).contains { $0.action.id == "email-file-set" })
+        c.capabilities.append("file-sets")
+        #expect(ActionMatcher.items(actions, for: c).contains { $0.action.id == "email-file-set" })
+    }
+}
