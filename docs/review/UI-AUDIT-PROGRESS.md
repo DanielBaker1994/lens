@@ -11,8 +11,8 @@ Status: `todo`, `doing`, `partial`, `done`, `waiting` (blocked on an owner quest
 | F3 | done | 09e7543 | One Esc rule: Esc returns to the drawer, a left preview waits in Activity, picks are never cleared by Esc |
 | F4 | done | 7201dee | Finder add → Save to… (counts) → Saved; window New Set… names the set inline |
 | F5 | todo | | One selection grammar is unblocked; ⌫ in the palette waits on Q8 |
-| F6 | todo | | One set menu builder, Rename everywhere |
-| F7 | todo | | Remove "current" |
+| F6 | done | 93da5dd | One right-click menu for sets in palette and window; Rename in both (inline in the window) |
+| F7 | done | 93da5dd | "current" gone from picks, menu bar, window and Lens sets; sets ordered by last use |
 | F8 | todo | | Task breadcrumb headers, verb footers |
 | F9 | todo | | Icon per action |
 | F10 | todo | | Set view hint follows the app |
