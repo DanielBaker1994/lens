@@ -18,7 +18,7 @@
 
 | Surface | Trigger Context | Supported Actions | Engine / Safety |
 |---|---|---|---|
-| **Email** *(Outlook Desktop, Outlook Web, Gmail)* | Typing in message body | **Attach a file set…** *(#1 once a set exists)* · **Fix spelling & grammar · Apple FM** · **Polish or rewrite…** · **Strip formatting** | Embedded Harper (~2 ms offline, always available); Apple on-device `FoundationModels` (~0.7 s) or `mdgen polish` on request; signatures & quoted threads untouched |
+| **Email** *(Outlook Desktop, Outlook Web, Gmail)* | Typing in message body | **Attach a file set…** *(#1 once a set exists)* · **Fix spelling & grammar · Apple FM** · **Polish or rewrite…** · **Strip formatting** | Apple on-device `FoundationModels` (~0.7 s) or `mdgen polish` on request; signatures & quoted threads untouched |
 | **Email** *(Replies)* | Typing above a quoted thread | **Draft reply from notes** (reads thread as read-only context) | Word-level diff preview before applying; never auto-sends |
 | **Email** *(Outlook + Markdown clipboard)* | Clipboard contains Markdown | **Paste Markdown as formatted email** *(auto-ranked #1)* | Local `mdgen email` HTML conversion (no AI) |
 | **Webex** *(100% token-free)* | Typing in chat / any chat | **Attach a file set…** *(#1 once a set exists)* · **Fix spelling & grammar · Apple FM** · **Polish or rewrite…** · **Attach recent file to this chat…** | Keeps valid Webex Markdown; 14-day recent file picker; never auto-sends |
@@ -72,11 +72,11 @@ While composing an email, Lens docks a translucent **Liquid Glass capsule** dire
 
 Clicking the orb when issues are present opens the **Anchored Review Drawer** directly beneath the Subject line:
 
-- **Instant local check (<30 ms via `WritingChecker`):** Two offline tiers in priority order: Lens's own rules, then macOS spelling & grammar. Harper adds confusables (`effect`→`affect`, `too`→`to`), spelling with good guesses and clarity hints (blue, never auto-applied); toggle it with the **`Harper`** chip in the Review Drawer, **Writing & AI ▸ Use Harper Grammar**, or `harper = false` in settings.toml. Lens's rules cover clause-aware deterministic local grammar rules (subject–verb agreement like `it make`, `my brother don't`, `the prices was`, `the food were`, `me and my brother was`, repeated words, `a`/`an`, pronoun casing, spacing), light broken-Markdown fixes (`` `cmd' `` → `` `cmd` ``, `**word*` → `**word**`, unclosed `[label](https://…`), optional blue clarity trims, and tech/code false-positive filtering.
+- **Instant local check (<30 ms via `WritingChecker`):** Two offline tiers in priority order: Lens's own rules, then macOS spelling & grammar.
   - **One-click batch fix (`⇧⏎`):** **`Fix N spelling & grammar issues`** applies all deterministic correctness fixes in reverse-offset order directly in place, preserving bold text, hyperlinks, fonts, signatures, and quoted threads.
   - **Keyboard-first stepping:** `↑`/`↓` (`⌃N`/`⌃P`, `J`/`K`) selects issues (`⌥↑`/`⌥↓` page, `⌘↑`/`⌘↓` first/last, `⌘1`–`⌘9` jump), `⏎` fixes one word in place while advancing to the next, `⌫`/`D` dismisses for the session, `A` adds to `~/external/lens/dictionary.txt`, and **`Tab`** switches straight to the full **Actions** palette.
 - **Explicit engine & Formatting bar:** Direct buttons for **`Apple FM`** (fast on-device grammar/spelling + light broken-Markdown fix), **`Sonnet`** (more flexible grammar/writing polish), and **`Strip`** (instant formatting cleanup, no AI). Whichever AI engine isn't available on the Mac is visibly **greyed out** with its reason.
-- **In-context settings (`⚙` in header, `⌘K`):** Click `⚙` beside `×` (or press `⌘K`) for **Personal Dictionary ▸** (`Add Word…`, click any saved word to remove it, `Edit dictionary.txt…`), **Reset Dismissed Suggestions**, **Live Grammar Checking** / **Pause for 1 Hour**, **Use Harper Grammar (Offline, Default)**, **Use Apple Intelligence**, and **Open Settings…** — without leaving the drawer.
+- **In-context settings (`⚙` in header, `⌘K`):** Click `⚙` beside `×` (or press `⌘K`) for **Personal Dictionary ▸** (`Add Word…`, click any saved word to remove it, `Edit dictionary.txt…`), **Reset Dismissed Suggestions**, **Live Grammar Checking** / **Pause for 1 Hour**, **Use Apple Intelligence**, and **Open Settings…** — without leaving the drawer.
 - **Hover micro-popover:** Hovering over an underlined word opens a click-through-safe Liquid Glass card for 1-click fix, Dismiss, or Add to Dictionary without stealing focus.
 
 ![Anchored Review Drawer](images/02c-review-drawer.png)
@@ -162,7 +162,7 @@ Lens uses a transparent 3-tier writing architecture:
 
 | Tier | Engine | Latency | Network / Privacy | Used For |
 |---|---|---|---|---|
-| **1. Live Badge** | Lens rules → macOS `NSSpellChecker` | whole check < 30 ms | 100% local, offline | Live issue count on the floating orb; Harper wins over macOS on the same word, macOS still adds what Harper missed |
+| **1. Live Badge** | Lens rules → macOS `NSSpellChecker` | whole check < 30 ms | 100% local, offline | Live issue count on the floating orb|
 | **2. Quick Grammar** | **Apple `FoundationModels`** *(macOS 26+ Apple Intelligence)* | ~0.7 s warm | 100% on-device, offline | Plain-text grammar & spelling fixes (zero unwanted Markdown) + optional light Markdown cleanup (broken backticks, unclosed links, mismatched bold) |
 | **3. Heavy Rewrites & Fallback** | `mdgen polish` *(via `herdr`)* | ~2–5 s | Explicit user trigger only | `Draft reply from notes`, custom tone rewrites, and automatic fallback on Macs where Apple Intelligence is disabled |
 
@@ -208,7 +208,7 @@ foreground process), paths are on the server: they resolve against the remote pr
 - **Upload files to server…** → the Mark-files picker over the terminal: mark what's on screen (Space, ⌃A, `*.png`, `!rejects`), ⏎ → server → folder, one scp in the background.
 - **Remote path(s) detected** → grouped under **`DOWNLOAD FROM SERVER`** (lands safely in `~/Downloads`, auto-numbering if a file already exists so nothing is ever overwritten).
 
-![Terminal Path Detection and Upload Action](images/08-terminal-scp.png)
+![Upload files to server: the Mark-files picker in upload mode](images/08-terminal-scp.png)
 
 Pressing **`⏎`** opens the **SSH Host Picker**: the pane's active `ssh` host, then the hosts in `~/external/lens/ssh.ini`, then recently used ones, then every host in `~/.ssh/config` (including `Include` globs), each once. Uploads then ask for the destination folder with that host's `ssh.ini` folders and recent folders as choices (type any other path):
 
@@ -229,6 +229,42 @@ pve-226
   has scp's live meter (size, rate, time left), output and Cancel (see §6).
 
 ![SSH Host Picker in Terminal](images/08b-ssh-picker.png)
+
+The folder step offers recent folders (folders only, never a file path), the first one highlighted so ⏎ takes it; type any
+other path and ⏎ uses that instead. A marked folder goes up whole (`scp -r`).
+
+![Upload folder step: recent folders, or type any path](images/19-upload-folder.png)
+
+### File sets: mark once, use anywhere
+
+**Mark files on screen…** (row 1 in a terminal that shows files) lists every file and folder the screen shows, each
+kept as its full path. Space / Tab mark, `⌃A` marks only the rows the filter shows, the filter takes words, globs and
+`!rejects`.
+
+![Mark files on screen](images/14-mark-files.png)
+
+**⏎ → Save to…**: a new set first (its name filled in with the folder), then every existing set with how many of the
+marked files are new to it. Typing an existing name turns row 1 into "Add to existing"; a set that already has them all
+says so and saves nothing. A file is never added twice.
+
+![Save to…: new set first, existing sets with new / already counts](images/15-save-to.png)
+
+![All already in the set: nothing saved](images/17-already-in-set.png)
+
+**Saved**: ⏎ (Done) closes; or open the set right here, upload it, or mark more.
+
+![Saved: Done, Open here, Upload, Mark more](images/16-saved.png)
+
+A set opens **inside the palette** (here over Finder; in Outlook through **Attach a file set…**): drag one row, or every
+picked row, into the app; right-click for Copy, Show in Finder, Upload, Zip, Remove, Delete set. Missing files are
+struck through with a ✕ and never dragged.
+
+![A set in the palette](images/18-set-in-palette.png)
+
+The **File Sets** window (menu bar **File Sets ▸** only) manages every set: compact, beside the mouse, never full
+screen; right-click for zip, upload, remove, trash, delete.
+
+![File Sets window with a missing file](images/20-file-sets-window.png)
 
 ---
 
