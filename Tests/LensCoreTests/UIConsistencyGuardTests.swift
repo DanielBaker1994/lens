@@ -341,6 +341,31 @@ struct UIConsistencyGuardTests {
 
     // MARK: 7. every screenshot the showcase links exists
 
+    /// UI audit F18: every action SHOWCASE's feature matrix names is a real built-in title (palette words, `{…}` = the entity).
+    @Test func showcaseActionTitlesExist() {
+        let showcase = Self.read("docs/SHOWCASE.md")
+        guard let a = showcase.range(of: "## Complete Feature Matrix"),
+              let b = showcase.range(of: "\n---", range: a.upperBound..<showcase.endIndex) else {
+            Issue.record("docs/SHOWCASE.md: the Complete Feature Matrix is gone"); return
+        }
+        func norm(_ s: String) -> String {
+            s.replacingOccurrences(of: "`", with: "").replacing(/\{[a-z]+\}/, with: "{entity}")
+        }
+        let titles = Set(ActionConfig.load(user: nil).actions.map { norm($0.title) } + [DefaultActions.reviewTitle(2).replacingOccurrences(of: "2", with: "N")])
+        var named = 0
+        for line in showcase[a.upperBound..<b.lowerBound].split(separator: "\n") where line.hasPrefix("| **") {
+            let cols = line.split(separator: "|", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
+            guard cols.count > 3 else { continue }
+            for part in cols[3].components(separatedBy: " · ") {
+                guard let m = part.firstMatch(of: /^\*\*([^*]+)\*\*/) else { continue }
+                named += 1
+                #expect(titles.contains(norm(String(m.1))),
+                        "docs/SHOWCASE.md feature matrix names “\(m.1)”, which no built-in action is called (DefaultActions.swift titles)")
+            }
+        }
+        #expect(named >= 15, "the guard found only \(named) action names in SHOWCASE's matrix: did its layout change?")
+    }
+
     @Test func showcaseImagesExist() {
         let showcase = Self.read("docs/SHOWCASE.md")
         let images = Set(showcase.matches(of: /images\/[A-Za-z0-9_.-]+\.png/).map { String($0.0) })

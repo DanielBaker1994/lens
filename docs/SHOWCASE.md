@@ -18,11 +18,11 @@
 
 | Surface | Trigger Context | Supported Actions | Engine / Safety |
 |---|---|---|---|
-| **Email** *(Outlook Desktop, Outlook Web, Gmail)* | Typing in message body | **Review N issues** *(#1 when the orb found issues: opens the Review Drawer)* · **Attach a file set…** *(#1 once a set exists)* · **Fix spelling & grammar · Apple FM** · **Polish or rewrite…** · **Strip formatting** | Apple on-device `FoundationModels` (~0.7 s) or `mdgen polish` on request; signatures & quoted threads untouched |
+| **Email** *(Outlook Desktop, Outlook Web, Gmail)* | Typing in message body | **Review N issues** *(#1 when the orb found issues: opens the Review Drawer)* · **Attach a file set…** *(#1 once a set exists)* · **Fix grammar & spelling · Apple FM** · **Fix & polish writing · Sonnet** · **Strip formatting** | Apple on-device `FoundationModels` (~0.7 s) or `mdgen polish` on request; signatures & quoted threads untouched |
 | **Email** *(Replies)* | Typing above a quoted thread | **Draft reply from notes** (reads thread as read-only context) | Word-level diff preview before applying; never auto-sends |
-| **Email** *(Outlook + Markdown clipboard)* | Clipboard contains Markdown | **Paste Markdown as formatted email** *(auto-ranked #1)* | Local `mdgen email` HTML conversion (no AI) |
-| **Webex** *(100% token-free)* | Typing in chat / any chat | **Review N issues** *(#1 when the orb found issues)* · **Attach a file set…** *(#1 once a set exists)* · **Fix spelling & grammar · Apple FM** · **Polish or rewrite…** · **Attach recent file to this chat…** | Keeps valid Webex Markdown; 14-day recent file picker; never auto-sends |
-| **Terminal** *(Ghostty, Terminal, iTerm2)* | Local or remote path selected, hovered, or cwd-resolved | **Upload `{file}` to server…** · **Download `{path}` from server…** · **Download from saved folder…** | Hosts from active `ssh` + `~/external/lens/ssh.ini` + MRU + `~/.ssh/config`; per-host folders from `ssh.ini` + pinned/recent transfers; `ControlMaster` passphrase reuse; never overwrites downloads; `⌃C` copies the full path; in an `ssh` pane the header names the server; after the first step the header is the task's breadcrumb (**Download › mediaserver:/srv › File**); header `⚙` menu: **Edit Servers & Folders…** (`ssh.ini`), **Edit SSH Config…**, **Open File Sets…** (recent and pinned folders live in the menu bar's Folders & Paths) |
+| **Email** *(Outlook + Markdown clipboard)* | Clipboard contains Markdown | **Paste Markdown as formatted email** *(ranked above the writing rows)* | Local `mdgen email` HTML conversion (no AI) |
+| **Webex** *(100% token-free)* | Typing in chat / any chat | **Review N issues** *(#1 when the orb found issues)* · **Fix grammar & spelling · Apple FM** · **Fix & polish writing · Sonnet** · **Attach recent file to this chat…** | Keeps valid Webex Markdown; 14-day recent file picker; never auto-sends |
+| **Terminal** *(Ghostty, Terminal, iTerm2)* | Local or remote path selected, hovered, or cwd-resolved | **Mark files on screen…** *(#1 when files are on screen)* · **Upload files to server…** · **Download `{path}` from server…** *(ssh pane)* · **Download from saved folder…** | Hosts from active `ssh` + `~/external/lens/ssh.ini` + MRU + `~/.ssh/config`; per-host folders from `ssh.ini` + pinned/recent transfers; `ControlMaster` passphrase reuse; never overwrites downloads; `⌃C` copies the full path; in an `ssh` pane the header names the server; after the first step the header is the task's breadcrumb (**Download › mediaserver:/srv › File**); header `⚙` menu: **Edit Servers & Folders…** (`ssh.ini`), **Edit SSH Config…**, **Open File Sets…** (recent and pinned folders live in the menu bar's Folders & Paths) |
 | **Finder** | One or more files selected | **Upload selected files to server…** · **Open Markdown as Outlook draft** *(for `.md`)* · **Add selected files to a set…** | Background `scp` upload; local `mdgen email --open` `.eml` draft |
 | **Anywhere** | Jira key (`PROJ-123`) selected or hovered | **Open Jira `{key}`** *(when `jira_url` is configured)* | Opens directly in default browser |
 
@@ -37,10 +37,11 @@ Clicking the **Lens iris icon** in the top macOS menu bar opens a short native m
 - **Front-app section:** headed by the app in front. First **Review N Issues…** when the orb found issues there (opens the Review Drawer). In Outlook, Outlook Web or Gmail: **Fix Grammar & Spelling · Apple FM**, **Fix & Polish Writing · Sonnet**, **Draft Reply from Notes · Sonnet**, **Paste Markdown as Formatted Email**, **Strip Formatting**; in Webex, the first three. An engine that can't run shows the row disabled (`— Unavailable` / `— Not Set Up`). Other apps get no section; their actions live in the palette.
 - **Last edit (after Lens edited text):** **Undo Last Edit** (`⌘Z`) and **Show Last Diff Card**.
 - **Activity:** **Activity…** (`⌘Y`), or a live block of running transfers (click shows the job, hold ⌥ to turn the row into **Cancel**) and unseen results.
-- **Six one-level submenus:**
+- **Seven one-level submenus:**
   - **Writing & AI:** Live Grammar Checking, Pause for 1 Hour / Resume, Use Apple Intelligence (On-Device), Apple FM and Sonnet readouts, Personal Dictionary…, Add Word to Dictionary…, Reset Dismissed Suggestions (only when something was dismissed).
   - **Floating Orb:** show or hide the orb per app (Outlook, Outlook Web / Gmail, Webex, Ghostty, Finder).
   - **Folders & Paths:** pinned and frequent folders from uploads and downloads (click: reveal a local folder in Finder, or list a server folder and download a file from it; hold ⌥ to pin or unpin), server folders from ssh.ini, recent file paths (click copies the full path); empty sections are left out (one `No saved folders yet` line when all are). Always: Pin Local Folder… (folder picker), Pin Server Folder… (host + path), Edit Servers & Folders…; Clear Recent Folders & Paths (pinned stay) and Clear Pinned Folders only when there is something to clear.
+  - **File Sets:** every set, most recently used first (click opens it in the File Sets window; count and missing files as a subtitle), **Open File Sets…**, and **Undo Delete “x”** for 30 s after a delete.
   - **Recent History:** Copy Last Pre-Edit Text (when there is one), recent rewrite instructions (click copies) and servers (click lists files), Clear Recent History; `No recent history yet` when empty.
   - **Features by App:** reference list by *Email*, *Webex*, *Terminal*, *Finder* and *Anywhere*, each with a short how-to hint.
   - **Settings & Files:** Open Settings… (`⌘,`), Reload Settings (`⌘R`), Edit Servers & Folders…, Edit SSH Config…, Accessibility status, Open Log, `Version 1.0.N (sha)` (click copies; also `Lens version`).
@@ -87,11 +88,13 @@ Clicking the orb when issues are present, or the palette's row 1 **Review N issu
 
 Clicking the orb or pressing `⌃⌥⇧⌘Space` opens a compact command palette anchored right below the orb. Only actions relevant to the exact draft state appear:
 
-1. **Paste Markdown as formatted email** *(Instant)* — Automatically promoted to **#1** whenever your clipboard holds Markdown in Outlook Desktop or Outlook Web. Converts Markdown cleanly to Outlook-safe HTML locally with no AI call.
-3. **Fix spelling & grammar · Apple FM** — On-device Foundation Models pass (greyed out when Apple FM can't run); also fixes light Markdown issues.
-4. **Polish or rewrite…** — Press `⏎` to polish, pick a recent rewrite style, or type a custom instruction.
-5. **Draft reply from notes** *(Replies only)* — Turns rough bullet points into a complete reply using the quoted thread below as read-only context.
-6. **Strip formatting** *(Instant, no AI)* — Strips pasted bold, underline, shadows, highlights, and mismatched fonts/sizes so every line becomes Outlook's default: one font (Aptos), one size (12 pt), black, no styling, like text pasted from a browser's address bar; blank lines between paragraphs stay. Resets cleanly to your email client's default body font (e.g., Aptos 12).
+1. **Paste Markdown as formatted email** *(Instant)* — Promoted above the writing rows (below Review and Attach) whenever your clipboard holds Markdown in Outlook Desktop or Outlook Web. Converts Markdown cleanly to Outlook-safe HTML locally with no AI call.
+2. **Review N issues** — Row 1 whenever the orb found issues: opens the Review Drawer (the menu bar has it too).
+3. **Attach a file set…** — Row 1 once a set exists: drag the set's files into the mail.
+4. **Fix grammar & spelling · Apple FM** — On-device Foundation Models pass (greyed out when Apple FM can't run); also fixes light Markdown issues.
+5. **Fix & polish writing · Sonnet** — Press `⏎` to polish, pick a recent rewrite style, or type a custom instruction.
+6. **Draft reply from notes** *(Replies only)* — Turns rough bullet points into a complete reply using the quoted thread below as read-only context.
+7. **Strip formatting** *(Instant, no AI)* — Strips pasted bold, underline, shadows, highlights, and mismatched fonts/sizes so every line becomes Outlook's default: one font (Aptos), one size (12 pt), black, no styling, like text pasted from a browser's address bar; blank lines between paragraphs stay. Resets cleanly to your email client's default body font (e.g., Aptos 12).
 
 ![Email Action Palette](images/03-email-palette.png)
 
