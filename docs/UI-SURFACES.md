@@ -17,8 +17,8 @@ Machine-checked: every `.swift` file in `Sources/Lens/UI/` must have a row here 
 <!-- guard:surface-files:begin -->
 | File | Surfaces | Window class | Drag | Glass | Keys / events | ⚙ menu |
 |---|---|---|---|---|---|---|
-| `Sources/Lens/App/LensApp.swift` | Top menu bar (`NSStatusItem` + 6 submenus), header ⚙ menus (`showActionSettingsMenu`), palette key handler (`handle(_:)`), global hotkey | `NSStatusItem`, `NSMenu` | — | native menu | `hyper+space` (`hotkey`), menu `⌘Y` `⌘,` `⌘R` `⌘Z` `⌘Q` | builds them |
-| `Sources/Lens/UI/Palette.swift` | Actions Palette: `.list`, `.pick`, `.ask`, `.result` (diff / final), `.running`, `.message`, `.mark` (Mark files on screen), `.fileSet` (a set's files: drag out, right-click `fileSetMenu`) | `LensPanel: LensMovablePanel` (key) | `.windowDragArea()` + `isMovableByWindowBackground` | regular (`lensGlass`) | `NavigationKey` (see §2.3) via `LensApp.handle` | yes, header ⚙ / `⌘K` |
+| `Sources/Lens/App/LensApp.swift` | Top menu bar (`NSStatusItem` + 7 submenus), header ⚙ menus (`showActionSettingsMenu`), palette key handler (`handle(_:)`), global hotkey | `NSStatusItem`, `NSMenu` | — | native menu | `hyper+space` (`hotkey`), menu `⌘Y` `⌘,` `⌘R` `⌘Z` `⌘Q` | builds them |
+| `Sources/Lens/UI/Palette.swift` | Actions Palette: `.list`, `.pick`, `.ask`, `.result` (diff / final), `.running`, `.message`, `.mark` (Mark files on screen), `.fileSet` (a set's files: drag out, right-click `fileSetMenu`) | `LensPanel: LensMovablePanel` (key) | `.windowDragArea()` + `isMovableByWindowBackground` (off while draggable file rows show: `FileDragNSView`) | regular (`lensGlass`) | `NavigationKey` (see §2.3) via `LensApp.handle` | yes, header ⚙ / `⌘K` |
 | `Sources/Lens/UI/ReviewDrawer.swift` | Review Drawer: issue list, batch CTA, engine bar (Apple FM · Sonnet · Strip) | `ReviewDrawerPanel: LensMovablePanel` (key), 392 pt wide | `.windowDragArea()` + `isMovableByWindowBackground` | regular | `NavigationKey` + `⏎` fix, `⇧⏎` fix all safe, `d`/`⌫` dismiss, `a` add word, `Tab` → palette | yes, `.writing` / `⌘K` |
 | `Sources/Lens/UI/ActivityPanel.swift` | Activity Panel: jobs list + detail | private `Panel: NSPanel` (key) | `.windowDragArea()` + `isMovableByWindowBackground` | regular | `NavigationKey` (bare `j`/`k`), `⌘.` cancel, `c` copy, `r` retry, `z` undo, `⌘,` settings | — |
 | `Sources/Lens/UI/ChangeToast.swift` | Post-apply diff toast with Undo, 316 pt wide | private `ToastPanel: NSPanel` (key) | — (auto-hides; hover pauses) | regular (`lensGlass`) | `NavigationKey` Esc, `⌘Z` undo | — |
@@ -27,8 +27,8 @@ Machine-checked: every `.swift` file in `Sources/Lens/UI/` must have a row here 
 | `Sources/Lens/UI/ActivityPip.swift` | Activity pip next to the orb (running / unseen jobs) | private `PipPanel: NSPanel`, never key | — | interactive capsule | click → Activity Panel | — |
 | `Sources/Lens/UI/IssuePopover.swift` | Hover micro-popover over an underlined word (fix / dismiss / add word) | private `IssuePopoverPanel: NSPanel`, never key, 272 pt wide | — | regular (`lensGlass`) | hover in / out, button clicks only | — |
 | `Sources/Lens/UI/LensSurface.swift` | Shared chrome: `LensGlass`, `lensGlass` / `lensGlassCapsule`, `windowDragArea`, `LensMovablePanel`, close / icon chips | — | defines it | defines it | — | — |
-| `Sources/Lens/UI/FileDragArea.swift` | Drag source over palette rows (`FileDragArea` / `FileDragNSView`: many files, copy only, click + right-click pass-through) and `ClosureMenuItem` | — (lives in the palette) | `mouseDownCanMoveWindow = false`: rows drag files, not the panel | — | mouse only (keys stay with `LensApp.handleFileSet`) | — |
-| `Sources/Lens/UI/FileSetWindow.swift` | File Sets window: sets sidebar, a set's files (name · folder · size); right-click rows: Copy, Copy Paths, Show in Finder, Zip, Remove from Set, Move to Trash…; right-click a set: Copy All, Zip, Show as Finder Folder, Delete Set… | titled `NSWindow`, `.floating`, 560 × 360 by default, `maxSize` 900 × 700 (never full screen), opens beside the mouse | title bar (native) | sidebar `NSVisualEffectView` (`.sidebar`), no Lens glass: a document window you drag files out of | `FileSetTableView.keyDown` → `NavigationKey.classify` (`⌃N`/`⌃P`, `⏎` reveal, `Esc` close), `⌫` remove, `⌘Z` undo, `⌘A` native | — |
+| `Sources/Lens/UI/FileDragArea.swift` | Drag source over palette rows (`FileDragArea` / `FileDragNSView`: many files, copy only, click + right-click pass-through) and `ClosureMenuItem` | — (lives in the palette) | turns the window's `isMovableByWindowBackground` off while any row is on screen (AppKit decides before the row sees the press), so rows drag files and the panel stays put; header / footer still move it | — | mouse only (keys stay with `LensApp.handleFileSet`) | — |
+| `Sources/Lens/UI/FileSetWindow.swift` | File Sets window: sets sidebar, a set's files (name · folder · size); right-click rows: Copy, Copy Paths, Show in Finder, Zip, Remove from Set, Move to Trash…; right-click a set: Copy All, Zip, Show as Finder Folder, Delete Set… | titled `NSWindow`, `.floating`, 560 × 360 by default, `maxSize` 900 × 700 (never full screen), opens beside the mouse | title bar (native) | sidebar `NSVisualEffectView` (`.sidebar`), no Lens glass: a document window you drag files out of | `FileSetTableView.keyDown` → `NavigationKey.classify` (`⌃N`/`⌃P`, `⏎` reveal, `Esc` close), `⌫` remove, `⌘Z` undo, `⌘A` / `⌘C` handled there (Lens has no Edit menu); `acceptsFirstMouse`: first click selects or drags | — |
 | `Sources/Lens/UI/KeyStroke+NSEvent.swift` | Adapter: `NSEvent` → `KeyStroke` for `NavigationKey.classify` | — | — | — | every panel key monitor | — |
 <!-- guard:surface-files:end -->
 
@@ -111,6 +111,7 @@ User-facing table: `docs/SHOWCASE.md` "Keyboard Reference" — update it with th
 | `ssh.ini`, `~/.ssh/config` | `SSHServers`, `PickSources` | `Edit Servers & Common Paths…`, `Edit Servers & Folders…`, `Edit SSH Config…` |
 | `settings.toml` (`hotkey`, `jira_url`, actions) | `ActionConfig`, `Hotkey` | `Open Settings…` `⌘,`, `Reload Settings` `⌘R`, ⚙ `.general` |
 | `AppVersion` | — | `Settings & Files ▸ Version …` (click copies) |
+| File sets (`~/Library/Application Support/lens/sets.json`, `$LENS_SETS`) | `FileSetLibrary` → palette `.mark` chip / `.fileSet`, `lens:file-sets` picks, `File Sets ▸`, File Sets window, `file-sets` capability | `.mark` `⏎` / `⌃G`, `finder-add-to-set`, window drop / `⌫` / New Set… / Delete Set…, palette and window right-click (Remove, Delete Set) |
 
 No dead ends: a management menu row is either actionable or absent — never a greyed-out `Clear` / `Reset`.
 Status rows (`Apple FM: Ready`) and unusable engines (`— Unavailable` with a tooltip) are the only disabled rows.
@@ -122,7 +123,9 @@ Status rows (`Apple FM: Ready`) and unusable engines (`— Unavailable` with a t
 | Regular glass (`lensGlass` → `LensGlass.panel`) | Palette, Review Drawer, Activity Panel, Diff Toast, Issue Popover |
 | Interactive glass (`lensGlassCapsule`) | Orb, Activity pip |
 | Header `WindowDragGesture` via `.windowDragArea()` + `isMovableByWindowBackground = true` (guarded) | Palette, Review Drawer, Activity Panel |
-| Honour `accessibilityReduceMotion` | Orb, pip, Review Drawer, Activity Panel |
+| Honour `accessibilityReduceMotion` | Orb, pip, Review Drawer, Activity Panel, missing-file strike (`FileNameCell`, `.fileSet` rows) |
+| File drags are copy only (`.copy`, never `.move` / `.generic` / `.link`), and missing or server files never drag | `FileDragNSView`, `FileSetWindow` (`setDraggingSourceOperationMask`) |
+| Never a full-screen window over the app you drag into | File Sets window: `maxSize` 900 × 700, a saved frame over 60 % × 70 % of the screen resets to 560 × 360, opens beside the mouse |
 | Click targets ≥ 24 pt | every chip, close ×, row |
 | VM hit-test coordinates (`Tests/vm/cases/review.sh`) | drawer width `392`, batch CTA `dy + 69`, toast width `316`, Undo `tx + tw - 66, ty + 31` — change them with the layout |
 
@@ -137,8 +140,10 @@ Status rows (`Apple FM: Ready`) and unusable engines (`— Unavailable` with a t
 | Open File Sets window | `⌃O` in `.mark` | `File Sets ▸` rows + `Open File Sets…` (`addFileSetsShortcut`) | `Open File Sets…` (`addFileSetsShortcut`) | — |
 | Copy / reveal / zip / remove / delete | `.fileSet` right-click (`LensApp.fileSetMenu`), `⏎` copies files, `⌘C` paths | `File Sets ▸ Undo Delete “x”` (30 s) | — | File Sets window right-click (`menuNeedsUpdate`); Move to Trash only there |
 | Missing files | `.fileSet`: struck through + ✕, `missing` | `File Sets ▸` subtitle `n missing` | — | window: struck through + ✕, animated (`FileNameCell.setMissing`), skipped by drag and zip |
+| CLI | — | — | — | `Lens sets` (list, ✕ = missing), `sets open NAME` (window), `sets attach NAME` (`.fileSet` over the app in front), `sets zip NAME [--folders] [--to FILE]` |
+| Outlook Web inbox (no `AXURL`) | the email rows still match: `DefaultActions.webmailURL(fromTitle:)` in `ContextCapture` | — | — | — |
 
-`Lens doctor`: no row (sets are user data, not setup). Keys of `.mark` and the window: §2.3.
+`Lens doctor`: no row (sets are user data, not setup). Keys of `.mark`, `.fileSet` and the window: §2.3. VM test: `Tests/vm/cases/filesets.sh`.
 
 ---
 
@@ -149,13 +154,13 @@ Machine-checked: every built-in action id in `DefaultActions.swift` must have a 
 <!-- guard:actions:begin -->
 | Action id | App | Palette | Menu bar | Orb menu | Other surfaces |
 |---|---|---|---|---|---|
-| `fix-grammar-email` | Email | #2 (row 1 without sets) | group C #1, `Features by App ▸` | #2 | drawer Apple FM chip |
-| `rewrite-email` | Email | #3 (ask, optional note) | group C `· Sonnet`, `Features by App ▸` | — | drawer Sonnet chip |
+| `fix-grammar-email` | Email | #2 (row 1 without sets) | group C #1, `Features by App ▸` | #1 | drawer Apple FM chip |
+| `rewrite-email` | Email | #3 (#2 without sets; ask, optional note) | group C `· Sonnet`, `Features by App ▸` | — | drawer Sonnet chip |
 | `draft-reply` | Email reply | reply threads only | group C, `Features by App ▸` | — | — |
 | `paste-md-outlook` | Outlook | Markdown clipboard only (ranks #1) | group C, `Features by App ▸` | — | — |
 | `strip-formatting` | Email | last | group C, `Features by App ▸` | yes | drawer Strip chip (email) |
-| `webex-fix-grammar` | Webex | #1 | group C #1, `Features by App ▸` | #2 | drawer Apple FM chip |
-| `webex-rewrite` | Webex | #3 | group C `· Sonnet`, `Features by App ▸` | — | drawer Sonnet chip |
+| `webex-fix-grammar` | Webex | #1 | group C #1, `Features by App ▸` | #1 | drawer Apple FM chip |
+| `webex-rewrite` | Webex | #2 | group C `· Sonnet`, `Features by App ▸` | — | drawer Sonnet chip |
 | `webex-attach` | Webex | yes (`lens:recent-files`) | `Features by App ▸` | — | — |
 | `path-scp-up` | Terminals | `UPLOAD TO SERVER` | `Features by App ▸` | — | ⚙ `.scp`, `PickSources` |
 | `path-scp-down` | Terminals | `DOWNLOAD FROM SERVER` | `Features by App ▸` | — | ⚙ `.scp` |
