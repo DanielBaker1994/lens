@@ -84,7 +84,7 @@ read dx dy dw dh <<< "$(big)"
 check "click opens the Review Drawer in Dark Mode" '[ -n "$dx" ] && [ $dw -ge 340 ] && [ $dw -le 430 ]'
 shot dark-03-review
 
-# 5. Tab → Actions Palette (row 0 = Fix grammar & spelling · Harper, always enabled; Apple FM greyed in the VM)
+# 5. Tab → Actions Palette (row 0 = Fix spelling & grammar · Apple FM, always enabled; Apple FM greyed in the VM)
 ~/lens/bin/keytap 48; sleep 1.5
 read px py pw ph <<< "$(big)"
 check "palette opens in Dark Mode" '[ -n "$px" ] && since "show: "'

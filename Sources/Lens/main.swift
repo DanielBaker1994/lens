@@ -8,7 +8,7 @@ import LensCore
 //   Lens show                                                  toggle the popup of the running app
 //   Lens jobs [--json]                                         background jobs and recent activity (history)
 //   Lens activity                                              open the running app's Activity panel
-//   Lens doctor [--bench] [--json]                             check permissions, Harper, Apple FM, tools, settings & SSH
+//   Lens doctor [--bench] [--json]                             check permissions, Apple FM, tools, settings & SSH
 //   Lens check-ai [--bench]                                    is Apple FM usable (exit 0/1); --bench adds warm latency
 //   Lens servers                                               hosts from ~/.ssh/config (MRU first)
 //   Lens sets [open NAME | attach NAME | zip NAME [--folders] [--to FILE]]  file sets: list, window, palette, zip
@@ -23,7 +23,7 @@ Lens: app-aware popup (~/external/lens/settings.toml). No arguments = the menu b
   Lens show
   Lens jobs [--json]                                     (background jobs + recent activity)
   Lens activity                                          (open the Activity panel of the running app)
-  Lens doctor [--bench] [--json]                         (diagnostics: permissions, Harper, Apple FM, tools, config, SSH)
+  Lens doctor [--bench] [--json]                         (diagnostics: permissions, Apple FM, tools, config, SSH)
   Lens servers                                           (hosts from ~/.ssh/config, MRU first)
   Lens sets [open NAME | attach NAME | zip NAME [--folders] [--to FILE]]  (file sets: list, window, palette over the front app, zip)
   Lens check-ai [--bench]                                (report Apple on-device Foundation Models status)

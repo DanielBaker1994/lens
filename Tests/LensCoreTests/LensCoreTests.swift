@@ -163,7 +163,7 @@ struct MatcherTests {
         ] {
             let c = ctx { $0.bundleID = "com.google.Chrome"; $0.url = url; $0.focusedEditable = true; $0.focusedRole = "AXTextArea"; $0.selectionReliable = true }
             let items = ActionMatcher.items(actions, for: c)
-            #expect(items.map(\.action.id) == ["fix-grammar-harper-email", "fix-grammar-email", "rewrite-email", "strip-formatting"], "URL failed: \(url)")
+            #expect(items.map(\.action.id) == ["fix-grammar-email", "rewrite-email", "strip-formatting"], "URL failed: \(url)")
         }
     }
 
@@ -195,7 +195,7 @@ struct MatcherTests {
 
     @Test func webexTokenFreeActions() {
         let c = ctx { $0.bundleID = "Cisco-Systems.Spark" }
-        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["webex-fix-grammar-harper", "webex-fix-grammar", "webex-rewrite", "webex-attach"])
+        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["webex-fix-grammar", "webex-rewrite", "webex-attach"])
     }
 
     @Test func polishQueryFindsRewrite() {
@@ -274,8 +274,8 @@ struct MatcherTests {
                      "fix-grammar-email-desktop", "rewrite-email-desktop", "draft-reply-desktop", "paste-md-outlook-desktop"] {
             #expect(!ids.contains(gone), "Pruned action still present: \(gone)")
         }
-        #expect(ids == Set(["fix-grammar-harper-email", "fix-grammar-email", "rewrite-email", "draft-reply", "paste-md-outlook", "strip-formatting",
-                            "webex-fix-grammar-harper", "webex-fix-grammar", "webex-rewrite", "webex-attach",
+        #expect(ids == Set(["fix-grammar-email", "rewrite-email", "draft-reply", "paste-md-outlook", "strip-formatting",
+                            "webex-fix-grammar", "webex-rewrite", "webex-attach",
                             "path-scp-up", "path-scp-down", "terminal-scp-down-saved", "finder-scp", "finder-eml", "jira-open",
                             "terminal-mark-files", "finder-add-to-set", "email-file-set"]))
     }
@@ -297,7 +297,7 @@ struct MatcherTests {
 
     @Test func nothingGenericInAnEmail() {
         let c = ctx { $0.bundleID = "com.google.Chrome"; $0.url = "https://outlook.live.com/mail/0/"; $0.focusedEditable = true; $0.focusedRole = "AXTextArea"; $0.selectionReliable = true }
-        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["fix-grammar-harper-email", "fix-grammar-email", "rewrite-email", "strip-formatting"])
+        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["fix-grammar-email", "rewrite-email", "strip-formatting"])
     }
 
     @Test func searchBoxIsNotWriting() {
@@ -353,7 +353,7 @@ struct MatcherTests {
                 $0.selectionReliable = true
                 $0.hasQuotedThread = EmailSplit.hasQuotedThread(replyBody)
             }
-            #expect(ActionMatcher.items(actions, for: replyCtx).map(\.action.id) == ["fix-grammar-harper-email", "fix-grammar-email", "rewrite-email", "draft-reply", "strip-formatting"], "Reply URL failed: \(url)")
+            #expect(ActionMatcher.items(actions, for: replyCtx).map(\.action.id) == ["fix-grammar-email", "rewrite-email", "draft-reply", "strip-formatting"], "Reply URL failed: \(url)")
 
             let newCtx = ctx {
                 $0.bundleID = "com.google.Chrome"
@@ -363,7 +363,7 @@ struct MatcherTests {
                 $0.selectionReliable = true
                 $0.hasQuotedThread = EmailSplit.hasQuotedThread(newBody)
             }
-            #expect(ActionMatcher.items(actions, for: newCtx).map(\.action.id) == ["fix-grammar-harper-email", "fix-grammar-email", "rewrite-email", "strip-formatting"], "New URL failed: \(url)")
+            #expect(ActionMatcher.items(actions, for: newCtx).map(\.action.id) == ["fix-grammar-email", "rewrite-email", "strip-formatting"], "New URL failed: \(url)")
         }
 
         // Outlook desktop: single unified email rows (no -desktop duplicates)
@@ -375,7 +375,7 @@ struct MatcherTests {
                 $0.selectionReliable = true
                 $0.hasQuotedThread = true
             }
-            #expect(ActionMatcher.items(actions, for: replyCtx).map(\.action.id) == ["fix-grammar-harper-email", "fix-grammar-email", "rewrite-email", "draft-reply", "strip-formatting"])
+            #expect(ActionMatcher.items(actions, for: replyCtx).map(\.action.id) == ["fix-grammar-email", "rewrite-email", "draft-reply", "strip-formatting"])
 
             let newCtx = ctx {
                 $0.bundleID = app
@@ -384,7 +384,7 @@ struct MatcherTests {
                 $0.selectionReliable = true
                 $0.hasQuotedThread = false
             }
-            #expect(ActionMatcher.items(actions, for: newCtx).map(\.action.id) == ["fix-grammar-harper-email", "fix-grammar-email", "rewrite-email", "strip-formatting"])
+            #expect(ActionMatcher.items(actions, for: newCtx).map(\.action.id) == ["fix-grammar-email", "rewrite-email", "strip-formatting"])
         }
 
         // Subject / search box (AXTextField) or non-webmail page hides draft-reply even if hasQuotedThread is true
@@ -906,7 +906,7 @@ struct ReplyPromptTests {
 
     @Test func grammarRowsKeepLines() {
         let a = ActionConfig.load(user: nil).actions
-        for id in ["fix-grammar-harper-email", "webex-fix-grammar-harper", "fix-grammar-email", "webex-fix-grammar"] {
+        for id in ["fix-grammar-email", "webex-fix-grammar"] {
             #expect(a.first { $0.id == id }?.keepLines == true)
         }
         #expect(a.first { $0.id == "rewrite-email" }?.keepLines == false)

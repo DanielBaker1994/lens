@@ -25,8 +25,6 @@ final class AppButton {
     var onClick: (() -> Void)?
     var onOpenReview: (() -> Void)?
     var onFixGrammar: (() -> Void)?
-    /// Runs `Fix grammar & spelling · Harper` (always first and always enabled in the orb's menu).
-    var onFixGrammarHarper: (() -> Void)?
     var onStripFormatting: (() -> Void)?
     var onApplySingleIssue: ((WritingIssue, String, WritingTargetSnapshot) -> Void)?
     var onDismissIssue: ((WritingIssue) -> Void)?
@@ -365,7 +363,7 @@ final class AppButton {
                     lastText = text
                     lastCaret = caret
                     textChanged = true
-                    currentIssues = WritingChecker.check(mine, caretLocation: caret, tag: spellTag, useHarper: cfg.harper)
+                    currentIssues = WritingChecker.check(mine, caretLocation: caret, tag: spellTag)
                     popover.hide()
                 }
                 if !typing {
@@ -581,7 +579,6 @@ final class AppButton {
             add("Open Lens (\(HotkeyFormat.display(cfg.hotkey)))", #selector(ctxOpen))
         }
         if inComposeEmail || currentBundleID == "Cisco-Systems.Spark" {
-            add("Fix Grammar & Spelling · Harper", #selector(ctxFixGrammarHarper))
             let fm = fmUsableProvider()
             add(fm ? "Fix Grammar & Spelling · Apple FM" : "Fix Grammar & Spelling · Apple FM — Unavailable",
                 #selector(ctxFixGrammar), enabled: fm)
@@ -606,7 +603,6 @@ final class AppButton {
 
     @objc private func ctxOpenReview() { onOpenReview?() }
     @objc private func ctxOpen() { onClick?() }
-    @objc private func ctxFixGrammarHarper() { onFixGrammarHarper?() }
     @objc private func ctxFixGrammar() { onFixGrammar?() }
     @objc private func ctxStripFormatting() { onStripFormatting?() }
     @objc private func ctxPauseChecking() { pauseChecking(minutes: 60) }

@@ -46,20 +46,6 @@ public enum DefaultActions {
     # ---- Email: Outlook desktop, Outlook Web, and Gmail ----
 
     [[action]]
-    id = "fix-grammar-harper-email"
-    title = "Fix grammar & spelling · Harper"
-    keywords = ["grammar", "spell", "spelling", "typo", "proofread", "harper", "offline", "local", "fast", "outlook", "email"]
-    apps = \(emailApps)
-    url = "\(webmailURLTOML)"
-    input = "selection-or-field"
-    role = "AXTextArea"
-    run = "lens:harper-grammar"
-    output = "replace"
-    mine_only = true
-    keep_lines = true
-    instant_unless_reply = true
-
-    [[action]]
     id = "fix-grammar-email"
     title = "Fix grammar & spelling · Apple FM"
     keywords = ["grammar", "spell", "spelling", "typo", "proofread", "apple", "fm", "local", "outlook", "email"]
@@ -141,21 +127,11 @@ public enum DefaultActions {
     apps = \(emailApps)
     url = "\(webmailURLTOML)"
     needs = "file-sets"
+    priority = 10
     pick = "lens:file-sets"
     run = "lens:file-set-open"
 
     # ---- Webex (token-free local actions) ----
-
-    [[action]]
-    id = "webex-fix-grammar-harper"
-    title = "Fix grammar & spelling · Harper"
-    keywords = ["grammar", "spell", "spelling", "typo", "proofread", "harper", "offline", "local", "fast", "webex"]
-    apps = ["Cisco-Systems.Spark"]
-    input = "selection-or-field"
-    run = "lens:harper-grammar"
-    output = "replace"
-    keep_lines = true
-    instant_unless_reply = true
 
     [[action]]
     id = "webex-fix-grammar"

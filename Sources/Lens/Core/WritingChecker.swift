@@ -2,12 +2,12 @@ import AppKit
 import Foundation
 import LensCore
 
-/// Unified on-device writing checker, three tiers merged in priority order on overlapping spans:
-/// Lens `WritingRules` → embedded Harper (default) → macOS NSSpellChecker (fallback for what Harper missed).
+/// Unified on-device writing checker, two tiers merged in priority order on overlapping spans:
+/// Lens `WritingRules` → macOS NSSpellChecker spelling + grammar.
 /// All tiers share tech false-positive filtering, `PersonalDictionary` and session dismissals. Fully offline.
 @MainActor
 enum WritingChecker {
-    static func check(_ text: String, caretLocation: Int?, tag: Int, useHarper: Bool = true) -> [WritingIssue] {
+    static func check(_ text: String, caretLocation: Int?, tag: Int) -> [WritingIssue] {
         let ns = text as NSString
         guard ns.length >= 3 else { return [] }
 
@@ -18,13 +18,7 @@ enum WritingChecker {
         let localIssues = WritingRules.checkLocalRules(in: text, caretLocation: caretLocation, ignoredRanges: skips)
             .filter { !dict.isDismissed($0) }
 
-        // 2. Harper (harper-core, ~1 ms warm): wins over macOS on the same span
-        let harperIssues = useHarper
-            ? HarperEngine.lint(text, caretLocation: caretLocation, ignoredRanges: skips, ignoreSpelling: { dict.contains($0) })
-                .filter { !dict.isDismissed($0) }
-            : []
-
-        // 3. macOS NSSpellChecker spelling + native grammar
+        // 2. macOS NSSpellChecker spelling + native grammar
         let checker = NSSpellChecker.shared
         let results = checker.check(
             text,
@@ -82,7 +76,7 @@ enum WritingChecker {
             }
         }
 
-        // Lens rules beat Harper, Harper beats macOS; non-overlapping macOS catches still come through.
-        return WritingRules.merge(primary: WritingRules.merge(primary: localIssues, secondary: harperIssues), secondary: systemIssues)
+        // Lens rules beat macOS on the same span; non-overlapping macOS catches still come through.
+        return WritingRules.merge(primary: localIssues, secondary: systemIssues)
     }
 }

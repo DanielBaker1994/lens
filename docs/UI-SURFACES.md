@@ -5,7 +5,7 @@ The one map of every Lens screen, menu, shortcut and setting, and of which surfa
 `make test` runs `Tests/LensCoreTests/UIConsistencyGuardTests.swift`, which fails when this file and the code drift.
 Procedure: `.agents/skills/ui-parity-check/SKILL.md`. Rule: `.agents/rules/ui-surface-parity.md`.
 
-Why it exists: Harper became the default engine in `WritingChecker` and the Review Drawer, but the palette, the menu
+Why it exists: an engine once became the default in `WritingChecker` and the Review Drawer, but the palette, the menu
 bar and the orb menu kept showing only Apple FM. One change, six surfaces; this file lists the six.
 
 ---
@@ -19,7 +19,7 @@ Machine-checked: every `.swift` file in `Sources/Lens/UI/` must have a row here 
 |---|---|---|---|---|---|---|
 | `Sources/Lens/App/LensApp.swift` | Top menu bar (`NSStatusItem` + 6 submenus), header ⚙ menus (`showActionSettingsMenu`), palette key handler (`handle(_:)`), global hotkey | `NSStatusItem`, `NSMenu` | — | native menu | `hyper+space` (`hotkey`), menu `⌘Y` `⌘,` `⌘R` `⌘Z` `⌘Q` | builds them |
 | `Sources/Lens/UI/Palette.swift` | Actions Palette: `.list`, `.pick`, `.ask`, `.result` (diff / final), `.running`, `.message`, `.mark` (Mark files on screen), `.fileSet` (a set's files: drag out, right-click `fileSetMenu`) | `LensPanel: LensMovablePanel` (key) | `.windowDragArea()` + `isMovableByWindowBackground` | regular (`lensGlass`) | `NavigationKey` (see §2.3) via `LensApp.handle` | yes, header ⚙ / `⌘K` |
-| `Sources/Lens/UI/ReviewDrawer.swift` | Review Drawer: issue list, batch CTA, engine bar (`harperChip` · Apple FM · Sonnet · Strip) | `ReviewDrawerPanel: LensMovablePanel` (key), 392 pt wide | `.windowDragArea()` + `isMovableByWindowBackground` | regular | `NavigationKey` + `⏎` fix, `⇧⏎` fix all safe, `d`/`⌫` dismiss, `a` add word, `Tab` → palette | yes, `.writing` / `⌘K` |
+| `Sources/Lens/UI/ReviewDrawer.swift` | Review Drawer: issue list, batch CTA, engine bar (Apple FM · Sonnet · Strip) | `ReviewDrawerPanel: LensMovablePanel` (key), 392 pt wide | `.windowDragArea()` + `isMovableByWindowBackground` | regular | `NavigationKey` + `⏎` fix, `⇧⏎` fix all safe, `d`/`⌫` dismiss, `a` add word, `Tab` → palette | yes, `.writing` / `⌘K` |
 | `Sources/Lens/UI/ActivityPanel.swift` | Activity Panel: jobs list + detail | private `Panel: NSPanel` (key) | `.windowDragArea()` + `isMovableByWindowBackground` | regular | `NavigationKey` (bare `j`/`k`), `⌘.` cancel, `c` copy, `r` retry, `z` undo, `⌘,` settings | — |
 | `Sources/Lens/UI/ChangeToast.swift` | Post-apply diff toast with Undo, 316 pt wide | private `ToastPanel: NSPanel` (key) | — (auto-hides; hover pauses) | regular (`lensGlass`) | `NavigationKey` Esc, `⌘Z` undo | — |
 | `Sources/Lens/UI/AppButton.swift` | Floating Orb controller + orb right-click menu (`buildContextMenu`) | drives `BadgePanel` | drag-to-move orb (per-app offset, `Reset Orb Position`) | — | click = palette / review, right-click = menu | — |
@@ -46,20 +46,20 @@ Header ⚙ menus (`showActionSettingsMenu`, scope from `ActionSettingsScope`): `
 
 "If you change X, check every surface in its row." Intentional exceptions are written in the row.
 
-### 2.1 Writing / Grammar Engines — order is always **Harper → Apple FM → Sonnet**
+### 2.1 Writing / Grammar Engines — order is always **Apple FM → Sonnet** (Harper was removed)
 
-| Surface | Where (anchor) | Harper | Apple FM | Sonnet | Guarded |
-|---|---|---|---|---|---|
-| Palette · Email | `DefaultActions.swift` `fix-grammar-harper-email` → `fix-grammar-email` → `rewrite-email` | #1 | #2 | #3 | yes |
-| Palette · Webex | `webex-fix-grammar-harper` → `webex-fix-grammar` → `webex-rewrite` | #1 | #2 | #3 | yes |
-| Menu bar group C | `LensApp.addFrontApp` | #1, always enabled | #2 (`— Unavailable`; dropped first when over 20 rows) | #3 (`— Not Set Up`) | yes |
-| Menu bar `Writing & AI ▸` | `LensApp.buildWritingAI` toggles + status rows | `Use Harper Grammar` / `Harper:` | `Use Apple Intelligence` / `Apple FM:` | `Sonnet:` | yes |
-| Menu bar `Features by App ▸` | `LensApp.buildFeatures` Email + Webex sections | #1 | #2 | `Fix & Polish Writing…` | yes |
-| Orb right-click menu | `AppButton.buildContextMenu` (compose email / Webex) | #1 | #2 (greyed when unusable) | — *exception: orb menu is quick fixes only* | yes |
-| Review Drawer engine bar | `ReviewDrawer.swift` `harperChip` (toggle) | #1 | chip #2 | chip #3 | yes |
-| Header ⚙ `.writing` | `LensApp.buildWritingSettings` | `Use Harper Grammar` | `Use Apple Intelligence` | — | yes |
-| `Lens doctor` | `DoctorReport.formatText` | `Harper` | `Apple AI` | `Sonnet` | yes |
-| Live checking | `WritingChecker.check(useHarper:)` in `AppButton`, `LensApp` | default | — | — | — |
+| Surface | Where (anchor) | Apple FM | Sonnet | Guarded |
+|---|---|---|---|---|
+| Palette · Email | `DefaultActions.swift` `fix-grammar-email` → `rewrite-email` (below `email-file-set`, row 1 once a set exists) | #1 of the engines | #2 | yes |
+| Palette · Webex | `webex-fix-grammar` → `webex-rewrite` | #1 | #2 | yes |
+| Menu bar group C | `LensApp.addFrontApp` | #1 (`— Unavailable`; dropped first when over 20 rows) | #2 (`— Not Set Up`) | yes |
+| Menu bar `Writing & AI ▸` | `LensApp.buildWritingAI` toggle + status rows | `Use Apple Intelligence` / `Apple FM:` | `Sonnet:` | yes |
+| Menu bar `Features by App ▸` | `LensApp.buildFeatures` Email + Webex sections | #1 | `Fix & Polish Writing…` | — |
+| Orb right-click menu | `AppButton.buildContextMenu` (compose email / Webex) | #1 (greyed when unusable) | — *exception: orb menu is quick fixes only* | — |
+| Review Drawer engine bar | `ReviewDrawer.swift` engine chips | chip #1 | chip #2 | — |
+| Header ⚙ `.writing` | `LensApp.buildWritingSettings` | `Use Apple Intelligence` | — | — |
+| `Lens doctor` | `DoctorReport.formatText` | `Apple AI` | `Sonnet` | yes |
+| Live checking | `WritingChecker.check` in `AppButton`, `LensApp` (Lens rules + macOS spelling/grammar) | — | — | — |
 
 Adding an engine: add its action(s) to `DefaultActions.swift`, then every row above, then the guard's marker lists.
 
@@ -105,7 +105,6 @@ User-facing table: `docs/SHOWCASE.md` "Keyboard Reference" — update it with th
 
 | Setting | Read by | UI that writes it |
 |---|---|---|
-| `harper` (default on) | `WritingChecker`, `AppButton`, `LensApp` warm-up, `Lens doctor` | `Writing & AI ▸` + ⚙ `.writing` `Use Harper Grammar`, drawer `harperChip` |
 | `apple_ai` | `LocalAI.status`, Apple FM rows (enable / `— Unavailable`) | `Writing & AI ▸` + ⚙ `.writing` `Use Apple Intelligence` |
 | `grammar_badge` (live checking) + pause | orb, underlines, popover | `Live Grammar Checking`, `Pause for 1 Hour` / `Resume` (menu bar, ⚙ `.writing`, orb menu) |
 | `PersonalDictionary` (`dictionary.txt`) + session dismissals | `WritingChecker`, drawer, popover | `Writing & AI ▸ Dictionary`, ⚙ `.writing ▸ Personal Dictionary`, drawer `a`, popover; `Reset Dismissed Suggestions` (`addResetDismissed`, only when > 0) |
@@ -114,7 +113,7 @@ User-facing table: `docs/SHOWCASE.md` "Keyboard Reference" — update it with th
 | `AppVersion` | — | `Settings & Files ▸ Version …` (click copies) |
 
 No dead ends: a management menu row is either actionable or absent — never a greyed-out `Clear` / `Reset`.
-Status rows (`Harper: Ready`) and unusable engines (`— Unavailable` with a tooltip) are the only disabled rows.
+Status rows (`Apple FM: Ready`) and unusable engines (`— Unavailable` with a tooltip) are the only disabled rows.
 
 ### 2.5 Visual & Accessibility Invariants
 
@@ -150,14 +149,12 @@ Machine-checked: every built-in action id in `DefaultActions.swift` must have a 
 <!-- guard:actions:begin -->
 | Action id | App | Palette | Menu bar | Orb menu | Other surfaces |
 |---|---|---|---|---|---|
-| `fix-grammar-harper-email` | Email | #1 | group C #1, `Features by App ▸` | #1 | drawer `harperChip`, `menuQuickFixHarper` |
-| `fix-grammar-email` | Email | #2 | group C #2, `Features by App ▸` | #2 | drawer Apple FM chip |
+| `fix-grammar-email` | Email | #2 (row 1 without sets) | group C #1, `Features by App ▸` | #2 | drawer Apple FM chip |
 | `rewrite-email` | Email | #3 (ask, optional note) | group C `· Sonnet`, `Features by App ▸` | — | drawer Sonnet chip |
 | `draft-reply` | Email reply | reply threads only | group C, `Features by App ▸` | — | — |
 | `paste-md-outlook` | Outlook | Markdown clipboard only (ranks #1) | group C, `Features by App ▸` | — | — |
 | `strip-formatting` | Email | last | group C, `Features by App ▸` | yes | drawer Strip chip (email) |
-| `webex-fix-grammar-harper` | Webex | #1 | group C #1, `Features by App ▸` | #1 | drawer `harperChip` |
-| `webex-fix-grammar` | Webex | #2 | group C #2, `Features by App ▸` | #2 | drawer Apple FM chip |
+| `webex-fix-grammar` | Webex | #1 | group C #1, `Features by App ▸` | #2 | drawer Apple FM chip |
 | `webex-rewrite` | Webex | #3 | group C `· Sonnet`, `Features by App ▸` | — | drawer Sonnet chip |
 | `webex-attach` | Webex | yes (`lens:recent-files`) | `Features by App ▸` | — | — |
 | `path-scp-up` | Terminals | `UPLOAD TO SERVER` | `Features by App ▸` | — | ⚙ `.scp`, `PickSources` |
@@ -168,7 +165,7 @@ Machine-checked: every built-in action id in `DefaultActions.swift` must have a 
 | `jira-open` | Anywhere (Jira key) | yes (`jira_url`) | `Features by App ▸` | — | — |
 | `terminal-mark-files` | Terminals | row 1 when files are on screen (`screen-files`) | `Features by App ▸` | — | `.mark`, File Sets window (§2.6) |
 | `finder-add-to-set` | Finder | yes (files selected), last | `Features by App ▸` | — | §2.6 |
-| `email-file-set` | Email | once a set exists (`file-sets`) | `Features by App ▸`, `File Sets ▸` | — | File Sets window (§2.6) |
+| `email-file-set` | Email | row 1 once a set exists (`file-sets`, `priority = 10`) | `Features by App ▸`, `File Sets ▸` | — | File Sets window (§2.6) |
 <!-- guard:actions:end -->
 
 Screens and actions shown to people: `docs/SHOWCASE.md` (every `images/*.png` it links must exist — guarded).

@@ -38,7 +38,7 @@ check "list over the app" '[ $px -ge $wx ] && [ $py -ge $wy ] && [ $((px + pw)) 
 check "list covers under a third of the window" '[ $((pw * ph * 3)) -le $((ww * wh)) ]'
 check "list has its search field" '[ $(~/lens/bin/axcount $(pgrep -x Lens) AXTextField) -ge 1 ]'
 
-# Row 0 is Fix grammar & spelling · Harper (offline, no ask step): on this OWA reply one ⏎ opens the word-level diff preview
+# Row 0 is Fix spelling & grammar · Apple FM (offline, no ask step): on this OWA reply one ⏎ opens the word-level diff preview
 check "Harper is row 0 of the list" 'grep "show: " $LOG | tail -1 | grep -q "→ fix-grammar-harper-email "'
 ~/lens/bin/keytap 36; waitlog "harper-grammar completed|word edits|result in|failed" 15; sleep 1.5
 check "Harper ran from one Enter" 'tail -20 $LOG | grep -q "fix-grammar-harper-email harper-grammar completed"'

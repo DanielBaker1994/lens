@@ -106,13 +106,13 @@ struct UIConsistencyGuardTests {
         }
     }
 
-    // MARK: 3. Harper → Apple FM → Sonnet on every surface that lists writing engines (the bug that bit us)
+    // MARK: 3. Apple FM → Sonnet on every surface that lists writing engines (the bug that bit us)
 
-    @Test func paletteListsHarperFirstForEmailAndWebex() {
+    @Test func paletteListsAppleFMBeforeSonnetForEmailAndWebex() {
         let actions = ActionConfig.load(user: nil).actions
         for (name, bundleID, family) in [
-            ("Palette · Email (Outlook)", "com.microsoft.Outlook", ["fix-grammar-harper-email", "fix-grammar-email", "rewrite-email"]),
-            ("Palette · Webex", ActionSettingsScope.webexID, ["webex-fix-grammar-harper", "webex-fix-grammar", "webex-rewrite"]),
+            ("Palette · Email (Outlook)", "com.microsoft.Outlook", ["fix-grammar-email", "rewrite-email"]),
+            ("Palette · Webex", ActionSettingsScope.webexID, ["webex-fix-grammar", "webex-rewrite"]),
         ] {
             var c = AppContext()
             c.bundleID = bundleID
@@ -125,49 +125,35 @@ struct UIConsistencyGuardTests {
         }
     }
 
-    @Test func menuBarFrontAppListsHarperFirst() {
-        Self.expectOrder(["· Harper", "· Apple FM", "· Sonnet"], in: Self.body(of: "addFrontApp", in: Self.lensApp),
+    @Test func attachFileSetLeadsTheEmailPalette() {
+        var c = AppContext()
+        c.bundleID = "com.microsoft.Outlook"
+        c.focusedEditable = true
+        c.focusedRole = "AXTextArea"
+        c.selectionReliable = true
+        c.capabilities.append(AppContext.fileSetsCapability)
+        #expect(ActionMatcher.items(ActionConfig.load(user: nil).actions, for: c).first?.action.id == "email-file-set",
+                "Attach a file set… must be row 1 in email once a set exists: see docs/UI-SURFACES.md §2.6")
+    }
+
+    @Test func noSurfaceMentionsHarper() {
+        for (surface, code) in [("LensApp.swift", Self.lensApp), ("AppButton.swift", Self.appButton), ("ReviewDrawer.swift", Self.drawer)] {
+            #expect(!code.localizedCaseInsensitiveContains("harper"), "\(surface) still mentions Harper, which Lens no longer has")
+        }
+    }
+
+    @Test func menuBarFrontAppListsAppleFMFirst() {
+        Self.expectOrder(["· Apple FM", "· Sonnet"], in: Self.body(of: "addFrontApp", in: Self.lensApp),
                          surface: "Top menu bar, front-app group (LensApp.addFrontApp)", section: Self.engineSection)
     }
 
-    @Test func menuBarWritingAIListsHarperFirst() {
-        let b = Self.body(of: "buildWritingAI", in: Self.lensApp)
-        let surface = "Top menu bar Writing & AI ▸ (LensApp.buildWritingAI)"
-        Self.expectOrder(["Use Harper Grammar", "Use Apple Intelligence"], in: b, surface: surface + " toggles", section: Self.engineSection)
-        Self.expectOrder(["Harper: ", "Apple FM: ", "Sonnet: "], in: b, surface: surface + " status rows", section: Self.engineSection)
+    @Test func menuBarWritingAIListsAppleFMFirst() {
+        Self.expectOrder(["Apple FM: ", "Sonnet: "], in: Self.body(of: "buildWritingAI", in: Self.lensApp),
+                         surface: "Top menu bar Writing & AI ▸ (LensApp.buildWritingAI) status rows", section: Self.engineSection)
     }
 
-    @Test func menuBarFeaturesByAppListsHarperFirstInEverySection() {
-        let surface = "Top menu bar Features by App ▸ (LensApp.buildFeatures)"
-        guard let b = Self.body(of: "buildFeatures", in: Self.lensApp) else {
-            Issue.record("\(surface): anchor function not found; update the guard and \(Self.engineSection)")
-            return
-        }
-        // every "· Apple FM" row needs its own "· Harper" row right before it in the same section (Email, Webex)
-        let marks = b.matches(of: /· (Harper|Apple FM)"/).map { String($0.1) }
-        #expect(marks == ["Harper", "Apple FM", "Harper", "Apple FM"],
-                "\(surface) drifted: expected Harper → Apple FM in both Email and Webex, found \(marks). See \(Self.engineSection).")
-    }
-
-    @Test func writingGearMenuListsHarperFirst() {
-        Self.expectOrder(["Use Harper Grammar", "Use Apple Intelligence"], in: Self.body(of: "buildWritingSettings", in: Self.lensApp),
-                         surface: "Header ⚙ menu .writing (LensApp.buildWritingSettings)", section: Self.engineSection)
-    }
-
-    @Test func orbContextMenuListsHarperFirst() {
-        Self.expectOrder(["· Harper", "· Apple FM"], in: Self.body(of: "buildContextMenu", in: Self.appButton),
-                         surface: "Orb right-click menu (AppButton.buildContextMenu)", section: Self.engineSection)
-    }
-
-    @Test func reviewDrawerEngineBarListsHarperFirst() {
-        // the chip row: the bare `harperChip` call, then the Apple FM and Sonnet engine chips
-        let bar = Self.drawer.firstMatch(of: /(?m)^\s*harperChip\s*$/).map { String(Self.drawer[$0.range.lowerBound...]) }
-        Self.expectOrder(["harperChip", "title: \"Apple FM\"", "title: \"Sonnet\""], in: bar,
-                         surface: "Review Drawer engine bar (ReviewDrawer.swift harperChip)", section: Self.engineSection)
-    }
-
-    @Test func doctorListsHarperFirst() {
-        Self.expectOrder(["\"Harper\"", "\"Apple AI\"", "\"Sonnet\""],
+    @Test func doctorListsAppleFMBeforeSonnet() {
+        Self.expectOrder(["\"Apple AI\"", "\"Sonnet\""],
                          in: Self.body(of: "formatText", in: Self.read("Sources/LensCore/DoctorReport.swift")),
                          surface: "Lens doctor (DoctorReport.formatText)", section: Self.engineSection)
     }
@@ -263,7 +249,7 @@ struct UIConsistencyGuardTests {
     // MARK: the registry names every anchor the guard checks
 
     @Test func registryNamesEveryGuardedAnchor() {
-        for anchor in ["addFrontApp", "buildWritingAI", "buildFeatures", "buildWritingSettings", "buildContextMenu", "harperChip",
+        for anchor in ["addFrontApp", "buildWritingAI", "buildFeatures", "buildWritingSettings", "buildContextMenu",
                        "formatText", "addFolderManagement", "buildDirectories", "buildFolderSettings", "NavigationKey",
                        "windowDragArea", "UIConsistencyGuardTests"] {
             #expect(Self.doc.contains(anchor), "docs/UI-SURFACES.md no longer mentions `\(anchor)`, which UIConsistencyGuardTests checks")

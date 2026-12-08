@@ -73,8 +73,6 @@ enum Executor {
 
     /// Human-readable reason an action should be greyed out in UI, or nil when available.
     static func unavailableReason(for action: Action, config: Config) -> String? {
-        // embedded in the binary: always ready, even with live Harper switched off
-        if action.run == "lens:harper-grammar" { return nil }
         if action.run == "lens:apple-fm-grammar" {
             let st = LocalAI.status(config: config)
             return st.isUsable ? nil : st.summary
@@ -389,34 +387,6 @@ enum Executor {
                                 selectAll: Bool, mineRange: NSRange?, untouched: Int, isReply: Bool,
                                 allowReplace: Bool, safetyNote: String, config: Config) async -> Outcome {
         switch name {
-        case "harper-grammar":
-            // embedded harper-core + Lens rules + macOS spelling: offline, ~2 ms, never unavailable
-            let start = Date()
-            let tag = NSSpellChecker.uniqueSpellDocumentTag()
-            defer { NSSpellChecker.shared.closeSpellDocument(withTag: tag) }
-            let issues = WritingChecker.check(text, caretLocation: nil, tag: tag, useHarper: true)
-            let safe = issues.filter { $0.isSafeAutoFix && $0.primarySuggestion != nil }
-            let produced = WritingRules.applyFixes(safe, to: text)
-            let ms = Int(Date().timeIntervalSince(start) * 1000)
-            Log.info("run", "\(item.action.id) harper-grammar completed in \(ms)ms: \(safe.count) fix(es)")
-            if safe.isEmpty || produced == text { return .done("No spelling or grammar issues found.") }
-            var replace: Replace? = allowReplace
-                ? Replace(selectAll: selectAll, range: mineRange, html: nil, untouched: untouched, isReply: isReply,
-                          original: text, fieldSnapshot: fieldSnapshot, focusedRole: ctx.focusedRole,
-                          selectionRange: (!selectAll && mineRange == nil) ? ctx.selectionRange : nil)
-                : nil
-            if replace != nil, selectAll || mineRange != nil,
-               let fs = fieldSnapshot, fs.hasPrefix(text),
-               let edits = InPlaceEdits.edits(original: text, revised: produced), !edits.isEmpty {
-                replace?.edits = edits
-                Log.info("run", "\(item.action.id) \(edits.count) word edits in place (Harper)")
-            }
-            let fixes = safe.count == 1 ? "1 fix" : "\(safe.count) fixes"
-            let note = untouched > 0 && allowReplace
-                ? "Harper (offline) · \(fixes) · quoted thread below (\(untouched) chars) stays untouched."
-                : "Harper (offline) · \(fixes)."
-            return .result(text: produced, note: note, safetyWarning: safetyNote.isEmpty ? nil : safetyNote,
-                           original: text, html: nil, replace: replace)
         case "apple-fm-grammar":
             let isWebex = ctx.bundleID == "Cisco-Systems.Spark"
             switch await LocalAI.fixGrammar(text, webex: isWebex, config: config) {

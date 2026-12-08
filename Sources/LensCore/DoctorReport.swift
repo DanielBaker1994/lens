@@ -19,17 +19,6 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
             self.usable = usable; self.status = status; self.benchmark = benchmark
         }
     }
-    /// Embedded Harper grammar: on/off, its harper-core version and (with --bench) warm-up + one-lint timings.
-    public struct Harper: Encodable, Sendable, Equatable {
-        public var enabled: Bool
-        public var version: String
-        public var warmMs: Double?
-        public var lintMs: Double?
-        public var issues: Int?
-        public init(enabled: Bool, version: String, warmMs: Double? = nil, lintMs: Double? = nil, issues: Int? = nil) {
-            self.enabled = enabled; self.version = version; self.warmMs = warmMs; self.lintMs = lintMs; self.issues = issues
-        }
-    }
     public struct Settings: Encodable, Sendable, Equatable {
         public var exists: Bool
         public var actionCount: Int
@@ -56,13 +45,11 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
     public var dictionaryWords: Int
     public var ssh: SSH
     public var hotkey: String
-    public var harper: Harper?
 
     public init(accessibility: Bool, ai: AI, mdgenPath: String?, herdrPath: String?, settings: Settings,
-                dictionaryWords: Int, ssh: SSH, hotkey: String, harper: Harper? = nil) {
+                dictionaryWords: Int, ssh: SSH, hotkey: String) {
         self.accessibility = accessibility; self.ai = ai; self.mdgenPath = mdgenPath; self.herdrPath = herdrPath
         self.settings = settings; self.dictionaryWords = dictionaryWords; self.ssh = ssh; self.hotkey = hotkey
-        self.harper = harper
     }
 
     public var sonnetReady: Bool { mdgenPath != nil && herdrPath != nil }
@@ -72,13 +59,6 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
         var out: [String] = []
         func line(_ mark: String, _ label: String, _ detail: String) { out.append("\(mark) \(label.padding(toLength: 14, withPad: " ", startingAt: 0)) \(detail)") }
         line(r.accessibility ? "ok" : "!!", "Accessibility", r.accessibility ? "granted" : "not granted (run: Lens permissions)")
-        if let h = r.harper {
-            var detail = h.enabled ? "on, offline (harper-core \(h.version)), checked before macOS" : "off (harper = false or menu toggle)"
-            if let w = h.warmMs, let l = h.lintMs {
-                detail += String(format: "; warm-up %.0f ms, lint %.1f ms", w, l) + (h.issues.map { ", \($0) issue(s) on the sample" } ?? "")
-            }
-            line(h.enabled ? "ok" : "--", "Harper", detail)
-        }
         line(r.ai.usable ? "ok" : "--", "Apple AI", r.ai.status)
         if let b = r.ai.benchmark {
             line(b.passed ? "ok" : "!!", "AI benchmark", String(format: "%.2fs, %@: %@", b.seconds, b.passed ? "pass" : "FAIL", b.detail))

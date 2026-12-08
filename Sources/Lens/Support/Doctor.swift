@@ -34,9 +34,7 @@ enum Doctor {
             dictionaryWords: dict.words.count,
             ssh: .init(iniExists: fm.fileExists(atPath: History.serversINI.path), iniHosts: ini.hosts.count,
                        iniFolders: ini.paths.values.reduce(0) { $0 + $1.count }, sshConfigHosts: sshHosts.count),
-            hotkey: HotkeyFormat.display(config.hotkey),
-            harper: benchmarkAI ? HarperEngine.benchmark(enabled: config.harper)
-                : .init(enabled: config.harper, version: HarperEngine.coreVersion)
+            hotkey: HotkeyFormat.display(config.hotkey)
         )
     }
 

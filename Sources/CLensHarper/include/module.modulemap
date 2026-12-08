@@ -1,4 +1,0 @@
-module CLensHarper {
-    header "lens_harper.h"
-    export *
-}
