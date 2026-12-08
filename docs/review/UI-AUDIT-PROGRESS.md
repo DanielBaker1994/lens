@@ -16,11 +16,11 @@ Status: `todo`, `doing`, `partial`, `done`, `waiting` (blocked on an owner quest
 | F8 | done | 5618c18 | Headers show a › breadcrumb of the task after the first step; footers name the verb |
 | F9 | done | 28289fc | Every action has its own icon; never a Terminal glyph in Outlook or Finder |
 | F10 | done | 5618c18 | Set view hint follows the app; in a terminal ⏎ types the quoted paths at the prompt |
-| F11 | todo | | No timed messages, payload job titles |
+| F11 | done | 92cf998 | No timed messages: palette work ends in a step that stays, transfers close at once; job titles name the payload. VM screen check pending (VM display crashed) |
 | F12 | done | 12bdeef | "Review N issues" is row 1 in email / Webex when there are issues, and leads menu bar group C |
 | F13 | todo | | One ssh.ini name, ⚙ = this app's settings; Features by App waits on Q5, Apple FM rows on Q6 |
 | F14 | waiting | | Q4: where downloads land (whole download redesign) |
-| F15 | todo | | Glyph on the pip |
+| F15 | done | 92cf998 | Pip shows ↑✓ ↓✓ ✕ instead of colour alone; clears when Activity opens. VM screen check pending |
 | F16 | todo | | Glossary and one name per concept |
 | F17 | todo | | File Sets window status line, columns, float level |
 | F18 | todo | | SHOWCASE / README fixed with each change; guard on action titles |
