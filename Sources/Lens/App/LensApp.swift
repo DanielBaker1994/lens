@@ -845,6 +845,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.marks = FileMarks(files)
         model.markTyping = false
         model.markUpload = upload
+        model.marksFromFinder = false
         let folder = ctx.inRemoteShell ? (ctx.terminalRecent.flatMap(TerminalText.lastPromptFolder)).map { "\(ctx.terminalSSHHost ?? ""):\($0)" }
             : ctx.terminalCwd ?? ctx.terminalRecent.flatMap(TerminalText.lastPromptFolder).map { TerminalText.expand($0, home: NSHomeDirectory()) }
         model.markFolder = folder.map { ($0, ctx.terminalCwd != nil && !ctx.inRemoteShell ? "from herdr" : "from the prompt") }
@@ -852,6 +853,24 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.query = ""
         model.focusTick += 1
         Log.info("mark", "\(files.count) files on screen (\(Set(files.map(\.source)).count) commands), folder \(folder ?? "-")\(ctx.inRemoteShell ? " on \(ctx.terminalSSHHost ?? "?")" : "")")
+    }
+
+    /// Finder's "Add selected files to a set…": the selection becomes the marks and goes straight to Save to… (a new set
+    /// named after the folder, every set with `n new · m already in it`), then Saved: the same step as marking.
+    private func openFinderSaveTo() {
+        let files = model.ctx.selectedFiles.map { p -> ScreenFile in
+            var d: ObjCBool = false
+            FileManager.default.fileExists(atPath: p, isDirectory: &d)
+            return ScreenFile(display: (p as NSString).lastPathComponent, path: p, source: "Finder", isFolder: d.boolValue)
+        }
+        guard !files.isEmpty else { return flash("Select files in Finder first") }
+        model.marks = FileMarks(files)
+        model.marks.toggleAllShown()
+        model.markUpload = false
+        model.markFolder = nil
+        model.marksFromFinder = true
+        Log.info("sets", "Finder: \(files.count) selected → Save to…")
+        openSaveTo()
     }
 
     /// ⏎ after marking: Save … to (the search field is the new set's name, the folder's name to start).
@@ -905,7 +924,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         switch i {
         case 1: openFileSetInPalette(set)
         case 2: startUpload(FileSetLibrary.shared.set(named: set)?.items ?? [], from: "files of \(set)")
-        case 3:
+        case 3 where !model.marksFromFinder:
             model.marks.clearMarks()
             model.mode = .mark
             model.query = ""
@@ -931,7 +950,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .escape: hide(); return true
         case .accept: chooseSaved(model.selected); return true
         case let i?:
-            if let t = ListCursor.index(for: i, from: model.selected, count: 4) { model.selected = t; return true }
+            if let t = ListCursor.index(for: i, from: model.selected, count: model.marksFromFinder ? 3 : 4) { model.selected = t; return true }
             return false
         case nil: return true
         }
@@ -1003,23 +1022,11 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return name
     }
 
-    /// The file set rows: save marks (`lens:file-set-save`), add Finder's selection (`lens:file-set-add`), open a set
-    /// to drag from (`lens:file-set-open`). A new set's name comes from the ask step.
+    /// The file set row that picks a set: open it to drag from (`lens:file-set-open`). Finder's add goes to Save to….
     private func fileSetRun(_ item: PaletteItem, pick: PickOption?, pick2: PickOption? = nil, input: String?) {
-        let typed = input?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let name = pick?.value == PickSources.newFileSet || pick == nil ? typed : pick!.value   // upload: pick = the set
+        let name = pick?.value ?? input?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard !name.isEmpty else { return }
         switch item.action.run {
-        case "lens:file-set-add":
-            let files = model.ctx.selectedFiles
-            guard !files.isEmpty else { return flash("Select files in Finder first") }
-            let lib = FileSetLibrary.shared
-            let added = lib.add(files.map { p in
-                var d: ObjCBool = false
-                FileManager.default.fileExists(atPath: p, isDirectory: &d)
-                return FileSetItem(path: p, isFolder: d.boolValue)
-            }, to: name)
-            flash("Added \(added) file\(added == 1 ? "" : "s") to “\(lib.current?.name ?? name)” · \(lib.current?.items.count ?? added) in the set")
         case "lens:file-set-open":
             openFileSetInPalette(name)
         default:
@@ -1067,6 +1074,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if item.action.run == "lens:mark-files" { openMarking(); return }
         if item.action.run == "lens:mark-upload" { openMarking(upload: true); return }
+        if item.action.run == "lens:file-set-add" { openFinderSaveTo(); return }
         if let spec = item.action.pick {
             navStack.append((model.mode, model.query))
             loadPick(item, spec: spec, first: nil)
@@ -1108,13 +1116,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if option.value == PickSources.editSSHConfig.value {
             hide(restoreFocus: false)
             History.openSSHConfig()
-            return
-        }
-        if option.value == PickSources.newFileSet {
-            navStack.append((model.mode, model.query))
-            model.mode = .ask(item, option, nil, "Name for the new set", suggestions: [])
-            model.query = suggestedSetName()
-            model.focusTick += 1
             return
         }
         if option.value == PickSources.typeFilename, let first {
@@ -2283,7 +2284,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             ("Finder", [
                 ("Upload Selected Files to Server…", "Select files in Finder"),
                 ("Open Markdown as Outlook Draft", "Select .md files"),
-                ("Add Selected Files to a Set…", "Group files from anywhere, drag them later"),
+                ("Add Selected Files to a Set…", "Save to… a new or existing set (counts what is new)"),
             ]),
             ("Anywhere", [
                 ("Open Jira Ticket", "Select or hover KEY-123 (needs jira_url)"),

@@ -179,6 +179,8 @@ final class PaletteModel {
     var marks = FileMarks([])
     /// Mark files on screen opened as "Upload files to server…": ⏎ uploads the marks instead of saving them to a set.
     var markUpload = false
+    /// The marks are Finder's selection (Add selected files to a set…), not a terminal screen: Save to… and Saved say so.
+    var marksFromFinder = false
     /// True while typing in the filter: Space types a space. Any move, Tab, ⏎ or Esc goes back to marking (Space marks).
     var markTyping = false
     /// Save to…: a note under the rows ("All 3 are already in tax-2026").
@@ -493,7 +495,7 @@ struct PaletteView: View {
                         let options = model.pickOptions
                         ForEach(options.indices, id: \.self) { i in
                             let o = options[i]
-                            if spec.hasPrefix("lens:file-sets"), o.value != PickSources.newFileSet {
+                            if spec.hasPrefix("lens:file-sets") {
                                 // a whole set drags out as its files; click opens it, right-click for more
                                 pickRow(o, selected: i == model.selected, spec: spec)
                                     .overlay(FileDragArea(urls: { FileSetActions.urls(FileSetLibrary.shared.set(named: o.value)?.items ?? []) },
@@ -818,7 +820,6 @@ struct PaletteView: View {
         let isError = option.value == PickSources.errorMarker
         let icon = isError
             ? "exclamationmark.triangle"
-            : option.value == PickSources.newFileSet ? "plus.circle"
             : spec.hasPrefix("lens:file-sets") ? "folder"
             : (option.value == PickSources.editSSHConfig.value ? "gearshape" : option.value.hasPrefix("/") ? "doc" : "server.rack")
         return HStack(spacing: 10) {
@@ -972,7 +973,7 @@ struct PaletteView: View {
         case .fileSet:
             return "Drag rows out   Space Pick   ⌘A All   ⏎ Copy files   Right-click More   \(esc)"
         case .saveTo:
-            return "Type a name   ↑↓ Choose   ⏎ Save   Esc Back to marks"
+            return "Type a name   ↑↓ Choose   ⏎ Save   Esc Back\(model.marksFromFinder ? "" : " to marks")"
         case .saved:
             return "⏎ Done   ↑↓ Choose   Esc Close"
         case .mark:
@@ -1127,6 +1128,12 @@ struct PaletteView: View {
         if case .mark = model.mode {
             return "\(model.ctx.appName.isEmpty ? "Terminal" : model.ctx.appName) · " + (model.markUpload ? "Upload files to server" : "Mark files on screen")
         }
+        if model.marksFromFinder {
+            let n = model.marks.files.count
+            let task = "Add \(n) Finder item\(n == 1 ? "" : "s")"
+            if case .saveTo = model.mode { return "\(task) › Save to…" }
+            if case .saved = model.mode { return "\(task) › Saved" }
+        }
         if case .saveTo = model.mode { return "Mark files › Save \(model.saveCount) file\(model.saveCount == 1 ? "" : "s") to…" }
         if case .saved = model.mode { return "Mark files › Saved" }
         if model.fromDrawer, case .list = model.mode { return "Review › Actions" }
@@ -1202,7 +1209,7 @@ struct PaletteView: View {
             .padding(16)
             Divider().opacity(0.4)
             VStack(spacing: 2) {
-                ForEach(Array(PaletteView.savedOptions(set).enumerated()), id: \.offset) { i, o in
+                ForEach(Array(PaletteView.savedOptions(set, markMore: !model.marksFromFinder).enumerated()), id: \.offset) { i, o in
                     HStack(spacing: 10) {
                         Image(systemName: o.symbol).frame(width: 18)
                         Text(o.title)
@@ -1221,8 +1228,10 @@ struct PaletteView: View {
         }
     }
 
-    static func savedOptions(_ set: String) -> [(title: String, symbol: String)] {
-        [("Done", "checkmark"), ("Open “\(set)” here", "folder"), ("Upload “\(set)” to server…", "arrow.up.doc"), ("Mark more files", "checklist")]
+    /// Saved: Done · Open here · Upload · Mark more (a terminal's marks only; Finder's selection has no "more" on screen).
+    static func savedOptions(_ set: String, markMore: Bool = true) -> [(title: String, symbol: String)] {
+        let base = [("Done", "checkmark"), ("Open “\(set)” here", "folder"), ("Upload “\(set)” to server…", "arrow.up.doc")]
+        return markMore ? base + [("Mark more files", "checklist")] : base
     }
 
     @ViewBuilder private var markContent: some View {

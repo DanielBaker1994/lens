@@ -152,6 +152,13 @@ public struct FileSetStore: Sendable, Equatable, Codable {
         return (new, unique.count - new)
     }
 
+    /// The name "New Set…" gives a set before you type one: `Untitled set`, then `Untitled set 2`, … (never taken).
+    public func untitledName() -> String {
+        var name = "Untitled set", n = 2
+        while set(named: name) != nil { name = "Untitled set \(n)"; n += 1 }
+        return name
+    }
+
     /// Makes `name` the set ⏎ adds to (it moves to the top).
     public mutating func use(_ name: String) {
         guard let i = sets.firstIndex(where: { $0.name == name }) else { return }

@@ -10,8 +10,6 @@ enum PickSources {
     nonisolated static let errorMarker = "lens:error"
     /// Last row of a server folder listing: type a name instead (hidden or nested files, or an empty listing).
     nonisolated static let typeFilename = "lens:type-filename"
-    /// First row of `lens:file-sets-new`: name a new set in the ask step.
-    nonisolated static let newFileSet = "lens:new-set"
 
     /// `host:dir` as a pick value (and back): the host is everything before the first `:`.
     nonisolated static func remoteDirValue(host: String, dir: String) -> String { "\(host):\(dir)" }
@@ -44,7 +42,7 @@ enum PickSources {
                 return PickOption(title: "\(host):\(d.path)", value: remoteDirValue(host: host, dir: d.path))
             }
             return dirs.isEmpty ? [] : dirs + [editSSHConfig]   // empty: emptyMessage says where folders come from
-        case "lens:file-sets", "lens:file-sets-new":
+        case "lens:file-sets":
             // current set first (it is the top of the list), each with its file count
             let lib = FileSetLibrary.shared
             lib.reload()
@@ -52,7 +50,7 @@ enum PickSources {
                 PickOption(title: "\(s.name)  ·  \(s.items.count) file\(s.items.count == 1 ? "" : "s")\(s.name == lib.current?.name ? "  ·  current" : "")",
                            value: s.name)
             }
-            return name == "lens:file-sets" ? sets : [PickOption(title: "New set…", value: newFileSet)] + sets
+            return sets
         case "lens:remote-files":
             let value = String(expanded.dropFirst(name.count)).trimmingCharacters(in: .whitespaces)
             guard let folder = parseRemoteDir(value) else { return [] }
@@ -68,7 +66,7 @@ enum PickSources {
         switch spec?.split(separator: " ").first.map(String.init) {
         case "lens:recent-files": return "No recent files found in Downloads, Desktop, or Documents (last 14 days)."
         case "lens:ssh-hosts": return "No SSH hosts found in ~/external/lens/ssh.ini or ~/.ssh/config."
-        case "lens:file-sets", "lens:file-sets-new": return "No file sets yet: mark files in a terminal (Mark files on screen…) or add Finder files."
+        case "lens:file-sets": return "No file sets yet: mark files in a terminal (Mark files on screen…) or add Finder files."
         case "lens:remote-dirs": return "No saved server folders yet: upload or download a file first, or add folders to ~/external/lens/ssh.ini."
         default: return "No options available."
         }

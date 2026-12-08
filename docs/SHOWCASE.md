@@ -23,7 +23,7 @@
 | **Email** *(Outlook + Markdown clipboard)* | Clipboard contains Markdown | **Paste Markdown as formatted email** *(auto-ranked #1)* | Local `mdgen email` HTML conversion (no AI) |
 | **Webex** *(100% token-free)* | Typing in chat / any chat | **Attach a file set…** *(#1 once a set exists)* · **Fix spelling & grammar · Apple FM** · **Polish or rewrite…** · **Attach recent file to this chat…** | Keeps valid Webex Markdown; 14-day recent file picker; never auto-sends |
 | **Terminal** *(Ghostty, Terminal, iTerm2)* | Local or remote path selected, hovered, or cwd-resolved | **Upload `{file}` to server…** · **Download `{path}` from server…** · **Download from saved folder…** | Hosts from active `ssh` + `~/external/lens/ssh.ini` + MRU + `~/.ssh/config`; per-host folders from `ssh.ini` + pinned/recent transfers; `ControlMaster` passphrase reuse; never overwrites downloads; `⌃C` copies the full path; in an `ssh` pane the header names the server (**Download from mediaserver**); header `⚙` menu for saved/common folders, `ssh.ini`, and `~/.ssh/config` |
-| **Finder** | One or more files selected | **Upload selected files to server…** · **Open Markdown as Outlook draft** *(for `.md`)* | Background `scp` upload; local `mdgen email --open` `.eml` draft |
+| **Finder** | One or more files selected | **Upload selected files to server…** · **Open Markdown as Outlook draft** *(for `.md`)* · **Add selected files to a set…** | Background `scp` upload; local `mdgen email --open` `.eml` draft |
 | **Anywhere** | Jira key (`PROJ-123`) selected or hovered | **Open Jira `{key}`** *(when `jira_url` is configured)* | Opens directly in default browser |
 
 ---
@@ -185,6 +185,7 @@ Lens supports **Cisco Webex** without requiring any API tokens or bots:
 Select one or more files in Finder and press `⌃⌥⇧⌘Space` (or click the right-edge Lens orb):
 
 - **Upload selected files to server…** — Pick an SSH host (`ssh.ini` + MRU + `~/.ssh/config`) and a remote folder (that host's `ssh.ini` folders + recent ones, or type any path) to upload in the background via `scp`. Works whichever Finder pane has focus (sidebar included) and on macOS 26's file-reference URLs.
+- **Add selected files to a set…** — The selection goes straight to **Save to…**, the same step marking in a terminal ends in: a new set named after the folder (type to rename it), or an existing set with `n new · m already in it`; a file is never added twice. Then **Saved**: Done, Open here, Upload.
 - **Open Markdown as Outlook draft** *(appears automatically when only `.md` / `.markdown` files are selected)* — Renders Markdown via `mdgen email --open` straight into a formatted Outlook `.eml` draft ready to review and send.
 
 ![Finder Actions for Selected Markdown File](images/07-finder-actions.png)

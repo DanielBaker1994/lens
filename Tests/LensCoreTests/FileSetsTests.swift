@@ -367,3 +367,15 @@ import Testing
         #expect(ActionMatcher.items(actions, for: c).contains { $0.action.id == "email-file-set" })
     }
 }
+
+@Suite("FileSetStore · untitled name")
+struct FileSetUntitledNameTests {
+    @Test func untitledNamesNeverClash() {
+        var s = FileSetStore()
+        #expect(s.untitledName() == "Untitled set")
+        s.add([], to: "Untitled set")
+        #expect(s.untitledName() == "Untitled set 2")
+        s.add([], to: "Untitled set 2")
+        #expect(s.untitledName() == "Untitled set 3")
+    }
+}

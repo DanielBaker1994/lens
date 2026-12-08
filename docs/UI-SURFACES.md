@@ -122,7 +122,7 @@ User-facing table: `docs/SHOWCASE.md` "Keyboard Reference" — update it with th
 | `ssh.ini`, `~/.ssh/config` | `SSHServers`, `PickSources` | `Edit Servers & Common Paths…`, `Edit Servers & Folders…`, `Edit SSH Config…` |
 | `settings.toml` (`hotkey`, `jira_url`, actions) | `ActionConfig`, `Hotkey` | `Open Settings…` `⌘,`, `Reload Settings` `⌘R`, ⚙ `.general` |
 | `AppVersion` | — | `Settings & Files ▸ Version …` (click copies) |
-| File sets (`~/Library/Application Support/lens/sets.json`, `$LENS_SETS`) | `FileSetLibrary` → palette `.mark` (`in <set>` badges), `.saveTo`, `.fileSet`, `lens:file-sets` picks, `File Sets ▸`, File Sets window, `file-sets` capability | `.saveTo` (`⏎` after marking), `finder-add-to-set`, window drop / `⌫` / New Set… / Delete Set…, palette and window right-click (Remove, Delete Set) |
+| File sets (`~/Library/Application Support/lens/sets.json`, `$LENS_SETS`) | `FileSetLibrary` → palette `.mark` (`in <set>` badges), `.saveTo`, `.fileSet`, `lens:file-sets` picks, `File Sets ▸`, File Sets window, `file-sets` capability | `.saveTo` (`⏎` after marking, and `finder-add-to-set`), window drop / `⌫` / New Set… (inline `Untitled set`) / Delete Set…, palette and window right-click (Remove, Delete Set) |
 
 No dead ends: a management menu row is either actionable or absent — never a greyed-out `Clear` / `Reset`.
 Status rows (`Apple FM: Ready`) and unusable engines (`— Unavailable` with a tooltip) are the only disabled rows.
@@ -147,7 +147,7 @@ Status rows (`Apple FM: Ready`) and unusable engines (`— Unavailable` with a t
 | Upload (`terminal-scp-up`, `⌃U`) | `Upload files to server…` = this picker in upload mode (⏎ uploads); `⌃U` in `.mark`; `.fileSet` right-click | `Features by App ▸` Terminal | — | window right-click `Upload … to Server…`; same transfer as §2.2 Upload |
 | Mark files on screen (`terminal-mark-files`) | row 1 in terminals when the screen shows files (`screen-files` capability, `priority = 10`) → `.mark` | `Features by App ▸` Terminal | — | `AppContext.screenFiles` (`ScreenFiles.find`), keys `LensApp.handleMark` |
 | Save marks to a set | `⏎` → `.saveTo`: row 1 = new set named by the field (the folder to start; an existing name turns it into “Add to existing”), then every set with `n new · m already in it` (`FileSetStore.preview`); a set that has them all says so and saves nothing → `.saved` (⏎ Done · Open here · Upload · Mark more) | — | — | `FileSetLibrary.add` (each file once, by full path) |
-| Add Finder files (`finder-add-to-set`) | yes (files selected) → pick set / new | `Features by App ▸` Finder | — | — |
+| Add Finder files (`finder-add-to-set`) | yes (files selected) → `.saveTo` with the selection as the marks (`openFinderSaveTo`, header `Add N Finder items › Save to…`, counts as above) → `.saved` (Done · Open here · Upload; no Mark more) | `Features by App ▸` Finder | — | File Sets window: drop files in; **New Set…** makes `Untitled set` (`FileSetStore.untitledName`) with its name in edit mode in the sidebar (`beginRename`: ⏎ keeps, Esc reverts) |
 | Attach a set (`email-file-set`) | email, once a set exists (`file-sets` capability) → pick (a set row drags all its files) → `.fileSet` in the palette: drag rows into the mail | `Features by App ▸` Email | — | not in group C: the 20-row ceiling; `File Sets ▸` is one level away |
 | Open File Sets window | — (sets open in the palette: `.saved` Open here, Attach a file set…) | `File Sets ▸` rows + `Open File Sets…` (`addFileSetsShortcut`) | `Open File Sets…` (`addFileSetsShortcut`) | — |
 | Copy / reveal / zip / remove / delete | `.fileSet` right-click (`LensApp.fileSetMenu`), `⏎` copies files, `⌘C` paths | `File Sets ▸ Undo Delete “x”` (30 s) | — | File Sets window right-click (`menuNeedsUpdate`); Move to Trash only there |
@@ -181,7 +181,7 @@ Machine-checked: every built-in action id in `DefaultActions.swift` must have a 
 | `finder-eml` | Finder (`.md`) | yes | `Features by App ▸` | — | — |
 | `jira-open` | Anywhere (Jira key) | yes (`jira_url`) | `Features by App ▸` | — | — |
 | `terminal-mark-files` | Terminals | row 1 when files are on screen (`screen-files`) | `Features by App ▸` | — | `.mark`, File Sets window (§2.6) |
-| `finder-add-to-set` | Finder | yes (files selected), last | `Features by App ▸` | — | §2.6 |
+| `finder-add-to-set` | Finder | yes (files selected), last → `.saveTo` → `.saved` | `Features by App ▸` | — | §2.6 |
 | `email-file-set` | Email | row 1 once a set exists (`file-sets`, `priority = 10`) | `Features by App ▸`, `File Sets ▸` | — | File Sets window (§2.6) |
 <!-- guard:actions:end -->
 

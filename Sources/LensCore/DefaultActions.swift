@@ -237,7 +237,6 @@ public enum DefaultActions {
     keywords = ["set", "group", "mark", "collect", "files", "attach", "later"]
     apps = ["com.apple.finder"]
     input = "files"
-    pick = "lens:file-sets-new"
     run = "lens:file-set-add"
 
     # ---- Anywhere (detected Jira key) ----

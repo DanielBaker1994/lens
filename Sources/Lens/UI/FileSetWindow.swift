@@ -8,7 +8,7 @@ import QuartzCore
 /// with a ✕, animated, and stays listed; it is left out of drags and zips, and comes back if the file does.
 /// Usage: `FileSetWindow.shared.show(set: "q4-review")`
 @MainActor
-final class FileSetWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate {
+final class FileSetWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate, NSTextFieldDelegate {
     static let shared = FileSetWindow()
 
     private var window: NSWindow?
@@ -26,6 +26,8 @@ final class FileSetWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NS
     private var observer: UUID?
     private var lastRemoved: (set: String, items: [FileSetItem], positions: [Int])?
     private var lastZip: URL?
+    /// The set whose name is being edited in the sidebar (New Set…, Rename…).
+    private var renaming: String?
     private let home = NSHomeDirectory()
 
     var isVisible: Bool { window?.isVisible ?? false }
@@ -431,26 +433,56 @@ final class FileSetWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NS
         NSWorkspace.shared.activateFileViewerSelecting(urls)
     }
 
+    /// New Set…: an "Untitled set" in the sidebar with its name in edit mode (type, ⏎ keeps it, Esc keeps "Untitled set").
     @objc private func newSet() {
-        guard let w = window else { return }
-        let alert = NSAlert()
-        alert.messageText = "New file set"
-        alert.informativeText = "Add files by dropping them here, from Finder (⇪ space › Add selected files to a set…), or by marking them in a terminal."
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
-        field.placeholderString = "Name"
-        alert.accessoryView = field
-        alert.addButton(withTitle: "Create")
-        alert.addButton(withTitle: "Cancel")
-        alert.window.initialFirstResponder = field
-        alert.beginSheetModal(for: w) { [weak self] resp in
-            MainActor.assumeIsolated {
-                guard resp == .alertFirstButtonReturn, let self else { return }
-                let name = FileSetStore.clean(field.stringValue)
-                self.library.add([], to: name)
-                self.selectedName = name
-                self.reloadAll()
+        let name = library.store.untitledName()
+        library.add([], to: name)
+        selectedName = name
+        lastRemoved = nil
+        reloadAll()
+        status("Drop files here, or add them from Finder or a terminal")
+        beginRename(name)
+        Log.info("sets", "window: new set \(name)")
+    }
+
+    /// Edits a set's name in place in the sidebar; ⏎ or clicking away renames, Esc keeps the old name.
+    func beginRename(_ name: String) {
+        guard let r = library.sets.firstIndex(where: { $0.name == name }) else { return }
+        setsTable.selectRowIndexes([r], byExtendingSelection: false)
+        setsTable.scrollRowToVisible(r)
+        guard let cell = setsTable.view(atColumn: 0, row: r, makeIfNecessary: true) as? NSTableCellView, let tf = cell.textField else { return }
+        renaming = name
+        tf.isEditable = true
+        tf.isSelectable = true
+        tf.delegate = self
+        window?.makeFirstResponder(tf)
+        tf.currentEditor()?.selectAll(nil)
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy sel: Selector) -> Bool {
+        guard sel == #selector(NSResponder.cancelOperation(_:)), let old = renaming else { return false }
+        (control as? NSTextField)?.stringValue = old   // Esc: the old name stays
+        window?.makeFirstResponder(itemsTable)
+        return true
+    }
+
+    func controlTextDidEndEditing(_ obj: Notification) {
+        guard let tf = obj.object as? NSTextField, let old = renaming else { return }
+        renaming = nil
+        tf.isEditable = false
+        tf.isSelectable = false
+        let new = FileSetStore.clean(tf.stringValue)
+        if new != old {
+            if library.rename(old, to: new) {
+                selectedName = new
+                status("Renamed “\(old)” to “\(new)”")
+                Log.info("sets", "renamed \(old) → \(new)")
+            } else {
+                status("A set named “\(new)” already exists: kept “\(old)”")
             }
         }
+        reloadAll()
+        window?.makeFirstResponder(itemsTable)
     }
 
     @objc private func deleteSet() {
