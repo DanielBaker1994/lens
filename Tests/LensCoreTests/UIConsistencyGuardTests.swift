@@ -293,13 +293,28 @@ struct UIConsistencyGuardTests {
 
     @Test func folderMenusStayActionable() {
         let mgmt = Self.body(of: "addFolderManagement", in: Self.lensApp) ?? ""
-        for title in ["Pin Local Folder…", "Pin Server Folder…", "Edit Servers & Common Paths…"] {
+        for title in ["Pin Local Folder…", "Pin Server Folder…"] {
             #expect(mgmt.contains("\"\(title)\""), "LensApp.addFolderManagement lost `\(title)`: see docs/UI-SURFACES.md §2.2 SCP / Folders")
         }
-        for (surface, fn) in [("Top menu bar Directories & Paths ▸", "buildDirectories"), ("Header ⚙ menu .scp", "buildFolderSettings")] {
-            let b = Self.body(of: fn, in: Self.lensApp) ?? ""
-            #expect(b.contains("addFolderManagement("), "\(surface) (LensApp.\(fn)) no longer calls addFolderManagement: see docs/UI-SURFACES.md §2.2")
-            #expect(b.contains("addClearDirectories("), "\(surface) (LensApp.\(fn)) no longer calls addClearDirectories: see docs/UI-SURFACES.md §2.2")
+        #expect(mgmt.contains("addServersINI("))
+        let dirs = Self.body(of: "buildDirectories", in: Self.lensApp) ?? ""
+        #expect(dirs.contains("addFolderManagement(") && dirs.contains("addClearDirectories("),
+                "Top menu bar Directories & Paths ▸ (LensApp.buildDirectories) must keep pinning and clearing: docs/UI-SURFACES.md §2.2")
+        // UI audit F13: ⚙ in Terminal / Finder is this app's settings only, no history copies
+        let gear = Self.body(of: "buildFolderSettings", in: Self.lensApp) ?? ""
+        for call in ["addServersINI(", "menuSSHConfig", "addFileSetsShortcut("] {
+            #expect(gear.contains(call), "Header ⚙ .scp (LensApp.buildFolderSettings) lost \(call): docs/UI-SURFACES.md §2.2")
+        }
+        for history in ["addDirectorySections(", "addClearDirectories("] {
+            #expect(!gear.contains(history), "Header ⚙ .scp must not copy history (\(history)): docs/UI-SURFACES.md §2.2")
+        }
+        #expect((Self.body(of: "buildWritingSettings", in: Self.lensApp) ?? "").contains("addFileSetsShortcut("),
+                "Header ⚙ .writing in email offers File Sets (UI audit F13)")
+        // one name for ssh.ini everywhere
+        #expect((Self.body(of: "addServersINI", in: Self.lensApp) ?? "").contains("\"Edit Servers & Folders…\""))
+        for old in ["Edit Servers & Common Paths", "(ssh.ini, ~/.ssh/config)…"] {
+            #expect(!Self.lensApp.contains(old) && !Self.read("Sources/Lens/Core/PickSources.swift").contains(old),
+                    "ssh.ini has one name, “Edit Servers & Folders…” (UI audit F13): `\(old)` is back")
         }
         for fn in ["addClearDirectories", "addResetDismissed"] {
             #expect((Self.body(of: fn, in: Self.lensApp) ?? "").contains("guard "),

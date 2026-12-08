@@ -37,8 +37,11 @@ Top menu bar groups (fixed order, empty groups drop out, ≤ 20 rows): A health 
 `Directories & Paths ▸` (`buildDirectories`), `File Sets ▸` (`buildFileSets`), `Recent History ▸`, `Features by App ▸` (`buildFeatures`),
 `Settings & Files ▸` (`buildSettingsFiles`) · G Quit.
 
-Header ⚙ menus (`showActionSettingsMenu`, scope from `ActionSettingsScope`): `.scp` Terminal / Finder →
-`buildFolderSettings`; `.writing` Email / Webex / Review Drawer → `buildWritingSettings`; `.general` → `addSettingsFile`.
+Header ⚙ menus (`showActionSettingsMenu`, scope from `ActionSettingsScope`) = settings for this app's rows only, no
+history copies (UI audit F13): `.scp` Terminal / Finder → `buildFolderSettings` (Edit Servers & Folders… · Edit SSH
+Config… · Open File Sets…); `.writing` Email / Webex / Review Drawer → `buildWritingSettings` (+ Open File Sets… in
+email); `.general` → `addSettingsFile`. ssh.ini has one name everywhere: `Edit Servers & Folders…` (`addServersINI`;
+the pick row: `Edit servers & folders…`).
 
 ---
 
@@ -71,11 +74,11 @@ Adding an engine: add its action(s) to `DefaultActions.swift`, then every row ab
 | Upload (`terminal-scp-up`, `finder-scp`) | Terminal: one row `Upload files to server…` (local panes with files on screen) → `.mark` in upload mode (Space / ⌃A / filter, ⏎ = marks or the row) → host pick (`lens:ssh-hosts`) → folder (`folderSuggestions`: folders only). Finder: selected files → host → folder | `Features by App ▸` | — | `PickSources`, `ssh.ini`, `~/.ssh/config`; one scp via `scpUpload` |
 | Upload marks / sets | `.mark` `⌃U` (same as ⏎ in upload mode); `.fileSet` / set-row right-click `Upload … to Server…` → host → folder | — | — | File Sets window right-click (`onUpload` → `startUpload`); files in `model.uploadFiles`; missing / server files left out |
 | Download (`path-scp-down`) | `DOWNLOAD FROM SERVER` rows | `Features by App ▸`; remote folder rows click → list files | — | `PickSources` |
-| Saved folder (`terminal-scp-down-saved`) | `Download from saved folder…` (only when `saved-remote-dirs`) | `Directories & Paths ▸` server rows | same sections | `syncSavedRemoteDirs()` after every ⚙ menu |
-| Folder sections | — | `Directories & Paths ▸` → `addDirectorySections(8, 8)` | `buildFolderSettings` → `addDirectorySections(6, 5)` | `DirectoryHistory` |
-| Pin / edit (`addFolderManagement`) | — | `Pin Local Folder…`, `Pin Server Folder…`, `Edit Servers & Common Paths…` | same three + `Edit SSH Config…` | `Settings & Files ▸` `Edit Servers & Folders…`, `Edit SSH Config…` |
-| Clear (`addClearDirectories`) | — | only when something to clear | same | — |
-| Copy path | `⌃C` (or `⌘C` on empty search) on a path row | `Recent File Paths` row click | same | — |
+| Saved folder (`terminal-scp-down-saved`) | `Download from saved folder…` (only when `saved-remote-dirs`) | `Directories & Paths ▸` server rows | — | `syncSavedRemoteDirs()` after every ⚙ menu |
+| Folder sections | — | `Directories & Paths ▸` → `addDirectorySections(8, 8)` | — (no history copies, F13) | `DirectoryHistory` |
+| Pin / edit (`addFolderManagement`) | pick rows `Edit servers & folders…` | `Pin Local Folder…`, `Pin Server Folder…`, `Edit Servers & Folders…` | `Edit Servers & Folders…`, `Edit SSH Config…`, `Open File Sets…` (`buildFolderSettings`) | `Settings & Files ▸` `Edit Servers & Folders…`, `Edit SSH Config…` |
+| Clear (`addClearDirectories`) | — | only when something to clear | — | — |
+| Copy path | `⌃C` (or `⌘C` on empty search) on a path row | `Recent File Paths` row click | — | — |
 | Started transfer (UI audit F11) | the palette closes at once: no “Started…” panel (`Executor.transfer` → `.done(nil)`); already running → a step that stays | group E row titled by the payload (`JobTitles.clip`: the path loses its middle, never the host) | — | job title `JobTitles.upload` / `.download` (“Upload proj (2 files) → selftest:/tmp/x”, “Download a.png from media → ~/Downloads”); app = `AppContext.displayAppName` (“Outlook Web”); pip + menu bar icon pulse once |
 
 Guarded: both `buildDirectories` and `buildFolderSettings` call `addFolderManagement` + `addClearDirectories`.
@@ -122,7 +125,7 @@ User-facing table: `docs/SHOWCASE.md` "Keyboard Reference" — update it with th
 | `apple_ai` | `LocalAI.status`, Apple FM rows (enable / `— Unavailable`) | `Writing & AI ▸` + ⚙ `.writing` `Use Apple Intelligence` |
 | `grammar_badge` (live checking) + pause | orb, underlines, popover | `Live Grammar Checking`, `Pause for 1 Hour` / `Resume` (menu bar, ⚙ `.writing`, orb menu) |
 | `PersonalDictionary` (`dictionary.txt`) + session dismissals | `WritingChecker`, drawer, popover | `Writing & AI ▸ Dictionary`, ⚙ `.writing ▸ Personal Dictionary`, drawer `a`, popover; `Reset Dismissed Suggestions` (`addResetDismissed`, only when > 0) |
-| `ssh.ini`, `~/.ssh/config` | `SSHServers`, `PickSources` | `Edit Servers & Common Paths…`, `Edit Servers & Folders…`, `Edit SSH Config…` |
+| `ssh.ini`, `~/.ssh/config` | `SSHServers`, `PickSources` | `Edit Servers & Folders…` (one name: menu bar, ⚙, Settings & Files ▸; pick row `Edit servers & folders…`), `Edit SSH Config…` |
 | `settings.toml` (`hotkey`, `jira_url`, actions) | `ActionConfig`, `Hotkey` | `Open Settings…` `⌘,`, `Reload Settings` `⌘R`, ⚙ `.general` |
 | `AppVersion` | — | `Settings & Files ▸ Version …` (click copies) |
 | File sets (`~/Library/Application Support/lens/sets.json`, `$LENS_SETS`), most recently used first; no “current” set is shown anywhere (guarded) | `FileSetLibrary` → palette `.mark` (`in <set>` badges), `.saveTo`, `.fileSet`, `lens:file-sets` picks, `File Sets ▸`, File Sets window, `Lens sets`, `file-sets` capability | `.saveTo` (`⏎` after marking, and `finder-add-to-set`), window drop / `⌫` / New Set… (inline `Untitled set`) / Delete Set…, palette and window right-click (Rename, Remove, Trash, Delete Set) |
@@ -152,7 +155,7 @@ Status rows (`Apple FM: Ready`) and unusable engines (`— Unavailable` with a t
 | Save marks to a set | `⏎` → `.saveTo`: row 1 = new set named by the field (the folder to start; an existing name turns it into “Add to existing”), then every set with `n new · m already in it` (`FileSetStore.preview`); a set that has them all says so and saves nothing → `.saved` (⏎ Done · Open here · Upload · Mark more) | — | — | `FileSetLibrary.add` (each file once, by full path) |
 | Add Finder files (`finder-add-to-set`) | yes (files selected) → `.saveTo` with the selection as the marks (`openFinderSaveTo`, header `Add N Finder items › Save to…`, counts as above) → `.saved` (Done · Open here · Upload; no Mark more) | `Features by App ▸` Finder | — | File Sets window: drop files in; **New Set…** makes `Untitled set` (`FileSetStore.untitledName`) with its name in edit mode in the sidebar (`beginRename`: ⏎ keeps, Esc reverts) |
 | Attach a set (`email-file-set`) | email, once a set exists (`file-sets` capability) → pick (a set row drags all its files) → `.fileSet` in the palette: drag rows into the mail. The hint follows the app (`PaletteModel.dropTargetPhrase`: email / Webex “into your message”, Finder “into a folder”, else “into any app”); in a terminal ⏎ types the quoted paths at the prompt (`insertPathsAtPrompt`), Copy stays in the menu | `Features by App ▸` Email | — | not in group C: the 20-row ceiling; `File Sets ▸` is one level away |
-| Open File Sets window | — (sets open in the palette: `.saved` Open here, Attach a file set…) | `File Sets ▸` rows + `Open File Sets…` (`addFileSetsShortcut`) | `Open File Sets…` (`addFileSetsShortcut`) | — |
+| Open File Sets window | — (sets open in the palette: `.saved` Open here, Attach a file set…) | `File Sets ▸` rows + `Open File Sets…` (`addFileSetsShortcut`) | `Open File Sets…` (`addFileSetsShortcut`) in Terminal / Finder and email ⚙ | — |
 | Copy / reveal / zip / rename / remove / trash / delete | set rows of `lens:file-sets` picks and `.fileSet` rows right-click (`LensApp.fileSetMenu`); `⏎` copies files, `⌘C` paths; Rename… = the name step (`renameInPalette`, the name selected) | `File Sets ▸ Undo Delete “x”` (30 s) | — | File Sets window right-click on a set or rows (`menuNeedsUpdate`). Both build it with `FileSetActions.menu` → `FileSetMenu.entries`: Copy · Copy Paths · Show in Finder · Upload… · Zip ▸ Flat / Keep Folders · Rename… (whole set) · Remove from Set · Move to Trash… (items) · Delete Set… (whole set); folders are “folder” / “item”, never “file” (guarded) |
 | Missing files | `.fileSet`: struck through + ✕, `missing` | `File Sets ▸` subtitle `n missing` | — | window: struck through + ✕, animated (`FileNameCell.setMissing`), skipped by drag and zip |
 | CLI | — | — | — | `Lens sets` (list, ✕ = missing), `sets open NAME` (window), `sets attach NAME` (`.fileSet` over the app in front), `sets zip NAME [--folders] [--to FILE]` |

@@ -2230,7 +2230,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func buildDirectories(_ sub: NSMenu) {
         addDirectorySections(to: sub, folderLimit: 8, fileLimit: 8)
         sub.addItem(.separator())
-        addFolderManagement(to: sub, sshConfig: false)
+        addFolderManagement(to: sub)
         addClearDirectories(to: sub)
     }
 
@@ -2279,13 +2279,17 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    /// Pin Local Folder…, Pin Server Folder…, Edit Servers & Common Paths… (and Edit SSH Config… in the ⚙ menu).
-    private func addFolderManagement(to m: NSMenu, sshConfig: Bool) {
+    /// Pin Local Folder…, Pin Server Folder…, Edit Servers & Folders… (menu bar Directories & Paths ▸).
+    private func addFolderManagement(to m: NSMenu) {
         addItem("Pin Local Folder…", #selector(menuPinLocalFolder), to: m, symbol: "pin", tip: "Choose a folder on this Mac")
         addItem("Pin Server Folder…", #selector(menuPinServerFolder), to: m, symbol: "server.rack",
                 tip: "A folder on an ssh host, listed for “Download from saved folder…”")
-        addItem("Edit Servers & Common Paths…", #selector(menuServersINI), to: m, tip: "~/external/lens/ssh.ini")
-        if sshConfig { addItem("Edit SSH Config…", #selector(menuSSHConfig), to: m, tip: "~/.ssh/config") }
+        addServersINI(to: m)
+    }
+
+    /// The one name for ssh.ini everywhere (UI audit F13): menu bar, ⚙, Settings & Files ▸.
+    private func addServersINI(to m: NSMenu) {
+        addItem("Edit Servers & Folders…", #selector(menuServersINI), to: m, tip: "~/external/lens/ssh.ini")
     }
 
     /// Clear rows only when there is something to clear (preceded by a separator then).
@@ -2403,7 +2407,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func buildSettingsFiles(_ sub: NSMenu) {
         addSettingsFile(to: sub)
         sub.addItem(.separator())
-        addItem("Edit Servers & Folders…", #selector(menuServersINI), to: sub, tip: "~/external/lens/ssh.ini")
+        addServersINI(to: sub)
         addItem("Edit SSH Config…", #selector(menuSSHConfig), to: sub, tip: "~/.ssh/config")
         sub.addItem(.separator())
         if Permissions.accessibility {
@@ -2433,7 +2437,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let m = NSMenu()
         switch scope {
         case .scp: buildFolderSettings(m)
-        case .writing: buildWritingSettings(m)
+        case .writing: buildWritingSettings(m, email: panel.isVisible ? DefaultActions.isEmailContext(bundleID: model.ctx.bundleID, url: model.ctx.url)
+                                                                       : reviewDrawer.isVisible ? (reviewTarget?.isEmail ?? false) : false)
         case .general: addSettingsFile(to: m)
         }
         whilePresenting { _ = m.popUp(positioning: nil, at: point ?? NSEvent.mouseLocation, in: nil) }
@@ -2441,14 +2446,11 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         syncSavedRemoteDirs()
     }
 
-    /// Terminal / Finder: the same folder sections as Directories & Paths ▸ (fewer rows), pinning, the server files,
-    /// clearing.
+    /// Terminal / Finder: the settings behind this app's rows only (UI audit F13): servers & folders, ssh config, sets.
+    /// No history copies: recent / pinned folders live in the menu bar's Directories & Paths ▸.
     private func buildFolderSettings(_ m: NSMenu) {
-        addDirectorySections(to: m, folderLimit: 6, fileLimit: 5)
-        m.addItem(.separator())
-        addFolderManagement(to: m, sshConfig: true)
-        addClearDirectories(to: m)
-        m.addItem(.separator())
+        addServersINI(to: m)
+        addItem("Edit SSH Config…", #selector(menuSSHConfig), to: m, tip: "~/.ssh/config")
         addFileSetsShortcut(to: m)
     }
 
@@ -2489,8 +2491,9 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if FileSetWindow.shared.isVisible { FileSetWindow.shared.show(set: name) }
     }
 
-    /// Review drawer, email and Webex: personal dictionary, dismissed suggestions, live checking, engine.
-    private func buildWritingSettings(_ m: NSMenu) {
+    /// Review drawer, email and Webex: personal dictionary, dismissed suggestions, live checking, engine; in email also
+    /// File Sets (its row 1 is Attach a file set…).
+    private func buildWritingSettings(_ m: NSMenu, email: Bool) {
         let words = PersonalDictionary.shared.sortedWords
         let dict = addSubmenu("Personal Dictionary", to: m) { sub in
             addItem("Add Word…", #selector(menuAddDictionaryWord), to: sub)
@@ -2506,6 +2509,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         addLiveChecking(to: m)
         addItem("Use Apple Intelligence (On-Device)", #selector(menuToggleAppleAI), to: m, checked: model.config.appleAI)
         m.addItem(.separator())
+        if email { addFileSetsShortcut(to: m) }
         addItem("Open Settings…", #selector(menuEdit), to: m, tip: "~/external/lens/settings.toml")
     }
 

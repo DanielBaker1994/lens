@@ -6,7 +6,7 @@ import LensCore
 @MainActor
 enum PickSources {
     /// Opens ~/external/lens/ssh.ini (common hosts + folders) and ~/.ssh/config.
-    static let editSSHConfig = PickOption(title: "Edit servers & folders (ssh.ini, ~/.ssh/config)…", value: "lens:edit-ssh-config")
+    static let editSSHConfig = PickOption(title: "Edit servers & folders…", value: "lens:edit-ssh-config")   // one name (UI audit F13): ssh.ini + ~/.ssh/config
     nonisolated static let errorMarker = "lens:error"
     /// Last row of a server folder listing: type a name instead (hidden or nested files, or an empty listing).
     nonisolated static let typeFilename = "lens:type-filename"
