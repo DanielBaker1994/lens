@@ -19,11 +19,12 @@ final class ActivityPip {
     private var follow: Timer?
     private var collapse: DispatchWorkItem?
     private var lastIndicator: ActivityIndicator = .idle
+    private var lastRunning = 0
 
     /// Panels carry a transparent `inset` margin so the glass capsule's soft shadow never clips.
     static let inset: CGFloat = 5
     static let expandedSize = NSSize(width: 132 + 2 * inset, height: 36)   // 26 pt capsule, beside the 28 pt orb
-    static let dotSize = NSSize(width: 22, height: 22)
+    static let dotSize = NSSize(width: 38, height: 26)   // a small capsule with the outcome glyph (↑✓ ↓✓ ✕), not a bare dot
 
     func start() {
         panel.onClick = { [weak self] in self?.onClick?() }
@@ -47,6 +48,11 @@ final class ActivityPip {
             lastIndicator = ind
         }
         model.indicator = ind
+        model.glyph = c.store.unseenGlyph ?? ""
+        // a job went to the background: pulse once (the palette closed at once, UI audit F11)
+        let running = c.backgroundActive.count
+        if running > lastRunning { model.pulse += 1 }
+        lastRunning = running
         let bg = c.backgroundActive
         model.label = Self.label(ind, jobs: bg)
         model.help = bg.first?.title ?? c.store.records.first(where: { !$0.seen && $0.state.isFinished && $0.kind != .edit })?.title ?? "Lens activity"
@@ -98,7 +104,9 @@ final class ActivityPip {
             switch s {
             case .ready: return "Review"
             case .failed, .interrupted: return "Failed"
-            default: return "Done"
+            default:
+                let glyph = JobCenter.shared.store.unseenGlyph
+                return glyph == "↑✓" ? "Sent" : glyph == "↓✓" ? "Saved" : "Done"
             }
         }
     }
@@ -132,12 +140,17 @@ final class PipModel {
     var onRight = false
     var label = ""
     var help = ""
+    /// ↑✓ / ↓✓ / ✓ / ✕ / ◉ for unseen finished jobs (`JobStore.unseenGlyph`)
+    var glyph = ""
+    /// bumped when a job starts in the background: the pip pulses once
+    var pulse = 0
 }
 
 struct PipView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Bindable var model: PipModel
     @State private var grown = false
+    @State private var pulsing = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var tint: Color {
@@ -151,17 +164,29 @@ struct PipView: View {
         Group {
             if model.expanded { capsule } else { dot }
         }
+        .scaleEffect(pulsing ? 1.15 : 1)
         .padding(ActivityPip.inset)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: model.onRight ? .leading : .trailing)
         .contentShape(Rectangle())
         .help(model.help)
+        .onChange(of: model.pulse) {
+            guard !reduceMotion else { return }
+            withAnimation(.easeOut(duration: 0.18)) { pulsing = true } completion: {
+                withAnimation(.easeIn(duration: 0.32)) { pulsing = false }
+            }
+        }
+        .accessibilityLabel("Lens activity: \(model.label)")
     }
 
+    /// Collapsed: the outcome as a glyph (↑✓ upload done, ↓✓ download done, ✕ failed), so it never reads as the orb's ✓.
     private var dot: some View {
-        Circle().fill(tint).frame(width: 9, height: 9)
-            .padding(2.5)
+        Text(model.glyph.isEmpty ? "•" : model.glyph)
+            .font(.system(size: 10.5, weight: .bold, design: .rounded))
+            .foregroundStyle(tint)
+            .padding(.horizontal, 6)
+            .frame(height: 16)
             .lensGlassCapsule()
-            .shadow(color: tint.opacity(0.35), radius: 2.5)
+            .shadow(color: tint.opacity(0.3), radius: 2)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -185,9 +210,8 @@ struct PipView: View {
     @ViewBuilder private var icon: some View {
         switch model.indicator {
         case .running: ProgressView().controlSize(.mini).scaleEffect(0.7).frame(width: 12, height: 12)
-        case .finished(let s):
-            Image(systemName: s == .ready ? "eye.fill" : (s == .failed || s == .interrupted) ? "exclamationmark" : "checkmark")
-                .font(.system(size: 9, weight: .bold)).foregroundStyle(tint)
+        case .finished:
+            Text(model.glyph).font(.system(size: 10.5, weight: .bold, design: .rounded)).foregroundStyle(tint)
         case .idle: EmptyView()
         }
     }

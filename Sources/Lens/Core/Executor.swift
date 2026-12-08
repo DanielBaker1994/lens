@@ -578,11 +578,12 @@ enum Executor {
             .joined(separator: "\n")
     }
 
-    /// In the app: a background job (Activity, orb segment, notification) and the popup closes; in the CLI: wait for it.
+    /// In the app: a background job (Activity, orb segment, notification) and the popup closes at once, no "Started…"
+    /// panel (the pip and menu bar icon pulse); in the CLI: wait for it.
     private static func transfer(_ record: JobRecord, _ work: @escaping @MainActor () async -> Outcome) async -> Outcome {
         guard backgroundTransfers else { return await work() }
         let (_, started) = JobCenter.shared.start(record, work: work)
-        return .done(started ? "Started \(record.title) in the background." : "Already running: \(record.title)\nSee Activity (⌘Y).")
+        return started ? .done(nil) : .done("Already running: \(record.title)\nSee Activity (⌘Y).", persistent: true)
     }
 
     /// Runs a transfer again from Activity (a job from an earlier session).
@@ -606,7 +607,9 @@ enum Executor {
         let e = sshEnv(env)
         let display = dest.replacingOccurrences(of: NSHomeDirectory(), with: "~")
         let spec = scpRemoteSpec(host: host, path: remotePath)
-        var rec = JobRecord(actionID: "path-scp-down", title: "↓ \(host):\(remotePath)", kind: .transfer, appName: ctx.appName,
+        let folder = (dest as NSString).deletingLastPathComponent.replacingOccurrences(of: NSHomeDirectory(), with: "~")
+        var rec = JobRecord(actionID: "path-scp-down", title: JobTitles.download(remotePath: remotePath, host: host, to: folder),
+                            kind: .transfer, appName: ctx.displayAppName,
                             bundleID: ctx.bundleID, key: "scp-down:\(host):\(remotePath)", host: host,
                             retry: .scpDown(host: host, remote: remotePath), reveal: dest)
         rec.subject = remotePath
@@ -626,10 +629,11 @@ enum Executor {
     private static func scpUpload(host: String, sources: [String], remoteDest: String, env: [String: String], ctx: AppContext) async -> Outcome {
         let quotedSources = sources.map(Template.quote).joined(separator: " ")
         let e = sshEnv(env)
-        let names = sources.count == 1 ? URL(fileURLWithPath: sources[0]).lastPathComponent : "\(sources.count) items"
+        let names = JobTitles.payload(sources, isFolder: isDirectory)
         let spec = scpRemoteSpec(host: host, path: remoteDest)
         var rec = JobRecord(actionID: ctx.bundleID == "com.apple.finder" ? "finder-scp" : "terminal-scp-up",
-                            title: "↑ \(names) → \(host):\(remoteDest)", kind: .transfer, appName: ctx.appName, bundleID: ctx.bundleID,
+                            title: JobTitles.upload(sources, host: host, dest: remoteDest, isFolder: isDirectory),
+                            kind: .transfer, appName: ctx.displayAppName, bundleID: ctx.bundleID,
                             key: "scp-up:\(host):\(remoteDest):\(sources.joined(separator: "|"))", host: host,
                             retry: .scpUp(host: host, sources: sources, dest: remoteDest))
         rec.subject = sources.count == 1 ? sources[0] : nil
@@ -644,6 +648,11 @@ enum Executor {
             }
             return res
         }
+    }
+
+    private static func isDirectory(_ path: String) -> Bool {
+        var d: ObjCBool = false
+        return FileManager.default.fileExists(atPath: path, isDirectory: &d) && d.boolValue
     }
 
     private static func scpRemoteSpec(host: String, path: String) -> String {

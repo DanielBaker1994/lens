@@ -100,6 +100,16 @@ struct UIConsistencyGuardTests {
                          surface: "Menu bar group C", section: Self.engineSection)
     }
 
+    /// UI audit F11: nothing in the palette closes by itself; a started transfer closes it at once (no "Started…" panel).
+    @Test func noTimedMessages() {
+        let flash = Self.body(of: "flash", in: Self.lensApp) ?? ""
+        #expect(!flash.isEmpty && !flash.contains("Task.sleep"), "LensApp.flash must leave a step that stays (⏎ Done), not a timer")
+        let copyPath = Self.body(of: "copyAbsolutePath", in: Self.lensApp) ?? ""
+        #expect(!copyPath.contains("Task.sleep"), "copyAbsolutePath: no timed message")
+        let executor = Self.read("Sources/Lens/Core/Executor.swift")
+        #expect(!(Self.body(of: "transfer", in: executor) ?? "Started").contains("Started"), "Executor.transfer: no Started… panel")
+    }
+
     @Test func everyBuiltInActionHasItsOwnIcon() {
         guard let a = Self.doc.range(of: "<!-- guard:actions:begin -->"),
               let b = Self.doc.range(of: "<!-- guard:actions:end -->") else { Issue.record("§3 table missing"); return }

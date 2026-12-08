@@ -319,7 +319,8 @@ struct JobRow: View {
                     .foregroundStyle(record.kind == .edit ? .secondary : JobLook.color(record.state))
                     .font(.system(size: 14)).frame(width: 18).padding(.top, 1)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(record.title).font(.system(size: 12.5, weight: .medium)).lineLimit(1).truncationMode(.middle)
+                    Text(JobTitles.clip(record.title, 40)).font(.system(size: 12.5, weight: .medium)).lineLimit(1).truncationMode(.tail)
+                        .help(record.title)
                     Text(subtitle(now: ctx.date)).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
                     if record.state == .running {
                         if let f = record.progress?.fraction {

@@ -40,6 +40,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// The drawer a palette was opened from (Tab): Esc on its list reopens it with these issues.
     private var drawerBehind: (target: WritingTargetSnapshot, issues: [WritingIssue])?
     /// what the palette's "Review N issues" row opens (captured when the palette opens: the orb resets on hide)
+    /// background jobs running when the menu bar icon last changed (a new one makes it pulse once)
+    private var statusRunning = 0
     private var paletteReview: (target: WritingTargetSnapshot, issues: [WritingIssue])?
     /// Pre-edit text saved before the most recent accepted replace, for Undo recovery.
     private var lastOriginalText: String?
@@ -240,6 +242,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// The menu bar icon mirrors the orb segment: busy while jobs run, tinted by an outcome you haven't seen.
     private func updateStatusIcon() {
         guard let b = status?.button else { return }
+        defer { statusRunning = JobCenter.shared.backgroundActive.count }
         switch JobCenter.shared.indicator {
         case .idle:
             b.image = Self.lensMenuBarIcon()
@@ -249,11 +252,17 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             img?.isTemplate = true
             b.image = img
             b.toolTip = "Lens: \(count) running\(fraction.map { " · \(Int($0 * 100))%" } ?? "")"
+            if count > statusRunning, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {   // a job started: pulse once
+                b.alphaValue = 0.25
+                NSAnimationContext.runAnimationGroup { ctx in ctx.duration = 0.6; b.animator().alphaValue = 1 }
+            }
         case .finished(let state):
+            // the same outcome glyph as the pip (UI audit F15): ↑ / ↓ for transfers, so done never looks like "no change"
+            let glyph = JobCenter.shared.store.unseenGlyph
             let (name, color): (String, NSColor) = switch state {
             case .ready: ("eye.circle.fill", .systemOrange)
-            case .failed, .interrupted: ("exclamationmark.circle.fill", .systemRed)
-            default: ("checkmark.circle.fill", .systemGreen)
+            case .failed, .interrupted: ("xmark.circle.fill", .systemRed)
+            default: (glyph == "↑✓" ? "arrow.up.circle.fill" : glyph == "↓✓" ? "arrow.down.circle.fill" : "checkmark.circle.fill", .systemGreen)
             }
             let cfg = NSImage.SymbolConfiguration(paletteColors: [.white, color])   // white mark on the coloured disc
             b.image = NSImage(systemSymbolName: name, accessibilityDescription: "Lens: \(state.label)")?.withSymbolConfiguration(cfg)
@@ -652,7 +661,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         case .message:
             let intent = NavigationKey.classify(k)
-            if intent == .escape || intent == .accept { hide(); return true }
+            if intent == .accept { hide(); return true }      // ⏎ Done
+            if intent == .escape { escapeBack(); return true } // back to the step it came from, else close
             return false
         case .mark:
             return handleMark(k)
@@ -1066,18 +1076,18 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         run(PaletteItem(action: a, entity: nil, score: 0))
     }
 
-    /// A short confirmation in the popup, then it closes.
+    /// Work that finished inside the palette: a result step that stays (UI audit F11, no timed messages). ⏎ Done
+    /// closes; Esc goes back to the step it came from (the set, the list) for the next thing.
     private func flash(_ text: String) {
         runTask?.cancel()
         runID &+= 1
-        let myRunID = runID
-        navStack.removeAll()
-        model.mode = .message(text, error: false)
-        runTask = Task {
-            do { try await Task.sleep(for: .milliseconds(1400)) } catch { return }
-            guard self.runID == myRunID, case .message = self.model.mode else { return }
-            self.hide()
+        switch model.mode {
+        case .message, .running: break
+        default: navStack.append((model.mode, model.query))
         }
+        model.query = ""
+        model.mode = .message(text, error: false)
+        Log.info("palette", "result step (stays): \(text)")
     }
 
     /// A name to start a new set with: the folder the files came from (`lens`), else `files`.
@@ -1220,15 +1230,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard !path.isEmpty else { return }
         TextIO.setClipboard(path)
         Log.info("copy", "copied absolute path: \(path)")
-        runTask?.cancel()
-        runID &+= 1
-        let myRunID = runID
-        model.mode = .message("Copied \(path)", error: false)
-        runTask = Task {
-            do { try await Task.sleep(for: .milliseconds(900)) } catch { return }
-            guard self.runID == myRunID, case .message = self.model.mode else { return }
-            self.hide()
-        }
+        flash("Copied \(path)")
     }
 
     /// The row behind "Download from <host>:<dir>": a saved server folder's files, then a background scp download.
@@ -1300,7 +1302,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// What a job record says about running `item` here.
     private func jobRecord(_ item: PaletteItem, ctx: AppContext) -> JobRecord {
-        var r = JobRecord(actionID: item.action.id, title: item.title, kind: .command, appName: ctx.appName, bundleID: ctx.bundleID)
+        var r = JobRecord(actionID: item.action.id, title: item.title, kind: .command, appName: ctx.displayAppName, bundleID: ctx.bundleID)
         r.subject = item.entity?.target
         return r
     }
@@ -1352,16 +1354,15 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard !Task.isCancelled, self.runID == myRunID else { return }
             switch out {
             case .done(let msg, let persistent):
+                // no timed messages (UI audit F11): a message stays as a step (⏎ Done); work that went to the background
+                // or happened in another app (Webex attach, open …) closes the palette at once
                 let switchesApp = Self.switchesApp(a)
-                if let msg, !msg.isEmpty, persistent || a.output != .none || Self.showsDoneMessage(a) {
+                if let msg, !msg.isEmpty, persistent || (!switchesApp && a.output != .none) {
                     model.mode = .message(msg, error: false)
-                    if !panel.isVisible {
-                        if switchesApp && !persistent { panel.orderFrontRegardless() } else { NSApp.activate(); panel.makeKeyAndOrderFront(nil); installKeyMonitor() }
-                    }
-                    if persistent { return }
-                    do { try await Task.sleep(for: .milliseconds(1200)) } catch { return }
-                    guard !Task.isCancelled, self.runID == myRunID else { return }
+                    if !panel.isVisible { NSApp.activate(); panel.makeKeyAndOrderFront(nil); installKeyMonitor() }
+                    return
                 }
+                if msg == nil, a.run.hasPrefix("lens:scp") || a.run == "lens:remote-download" { Log.info("run", "\(a.id): sent to the background, palette closed") }
                 hide(restoreFocus: !switchesApp)
             case .result(let text, let note, let safetyWarning, let original, let html, let replace):
                 model.showDiff = true
@@ -1377,10 +1378,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 installKeyMonitor()
             }
         }
-    }
-
-    private static func showsDoneMessage(_ action: Action) -> Bool {
-        action.run == "lens:webex-attach-here"
     }
 
     private static func switchesApp(_ action: Action) -> Bool {
@@ -2152,7 +2149,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if shownRunning + shownUnseen > 0 { m.addItem(.sectionHeader(title: "Activity")) }
         for r in running.prefix(shownRunning) {
             let p = r.progress?.summary ?? ""
-            let show = addItem(Self.clip(r.title + (p.isEmpty ? "" : " · \(p)"), 40), #selector(menuShowJob(_:)), to: m,
+            let show = addItem(JobTitles.clip(r.title, p.isEmpty ? 48 : 40) + (p.isEmpty ? "" : " · \(p)"), #selector(menuShowJob(_:)), to: m,
                                symbol: "arrow.triangle.2.circlepath", object: r.id)
             show.keyEquivalentModifierMask = []
             let cancel = addItem("Cancel \(r.title)", #selector(menuCancelJob(_:)), to: m, symbol: "xmark.circle", object: r.id)
@@ -2162,7 +2159,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         for r in unseen.prefix(shownUnseen) {
             let symbol = r.state == .done ? "checkmark.circle" : r.state == .ready ? "circle.inset.filled" : "xmark.octagon"
-            addItem(r.title, #selector(menuShowJob(_:)), to: m, symbol: symbol, object: r.id, tip: r.message)
+            addItem(JobTitles.clip(r.title, 48), #selector(menuShowJob(_:)), to: m, symbol: symbol, object: r.id, tip: r.message)
         }
         let more = running.count + unseen.count - shownRunning - shownUnseen
         addItem(more > 0 ? "Show All Activity (\(more) More)…" : "Show All Activity…", #selector(menuActivity), to: m, key: "y")

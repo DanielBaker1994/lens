@@ -24,7 +24,7 @@ Machine-checked: every `.swift` file in `Sources/Lens/UI/` must have a row here 
 | `Sources/Lens/UI/ChangeToast.swift` | Post-apply diff toast with Undo, 316 pt wide | private `ToastPanel: NSPanel` (key) | — (auto-hides; hover pauses) | regular (`lensGlass`) | `NavigationKey` Esc, `⌘Z` undo | — |
 | `Sources/Lens/UI/AppButton.swift` | Floating Orb controller + orb right-click menu (`buildContextMenu`) | drives `BadgePanel` | drag-to-move orb (per-app offset, `Reset Orb Position`) | — | click = palette / review, right-click = menu | — |
 | `Sources/Lens/UI/GrammarBadge.swift` | Orb capsule (`BadgePanel`, `WidgetPillView`) and hover underlines (`UnderlinePanel`) | `NSPanel`, never key | orb only | interactive (`lensGlassCapsule`) | hover, click, `rightMouseDown` | — |
-| `Sources/Lens/UI/ActivityPip.swift` | Activity pip next to the orb (running / unseen jobs) | private `PipPanel: NSPanel`, never key | — | interactive capsule | click → Activity Panel | — |
+| `Sources/Lens/UI/ActivityPip.swift` | Activity pip next to the orb (running / unseen jobs; pulses once when a job starts; collapsed it shows the outcome glyph `JobStore.unseenGlyph` ↑✓ ↓✓ ✓ ✕ ◉, never colour alone; clears when Activity opens) | private `PipPanel: NSPanel`, never key | — | interactive capsule | click → Activity Panel | — |
 | `Sources/Lens/UI/IssuePopover.swift` | Hover micro-popover over an underlined word (fix / dismiss / add word) | private `IssuePopoverPanel: NSPanel`, never key, 272 pt wide | — | regular (`lensGlass`) | hover in / out, button clicks only | — |
 | `Sources/Lens/UI/LensSurface.swift` | Shared chrome: `LensGlass`, `lensGlass` / `lensGlassCapsule`, `windowDragArea`, `LensMovablePanel`, close / icon chips | — | defines it | defines it | — | — |
 | `Sources/Lens/UI/FileDragArea.swift` | Drag source over palette rows (`FileDragArea` / `FileDragNSView`: many files, copy only, click + right-click pass-through) and `ClosureMenuItem` | — (lives in the palette) | turns the window's `isMovableByWindowBackground` off while any row is on screen (AppKit decides before the row sees the press), so rows drag files and the panel stays put; header / footer still move it | — | mouse only (keys stay with `LensApp.handleFileSet`) | — |
@@ -76,6 +76,7 @@ Adding an engine: add its action(s) to `DefaultActions.swift`, then every row ab
 | Pin / edit (`addFolderManagement`) | — | `Pin Local Folder…`, `Pin Server Folder…`, `Edit Servers & Common Paths…` | same three + `Edit SSH Config…` | `Settings & Files ▸` `Edit Servers & Folders…`, `Edit SSH Config…` |
 | Clear (`addClearDirectories`) | — | only when something to clear | same | — |
 | Copy path | `⌃C` (or `⌘C` on empty search) on a path row | `Recent File Paths` row click | same | — |
+| Started transfer (UI audit F11) | the palette closes at once: no “Started…” panel (`Executor.transfer` → `.done(nil)`); already running → a step that stays | group E row titled by the payload (`JobTitles.clip`: the path loses its middle, never the host) | — | job title `JobTitles.upload` / `.download` (“Upload proj (2 files) → selftest:/tmp/x”, “Download a.png from media → ~/Downloads”); app = `AppContext.displayAppName` (“Outlook Web”); pip + menu bar icon pulse once |
 
 Guarded: both `buildDirectories` and `buildFolderSettings` call `addFolderManagement` + `addClearDirectories`.
 
@@ -158,6 +159,10 @@ Status rows (`Apple FM: Ready`) and unusable engines (`— Unavailable` with a t
 | Outlook Web inbox (no `AXURL`) | the email rows still match: `DefaultActions.webmailURL(fromTitle:)` in `ContextCapture` | — | — | — |
 
 `Lens doctor`: no row (sets are user data, not setup). Keys of `.mark`, `.fileSet` and the window: §2.3. VM test: `Tests/vm/cases/filesets.sh`.
+
+No timed messages (UI audit F11): work that ends inside the palette ends in a step that stays (`.saved`, or `.message` via
+`LensApp.flash`: copied files / paths, zip, nothing to upload; footer `⏎ Done · Esc Back`, Esc returns to the step it
+came from); work sent to the background closes the palette at once (pip + menu bar icon pulse). VM case `results`.
 
 ---
 

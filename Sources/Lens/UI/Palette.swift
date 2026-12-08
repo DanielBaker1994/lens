@@ -1077,7 +1077,7 @@ struct PaletteView: View {
         case .result(_, _, _, let original, _, let replace):
             let keep = replace != nil ? " (stays in Activity)" : ""
             return original != nil ? "⌘D Toggle diff   \(esc)\(keep)" : "\(esc)\(keep)"
-        case .message: return "Esc Close"
+        case .message: return "⏎ Done   \(esc)"
         case .fileSet:
             return "Drag rows out   Space Pick   ⌘A All   ⏎ \(model.inTerminal ? "Insert paths" : "Copy files")   Right-click More   \(esc)"
         case .saveTo:

@@ -384,7 +384,7 @@ final class JobCenter: NSObject, UNUserNotificationCenterDelegate {
 
     /// An edit applied in place (grammar fixes, strip formatting): recorded; Undo while it is the latest.
     func recordEdit(title: String, ctx: AppContext, canUndo: Bool) {
-        var r = JobRecord(actionID: "edit", title: title, kind: .edit, appName: ctx.appName, bundleID: ctx.bundleID, state: .done)
+        var r = JobRecord(actionID: "edit", title: title, kind: .edit, appName: ctx.displayAppName, bundleID: ctx.bundleID, state: .done)
         r.ended = Date()
         r.seen = true
         store.insert(r)

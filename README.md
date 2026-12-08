@@ -43,8 +43,10 @@ file does. Server files (`host:path`) are listed but can't be dragged.
 
 Every action that takes a while runs as a job: transfers start in the background at once, and **Esc** while an action
 runs sends it to the background instead of throwing it away (**⌘.** cancels). The orb grows a small segment on its
-inner edge while jobs run (a fill when there is a percentage, a shimmer when not), then turns green (done), amber
-(ready to review) or red (failed) until you have looked; the menu bar icon mirrors it where there is no orb.
+inner edge while jobs run (a fill when there is a percentage, a shimmer when not; it and the menu bar icon pulse once
+when a job starts, and the popup closes at once), then shows a glyph until you open Activity: `↑✓` upload done, `↓✓`
+download done, `✕` failed, amber for ready to review; the menu bar icon mirrors it where there is no orb. Nothing in
+the popup closes by itself: a finished step stays until ⏎ Done or Esc.
 
 **Activity** (click the segment, the menu bar, **⌘Y** in the popup, or `Lens activity`) lists running jobs with
 progress (scp's own meter: %, size, rate, time left), live output and **Cancel**, and the last 50 jobs / 7 days with

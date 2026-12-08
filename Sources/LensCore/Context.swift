@@ -143,16 +143,22 @@ public struct AppContext: Sendable, Codable, Equatable {
         return parts.joined(separator: " · ")
     }
 
+    /// The app as the palette names it ("Outlook Web", not "Google Chrome"; "Webex"): headers and Activity alike.
+    public var displayAppName: String {
+        if DefaultActions.isEmailContext(bundleID: bundleID, url: url) {
+            if bundleID == "com.microsoft.Outlook" { return "Outlook" }
+            if let u = url?.lowercased(), u.contains("mail.google.com") { return "Gmail" }
+            return "Outlook Web"
+        }
+        if bundleID == "Cisco-Systems.Spark" { return "Webex" }
+        return appName.isEmpty ? bundleID : appName
+    }
+
     /// Clean, task-aware header for the popup UI (never dumps hostnames or terminal scrollback counts).
     public var headerSummary: String {
         let appLabel = appName.isEmpty ? bundleID : appName
         if DefaultActions.isEmailContext(bundleID: bundleID, url: url) {
-            let service: String = {
-                if bundleID == "com.microsoft.Outlook" { return "Outlook" }
-                if let u = url?.lowercased(), u.contains("mail.google.com") { return "Gmail" }
-                return "Outlook Web"
-            }()
-            var parts = [service]
+            var parts = [displayAppName]
             if focusedRole == "AXTextArea" && focusedEditable {
                 parts.append(hasQuotedThread ? "Reply draft" : "New message")
             }

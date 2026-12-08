@@ -226,8 +226,10 @@ pve-226
 
 
 - **Shared `ControlMaster` connections:** Passphrase-protected SSH keys prompt once via Lens's native panel and reuse the open control socket for subsequent transfers.
-- **Non-blocking background transfers:** the popup closes at once; the orb's activity segment shows `↑ 43%` and Activity
-  has scp's live meter (size, rate, time left), output and Cancel (see §6).
+- **Non-blocking background transfers:** the popup closes at once (no "Started…" panel; the activity segment and the menu
+  bar icon pulse once); the segment shows `↑ 43%` and Activity has scp's live meter (size, rate, time left), output and
+  Cancel (see §6). Jobs are named by what they carry: *Upload proj (2 files) → selftest:/tmp/x*; a long path loses its
+  middle, never the server's name.
 
 ![SSH Host Picker in Terminal](images/08b-ssh-picker.png)
 
@@ -281,9 +283,11 @@ background (**⌘.** cancels); your own actions can be `background = true`.
 ![Orb activity segment](images/13b-orb-activity.png)
 
 - **Orb activity segment:** grows out of the orb's inner edge while jobs run: a fill with the percentage when known, a
-  slow shimmer when not, `2 running` with several. Then green **Done**, amber **Review** (a preview is ready) or red
-  **Failed**, shrinking to a dot that stays until you have looked. Where there is no orb, the menu bar icon carries the
-  same state.
+  slow shimmer when not, `2 running` with several. Then **Sent** / **Saved** / **Done**, amber **Review** (a preview is
+  ready) or red **Failed**, shrinking to a small glyph that stays until you open Activity: `↑✓` upload done, `↓✓`
+  download done, `✕` failed (a glyph, not colour alone, so it never reads as the orb's green ✓). Where there is no orb,
+  the menu bar icon carries the same state (↑ / ↓ / ✕ discs). Activity names the app as the palette does (*Outlook Web*,
+  not *Google Chrome*).
 - **Activity panel** (click the segment, the menu bar, `⌘Y` in the popup, or `Lens activity`): running jobs with
   progress, live output and **Cancel**; finished ones with **Show in Finder**, **Open result**, **Retry** (a download
   retried picks a new name), **Undo** (latest in-place edit) and **Copy output**. History: newest 50 jobs, 7 days.

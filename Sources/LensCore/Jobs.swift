@@ -266,6 +266,19 @@ public struct JobStore: Sendable, Codable, Equatable {
         }
         return .idle
     }
+
+    /// What the pip and the menu bar icon say about unseen finished jobs, as a glyph rather than colour alone
+    /// (UI audit F15): ↑✓ upload done, ↓✓ download done, ✓ other work done, ✕ failed, ◉ ready to review. nil otherwise.
+    public var unseenGlyph: String? {
+        guard case .finished(let s) = indicator else { return nil }
+        switch s {
+        case .failed, .interrupted: return "✕"
+        case .ready: return "◉"
+        default:
+            guard let r = records.first(where: { $0.state == .done && !$0.seen && $0.kind != .edit }), r.kind == .transfer else { return "✓" }
+            return r.actionID == "path-scp-down" ? "↓✓" : "↑✓"
+        }
+    }
 }
 
 /// Turns a terminal output stream into lines the way a terminal shows them: `\r` rewrites the current line (scp's
@@ -324,5 +337,58 @@ public enum ProgressLine {
             return JobProgress(fraction: pct / 100)
         }
         return nil
+    }
+}
+
+/// Job titles that name the payload (UI audit F11): "Upload proj (2 files) → selftest:/tmp/up", "Download a.png → ~/Downloads".
+/// `clip` shortens one to fit by cutting the middle of the path, never the host or the start of the payload.
+public enum JobTitles {
+    /// One path: its name. Several: the folder they share and the count ("proj (2 files)"; "items" once a folder is among them).
+    public static func payload(_ paths: [String], isFolder: (String) -> Bool = { _ in false }) -> String {
+        guard paths.count > 1 else { return paths.first.map { ($0 as NSString).lastPathComponent } ?? "nothing" }
+        let noun = paths.contains(where: isFolder) ? "items" : "files"
+        let parents = Set(paths.map { ($0 as NSString).deletingLastPathComponent })
+        let folder = parents.count == 1 ? (parents.first! as NSString).lastPathComponent : ""
+        return folder.isEmpty || folder == "/" ? "\(paths.count) \(noun)" : "\(folder) (\(paths.count) \(noun))"
+    }
+
+    public static func upload(_ paths: [String], host: String, dest: String, isFolder: (String) -> Bool = { _ in false }) -> String {
+        "Upload \(payload(paths, isFolder: isFolder)) → \(host):\(dest)"
+    }
+
+    public static func download(remotePath: String, host: String, to folder: String) -> String {
+        "Download \((remotePath as NSString).lastPathComponent) from \(host) → \(folder)"
+    }
+
+    /// `title` in at most `max` characters: the path after the last `host:` (or after `→ `) loses its middle first,
+    /// then the payload its end; the host stays whole.
+    public static func clip(_ title: String, _ max: Int) -> String {
+        guard title.count > max else { return title }
+        guard let arrow = title.range(of: " → ", options: .backwards) else {
+            return String(title.prefix(max - 1)) + "…"
+        }
+        let head = String(title[..<arrow.lowerBound])
+        let tail = String(title[arrow.upperBound...])
+        // the destination: "host:/path" keeps "host:"; a local folder is all path
+        let colon = tail.firstIndex(of: ":")
+        let host = colon.map { String(tail[...$0]) } ?? ""
+        let path = colon.map { String(tail[tail.index(after: $0)...]) } ?? tail
+        let fixed = head.count + 3 + host.count
+        let room = max - fixed
+        if room >= min(path.count, 9) {
+            return head + " → " + host + middle(path, room)
+        }
+        // not even a short path fits: shorten the payload too, keep the host
+        let shortPath = middle(path, 9)
+        let headRoom = Swift.max(8, max - 3 - host.count - shortPath.count)
+        let h = head.count > headRoom ? String(head.prefix(headRoom - 1)) + "…" : head
+        return h + " → " + host + shortPath
+    }
+
+    private static func middle(_ s: String, _ n: Int) -> String {
+        guard s.count > n, n >= 3 else { return s }
+        let keepTail = (n - 1) / 2 + (n - 1) % 2
+        let keepHead = n - 1 - keepTail
+        return String(s.prefix(keepHead)) + "…" + String(s.suffix(keepTail))
     }
 }
