@@ -80,10 +80,10 @@ struct TOMLTests {
         #expect(fixEmail?.preview == true)
 
         let rewriteEmail = actions.first { $0.id == "rewrite-email" }
-        #expect(rewriteEmail?.title == "Fix & polish writing · Sonnet")
+        #expect(rewriteEmail?.title == "Fix & polish writing · Haiku")
         #expect(rewriteEmail?.keywords.contains("polish") == true)
         #expect(rewriteEmail?.ask == DefaultActions.rewriteAsk)
-        #expect(rewriteEmail?.askPlaceholder?.contains("Sonnet") == true)
+        #expect(rewriteEmail?.askPlaceholder?.contains("Haiku") == true)
         #expect(rewriteEmail?.mineOnly == true)
         #expect(rewriteEmail?.role == "AXTextArea")
         #expect(rewriteEmail?.htmlRun == DefaultActions.emailHTMLRun)
@@ -92,10 +92,10 @@ struct TOMLTests {
         #expect(rewriteEmail?.run.contains("'{input}'") == true)
 
         let webexRewrite = actions.first { $0.id == "webex-rewrite" }
-        #expect(webexRewrite?.title == "Fix & polish writing · Sonnet")
+        #expect(webexRewrite?.title == "Fix & polish writing · Haiku")
         #expect(webexRewrite?.keywords.contains("polish") == true)
         #expect(webexRewrite?.ask == DefaultActions.rewriteAsk)
-        #expect(webexRewrite?.askPlaceholder?.contains("Sonnet") == true)
+        #expect(webexRewrite?.askPlaceholder?.contains("Haiku") == true)
         #expect(webexRewrite?.mineOnly == false)
         #expect(webexRewrite?.htmlRun == nil)
         #expect(webexRewrite?.okExit == [0, 4])
@@ -1271,7 +1271,7 @@ struct ReplyPromptTests {
 }
 
 @Suite struct InstantGrammarTests {
-    @Test func grammarAndSonnetRowsShowBeforeAfterDiff() {
+    @Test func grammarAndHaikuRowsShowBeforeAfterDiff() {
         let a = ActionConfig.load(user: nil).actions
         for id in ["fix-grammar-email", "webex-fix-grammar", "rewrite-email", "webex-rewrite"] {
             #expect(a.first { $0.id == id }?.preview == true)

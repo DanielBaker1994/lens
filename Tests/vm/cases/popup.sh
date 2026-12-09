@@ -1,6 +1,6 @@
 # popup: the unified adaptive Liquid Glass Lens pill on the window's right edge (~38% down, showing the iris icon + live
 # spelling/grammar issue count pill when typing in email; never covers left-edge herdr tabs); clicking opens the list to its
-# left sized to its rows; ⏎ on the first enabled row (Sonnet polish: Apple FM is greyed in the VM) and ⏎ on its
+# left sized to its rows; ⏎ on the first enabled row (Haiku polish: Apple FM is greyed in the VM) and ⏎ on its
 # optional note show the preview over most of the window without a search field (mdgen is the VM's offline stub).
 # Usage: Tests/vm/lens-vm run popup 120
 . ~/lens/bin/g.sh
@@ -39,12 +39,12 @@ check "list over the app" '[ $px -ge $wx ] && [ $py -ge $wy ] && [ $((px + pw)) 
 check "list covers under a third of the window" '[ $((pw * ph * 3)) -le $((ww * wh)) ]'
 check "list has its search field" '[ $(~/lens/bin/axcount $(pgrep -x Lens) AXTextField) -ge 1 ]'
 
-# Row 0 is Apple FM (greyed in the VM), then Sonnet polish: ⏎ opens its optional note, ⏎ alone polishes (mdgen stub);
+# Row 0 is Apple FM (greyed in the VM), then Haiku polish: ⏎ opens its optional note, ⏎ alone polishes (mdgen stub);
 # on this OWA reply the result opens as the word-level diff preview
-check "Apple FM then Sonnet lead the list (no Harper)" 'grep "show: " $LOG | tail -1 | grep -q "→ fix-grammar-email rewrite-email " && ! grep "show: " $LOG | tail -1 | grep -qi harper'
+check "Apple FM then Haiku lead the list (no Harper)" 'grep "show: " $LOG | tail -1 | grep -q "→ fix-grammar-email rewrite-email " && ! grep "show: " $LOG | tail -1 | grep -qi harper'
 ~/lens/bin/keytap 36; sleep 1
 ~/lens/bin/keytap 36; waitlog "rewrite-email exit|result in|failed" 20; sleep 1.5
-check "Sonnet polish ran from ⏎ ⏎" 'tail -20 $LOG | grep -q "rewrite-email exit 0"'
+check "Haiku polish ran from ⏎ ⏎" 'tail -20 $LOG | grep -q "rewrite-email exit 0"'
 read px py pw ph <<< "$(lens 1)"; shot popup-preview
 echo "preview $px,$py ${pw}x$ph"
 check "preview over most of the window ($(( pw * ph * 100 / (ww * wh) )) %)" '[ $((pw * ph * 100 / (ww * wh))) -ge 60 ] && [ $px -ge $wx ] && [ $py -ge $wy ] && [ $((px + pw)) -le $((wx + ww)) ] && [ $((py + ph)) -le $((wy + wh)) ]'

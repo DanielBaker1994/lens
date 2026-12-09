@@ -84,16 +84,16 @@ read dx dy dw dh <<< "$(big)"
 check "click opens the Review Drawer in Dark Mode" '[ -n "$dx" ] && [ $dw -ge 340 ] && [ $dw -le 430 ]'
 shot dark-03-review
 
-# 5. Tab → Actions Palette (row 0 = Apple FM, greyed in the VM; Sonnet polish is the selected row)
+# 5. Tab → Actions Palette (row 0 = Apple FM, greyed in the VM; Haiku polish is the selected row)
 ~/lens/bin/keytap 48; sleep 1.5
 read px py pw ph <<< "$(big)"
 check "palette opens in Dark Mode" '[ -n "$px" ] && since "show: "'
 shot dark-04-palette
 
-# 6. ⏎ on Sonnet polish, ⏎ on its optional note (mdgen stub) → word-diff preview (a reply, so it previews first)
+# 6. ⏎ on Haiku polish, ⏎ on its optional note (mdgen stub) → word-diff preview (a reply, so it previews first)
 ~/lens/bin/keytap 36; sleep 1
 ~/lens/bin/keytap 36; waitlog "rewrite-email exit|result in|failed" 20; sleep 1.5
-check "Sonnet polish ran from ⏎ ⏎ in Dark Mode" 'since "rewrite-email exit 0"'
+check "Haiku polish ran from ⏎ ⏎ in Dark Mode" 'since "rewrite-email exit 0"'
 read vx vy vw vh <<< "$(big)"
 check "diff preview opens in Dark Mode" '[ -n "$vx" ] && [ $vw -ge 500 ]'
 shot dark-05-diff

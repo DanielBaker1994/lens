@@ -167,9 +167,9 @@ struct UIConsistencyGuardTests {
         }
     }
 
-    // MARK: 3. Apple FM → Sonnet on every surface that lists writing engines (the bug that bit us)
+    // MARK: 3. Apple FM → Haiku on every surface that lists writing engines (the bug that bit us)
 
-    @Test func paletteListsAppleFMBeforeSonnetForEmailAndWebex() {
+    @Test func paletteListsAppleFMBeforeHaikuForEmailAndWebex() {
         let actions = ActionConfig.load(user: nil).actions
         for (name, bundleID, family) in [
             ("Palette · Email (Outlook)", "com.microsoft.Outlook", ["fix-grammar-email", "rewrite-email"]),
@@ -204,17 +204,17 @@ struct UIConsistencyGuardTests {
     }
 
     @Test func menuBarFrontAppListsAppleFMFirst() {
-        Self.expectOrder(["· Apple FM", "· Sonnet"], in: Self.body(of: "addFrontApp", in: Self.lensApp),
+        Self.expectOrder(["· Apple FM", "· Haiku"], in: Self.body(of: "addFrontApp", in: Self.lensApp),
                          surface: "Top menu bar, front-app group (LensApp.addFrontApp)", section: Self.engineSection)
     }
 
     @Test func menuBarWritingAIListsAppleFMFirst() {
-        Self.expectOrder(["Apple FM: ", "Sonnet: "], in: Self.body(of: "buildWritingAI", in: Self.lensApp),
+        Self.expectOrder(["Apple FM: ", "Haiku: "], in: Self.body(of: "buildWritingAI", in: Self.lensApp),
                          surface: "Top menu bar Writing & AI ▸ (LensApp.buildWritingAI) status rows", section: Self.engineSection)
     }
 
-    @Test func doctorListsAppleFMBeforeSonnet() {
-        Self.expectOrder(["\"Apple AI\"", "\"Sonnet\""],
+    @Test func doctorListsAppleFMBeforeHaiku() {
+        Self.expectOrder(["\"Apple AI\"", "\"Haiku\""],
                          in: Self.body(of: "formatText", in: Self.read("Sources/LensCore/DoctorReport.swift")),
                          surface: "Lens doctor (DoctorReport.formatText)", section: Self.engineSection)
     }

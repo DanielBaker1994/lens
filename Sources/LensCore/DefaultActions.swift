@@ -18,7 +18,7 @@ public enum DefaultActions {
     static let rewriteEmail = #"mdgen polish {file} --note 'fix spelling, grammar, and light phrasing/clarity as asked (no instruction = fix grammar & spelling and lightly polish clarity while preserving meaning and voice): '{input}'; goes back into an email/message box: body only, no front matter or subject'"#
     static let rewriteWebex = #"mdgen polish {file} --note 'fix spelling, grammar, and light phrasing/clarity as asked (no instruction = fix grammar & spelling and lightly polish clarity): '{input}'; a Webex chat message, not an email: keep the markdown valid in Webex (lists, **bold**, `code`, ```blocks```, links); no greeting or sign-off added; body only, no front matter or subject'"#
     static let rewriteAsk = "Press ⏎ to fix & polish, or add an optional note"
-    static let rewritePlaceholder = "⏎ alone = fix grammar & polish (Sonnet) · or type a note"
+    static let rewritePlaceholder = "⏎ alone = fix grammar & polish (Haiku) · or type a note"
     static let draftReply = #"mdgen polish {file} --note 'the file has # MY NOTES and # THREAD (context, do not rewrite); write the full reply in my voice from MY NOTES using THREAD only for names and facts; replace the entire file with ONLY the reply body (no MY NOTES or THREAD sections, no quoted thread, no front matter or subject)'"#
 
     /// True when the URL's host is an Outlook Web host.
@@ -83,9 +83,9 @@ public enum DefaultActions {
     [[action]]
     id = "rewrite-email"
     ask_optional = true
-    title = "Fix & polish writing · Sonnet"
+    title = "Fix & polish writing · Haiku"
     icon = "sparkles"
-    keywords = ["polish", "rewrite", "grammar", "spell", "sonnet", "improve", "clean", "outlook", "email"]
+    keywords = ["polish", "rewrite", "grammar", "spell", "haiku", "improve", "clean", "outlook", "email"]
     apps = \(emailApps)
     url = "\(webmailURLTOML)"
     input = "selection-or-field"
@@ -173,9 +173,9 @@ public enum DefaultActions {
     [[action]]
     id = "webex-rewrite"
     ask_optional = true
-    title = "Fix & polish writing · Sonnet"
+    title = "Fix & polish writing · Haiku"
     icon = "sparkles"
-    keywords = ["polish", "rewrite", "grammar", "spell", "sonnet", "improve", "clean", "markdown", "webex"]
+    keywords = ["polish", "rewrite", "grammar", "spell", "haiku", "improve", "clean", "markdown", "webex"]
     apps = ["Cisco-Systems.Spark"]
     input = "selection-or-field"
     ask = "\(rewriteAsk)"

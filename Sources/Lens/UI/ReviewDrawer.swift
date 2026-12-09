@@ -12,7 +12,7 @@ final class ReviewDrawerModel {
     var isApplying: Bool = false
     var isEmail: Bool = true
     var appleFMDisabledReason: String?
-    var sonnetDisabledReason: String?
+    var haikuDisabledReason: String?
 
     var selectedIssue: WritingIssue? {
         guard !issues.isEmpty else { return nil }
@@ -52,7 +52,7 @@ final class ReviewDrawerModel {
 
 /// Anchored Liquid Glass Review Drawer that opens directly beneath the floating Lens orb.
 /// Supports instant 1-click local fixes, batch "Fix all safe issues", Dismiss, Add to Dictionary,
-/// explicit Apple FM / Sonnet / Strip formatting triggers (greyed out when unavailable),
+/// explicit Apple FM / Haiku / Strip formatting triggers (greyed out when unavailable),
 /// switching to the full Actions palette (Tab), and keyboard navigation (↑/↓/⌃N/⌃P/J/K, ⌥↑/⌥↓ pages, ⌘↑/⌘↓ ends,
 /// ⌘1–⌘9, ⏎/⇧⏎/⌫/D/A/Tab, ⌘K ⚙ menu, ⌘, settings, Esc).
 @MainActor
@@ -62,7 +62,7 @@ final class ReviewDrawer {
     var onDismiss: ((WritingIssue) -> Void)?
     var onAddToDictionary: ((WritingIssue) -> Void)?
     var onRunAppleFM: (() -> Void)?
-    var onRunSonnet: (() -> Void)?
+    var onRunHaiku: (() -> Void)?
     var onStripFormatting: (() -> Void)?
     var onSwitchToActions: (() -> Void)?
     var onOpenDictionary: (() -> Void)?
@@ -89,7 +89,7 @@ final class ReviewDrawer {
         appName: String,
         isEmail: Bool,
         appleFMDisabledReason: String?,
-        sonnetDisabledReason: String?,
+        haikuDisabledReason: String?,
         anchorPill: NSRect?,
         windowFrame: CGRect?,
         targetPID: pid_t
@@ -102,7 +102,7 @@ final class ReviewDrawer {
         model.appName = appName
         model.isEmail = isEmail
         model.appleFMDisabledReason = appleFMDisabledReason
-        model.sonnetDisabledReason = sonnetDisabledReason
+        model.haikuDisabledReason = haikuDisabledReason
         model.selectedIndex = 0
         model.isApplying = false
 
@@ -124,7 +124,7 @@ final class ReviewDrawer {
                 onDismiss: { [weak self] issue in self?.onDismiss?(issue) },
                 onAddDict: { [weak self] issue in self?.onAddToDictionary?(issue) },
                 onAppleFM: { [weak self] in self?.onRunAppleFM?() },
-                onSonnet: { [weak self] in self?.onRunSonnet?() },
+                onHaiku: { [weak self] in self?.onRunHaiku?() },
                 onStrip: { [weak self] in self?.onStripFormatting?() },
                 onSwitchActions: { [weak self] in self?.onSwitchToActions?() },
                 onSettings: { [weak self] in self?.onOpenSettingsMenu?(nil) },
@@ -329,7 +329,7 @@ private struct ReviewDrawerView: View {
     let onDismiss: (WritingIssue) -> Void
     let onAddDict: (WritingIssue) -> Void
     let onAppleFM: () -> Void
-    let onSonnet: () -> Void
+    let onHaiku: () -> Void
     let onStrip: () -> Void
     let onSwitchActions: () -> Void
     let onSettings: () -> Void
@@ -480,11 +480,11 @@ private struct ReviewDrawerView: View {
                     action: onAppleFM
                 )
                 engineChip(
-                    title: "Sonnet",
+                    title: "Haiku",
                     symbol: "sparkles",
-                    disabledReason: model.sonnetDisabledReason,
-                    tooltip: "Flexible grammar & writing polish via Sonnet (before/after diff)",
-                    action: onSonnet
+                    disabledReason: model.haikuDisabledReason,
+                    tooltip: "Flexible grammar & writing polish via Haiku (before/after diff)",
+                    action: onHaiku
                 )
                 if model.isEmail {
                     engineChip(

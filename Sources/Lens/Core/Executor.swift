@@ -66,8 +66,8 @@ enum Executor {
 
     static let cache = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Caches/lens")
 
-    /// True when the local `mdgen` + `herdr` pipeline backing Sonnet writing actions is installed.
-    static var isSonnetAvailable: Bool {
+    /// True when the local `mdgen` + `herdr` pipeline backing Haiku writing actions is installed.
+    static var isHaikuAvailable: Bool {
         findExecutable("mdgen") != nil && findExecutable("herdr") != nil
     }
 

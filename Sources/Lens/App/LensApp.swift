@@ -161,9 +161,9 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self?.runActionDirectly(ids: ["fix-grammar-email", "webex-fix-grammar"], fallbackTitle: "Fix grammar & spelling (Apple FM)", anchor: anchor)
             }
         }
-        reviewDrawer.onRunSonnet = { [weak self] in
+        reviewDrawer.onRunHaiku = { [weak self] in
             self?.leaveDrawer { anchor in
-                self?.runActionDirectly(ids: ["rewrite-email", "webex-rewrite"], fallbackTitle: "Fix & polish writing (Sonnet)", input: "", anchor: anchor)
+                self?.runActionDirectly(ids: ["rewrite-email", "webex-rewrite"], fallbackTitle: "Fix & polish writing (Haiku)", input: "", anchor: anchor)
             }
         }
         reviewDrawer.onStripFormatting = { [weak self] in
@@ -2016,13 +2016,13 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         button.hideForOverlay()
         let appleStatus = LocalAI.status(config: model.config)
         let appleDisabled = appleStatus.isUsable ? nil : appleStatus.summary
-        let sonnetDisabled = Executor.isSonnetAvailable ? nil : "mdgen / herdr not installed on PATH"
+        let haikuDisabled = Executor.isHaikuAvailable ? nil : "mdgen / herdr not installed on PATH"
         reviewDrawer.show(
             issues: issues,
             appName: target.appName,
             isEmail: target.isEmail,
             appleFMDisabledReason: appleDisabled,
-            sonnetDisabledReason: sonnetDisabled,
+            haikuDisabledReason: haikuDisabled,
             anchorPill: anchor,
             windowFrame: target.windowFrame,
             targetPID: target.pid
@@ -2576,17 +2576,17 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             addItem("Review \(review) Issue\(review == 1 ? "" : "s")…", #selector(menuOpenReview), to: m, symbol: "text.badge.checkmark")
         }
         let fm = LocalAI.status(config: model.config)
-        let sonnet = Executor.isSonnetAvailable
-        let sonnetTip = sonnet ? nil : "mdgen / herdr not installed on PATH"
+        let haiku = Executor.isHaikuAvailable
+        let haikuTip = haiku ? nil : "mdgen / herdr not installed on PATH"
         if appleFM {
             addItem("Fix Grammar & Spelling · Apple FM" + (fm.isUsable ? "" : " — Unavailable"),
                     fm.isUsable ? #selector(menuQuickFixGrammar) : nil, to: m, symbol: "checkmark.circle", tip: fm.isUsable ? nil : fm.summary)
         }
-        addItem("Fix & Polish Writing · Sonnet" + (sonnet ? "" : " — Not Set Up"),
-                sonnet ? #selector(menuQuickRewrite) : nil, to: m, symbol: "sparkles", tip: sonnetTip)
+        addItem("Fix & Polish Writing · Haiku" + (haiku ? "" : " — Not Set Up"),
+                haiku ? #selector(menuQuickRewrite) : nil, to: m, symbol: "sparkles", tip: haikuTip)
         guard kind == .email else { return }
-        addItem("Draft Reply from Notes · Sonnet" + (sonnet ? "" : " — Not Set Up"),
-                sonnet ? #selector(menuQuickDraftReply) : nil, to: m, symbol: "arrowshape.turn.up.left", tip: sonnetTip)
+        addItem("Draft Reply from Notes · Haiku" + (haiku ? "" : " — Not Set Up"),
+                haiku ? #selector(menuQuickDraftReply) : nil, to: m, symbol: "arrowshape.turn.up.left", tip: haikuTip)
         addItem("Paste Markdown as Formatted Email", #selector(menuQuickPasteMarkdown), to: m, symbol: "doc.richtext")
         addItem("Strip Formatting", #selector(menuQuickStripFormatting), to: m, symbol: "eraser")
     }
@@ -2645,9 +2645,9 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let fm = LocalAI.status(config: model.config)
         addItem("Apple FM: \(Self.shortStatus(fm))", nil, to: sub, tip: fm.summary)
         let missing = ["mdgen", "herdr"].filter { Executor.findExecutable($0) == nil }
-        let sonnet = Executor.isSonnetAvailable
-        addItem("Sonnet: \(sonnet ? "Ready" : "Not Set Up")", nil, to: sub,
-                tip: sonnet || missing.isEmpty ? nil : "Missing on PATH: \(missing.joined(separator: ", "))")
+        let haiku = Executor.isHaikuAvailable
+        addItem("Haiku: \(haiku ? "Ready" : "Not Set Up")", nil, to: sub,
+                tip: haiku || missing.isEmpty ? nil : "Missing on PATH: \(missing.joined(separator: ", "))")
         sub.addItem(.sectionHeader(title: "Dictionary"))
         let dict = PersonalDictionary.shared
         addItem("Personal Dictionary… (\(dict.words.count) Words)", #selector(menuOpenDictionary), to: sub)

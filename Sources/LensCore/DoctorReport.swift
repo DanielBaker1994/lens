@@ -60,7 +60,7 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
         self.settings = settings; self.dictionaryWords = dictionaryWords; self.ssh = ssh; self.hotkey = hotkey
     }
 
-    public var sonnetReady: Bool { mdgenPath != nil && herdrPath != nil }
+    public var haikuReady: Bool { mdgenPath != nil && herdrPath != nil }
 
     /// One line per check: `ok`/`!!`/`--` marker, label, detail.
     public static func formatText(_ r: DoctorReport) -> String {
@@ -71,13 +71,13 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
         if let b = r.ai.benchmark {
             line(b.passed ? "ok" : "!!", "AI benchmark", String(format: "%.2fs, %@: %@", b.seconds, b.passed ? "pass" : "FAIL", b.detail))
         }
-        if r.sonnetReady {
-            line("ok", "Sonnet", "mdgen \(r.mdgenPath ?? "") + herdr \(r.herdrPath ?? "")")
+        if r.haikuReady {
+            line("ok", "Haiku", "mdgen \(r.mdgenPath ?? "") + herdr \(r.herdrPath ?? "")")
         } else {
             var missing: [String] = []
             if r.mdgenPath == nil { missing.append("mdgen") }
             if r.herdrPath == nil { missing.append("herdr") }
-            line("--", "Sonnet", "Sonnet writing actions need \(missing.joined(separator: " + ")) on PATH (not found)")
+            line("--", "Haiku", "Haiku writing actions need \(missing.joined(separator: " + ")) on PATH (not found)")
         }
         let s = r.settings
         if !s.exists {

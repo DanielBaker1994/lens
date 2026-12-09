@@ -23,7 +23,7 @@ import Testing
         let tight = JobTitles.clip("Upload a-very-long-file-name-indeed.tar.gz → mediaserver:/srv/media/incoming", 40)
         #expect(tight.contains("→ mediaserver:"))
         #expect(JobTitles.clip("Short", 40) == "Short")
-        #expect(JobTitles.clip("Fix & polish writing · Sonnet in a very long title", 20).count == 20)
+        #expect(JobTitles.clip("Fix & polish writing · Haiku in a very long title", 20).count == 20)
     }
 }
 
