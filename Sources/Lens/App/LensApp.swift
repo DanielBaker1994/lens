@@ -2258,7 +2258,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         addSubmenu("Folders & Paths", to: m, build: buildDirectories)
         addSubmenu("File Sets", to: m, build: buildFileSets)
         addSubmenu("Recent History", to: m, build: buildRecentHistory)
-        addSubmenu("Features by App", to: m, build: buildFeatures)
         addSubmenu("Settings & Files", to: m, build: buildSettingsFiles)
     }
 
@@ -2448,42 +2447,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         addItem("Clear Recent History", #selector(menuClearHistory), to: sub)
     }
 
-    /// Static reference of what Lens does where; must match DefaultActions.swift.
-    private func buildFeatures(_ sub: NSMenu) {
-        let sections: [(String, [(String, String)])] = [
-            ("Email (Outlook, Outlook Web, Gmail)", [
-                ("Attach a File Set…", "Drag a set's files into the mail (row 1 once a set exists)"),
-                ("Fix Grammar & Spelling · Apple FM", "On-device Apple FM; keeps Markdown"),
-                ("Fix & Polish Writing · Sonnet", "⏎ alone polishes, or type an instruction"),
-                ("Draft Reply from Notes", "Shown on reply threads"),
-                ("Paste Markdown as Formatted Email", "When the clipboard holds Markdown"),
-                ("Strip Formatting", "Clears bold, shadows, foreign fonts"),
-            ]),
-            ("Webex", [
-                ("Fix Grammar & Spelling · Apple FM", "Keeps Webex Markdown intact"),
-                ("Fix & Polish Writing · Sonnet", "⏎ alone polishes; no email greetings"),
-                ("Attach Recent File to This Chat…", "Files changed in the last 14 days"),
-            ]),
-            ("Terminal (Ghostty, Terminal, iTerm2)", [
-                ("Mark Files on Screen…", "ls, then ⇪ space: mark, filter (*.png !x), save as a set"),
-                ("Upload Files to Server…", "Mark from what's on screen (Space, ⌃A, *.png), ⏎ → server → folder"),
-                ("Download from Saved Folder…", "Lists a pinned or recent server folder"),
-                ("Download from Server", "Select or hover a remote path: Download ‹path› from server…"),
-            ]),
-            ("Finder", [
-                ("Upload Selected Files to Server…", "Select files in Finder"),
-                ("Open Markdown as Outlook Draft", "Select .md files"),
-                ("Add Selected Files to a Set…", "Save to… a new or existing set (counts what is new)"),
-            ]),
-            ("Anywhere", [
-                ("Open Jira KEY-123", "Select or hover a Jira key (needs jira_url)"),
-            ]),
-        ]
-        for (header, rows) in sections {
-            sub.addItem(.sectionHeader(title: header))
-            for (name, hint) in rows { addItem(name, nil, to: sub).subtitle = hint }
-        }
-    }
 
     private func buildSettingsFiles(_ sub: NSMenu) {
         addSettingsFile(to: sub)

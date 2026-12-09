@@ -33,7 +33,7 @@ Machine-checked: every `.swift` file in `Sources/Lens/UI/` must have a row here 
 <!-- guard:surface-files:begin -->
 | File | Surfaces | Window class | Drag | Glass | Keys / events | ⚙ menu |
 |---|---|---|---|---|---|---|
-| `Sources/Lens/App/LensApp.swift` | Top menu bar (`NSStatusItem` + 7 submenus), header ⚙ menus (`showActionSettingsMenu`), palette key handler (`handle(_:)`), global hotkey | `NSStatusItem`, `NSMenu` | — | native menu | `hyper+space` (`hotkey`), menu `⌘Y` `⌘,` `⌘R` `⌘Z` `⌘Q` | builds them |
+| `Sources/Lens/App/LensApp.swift` | Top menu bar (`NSStatusItem` + 6 submenus), header ⚙ menus (`showActionSettingsMenu`), palette key handler (`handle(_:)`), global hotkey | `NSStatusItem`, `NSMenu` | — | native menu | `hyper+space` (`hotkey`), menu `⌘Y` `⌘,` `⌘R` `⌘Z` `⌘Q` | builds them |
 | `Sources/Lens/UI/Palette.swift` | Actions Palette: `.list`, `.pick`, `.ask`, `.result` (diff / final), `.running`, `.message`, `.mark` (Mark files on screen), `.saveTo`, `.saved`, `.fileSet` (a set's files: drag out, right-click `fileSetMenu`) | `LensPanel: LensMovablePanel` (key) | `.windowDragArea()` + `isMovableByWindowBackground` (off while draggable file rows show: `FileDragNSView`) | regular (`lensGlass`) | `NavigationKey` (see §2.3) via `LensApp.handle` | yes, header ⚙ / `⌘K` |
 | `Sources/Lens/UI/ReviewDrawer.swift` | Review Drawer: issue list, batch CTA, engine bar (Apple FM · Sonnet · Strip) | `ReviewDrawerPanel: LensMovablePanel` (key), 392 pt wide | `.windowDragArea()` + `isMovableByWindowBackground` | regular | `NavigationKey` + `⏎` fix, `⇧⏎` fix all safe, `d`/`⌫` dismiss, `a` add word, `Tab` → palette | yes, `.writing` / `⌘K` |
 | `Sources/Lens/UI/ActivityPanel.swift` | Activity Panel: jobs list + detail | private `Panel: NSPanel` (key) | `.windowDragArea()` + `isMovableByWindowBackground` | regular | `NavigationKey` (bare `j`/`k`), `⌘.` cancel, `c` copy, `r` retry, `z` undo, `⌘,` settings | — |
@@ -50,7 +50,7 @@ Machine-checked: every `.swift` file in `Sources/Lens/UI/` must have a row here 
 
 Top menu bar groups (fixed order, empty groups drop out, ≤ 20 rows): A health · B Open Lens · C front-app actions
 (`addFrontApp`; first `Review N Issues…` when the orb found issues in the app in front, counted in the 20 rows) · D last edit · E activity · F submenus `Writing & AI ▸` (`buildWritingAI`), `Floating Orb ▸`,
-`Folders & Paths ▸` (`buildDirectories`), `File Sets ▸` (`buildFileSets`), `Recent History ▸`, `Features by App ▸` (`buildFeatures`),
+`Folders & Paths ▸` (`buildDirectories`), `File Sets ▸` (`buildFileSets`), `Recent History ▸`,
 `Settings & Files ▸` (`buildSettingsFiles`) · G Quit.
 
 Header ⚙ menus (`showActionSettingsMenu`, scope from `ActionSettingsScope`) = settings for this app's rows only, no
@@ -74,7 +74,6 @@ the pick row: `Edit servers & folders…`).
 | Palette · Webex | `webex-fix-grammar` → `webex-rewrite` | #1 | #2 | yes |
 | Menu bar group C | `LensApp.addFrontApp` | #1 (`— Unavailable`; dropped first when over 20 rows) | #2 (`— Not Set Up`) | yes |
 | Menu bar `Writing & AI ▸` | `LensApp.buildWritingAI` toggle + status rows | `Use Apple Intelligence` / `Apple FM:` | `Sonnet:` | yes |
-| Menu bar `Features by App ▸` | `LensApp.buildFeatures` Email + Webex sections | #1 | `Fix & Polish Writing…` | — |
 | Orb right-click menu | `AppButton.buildContextMenu` (compose email / Webex) | #1 (greyed when unusable) | — *exception: orb menu is quick fixes only* | — |
 | Review Drawer engine bar | `ReviewDrawer.swift` engine chips | chip #1 | chip #2 | — |
 | Header ⚙ `.writing` | `LensApp.buildWritingSettings` | `Use Apple Intelligence` | — | — |
@@ -87,9 +86,9 @@ Adding an engine: add its action(s) to `DefaultActions.swift`, then every row ab
 
 | Feature | Palette | Menu bar | Header ⚙ `.scp` | Other |
 |---|---|---|---|---|
-| Upload (`terminal-scp-up`, `finder-scp`) | Terminal: one row `Upload files to server…` (local panes with files on screen) → `.mark` in upload mode (Space / ⌃A / filter, ⏎ = marks or the row) → host pick (`lens:ssh-hosts`) → folder (`folderSuggestions`: folders only). Finder: selected files → host → folder | `Features by App ▸` | — | `PickSources`, `ssh.ini`, `~/.ssh/config`; one scp via `scpUpload` |
+| Upload (`terminal-scp-up`, `finder-scp`) | Terminal: one row `Upload files to server…` (local panes with files on screen) → `.mark` in upload mode (Space / ⌃A / filter, ⏎ = marks or the row) → host pick (`lens:ssh-hosts`) → folder (`folderSuggestions`: folders only). Finder: selected files → host → folder | — | — | `PickSources`, `ssh.ini`, `~/.ssh/config`; one scp via `scpUpload` |
 | Upload marks / sets | `.mark` `⌃U` (same as ⏎ in upload mode); `.fileSet` / set-row right-click `Upload … to Server…` → host → folder | — | — | File Sets window right-click (`onUpload` → `startUpload`); files in `model.uploadFiles`; missing / server files left out |
-| Download (`path-scp-down`) | `DOWNLOAD FROM SERVER` rows | `Features by App ▸`; remote folder rows click → list files | — | `PickSources` |
+| Download (`path-scp-down`) | `DOWNLOAD FROM SERVER` rows | remote folder rows click → list files | — | `PickSources` |
 | Saved folder (`terminal-scp-down-saved`) | `Download from saved folder…` (only when `saved-remote-dirs`) | `Folders & Paths ▸` server rows | — | `syncSavedRemoteDirs()` after every ⚙ menu |
 | Folder sections | — | `Folders & Paths ▸` → `addDirectorySections(8, 8)` | — (no history copies, F13) | `DirectoryHistory` |
 | Pin / edit (`addFolderManagement`) | pick rows `Edit servers & folders…` | `Pin Local Folder…`, `Pin Server Folder…`, `Edit Servers & Folders…` | `Edit Servers & Folders…`, `Edit SSH Config…`, `Open File Sets…` (`buildFolderSettings`) | `Settings & Files ▸` `Edit Servers & Folders…`, `Edit SSH Config…` |
@@ -177,11 +176,11 @@ Status rows (`Apple FM: Ready`) and unusable engines (`— Unavailable` with a t
 
 | Feature | Palette | Menu bar | Header ⚙ `.scp` | Other |
 |---|---|---|---|---|
-| Upload (`terminal-scp-up`, `⌃U`) | `Upload files to server…` = this picker in upload mode (⏎ uploads); `⌃U` in `.mark`; `.fileSet` right-click | `Features by App ▸` Terminal | — | window right-click `Upload … to Server…`; same transfer as §2.2 Upload |
-| Mark files on screen (`terminal-mark-files`) | row 1 in terminals when the screen shows files (`screen-files` capability, `priority = 10`) → `.mark` | `Features by App ▸` Terminal | — | `AppContext.screenFiles` (`ScreenFiles.find`), keys `LensApp.handleMark` |
+| Upload (`terminal-scp-up`, `⌃U`) | `Upload files to server…` = this picker in upload mode (⏎ uploads); `⌃U` in `.mark`; `.fileSet` right-click |  | — | window right-click `Upload … to Server…`; same transfer as §2.2 Upload |
+| Mark files on screen (`terminal-mark-files`) | row 1 in terminals when the screen shows files (`screen-files` capability, `priority = 10`) → `.mark` |  | — | `AppContext.screenFiles` (`ScreenFiles.find`), keys `LensApp.handleMark` |
 | Save marks to a set | `⏎` → `.saveTo`: row 1 = new set named by the field (the folder to start; an existing name turns it into “Add to existing”), then every set with `n new · m already in it` (`FileSetStore.preview`); a set that has them all says so and saves nothing → `.saved` (⏎ Done · Open here · Upload · Mark more) | — | — | `FileSetLibrary.add` (each file once, by full path) |
-| Add Finder files (`finder-add-to-set`) | yes (files selected) → `.saveTo` with the selection as the marks (`openFinderSaveTo`, header `Add N Finder items › Save to…`, counts as above) → `.saved` (Done · Open here · Upload; no Mark more) | `Features by App ▸` Finder | — | File Sets window: drop files in; **New Set…** makes `Untitled set` (`FileSetStore.untitledName`) with its name in edit mode in the sidebar (`beginRename`: ⏎ keeps, Esc reverts) |
-| Attach a set (`email-file-set`) | email, once a set exists (`file-sets` capability) → pick (a set row drags all its files) → `.fileSet` in the palette, compact and beside the compose body (never over it, §2.5): drag rows into the mail. The hint follows the app (`PaletteModel.dropTargetPhrase`: email / Webex “into your message”, Finder “into a folder”, else “into any app”); in a terminal ⏎ types the quoted paths at the prompt (`insertPathsAtPrompt`), Copy stays in the menu | `Features by App ▸` Email | — | not in group C: the 20-row ceiling; `File Sets ▸` is one level away |
+| Add Finder files (`finder-add-to-set`) | yes (files selected) → `.saveTo` with the selection as the marks (`openFinderSaveTo`, header `Add N Finder items › Save to…`, counts as above) → `.saved` (Done · Open here · Upload; no Mark more) |  | — | File Sets window: drop files in; **New Set…** makes `Untitled set` (`FileSetStore.untitledName`) with its name in edit mode in the sidebar (`beginRename`: ⏎ keeps, Esc reverts) |
+| Attach a set (`email-file-set`) | email, once a set exists (`file-sets` capability) → pick (a set row drags all its files) → `.fileSet` in the palette, compact and beside the compose body (never over it, §2.5): drag rows into the mail. The hint follows the app (`PaletteModel.dropTargetPhrase`: email / Webex “into your message”, Finder “into a folder”, else “into any app”); in a terminal ⏎ types the quoted paths at the prompt (`insertPathsAtPrompt`), Copy stays in the menu |  | — | not in group C: the 20-row ceiling; `File Sets ▸` is one level away |
 | Open File Sets window | — (sets open in the palette: `.saved` Open here, Attach a file set…) | `File Sets ▸` rows + `Open File Sets…` (`addFileSetsShortcut`) | `Open File Sets…` (`addFileSetsShortcut`) in Terminal / Finder and email ⚙ | — |
 | Copy / reveal / zip / rename / remove / trash / delete | set rows of `lens:file-sets` picks and `.fileSet` rows right-click (`LensApp.fileSetMenu`); `⏎` copies files, `⌘C` paths, `⌫` removes (⌘Z puts back, the window's undo store); Rename… = the name step (`renameInPalette`, the name selected) | `File Sets ▸ Undo Delete “x”` (30 s) | — | File Sets window right-click on a set or rows (`menuNeedsUpdate`). Both build it with `FileSetActions.menu` → `FileSetMenu.entries`: Copy · Copy Paths · Show in Finder · Upload… · Zip ▸ Flat / Keep Folders · Rename… (whole set) · Remove from Set · Move to Trash… (items) · Delete Set… (whole set); folders are “folder” / “item”, never “file” (guarded) |
 | Missing files | `.fileSet`: struck through + ✕, `missing` | `File Sets ▸` subtitle `n missing` | — | window: struck through + ✕, animated (`FileNameCell.setMissing`), skipped by drag and zip |
@@ -206,23 +205,23 @@ app it isn't for. User actions without `icon` fall back to their kind (`Action.s
 | Action id | Icon | App | Palette | Menu bar | Orb menu | Other surfaces |
 |---|---|---|---|---|---|---|
 | `review-issues` | `text.badge.checkmark` | Email, Webex (orb found issues: `writing-issues`) | row 1, “Review N issues” (`priority = 20`) → Review Drawer; Tab there → palette, Esc → drawer | group C first row `Review N Issues…` | `Review N Issues…` | orb click |
-| `fix-grammar-email` | `checkmark.circle` | Email | #2 (row 1 without sets) | group C #1, `Features by App ▸` | #1 | drawer Apple FM chip |
-| `rewrite-email` | `sparkles` | Email | #3 (#2 without sets; ask, optional note) | group C `· Sonnet`, `Features by App ▸` | — | drawer Sonnet chip |
-| `draft-reply` | `arrowshape.turn.up.left` | Email reply | reply threads only | group C, `Features by App ▸` | — | — |
-| `paste-md-outlook` | `doc.on.clipboard` | Outlook | Markdown clipboard only (ranks #1) | group C, `Features by App ▸` | — | — |
-| `strip-formatting` | `eraser` | Email | last | group C, `Features by App ▸` | yes | drawer Strip chip (email) |
-| `webex-fix-grammar` | `checkmark.circle` | Webex | #1 | group C #1, `Features by App ▸` | #1 | drawer Apple FM chip |
-| `webex-rewrite` | `sparkles` | Webex | #2 | group C `· Sonnet`, `Features by App ▸` | — | drawer Sonnet chip |
-| `webex-attach` | `paperclip` | Webex | yes (`lens:recent-files`) | `Features by App ▸` | — | — |
-| `terminal-scp-up` | `arrow.up.doc` | Terminals (local panes, `local-screen-files`) | `Upload files to server…` (row 2, after Mark files) → `.mark` upload mode → host → folder | `Features by App ▸` | — | ⚙ `.scp`, `PickSources`, `.mark` `⌃U` |
-| `path-scp-down` | `arrow.down.doc` | Terminals | `DOWNLOAD FROM SERVER` | `Features by App ▸` | — | ⚙ `.scp` |
-| `terminal-scp-down-saved` | `arrow.down.doc` | Terminals | `Download from saved folder…` | `Features by App ▸`, `Folders & Paths ▸` | — | ⚙ `.scp` |
-| `finder-scp` | `arrow.up.doc` | Finder | yes | `Features by App ▸` | — | ⚙ `.scp` |
-| `finder-eml` | `envelope.badge` | Finder (`.md`) | yes | `Features by App ▸` | — | — |
-| `jira-open` | `ticket` | Anywhere (Jira key) | yes (`jira_url`) | `Features by App ▸` | — | — |
-| `terminal-mark-files` | `checklist` | Terminals | row 1 when files are on screen (`screen-files`) | `Features by App ▸` | — | `.mark`, File Sets window (§2.6) |
-| `finder-add-to-set` | `folder.badge.plus` | Finder | yes (files selected), last → `.saveTo` → `.saved` | `Features by App ▸` | — | §2.6 |
-| `email-file-set` | `paperclip` | Email | row 1 once a set exists (`file-sets`, `priority = 10`) | `Features by App ▸`, `File Sets ▸` | — | File Sets window (§2.6) |
+| `fix-grammar-email` | `checkmark.circle` | Email | #2 (row 1 without sets) | group C #1 | #1 | drawer Apple FM chip |
+| `rewrite-email` | `sparkles` | Email | #3 (#2 without sets; ask, optional note) | group C `· Sonnet` | — | drawer Sonnet chip |
+| `draft-reply` | `arrowshape.turn.up.left` | Email reply | reply threads only | group C | — | — |
+| `paste-md-outlook` | `doc.on.clipboard` | Outlook | Markdown clipboard only (ranks #1) | group C | — | — |
+| `strip-formatting` | `eraser` | Email | last | group C | yes | drawer Strip chip (email) |
+| `webex-fix-grammar` | `checkmark.circle` | Webex | #1 | group C #1 | #1 | drawer Apple FM chip |
+| `webex-rewrite` | `sparkles` | Webex | #2 | group C `· Sonnet` | — | drawer Sonnet chip |
+| `webex-attach` | `paperclip` | Webex | yes (`lens:recent-files`) | — | — | — |
+| `terminal-scp-up` | `arrow.up.doc` | Terminals (local panes, `local-screen-files`) | `Upload files to server…` (row 2, after Mark files) → `.mark` upload mode → host → folder | — | — | ⚙ `.scp`, `PickSources`, `.mark` `⌃U` |
+| `path-scp-down` | `arrow.down.doc` | Terminals | `DOWNLOAD FROM SERVER` | — | — | ⚙ `.scp` |
+| `terminal-scp-down-saved` | `arrow.down.doc` | Terminals | `Download from saved folder…` | `Folders & Paths ▸` | — | ⚙ `.scp` |
+| `finder-scp` | `arrow.up.doc` | Finder | yes | — | — | ⚙ `.scp` |
+| `finder-eml` | `envelope.badge` | Finder (`.md`) | yes | — | — | — |
+| `jira-open` | `ticket` | Anywhere (Jira key) | yes (`jira_url`) | — | — | — |
+| `terminal-mark-files` | `checklist` | Terminals | row 1 when files are on screen (`screen-files`) | — | — | `.mark`, File Sets window (§2.6) |
+| `finder-add-to-set` | `folder.badge.plus` | Finder | yes (files selected), last → `.saveTo` → `.saved` | — | — | §2.6 |
+| `email-file-set` | `paperclip` | Email | row 1 once a set exists (`file-sets`, `priority = 10`) | `File Sets ▸` | — | File Sets window (§2.6) |
 <!-- guard:actions:end -->
 
 Screens and actions shown to people: `docs/SHOWCASE.md` (every `images/*.png` it links must exist — guarded).

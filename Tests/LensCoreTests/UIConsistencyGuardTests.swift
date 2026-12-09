@@ -78,7 +78,7 @@ struct UIConsistencyGuardTests {
         for id in ids where !registered.contains(id) {
             Issue.record("""
                 New built-in action `\(id)` (DefaultActions.swift) is not in docs/UI-SURFACES.md §3 Action Registry. \
-                Add a row naming every surface that shows it (palette, menu bar, orb menu, Features by App ▸).
+                Add a row naming every surface that shows it (palette, menu bar, orb menu).
                 """)
         }
         for id in registered where !ids.contains(id) {
@@ -412,7 +412,7 @@ struct UIConsistencyGuardTests {
     // MARK: the registry names every anchor the guard checks
 
     @Test func registryNamesEveryGuardedAnchor() {
-        for anchor in ["addFrontApp", "buildWritingAI", "buildFeatures", "buildWritingSettings", "buildContextMenu",
+        for anchor in ["addFrontApp", "buildWritingAI", "buildWritingSettings", "buildContextMenu",
                        "formatText", "addFolderManagement", "buildDirectories", "buildFolderSettings", "NavigationKey",
                        "windowDragArea", "UIConsistencyGuardTests"] {
             #expect(Self.doc.contains(anchor), "docs/UI-SURFACES.md no longer mentions `\(anchor)`, which UIConsistencyGuardTests checks")
