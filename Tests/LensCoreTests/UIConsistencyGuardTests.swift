@@ -315,6 +315,24 @@ struct UIConsistencyGuardTests {
         #expect(palette.contains("model.breadcrumb"), "Palette header must show PaletteModel.breadcrumb after the list step (docs/UI-SURFACES.md §2.3)")
     }
 
+    // MARK: 4e. SSH to server…: the terminal's own row, keys through NavigationKey, the password never logged
+
+    @Test func sshToServerStaysWithTheTerminal() {
+        guard let a = ActionConfig.load(user: nil).actions.first(where: { $0.id == "terminal-ssh-space" }) else {
+            Issue.record("SSH to server… (terminal-ssh-space) is gone from DefaultActions.swift: docs/UI-SURFACES.md §2.2"); return
+        }
+        #expect(Set(a.apps) == Set(DefaultActions.terminalIDs), "SSH to server… belongs to terminals only (never a generic row)")
+        let keys = Self.body(of: "handleSSHForm", in: Self.lensApp) ?? ""
+        #expect(keys.contains("NavigationKey.classify(") && keys.contains("escapeBack()"),
+                "LensApp.handleSSHForm must classify keys with NavigationKey and go back through escapeBack (docs/UI-SURFACES.md §2.3)")
+        #expect(keys.firstMatch(of: /keyCode\s*==\s*12[3-6]\b/) == nil, "handleSSHForm matches raw arrow key codes")
+        let connect = Self.body(of: "connectSSH", in: Self.lensApp) ?? ""
+        #expect(connect.contains("password: (given)") && !connect.contains("\\(model.ssh.password"),
+                "connectSSH may say `password: (given)`, never the password")
+        #expect(connect.contains("HandoffStore.zero("), "connectSSH zeroes its copy of the password")
+        #expect(Self.doc.contains("`.sshForm`") && Self.doc.contains("Lens ssh-space"), "docs/UI-SURFACES.md lost SSH to server…")
+    }
+
     // MARK: 5. movable panels drag from their header on macOS 27 and by background
 
     @Test func movablePanelsDrag() {

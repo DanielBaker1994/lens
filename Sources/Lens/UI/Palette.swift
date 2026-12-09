@@ -127,6 +127,9 @@ final class LensPanel: LensMovablePanel {
             // compact, at most 8 rows, beside the app you drag into (UI audit F1)
             let n = max(1, min(model.fileSetItems.count, 8))
             return NSSize(width: WindowFrameMath.dragOutWidth, height: chrome + 16 + 62 + CGFloat(n) * PaletteView.fileRowHeight)
+        case .sshForm:
+            let rows = CGFloat(model.ssh.field == .host && !model.ssh.transfer ? min(model.sshSuggestions.count, 6) : 0) * 28
+            return NSSize(width: w, height: chrome + 40 + (model.ssh.transfer ? 46 : 2 * 46) + (model.sshNeedsPassword ? 46 : 0) + rows + (model.ssh.note == nil ? 0 : 30))
         case .running: return NSSize(width: w, height: 170)
         case .message: return NSSize(width: w, height: 220)
         case .result:
@@ -157,7 +160,41 @@ final class PaletteModel {
         case saveTo
         /// After saving: what happened, then Done (⏎) · Open here · Upload · Mark more
         case saved(set: String, title: String, detail: String)
+        /// SSH to server…: the Server · Panes · Password boxes (`ssh`), Tab moves between them, ⏎ connects
+        case sshForm
     }
+
+    /// The boxes of SSH to server… (`.sshForm`).
+    enum SSHField: Hashable { case host, panes, password }
+    struct SSHForm {
+        var host = ""
+        var panes = ""
+        /// held only until ⏎: then copied to the handoff (bytes, zeroed after) and cleared here
+        var password = ""
+        var field: SSHField = .host
+        /// every server name, recent first (~/.ssh/config + Includes, ssh.ini)
+        var choices: [String] = []
+        /// the highlighted completion (↑↓); nil = ⏎ takes what is typed
+        var highlighted: Int?
+        var rules = SSHRules()
+        /// what is missing or wrong, under the boxes
+        var note: String?
+        /// Upload / Download to a `[pam]` server: only the Password box (Server shown, fixed), ⏎ opens the connection
+        var transfer = false
+    }
+    var ssh = SSHForm()
+    /// Server names as palette keywords: typing `utm` in a terminal finds SSH to server… (set when the palette opens).
+    var sshHostKeywords: [String] = []
+    /// The Server box's completions for what is typed.
+    var sshSuggestions: [String] { SSHChoices.complete(ssh.choices, typed: ssh.host) }
+    /// The server ⏎ would connect to: the highlighted completion, else what is typed.
+    var sshTarget: String {
+        let s = sshSuggestions
+        if let i = ssh.highlighted, s.indices.contains(i) { return s[i] }
+        return ssh.host.trimmingCharacters(in: .whitespaces)
+    }
+    /// The Password box shows only for a `[pam]` server.
+    var sshNeedsPassword: Bool { ssh.transfer || ssh.rules.isPAM(sshTarget) }
 
     /// One row of the Save to… step.
     struct SaveRow: Equatable {
@@ -297,6 +334,9 @@ final class PaletteModel {
         case .fileSet(let name):
             let t = back()
             return ((t.isEmpty ? ["File set"] : t) + [name], nil)
+        case .sshForm:
+            if ssh.transfer { return (behind.last.map { self.crumbParts($0, behind: behind.dropLast()).task } ?? [], "Password") }
+            return (["SSH to server"], nil)
         case .result: return (back(), "Preview")
         case .running, .message: return (back(), nil)
         }
@@ -361,6 +401,9 @@ final class PaletteModel {
         case .saveTo:
             let rows = saveRows
             return rows.indices.contains(selected) && rows[selected].isNew ? "Create set" : "Add to set"
+        case .sshForm:
+            if ssh.transfer { return "Connect to \(ssh.host)" }
+            return ssh.field == .host && ssh.highlighted != nil ? "Connect to \(sshTarget)" : "Connect"
         default: return ""
         }
     }
@@ -415,6 +458,11 @@ final class PaletteModel {
 
     var allItems: [PaletteItem] {
         ActionMatcher.items(config.actions, for: ctx).map { item in
+            if item.action.run == DefaultActions.sshSpaceRun, !sshHostKeywords.isEmpty {   // a server's name finds the row
+                var a = item.action
+                a.keywords += sshHostKeywords
+                return PaletteItem(action: a, entity: item.entity, score: item.score)
+            }
             guard item.action.run == DefaultActions.reviewIssuesRun else { return item }
             var a = item.action
             a.title = DefaultActions.reviewTitle(reviewIssueCount)   // "Review 4 issues"
@@ -532,6 +580,7 @@ struct PaletteView: View {
     var chooseSaved: (Int) -> Void = { _ in }
 
     @FocusState private var searchFocused: Bool
+    @FocusState private var sshFocus: PaletteModel.SSHField?
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -546,8 +595,15 @@ struct PaletteView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipShape(RoundedRectangle(cornerRadius: LensRadius.panel, style: .continuous))
         .lensGlass(cornerRadius: LensRadius.panel)
-        .onAppear { searchFocused = true }
-        .onChange(of: model.focusTick) { searchFocused = true }
+        .onAppear { focusField() }
+        .onChange(of: model.focusTick) { focusField() }
+        .onChange(of: model.ssh.field) { _, f in if case .sshForm = model.mode { sshFocus = f } }
+        .onChange(of: sshFocus) { _, f in if let f, case .sshForm = model.mode, model.ssh.field != f { model.ssh.field = f } }
+    }
+
+    /// The search field, or in SSH to server… the box the form is on.
+    private func focusField() {
+        if case .sshForm = model.mode { sshFocus = model.ssh.field } else { searchFocused = true }
     }
 
     private var header: some View {
@@ -715,6 +771,8 @@ struct PaletteView: View {
             saveToContent
         case .saved(let set, let title, let detail):
             savedContent(set: set, title: title, detail: detail)
+        case .sshForm:
+            sshFormContent
         case .running(let title):
             VStack(spacing: 12) {
                 ProgressView()
@@ -1036,7 +1094,7 @@ struct PaletteView: View {
             rowLabel(item, selected: selected, disabled: disabled, grouped: grouped)
             Spacer(minLength: 8)
             if let reason = disabledReason {
-                let short = reason.lowercased().contains("not installed") ? "Not set up" : "Unavailable"
+                let short = reason.hasPrefix("Needs ") ? reason : reason.lowercased().contains("not installed") ? "Not set up" : "Unavailable"
                 Text(short)
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(.secondary)
@@ -1132,6 +1190,9 @@ struct PaletteView: View {
             return "⏎ \(model.acceptVerb)   Type a name   ↑↓ Select   Esc Back\(model.marksFromFinder ? "" : " to marks")"
         case .saved:
             return "⏎ Done   ↑↓ Select   Esc Close"
+        case .sshForm:
+            if model.ssh.transfer { return "⏎ \(model.acceptVerb)   ⌘V Paste   \(esc)" }
+            return "⏎ \(model.acceptVerb)   Tab Next box\(model.ssh.field == .host && !model.sshSuggestions.isEmpty ? "   ↑↓ Server" : "")   ⌘V Paste   \(esc)"
         case .mark:
             return model.markTyping
                 ? "Space Types a space   ⏎ Done   ⌃N/⌃P Move   Tab Mark   Esc Clear"
@@ -1160,6 +1221,77 @@ struct PaletteView: View {
         case .ask(let item, _, _, let prompt, _): item.action.askPlaceholder ?? prompt
         default: "Filter actions…"
         }
+    }
+
+    // MARK: SSH to server…
+
+    /// Server (completions under it, recent first) · Panes · Password (only for a `[pam]` server, hidden, ⌘V pastes).
+    @ViewBuilder private var sshFormContent: some View {
+        let suggestions = model.sshSuggestions
+        VStack(alignment: .leading, spacing: 8) {
+          if model.ssh.transfer {
+            sshBox("Server", hint: "logs in with a password ([pam] in ssh.ini)") {
+                Text(model.ssh.host).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+            }
+          } else {
+            sshBox("Server", hint: "an ssh name from ~/.ssh/config, or any host") {
+                TextField("utm, prod-web1, me@host…", text: $model.ssh.host)
+                    .focused($sshFocus, equals: .host)
+                    .onChange(of: model.ssh.host) { model.ssh.highlighted = nil; model.ssh.note = nil }
+            }
+            if model.ssh.field == .host, !suggestions.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(suggestions.indices, id: \.self) { i in
+                        let on = model.ssh.highlighted == i
+                        HStack(spacing: 8) {
+                            Image(systemName: "server.rack").font(.system(size: 11))
+                            Text(suggestions[i]).font(.system(size: 13)).lineLimit(1)
+                            if model.ssh.rules.isPAM(suggestions[i]) { Text("password").font(.system(size: 10, weight: .medium)).opacity(0.7) }
+                            Spacer()
+                        }
+                        .foregroundStyle(on ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
+                        .padding(.horizontal, 8).frame(height: 26)
+                        .background(on ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 6))
+                        .contentShape(Rectangle())
+                        .onTapGesture { model.ssh.host = suggestions[i]; model.ssh.highlighted = nil; model.ssh.field = .panes }
+                    }
+                }
+                .padding(.leading, 88)
+            }
+            sshBox("Panes", hint: "stacked top to bottom · 1–\(SSHSpace.maxPanes), empty = \(SSHSpace.defaultPanes)") {
+                TextField("\(SSHSpace.defaultPanes)", text: $model.ssh.panes)
+                    .focused($sshFocus, equals: .panes)
+                    .frame(width: 60)
+                    .onChange(of: model.ssh.panes) { model.ssh.note = nil }
+            }
+          }
+            if model.sshNeedsPassword {
+                sshBox("Password", hint: "typed every time, never stored") {
+                    SecureField("for \(model.sshTarget)", text: $model.ssh.password)
+                        .focused($sshFocus, equals: .password)
+                        .onChange(of: model.ssh.password) { model.ssh.note = nil }
+                }
+            }
+            if let note = model.ssh.note {
+                Label(note, systemImage: "info.circle").font(.system(size: 12)).foregroundStyle(.orange)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func sshBox<Field: View>(_ label: String, hint: String, @ViewBuilder field: () -> Field) -> some View {
+        HStack(spacing: 10) {
+            Text(label).font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary).frame(width: 78, alignment: .trailing)
+            field()
+                .textFieldStyle(.plain)
+                .font(.system(size: 15))
+                .padding(.horizontal, 8).padding(.vertical, 6)
+                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 7))
+            Text(hint).font(.system(size: 11)).foregroundStyle(.tertiary).lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .frame(minHeight: 38)
     }
 
     // MARK: mark files on screen

@@ -87,6 +87,13 @@ final class History {
         return SSHChoices.hosts(active: preferred, configured: Self.servers().hosts, recent: store.sshHosts, sshConfig: raw)
     }
 
+    /// SSH to server…'s Server box: recently used first, then ssh.ini's servers, then ~/.ssh/config (+ Includes).
+    func sshTargets() -> [String] {
+        let cfg = (try? String(contentsOf: Self.sshConfig, encoding: .utf8)) ?? ""
+        let raw = SSHHosts.list(configText: cfg, read: { try? String(contentsOfFile: $0, encoding: .utf8) }).filter { $0 != "github.com" }
+        return SSHChoices.hosts(active: nil, configured: store.sshHosts, recent: Self.servers().hosts, sshConfig: raw)
+    }
+
     /// ~/external/lens/ssh.ini, read fresh each time (a commented template is written when there is none).
     static func servers() -> SSHServersINI {
         ensureServersINI()

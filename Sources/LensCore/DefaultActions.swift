@@ -47,6 +47,9 @@ public enum DefaultActions {
     public static let reviewIssuesRun = "lens:review-issues"
     public static func reviewTitle(_ n: Int) -> String { "Review \(n) issue\(n == 1 ? "" : "s")" }
 
+    /// The terminal row that opens a herdr space of ssh panes ("SSH to server…"); typing a server's name finds it.
+    public static let sshSpaceRun = "lens:ssh-space"
+
     public static let toml = """
     # ---- Email: Outlook desktop, Outlook Web, and Gmail ----
 
@@ -221,6 +224,14 @@ public enum DefaultActions {
     needs = "download-ready"
     priority = 8
     run = "lens:mark-download"
+
+    [[action]]
+    id = "terminal-ssh-space"
+    title = "SSH to server…"
+    icon = "rectangle.split.1x2"
+    keywords = ["ssh", "connect", "login", "server", "shell", "panes", "space", "workspace", "herdr", "split"]
+    apps = \(terminals)
+    run = "lens:ssh-space"
 
     # ---- Finder (selected files) ----
 

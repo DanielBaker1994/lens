@@ -18,6 +18,7 @@ Every action belongs to the app in front. Nothing generic. See **[docs/SHOWCASE.
 | **Outlook desktop, Outlook Web, Gmail** | **Review N issues** (row 1 when the orb found issues: opens the Review Drawer; also in the menu bar), **Attach a file set…** (first once a set exists), **Fix grammar & spelling · Apple FM** or **Fix & polish writing · Sonnet** (you pick it explicitly: **Apple FM**, on-device in ~0.7 s offline with zero Markdown, greyed out when unavailable, or **Sonnet** via `mdgen polish`; there is no automatic fallback; protects signatures and quoted threads; a diff preview before anything is applied, `⏎` alone polishes; remembers recent instructions), **Draft reply from notes** (replies only), **Paste Markdown as formatted email** (Outlook desktop & Outlook Web when clipboard holds Markdown; ranked above the writing rows), **Strip formatting** (instantly clears bold, underlines, shadows, and foreign fonts/sizes back to the email's default body font) |
 | **Webex** *(token-free)* | **Review N issues** (row 1 when the orb found issues), **Fix grammar & spelling · Apple FM**, **Fix & polish writing · Sonnet** (keeps valid Webex Markdown), **Attach recent file to this chat…** (pastes into the open chat box; never sends) |
 | **Ghostty / Terminal / iTerm2** | **Upload files to server…** (local panes: the Mark-files picker, ⏎ uploads what you marked, or the row) and **Download files from server…** (in an `ssh` pane, or once Lens knows server folders): server → folder → that folder's files in the same Mark-files picker, ⏎ downloads what you marked to `~/Downloads` (in an `ssh` pane it opens the current folder straight away). Relative names on screen resolve against `herdr`'s cwd or the shell prompt's folder. Hosts: active `ssh` host, `ssh.ini`, recent, `~/.ssh/config`; folders: recent + `ssh.ini`. `⌃C` (or `⌘C` with an empty search) copies a path row's full path (`/Users/…`, or the server path as written). Menu bar **Folders & Paths ▸** pins folders (⌥); clicking a server folder opens its files in the same picker. **Mark files on screen…** (row 1 when the screen shows files): every file and folder the terminal shows (`ls`, `git status`, `grep -n`, `ls -l`…), each kept as its full path (prompt folder or `herdr` cwd + the name; in an `ssh` pane `host:path`, from the prompt, nothing checked). Filter with words, globs (`*.png`, `**.png`, `docs/**/*.pdf`) and rejects (`!draft`); `Space`/`Tab` mark, `⌃A` marks every row shown (only those), `⏎` opens **Save…** (new set first, its name filled in; or an existing set, each showing how many of the marks are new to it; a file is never added twice), then **Saved** (⏎ closes; Open here, Upload, Mark more), `⌃U` uploads the marks (host, then folder: a recent one or any path you type). Marks are kept per folder until Lens quits: Esc never loses them, reopening in the same folder brings them back (`⌃A` clears them), saving them to a set clears them |
+| **Ghostty / Terminal / iTerm2** *(always)* | **SSH to server…** (typing `ssh` or a server's name finds it): Server (completions from `~/.ssh/config` + `Include`s and `ssh.ini`, recent first; any name works) · `Tab` · Panes (1–8, empty = 2) · `Tab` · Password (only for a `[pam]` server; hidden, `⌘V` pastes) · `⏎`. Lens closes the herdr space named after the server if there is one, makes a new one with the panes stacked top to bottom in equal rows, each running `Lens ssh SERVER` (the server's `[rc]` file as its bash rc), and brings the terminal back in front (AeroSpace when it runs). Needs `herdr` (the row says **Needs herdr** otherwise). From a terminal: `Lens ssh-space SERVER [PANES]` |
 | **Finder** *(files selected)* | **Upload selected files to server…**, **Open Markdown as Outlook draft** (when `.md`/`.markdown` files are selected), **Add selected files to a set…** (straight to **Save to…**: a new set named after the folder, or an existing set showing how many are new to it; then **Saved**: Done, Open here, Upload) |
 | **Outlook / Outlook Web / Gmail** *(once a set exists)* | **Attach a file set…**: drag a set straight from the list (all its files), or open it to see its files in the palette and drag one, some (`Space` / `⌘-click` marks, `⌃A` marks every row shown) or all of them into the mail; right-click for copy, Finder, zip, remove, delete |
 | **Anywhere** | **Open Jira `{entity}`** when `jira_url` is set in settings |
@@ -70,17 +71,35 @@ pve-226
 [mediaserver]
 /srv/media
 /root/scripts
+
+[rc]                        # SSH to server…: the bash rc each server's shell loads (first match wins)
+prod*    = prod.bashrc      # files in ~/external/lens/rc/; ssh_config-style globs, space-separated, !negation
+uat dev  = work.bashrc
+*        = default.bashrc
+
+[pam]                       # servers that log in with a password (typed every time, never stored)
+legacy-* bastion
+prompt = assword            # what sshpass waits for (sshpass -P), default "assword"
 ```
+
+`[rc]` and `[pam]` are settings, never servers. The rc file goes to the server base64-encoded inside the ssh command
+(`exec bash --rcfile <(echo … | base64 -d) -i`): nothing is written there, no quoting problems; no match or no file =
+plain `ssh`. A `[pam]` server's password stays in Lens's memory and reaches each pane's `Lens ssh` over a unix socket
+(one fetch per pane, 60 s, then zeroed), which hands it to `sshpass -e` in its own environment only; a wrong password
+says so in the pane, an extra prompt (a one-time code) falls back to plain ssh. Upload / Download to a `[pam]` server
+asks the password once per transfer (the same box) and opens the shared connection with it.
 
 ## Paths
 
 | Path | What |
 |---|---|
 | `~/external/lens/settings.toml` | settings and your own actions |
-| `~/external/lens/ssh.ini` | common SSH hosts and their folders |
+| `~/external/lens/ssh.ini` | common SSH hosts and their folders; `[rc]` (rc file per server) and `[pam]` (password servers) for SSH to server… (`$LENS_SSH_INI` overrides it for tests; the panes inherit it) |
+| `~/external/lens/rc/` | the rc files `[rc]` names (`prod.bashrc` …), next to ssh.ini |
 | `~/external/lens/dictionary.txt` | your personal spelling dictionary |
 | `~/.ssh/config` (+ `Include`s) | every SSH host alias (read only; created empty if you open it via Edit and it is missing) |
 | `~/Library/Caches/lens/` | `cm/%C` ssh ControlMaster sockets and transient temp files |
+| `~/Library/Caches/lens/handoff/` (0700) | `<pid>.sock` (0600): the password handoff sockets of the app and of `Lens ssh-space` runs; passwords live only in memory |
 | `~/Downloads/` | where `scp` downloads land (existing names are never overwritten: `name (2).ext`) |
 | `~/Library/LaunchAgents/dev.danielbaker.lens.plist` | login item |
 | `~/Library/Preferences/dev.danielbaker.lens.plist` | app preferences |

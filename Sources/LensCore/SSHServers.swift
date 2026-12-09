@@ -7,10 +7,16 @@ public struct SSHServersINI: Sendable, Equatable {
     public var hosts: [String] = []
     /// Remote folders per host (`[mediaserver]` lines), in file order.
     public var paths: [String: [String]] = [:]
+    /// `[rc]` and `[pam]`: which rc file a host's shell loads, and which hosts log in with a typed password.
+    public var rules = SSHRules()
 
-    public init(hosts: [String] = [], paths: [String: [String]] = [:]) {
+    /// Section names that are settings, never hosts.
+    public static let reservedSections: Set<String> = ["hosts", "rc", "pam"]
+
+    public init(hosts: [String] = [], paths: [String: [String]] = [:], rules: SSHRules = SSHRules()) {
         self.hosts = hosts
         self.paths = paths
+        self.rules = rules
     }
 
     /// Bare lines are values; `#`/`;` start comments (whole-line, or after whitespace); `key = value` takes the value
@@ -20,6 +26,7 @@ public struct SSHServersINI: Sendable, Equatable {
         var listed: [String] = [], sections: [String] = []
         var paths: [String: [String]] = [:]
         var section: String?
+        let rules = SSHRules.parse(text)
         for raw in text.components(separatedBy: .newlines) {
             var line = raw.trimmingCharacters(in: .whitespaces)
             if line.isEmpty || line.hasPrefix("#") || line.hasPrefix(";") { continue }
@@ -28,9 +35,10 @@ public struct SSHServersINI: Sendable, Equatable {
                 guard line.hasSuffix("]") else { section = nil; continue }   // malformed header: drop its lines, not the previous section's
                 let name = line.dropFirst().dropLast().trimmingCharacters(in: .whitespaces)
                 section = name.isEmpty ? nil : name
-                if let s = section, s.lowercased() != "hosts", !sections.contains(where: { same($0, s) }) { sections.append(s) }
+                if let s = section, !reservedSections.contains(s.lowercased()), !sections.contains(where: { same($0, s) }) { sections.append(s) }
                 continue
             }
+            if let s = section, ["rc", "pam"].contains(s.lowercased()) { continue }   // SSHRules reads these
             if let eq = line.firstIndex(of: "=") {
                 let key = line[..<eq].trimmingCharacters(in: .whitespaces)
                 if !key.isEmpty, !key.contains(where: { $0 == "/" || $0 == "~" || $0 == " " || $0 == "\t" }) {
@@ -47,7 +55,7 @@ public struct SSHServersINI: Sendable, Equatable {
                 if !(paths[key] ?? []).contains(dir) { paths[key, default: []].append(dir) }
             }
         }
-        return SSHServersINI(hosts: SSHChoices.unique(listed + sections), paths: paths)
+        return SSHServersINI(hosts: SSHChoices.unique(listed + sections), paths: paths, rules: rules)
     }
 
     private static func same(_ a: String, _ b: String) -> Bool { a.caseInsensitiveCompare(b) == .orderedSame }
@@ -77,6 +85,18 @@ public struct SSHServersINI: Sendable, Equatable {
     # /etc/pve
     # /tmp
 
+    # SSH to server… (terminals): the rc file each server's shell loads, from ~/external/lens/rc/ (first match wins;
+    # ssh_config-style globs, space-separated; nothing is written on the server). No match: plain ssh.
+    # [rc]
+    # prod*    = prod.bashrc
+    # uat dev  = work.bashrc
+    # *        = default.bashrc
+
+    # Servers that log in with a password (typed every time, never stored); prompt = what sshpass waits for.
+    # [pam]
+    # legacy-* bastion
+    # prompt = assword
+
     """
 }
 
@@ -91,6 +111,16 @@ public enum SSHChoices {
     public static func dirs(recent: [String], configured: [String]) -> [String] {
         var seen = Set<String>()
         return (recent + configured + ["~"]).map(SSHServersINI.normalizedDir).filter { !$0.isEmpty && seen.insert($0).inserted }
+    }
+
+    /// The Server box's completions: names starting with what was typed first, then names containing it, in the
+    /// given order (recent first); everything when nothing is typed. At most `limit`.
+    public static func complete(_ all: [String], typed: String, limit: Int = 6) -> [String] {
+        let t = typed.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !t.isEmpty else { return Array(all.prefix(limit)) }
+        let prefix = all.filter { $0.lowercased().hasPrefix(t) }
+        let inside = all.filter { !$0.lowercased().hasPrefix(t) && $0.lowercased().contains(t) }
+        return Array((prefix + inside).prefix(limit))
     }
 
     /// Non-empty entries, first spelling of each (case-insensitive) kept.

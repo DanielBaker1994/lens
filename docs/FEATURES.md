@@ -245,6 +245,28 @@ tested. "Copy" = the Outlook Web copy in `Tests/fixtures/` (real Outlook Web mar
 - **You:** pick the server → type the path on the server. **Result:** as above.
 - **Tested:** against the UTM test VM: second copy became " (2)", unreachable host failed after 10 s.
 
+#### SSH to server… (added 2026-12-09)
+- **Offered:** in every terminal (Ghostty, Terminal, iTerm; herdr inside them). Typing `ssh` or a server's name finds
+  it. Not global: it belongs to the terminal. Without herdr the row says **Needs herdr** and does nothing.
+- **You:** Server (completions from `~/.ssh/config` + Includes and ssh.ini, recently used first, any name allowed;
+  the most recent one is highlighted, ⏎ takes it) → `Tab` → Panes (1–8, empty = 2) → `Tab` → Password (only for a
+  server matching a `[pam]` line in ssh.ini; hidden, `⌘V` pastes) → `⏎`.
+- **Lens:** closes the herdr space labelled with the server (always a new session), makes one (`--env HERDR_ENV=1`
+  on the space and every split, `HERDR_ENV=1` on every herdr call), splits it down into equal rows, starts
+  `Lens ssh SERVER` in each pane (0.4 s apart: servers and port forwards that drop simultaneous logins), then brings
+  the terminal window back in front (AeroSpace `focus --window-id` when it runs, else the app is activated).
+- **`Lens ssh SERVER`:** with an `[rc]` match `ssh -t SERVER 'exec bash --rcfile <(echo BASE64 | base64 -d) -i'`,
+  else plain `ssh SERVER`. `[pam]` servers: the password from the app's handoff socket (memory only, one fetch per
+  pane, 60 s, zeroed), then `sshpass -e [-P prompt] ssh -o PubkeyAuthentication=no -o
+  PreferredAuthentications=keyboard-interactive,password …` with SSHPASS in that process only. Wrong password: "Wrong
+  password for SERVER: run SSH to server again". A further prompt after the password (OTP) or a new host key: plain
+  interactive ssh takes over.
+- **Upload / Download to a `[pam]` server:** after the server step, the same Password box once (skipped while a
+  shared connection is open); the connection opens with it through `Lens pam-run` (sshpass), the transfer reuses it.
+- **CLI:** `Lens ssh-space SERVER [PANES]` (password from stdin, no echo).
+- **Tested:** `Tests/vm/cases/ssh-space.sh` against utm-ubuntu (CLI and palette, rc file, a password-only user with a
+  random password full of shell characters, wrong password).
+
 ### 4.4 Finder (files selected)
 
 #### Attach selected files to Outlook
@@ -321,6 +343,8 @@ Menu bar → Reload settings applies changes.
 | Settings and your actions | `~/external/lens/settings.toml` |
 | Your servers | `~/external/lens/ssh_config` (included from `~/.ssh/config`) |
 | Webex token | Keychain item `lens-webex` |
+| SSH to server… rc files | `~/external/lens/rc/` (named by ssh.ini `[rc]`) |
+| Password handoff sockets | `~/Library/Caches/lens/handoff/` (0700; passwords only in memory) |
 | Downloads | `~/Downloads/Webex/<chat>/`, `~/Downloads/` |
 | Agent input / Outlook HTML | `~/Library/Caches/lens/` |
 
@@ -333,6 +357,7 @@ Lens probe [--json]          # what Lens sees in the app in front
 Lens items                   # the rows it would offer
 Lens run ID [--pick V] [--input V] [--apply]   # run a row from the terminal (pasting needs the app: see dev-run)
 Lens servers                 # the hosts the server pickers offer
+Lens ssh-space HOST [PANES]  # SSH to server…: a herdr space of PANES stacked ssh panes
 Lens permissions             # raise the macOS prompts
 # with the app launched as LENS_DEV=1 (tests only):
 Lens dev-run ID [--input TEXT] [--accept]   # the running app runs a row itself, so its keystrokes land
@@ -346,7 +371,7 @@ Live-testing notes (dismissing the macOS screen-capture dialog, why terminal key
 
 ## 10. Not included (decided 2026-12-05)
 
-Copy link/address/key/path, open link, new email, SSH, separate Polish rows (Rewrite with ⏎ alone polishes),
+Copy link/address/key/path, open link, new email, separate Polish rows (Rewrite with ⏎ alone polishes),
 Polish into an Outlook draft from inside Outlook, Chrome tab switcher (⌘⇧A), Open/Reveal path, Apple Mail,
 summaries of any kind (thread, ticket, page, chat catch-up), explain error, "Download this file" button presser,
 clipboard history, window management, Confluence.

@@ -49,3 +49,31 @@ cat docs/review/WORK-PLAN.md      # this file: what I do, what is done, what I n
 - 2026-12-06: Webex personal token dropped in favour of an OAuth integration later (audit Appendix 3).
 - 2026-12-06: VM `lens-test` cloned from bansho's `ks-test` (APFS clone, no disk cost; 18 GB free on the Mac).
 - 2026-12-06: GUI tests use a deterministic `mdgen` stand-in in the VM (no AI agent, no credentials in the VM).
+- 2026-12-09 (SSH to server…): the first box is labelled **Server**, not Host (GLOSSARY: "server" in UI text); the
+  CLI keeps `HOST` (ssh's word).
+- 2026-12-09: `Lens ssh` spawns sshpass and waits (not `exec`) so it can print "Wrong password for HOST…" on exit 5
+  and fall back to interactive ssh. sshpass runs with `-v`; its "SSHPASS:" lines are filtered and tell the monitor
+  when the password went out. After that, a read line that is neither the password prompt nor output we expect
+  counts as an extra prompt (OTP), so `Lens ssh` re-runs plain interactive ssh.
+- 2026-12-09: pane commands start 0.4 s apart. utm's port forward resets several logins that open in the same instant
+  (kex reset); real servers don't, but the delay is short.
+- 2026-12-09: panes inherit herdr's environment, not Lens's, so `LENS_SSH_INI` (the test override) goes through
+  `--env` on the space and on every split, the same way `HERDR_ENV=1` does. In normal use it isn't set.
+- 2026-12-09: for Upload / Download to a [pam] server, the Password box shows right after the Server step. The shared
+  connection opens with the password via `Lens pam-run --handoff ID -- ssh …` (sshpass -e, SSHPASS only in that
+  process). If the connection is already open (10 min), nothing is asked.
+- 2026-12-09: the password box is a SwiftUI `SecureField`, and its String can't be zeroed. On ⏎ it is copied to bytes
+  for the handoff, and the String is cleared. The handoff bytes are zeroed (`memset_s`) after the last fetch or 60 s.
+- 2026-12-09: the [rc] remote command needs bash with `<( )` on the server. A server without bash fails the login with
+  a visible error; leave it out of [rc].
+- 2026-12-09: sshpass sits between the pane and ssh, so a window resize reaches ssh through sshpass's pty (sshpass
+  ≥1.06 forwards SIGWINCH). Ctrl-C goes to the remote shell; `Lens ssh` ignores SIGINT/SIGQUIT while sshpass runs.
+- 2026-12-09: VM `g.sh install_stubs` no longer overwrites a real herdr binary with the stub (`herdr` is now in
+  ~/.local/bin).
+- 2026-12-09: utm-ubuntu test setup: a `pamtest` user (password set by the case, random each run, special
+  characters), and a `Match User pamtest` block in sshd_config allowing password + keyboard-interactive logins for
+  that user only.
+- 2026-12-09: the `[rc]` command stays exactly as approved (`exec bash --rcfile <(echo B64 | base64 -d) -i`). Measured
+  limit: bash 3.2 (macOS as the *server*) sizes the rc read with `fstat`, and a pipe's size is only what is buffered,
+  so when `base64 -d` hasn't written yet it loads an empty rc (VM sshd: about 1 pane in 3). bash ≥4 (every Linux
+  server, utm-ubuntu) reads to EOF. Not worth a different command for macOS servers.

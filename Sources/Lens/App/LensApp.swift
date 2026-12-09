@@ -358,6 +358,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         paletteReview = reviewable(pid: ctx.pid)
         model.reviewIssueCount = paletteReview?.issues.count ?? 0
         if model.reviewIssueCount > 0 { ctx.capabilities.append(AppContext.writingIssuesCapability) }
+        model.sshHostKeywords = DefaultActions.terminalIDs.contains(ctx.bundleID) ? History.shared.sshTargets() : []
         model.ctx = ctx
         model.query = ""
         model.selected = model.firstEnabledIndex()
@@ -414,15 +415,22 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    /// Test hook: pick the option whose title contains `text`, or submit `text` to the ask step.
+    /// Test hook: pick the option whose value or title is `text` (else the first whose title contains it), or submit
+    /// `text` to the ask step.
     private func devChoose(_ text: String) {
         switch model.mode {
         case .pick(_, let options, _, _):
-            guard let o = options.first(where: { $0.title.localizedCaseInsensitiveContains(text) }) else {
+            guard let o = options.first(where: { $0.value == text || $0.title == text })
+                    ?? options.first(where: { $0.title.localizedCaseInsensitiveContains(text) }) else {
                 return Log.error("dev", "dev-choose \(text): no such option")
             }
             Log.info("dev", "dev-choose \(o.title)")
             choose(o)
+        case .sshForm:   // "host" or "host panes": fills the boxes (never a password: type it like a person)
+            let parts = text.split(separator: " ").map(String.init)
+            model.ssh.host = parts.first ?? ""
+            if parts.count > 1 { model.ssh.panes = parts[1] }
+            Log.info("dev", "dev-choose ssh: \(model.ssh.host) \(model.ssh.panes)")
         case .ask(let item, let p1, let p2, _, _):
             Log.info("dev", "dev-choose ask: \(text.count) chars")
             model.query = text
@@ -684,6 +692,134 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return handleSaveTo(k)
         case .saved:
             return handleSaved(k)
+        case .sshForm:
+            return handleSSHForm(k)
+        }
+    }
+
+    // MARK: SSH to server…
+
+    /// ⏎ in a transfer's Password box: the shared connection opens with it (handoff, one fetch), then the folder step.
+    private func connectTransfer() {
+        guard let pending = pendingTransfer else { return escapeBack() }
+        let host = pending.server.value
+        guard !model.ssh.password.isEmpty else { model.ssh.note = "Type the password for \(host) (⌘V pastes)"; return }
+        var secret = Array(model.ssh.password.utf8)
+        model.ssh.password = ""
+        let handoff: String
+        do { handoff = try SSHSpaces.appHandoff().store.issue(secret, uses: 1) }
+        catch { HandoffStore.zero(&secret); model.mode = .message("Password handoff failed: \(error)", error: true); return }
+        HandoffStore.zero(&secret)
+        Log.info("scp", "\(host): connecting for the transfer, password: (given)")
+        let env = model.config.environment
+        runTask?.cancel()
+        runID &+= 1
+        let myRunID = runID
+        model.mode = .running("Connecting to \(host)…")
+        runTask = Task {
+            let err = await Executor.openPAMConnection(host: host, handoff: handoff, env: env)
+            guard self.runID == myRunID else { return }
+            self.pendingTransfer = nil
+            if let err { self.model.mode = .message(err, error: true); return }
+            self.continueAfterServer(pending.item, p1: pending.server, p2: nil, push: false)
+        }
+    }
+
+    /// SSH to server…: the boxes, Server first (the query typed on the list fills it when a server starts with it).
+    private func openSSHForm() {
+        let typed = model.query.trimmingCharacters(in: .whitespaces)
+        navStack.append((model.mode, model.query))
+        var f = PaletteModel.SSHForm()
+        f.choices = History.shared.sshTargets()
+        f.rules = SSHSpaces.rules
+        if !typed.isEmpty, f.choices.contains(where: { $0.lowercased().hasPrefix(typed.lowercased()) }) { f.host = typed }
+        model.ssh = f
+        model.query = ""
+        model.mode = .sshForm
+        model.ssh.highlighted = model.sshSuggestions.isEmpty ? nil : 0   // recent first: ⏎ takes it
+        model.focusTick += 1
+        Log.info("ssh", "SSH to server…: \(f.choices.count) servers known\(f.host.isEmpty ? "" : ", typed \(f.host)")")
+    }
+
+    /// Tab / ⇧Tab move between the boxes (a highlighted completion fills Server first), ↑↓ pick a completion, ⏎
+    /// connects, ⌘V pastes into the box (the password too; Lens has no Edit menu), Esc clears Server, then goes back.
+    private func handleSSHForm(_ k: KeyStroke) -> Bool {
+        if k.cmdOnly && NavigationKey.key(k, "v", 9) { NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: nil); return true }
+        if k.cmdOnly && NavigationKey.key(k, "a", 0) { selectAllInField(); return true }
+        let boxes: [PaletteModel.SSHField] = model.sshNeedsPassword ? [.host, .panes, .password] : [.host, .panes]
+        let intent = NavigationKey.classify(k, allowTabCycle: true, isQueryEmpty: false)
+        switch intent {
+        case .wrapDown, .wrapUp:
+            if model.ssh.field == .host, model.ssh.highlighted != nil { model.ssh.host = model.sshTarget; model.ssh.highlighted = nil }
+            let i = boxes.firstIndex(of: model.ssh.field) ?? 0
+            model.ssh.field = boxes[(i + (intent == .wrapDown ? 1 : boxes.count - 1)) % boxes.count]
+            model.focusTick += 1
+            return true
+        case .moveDown, .moveUp, .pageDown, .pageUp, .jumpFirst, .jumpLast:
+            guard model.ssh.field == .host else { return true }
+            let n = model.sshSuggestions.count
+            guard n > 0 else { return true }
+            if let cur = model.ssh.highlighted { model.ssh.highlighted = ListCursor.index(for: intent!, from: cur, count: n) }
+            else { model.ssh.highlighted = (intent == .moveUp || intent == .jumpLast || intent == .pageUp) ? n - 1 : 0 }
+            return true
+        case .accept:
+            connectSSH()
+            return true
+        case .escape:
+            if model.ssh.highlighted != nil { model.ssh.highlighted = nil }
+            else if model.ssh.field == .host, !model.ssh.host.isEmpty { model.ssh.host = "" }
+            else { escapeBack() }
+            return true
+        case let i?:
+            return handleCommon(i)
+        case nil:
+            return false   // typing goes into the box
+        }
+    }
+
+    /// ⏎ in SSH to server…: checks the boxes, then a fresh herdr space of stacked ssh panes; a `[pam]` server's
+    /// password goes to the handoff (memory, 60 s, one fetch per pane) and leaves the box at once.
+    private func connectSSH() {
+        if model.ssh.transfer { return connectTransfer() }
+        let host = model.sshTarget
+        model.ssh.host = host
+        model.ssh.highlighted = nil
+        guard !host.isEmpty else { model.ssh.note = "Type a server name"; model.ssh.field = .host; model.focusTick += 1; return }
+        guard SSHSpace.isValidHost(host) else { model.ssh.note = "“\(host)” is not an ssh name (no spaces, quotes or leading -)"; model.ssh.field = .host; model.focusTick += 1; return }
+        guard let panes = SSHSpace.panes(model.ssh.panes) else {
+            model.ssh.note = "Panes: 1–\(SSHSpace.maxPanes) (empty = \(SSHSpace.defaultPanes))"; model.ssh.field = .panes; model.focusTick += 1; return
+        }
+        let pam = model.ssh.rules.isPAM(host)
+        if pam && model.ssh.password.isEmpty {
+            model.ssh.note = "\(host) logs in with a password: type it (⌘V pastes)"; model.ssh.field = .password; model.focusTick += 1; return
+        }
+        var handoff: String?
+        if pam {
+            var secret = Array(model.ssh.password.utf8)
+            model.ssh.password = ""
+            defer { HandoffStore.zero(&secret) }
+            do { handoff = try SSHSpaces.appHandoff().store.issue(secret, uses: panes) }
+            catch { model.mode = .message("Password handoff failed: \(error)", error: true); return }
+        }
+        Log.info("ssh", "SSH to server: \(host), \(panes) pane\(panes == 1 ? "" : "s")\(pam ? ", password: (given)" : "")")
+        History.shared.recordSSH(host: host)
+        let ctx = model.ctx
+        let env = model.config.environment
+        navStack.append((model.mode, ""))
+        runTask?.cancel()
+        runID &+= 1
+        let myRunID = runID
+        model.mode = .running("Opening \(host) · \(panes) pane\(panes == 1 ? "" : "s") in herdr…")
+        runTask = Task {
+            let result = await SSHSpaces.open(host: host, panes: panes, handoff: handoff, env: env)
+            guard self.runID == myRunID else { return }
+            switch result {
+            case .success:
+                self.hide()
+                await SSHSpaces.bringToFront(pid: ctx.pid, windowTitle: ctx.windowTitle, env: env)
+            case .failure(.message(let m)):
+                self.model.mode = .message(m, error: true)
+            }
         }
     }
 
@@ -1345,6 +1481,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return run(PaletteItem(action: Self.downloadAction, entity: nil, score: 0))
         }
         if item.action.run == "lens:file-set-add" { openFinderSaveTo(); return }
+        if item.action.run == DefaultActions.sshSpaceRun { openSSHForm(); return }
         if item.action.run == DefaultActions.reviewIssuesRun { openReviewFromPalette(); return }
         if let spec = item.action.pick {
             navStack.append((model.mode, model.query))
@@ -1402,11 +1539,51 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return loadPick(item, spec: spec2, first: option)
         }
         let (p1, p2) = first == nil ? (option, nil) : (first!, option)
-        if let prompt = item.action.ask {
+        if first == nil, item.action.pick == "lens:ssh-hosts", Self.transferRuns.contains(item.action.run),
+           SSHSpaces.rules.isPAM(option.value) {
             navStack.append((model.mode, model.query))
+            return askTransferPassword(item, server: option)
+        }
+        continueAfterServer(item, p1: p1, p2: p2)
+    }
+
+    /// Transfers whose server pick asks a `[pam]` server's password first (once per transfer).
+    private static let transferRuns: Set<String> = ["lens:scp-up", "lens:list-download", "lens:scp-down"]
+    /// The transfer waiting for its `[pam]` password.
+    private var pendingTransfer: (item: PaletteItem, server: PickOption)?
+
+    /// A `[pam]` server picked for a transfer: an open shared connection needs nothing; else the Password box.
+    private func askTransferPassword(_ item: PaletteItem, server: PickOption) {
+        let host = server.value
+        let env = model.config.environment
+        runTask?.cancel()
+        runID &+= 1
+        let myRunID = runID
+        model.mode = .running("Checking the connection to \(host)…")
+        runTask = Task {
+            let open = await Executor.connectionOpen(host: host, env: env)
+            guard self.runID == myRunID else { return }
+            if open { Log.info("scp", "\(host): connection open, no password asked"); return self.continueAfterServer(item, p1: server, p2: nil, push: false) }
+            self.pendingTransfer = (item, server)
+            Log.info("scp", "\(host): a [pam] server, asking its password for the transfer")
+            var f = PaletteModel.SSHForm()
+            f.host = host
+            f.transfer = true
+            f.field = .password
+            f.rules = SSHSpaces.rules
+            self.model.ssh = f
+            self.model.mode = .sshForm
+            self.model.focusTick += 1
+        }
+    }
+
+    /// After the server (and its password): the folder step, or straight on.
+    private func continueAfterServer(_ item: PaletteItem, p1: PickOption, p2: PickOption?, push: Bool = true) {
+        if let prompt = item.action.ask {
+            if push { navStack.append((model.mode, model.query)) }
             openAsk(item, pick: p1, pick2: p2, prompt: prompt)
         } else {
-            navStack.append((model.mode, model.query))
+            if push { navStack.append((model.mode, model.query)) }
             proceed(item, pick: p1, pick2: p2, input: nil)
         }
     }

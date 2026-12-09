@@ -188,9 +188,23 @@ struct MatcherTests {
         #expect(ActionMatcher.items(actions, for: c).isEmpty)
     }
 
-    @Test func terminalWithoutPathShowsNothing() {
+    @Test func terminalWithoutPathShowsOnlySSH() {
+        // SSH to server… belongs to the terminal itself (approved 2026-12-09); nothing else without files on screen
         let c = ctx { $0.bundleID = "com.mitchellh.ghostty"; $0.focusedEditable = true; $0.selectionReliable = true }
-        #expect(ActionMatcher.items(actions, for: c).isEmpty)
+        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["terminal-ssh-space"])
+    }
+
+    @Test func sshRowIsTerminalOnly() {
+        for app in ["com.google.Chrome", "com.apple.finder", "Cisco-Systems.Spark", "com.microsoft.Outlook", "com.apple.Safari"] {
+            let c = ctx { $0.bundleID = app; $0.focusedEditable = true; $0.selectionReliable = true }
+            #expect(!ActionMatcher.items(actions, for: c).contains { $0.action.id == "terminal-ssh-space" }, "SSH to server… is not global: \(app)")
+        }
+        for app in DefaultActions.terminalIDs {
+            let c = ctx { $0.bundleID = app }
+            #expect(ActionMatcher.items(actions, for: c).contains { $0.action.id == "terminal-ssh-space" }, "\(app)")
+        }
+        let c = ctx { $0.bundleID = "com.apple.Terminal" }
+        #expect(ActionMatcher.filter(ActionMatcher.items(actions, for: c), query: "ssh").first?.action.id == "terminal-ssh-space")
     }
 
     @Test func webexTokenFreeActions() {
@@ -208,7 +222,7 @@ struct MatcherTests {
     @Test func localPathOffersUploadNotDownload() {
         let c = ctx { $0.bundleID = "com.mitchellh.ghostty"; $0.selection = "/Users/me/q3.pdf"; $0.selectionReliable = true }
         let ids = ActionMatcher.items(actions, for: c, fileExists: { $0 == "/Users/me/q3.pdf" }).map(\.action.id)
-        #expect(ids.isEmpty)   // one selected path, nothing listed on screen: no upload row (it picks from the screen)
+        #expect(ids == ["terminal-ssh-space"])   // one selected path, nothing listed on screen: no upload row (it picks from the screen)
     }
 
     @Test func remotePathHasNoPerPathRow() {
@@ -226,7 +240,7 @@ struct MatcherTests {
         c.refreshEntities(fileExists: { $0 == "/Users/me/proj/docs/ACTIONS.md" })
         let items = ActionMatcher.items(actions, for: c, fileExists: { $0 == "/Users/me/proj/docs/ACTIONS.md" })
         #expect(c.entities.first?.value == "/Users/me/proj/docs/ACTIONS.md")
-        #expect(items.isEmpty)
+        #expect(items.map(\.action.id) == ["terminal-ssh-space"])
     }
 
     @Test func pathRowsOnlyInTheTerminal() {
@@ -277,7 +291,8 @@ struct MatcherTests {
         #expect(ids == Set(["fix-grammar-email", "rewrite-email", "draft-reply", "paste-md-outlook", "strip-formatting",
                             "webex-fix-grammar", "webex-rewrite", "webex-attach",
                             "terminal-scp-down", "finder-scp", "finder-eml", "jira-open",
-                            "terminal-mark-files", "finder-add-to-set", "email-file-set", "terminal-scp-up", "review-issues"]))
+                            "terminal-mark-files", "finder-add-to-set", "email-file-set", "terminal-scp-up", "review-issues",
+                            "terminal-ssh-space"]))
     }
 
     @Test func sshHostsFollowIncludesAndGlobs() {

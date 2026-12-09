@@ -11,7 +11,9 @@ import LensCore
 //   Lens doctor [--bench] [--json]                             check permissions, Apple FM, tools, settings & SSH
 //   Lens check-ai [--bench]                                    is Apple FM usable (exit 0/1); --bench adds warm latency
 //   Lens servers                                               hosts from ~/.ssh/config (MRU first)
-//   Lens sets [open NAME | attach NAME | zip NAME [--folders] [--to FILE]]  file sets: list, window, palette, zip
+//   Lens sets [open NAME | attach NAME | zip NAME [--folders] [--to FILE] | upload NAME --to HOST:/path]  file sets: list, window, palette, zip, upload
+//   Lens ssh-space HOST [PANES]                                SSH to server…: a herdr space, PANES panes stacked
+//   Lens ssh HOST [--handoff ID]                               what each pane runs (rc file, [pam] password via the app)
 //   Lens permissions                                           the running app asks for Accessibility
 //   Lens version                                               version and commit (also --version, -v)
 
@@ -25,8 +27,11 @@ Lens: app-aware popup (~/external/lens/settings.toml). No arguments = the menu b
   Lens activity                                          (open the Activity panel of the running app)
   Lens doctor [--bench] [--json]                         (diagnostics: permissions, Apple FM, tools, config, SSH)
   Lens servers                                           (hosts from ~/.ssh/config, MRU first)
-  Lens sets [open NAME | attach NAME | zip NAME [--folders] [--to FILE]]  (file sets: list, window, palette over the front app, zip)
+  Lens sets [open NAME | attach NAME | zip NAME [--folders] [--to FILE] | upload NAME --to HOST:/path]  (file sets: list, window, palette over the front app, zip, upload; a [pam] password from stdin)
   Lens check-ai [--bench]                                (report Apple on-device Foundation Models status)
+  Lens ssh-space HOST [PANES]                            (SSH to server…: herdr space HOST, PANES panes stacked, 1–8, default 2;
+                                                          a [pam] server's password is read from stdin, no echo)
+  Lens ssh HOST [--handoff ID]                           (ssh with the server's [rc] file; --handoff: the [pam] password from Lens)
   Lens permissions                                       (the running app asks for Accessibility)
   Lens version                                           (also --version, -v: "Lens 1.0.N (sha)")
 """
@@ -209,6 +214,12 @@ case "doctor":
     exit(report.accessibility ? 0 : 1)
 case "servers":
     for h in History.shared.sshHosts() { print(h) }
+case "ssh-space":
+    exit(await SSHSpaces.cliSpace(Array(args.dropFirst())))
+case "ssh":
+    exit(SSHSpaces.cliSSH(Array(args.dropFirst())))
+case "pam-run":   // internal: a transfer's ssh connection to a [pam] server, the password from the handoff socket
+    exit(SSHSpaces.cliPamRun(Array(args.dropFirst())))
 case "sets":
     args.removeFirst()
     let lib = FileSetLibrary.shared
