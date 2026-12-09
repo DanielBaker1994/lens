@@ -49,3 +49,14 @@ ask = "Destination folder on the server"
 ask_default = "~"
 run = "lens:scp-up"
 output = "show"
+
+# the scp download machinery, per path, for scp-transfer / scp-reuse (the built-in download is the marking picker, F14)
+[[action]]
+id = "test-scp-down"
+title = "Download {entity} from server (test)"
+apps = ["com.mitchellh.ghostty", "com.apple.Terminal", "com.googlecode.iterm2"]
+entity = "path"
+path_scope = "remote"
+pick = "lens:ssh-hosts"
+run = "lens:scp-down"
+output = "show"

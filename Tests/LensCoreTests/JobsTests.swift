@@ -282,6 +282,6 @@ import Testing
         """)
         #expect(l.errors.isEmpty)
         #expect(try #require(l.actions.first { $0.id == "slow" }).background)
-        #expect(l.actions.first { $0.id == "path-scp-down" }?.background == false)
+        #expect(l.actions.first { $0.id == "terminal-scp-down" }?.background == false)
     }
 }

@@ -393,18 +393,6 @@ struct DirectoryHistoryTests {
 
     // MARK: palette header and default action
 
-    func downloadItem() -> PaletteItem {
-        let a = ActionConfig.load(user: nil).actions.first { $0.id == "path-scp-down" }!
-        return PaletteItem(action: a, entity: Entity(.path, "/var/log/nginx/access.log"), score: 12)
-    }
-
-    @Test func downloadHeaderNamesTheServer() {
-        #expect(PaletteSections.header(for: downloadItem(), sshHost: "mediaserver") == "Download from mediaserver")
-        #expect(PaletteSections.header(for: downloadItem(), sshHost: nil) == "Download from server")
-        #expect(PaletteSections.header(for: downloadItem(), sshHost: "") == "Download from server")
-        #expect(PaletteSections.build([downloadItem()], sshHost: "mediaserver").first?.header == "Download from mediaserver")
-    }
-
     @Test func uploadHeaderIgnoresTheServer() {
         var a = Action(id: "my-upload", title: "Upload {entity} to server…", run: "lens:scp-up")
         a.entity = .path; a.input = .entity
@@ -412,21 +400,24 @@ struct DirectoryHistoryTests {
         #expect(PaletteSections.header(for: item, sshHost: "mediaserver") == "Upload to server")
     }
 
-    @Test func savedFolderRowOnlyWithSavedFolders() {
+    @Test func downloadRowOnlyInAnSSHPaneOrWithSavedFolders() {
+        // UI audit F14: one "Download files from server…" row, gated by `download-ready`
         let actions = ActionConfig.load(user: nil).actions
-        let saved = actions.first { $0.id == "terminal-scp-down-saved" }
-        #expect(saved?.needs == AppContext.savedRemoteDirsCapability)
-        #expect(saved?.pick == "lens:remote-dirs")
-        #expect(saved?.run == "lens:remote-download")
+        let down = actions.first { $0.id == "terminal-scp-down" }
+        #expect(down?.needs == AppContext.downloadCapability)
+        #expect(down?.run == "lens:mark-download")
         var ctx = AppContext()
         ctx.bundleID = "com.mitchellh.ghostty"
-        #expect(!ActionMatcher.items(actions, for: ctx).contains { $0.action.id == "terminal-scp-down-saved" })
+        #expect(!ActionMatcher.items(actions, for: ctx).contains { $0.action.id == "terminal-scp-down" })
         ctx.hasSavedRemoteDirs = true
-        #expect(ActionMatcher.items(actions, for: ctx).contains { $0.action.id == "terminal-scp-down-saved" })
+        #expect(ActionMatcher.items(actions, for: ctx).contains { $0.action.id == "terminal-scp-down" })
         ctx.hasSavedRemoteDirs = false
         #expect(ctx.capabilities.isEmpty)
+        ctx.terminalSSHHost = "mediaserver"
+        ctx.updateDownloadCapability()
+        #expect(ActionMatcher.items(actions, for: ctx).contains { $0.action.id == "terminal-scp-down" })
         ctx.bundleID = "com.microsoft.Outlook"
-        ctx.hasSavedRemoteDirs = true
-        #expect(!ActionMatcher.items(actions, for: ctx).contains { $0.action.id == "terminal-scp-down-saved" })
+        #expect(!ActionMatcher.items(actions, for: ctx).contains { $0.action.id == "terminal-scp-down" })
     }
+
 }

@@ -229,7 +229,7 @@ import Testing
         c.refreshEntities(home: "/Users/me", fileExists: { _ in true })
         #expect(c.entities.first == Entity(.path, "/srv/media/notes.md"))
         let items = ActionMatcher.items(ActionConfig.load(user: nil).actions, for: c, fileExists: { _ in true })
-        #expect(items.contains { $0.action.id == "path-scp-down" && $0.entity?.value == "/srv/media/notes.md" })
+        #expect(items.contains { $0.action.id == "terminal-scp-down" })   // the download row: straight to this folder's listing
         #expect(!items.contains { $0.action.id == "terminal-scp-up" })   // server files: nothing to upload from here
     }
 
@@ -240,6 +240,6 @@ import Testing
         c.refreshEntities(home: "/Users/me", fileExists: { $0 == "/Users/me/src/lens/CLAUDE.md" }, isFolder: { _ in false })
         let items = ActionMatcher.items(ActionConfig.load(user: nil).actions, for: c, fileExists: { $0 == "/Users/me/src/lens/CLAUDE.md" })
         #expect(items.contains { $0.action.id == "terminal-scp-up" })
-        #expect(!items.contains { $0.action.id == "path-scp-down" })
+        #expect(!items.contains { $0.action.id == "terminal-scp-down" })   // a local pane, no server folders known yet
     }
 }

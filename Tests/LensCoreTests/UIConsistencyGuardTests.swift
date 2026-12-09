@@ -384,7 +384,7 @@ struct UIConsistencyGuardTests {
                         "docs/SHOWCASE.md feature matrix names “\(m.1)”, which no built-in action is called (DefaultActions.swift titles)")
             }
         }
-        #expect(named >= 15, "the guard found only \(named) action names in SHOWCASE's matrix: did its layout change?")
+        #expect(named >= 14, "the guard found only \(named) action names in SHOWCASE's matrix: did its layout change?")
     }
 
     @Test func showcaseImagesExist() {

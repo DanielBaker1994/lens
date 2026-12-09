@@ -130,7 +130,11 @@ import Testing
         a.keywords = ["scp", "ssh", "upload", "send", "server"]
         return a
     }()
-    var down: Action { ActionConfig.load(user: nil).actions.first { $0.id == "path-scp-down" }! }
+    let down: Action = {   // a user-style per-path row (the built-in one is gone: UI audit F14)
+        var a = Action(id: "my-scp-down", title: "Download {entity} from server…", run: "lens:scp-down")
+        a.entity = .path; a.input = .entity; a.pathScope = .remote; a.pick = "lens:ssh-hosts"
+        return a
+    }()
     func item(_ a: Action, _ path: String) -> PaletteItem { PaletteItem(action: a, entity: Entity(.path, path), score: 12) }
 
     let paths = ["/Users/danielbaker/Library/Caches/LensBuild/Lens.app/Contents/Resources/setup.sh",

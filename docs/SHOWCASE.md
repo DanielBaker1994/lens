@@ -22,7 +22,7 @@
 | **Email** *(Replies)* | Typing above a quoted thread | **Draft reply from notes** (reads thread as read-only context) | Word-level diff preview before applying; never auto-sends |
 | **Email** *(Outlook + Markdown clipboard)* | Clipboard contains Markdown | **Paste Markdown as formatted email** *(ranked above the writing rows)* | Local `mdgen email` HTML conversion (no AI) |
 | **Webex** *(100% token-free)* | Typing in chat / any chat | **Review N issues** *(#1 when the orb found issues)* · **Fix grammar & spelling · Apple FM** · **Fix & polish writing · Sonnet** · **Attach recent file to this chat…** | Keeps valid Webex Markdown; 14-day recent file picker; never auto-sends |
-| **Terminal** *(Ghostty, Terminal, iTerm2)* | Local or remote path selected, hovered, or cwd-resolved | **Mark files on screen…** *(#1 when files are on screen)* · **Upload files to server…** · **Download `{path}` from server…** *(ssh pane)* · **Download from saved folder…** | Hosts from active `ssh` + `~/external/lens/ssh.ini` + MRU + `~/.ssh/config`; per-host folders from `ssh.ini` + pinned/recent transfers; `ControlMaster` passphrase reuse; never overwrites downloads; `⌃C` copies the full path; in an `ssh` pane the header names the server; after the first step the header is the task's breadcrumb (**Download › mediaserver:/srv › File**); header `⚙` menu: **Edit Servers & Folders…** (`ssh.ini`), **Edit SSH Config…**, **Open File Sets…** (recent and pinned folders live in the menu bar's Folders & Paths) |
+| **Terminal** *(Ghostty, Terminal, iTerm2)* | Local or remote path selected, hovered, or cwd-resolved | **Mark files on screen…** *(#1 when files are on screen)* · **Upload files to server…** · **Download files from server…** *(ssh pane, or once server folders are known)* | Hosts from active `ssh` + `~/external/lens/ssh.ini` + MRU + `~/.ssh/config`; per-host folders from `ssh.ini` + pinned/recent transfers; `ControlMaster` passphrase reuse; never overwrites downloads; `⌃C` copies the full path; in an `ssh` pane the header names the server; after the first step the header is the task's breadcrumb (**Download files › mediaserver › /srv › Pick files**); header `⚙` menu: **Edit Servers & Folders…** (`ssh.ini`), **Edit SSH Config…**, **Open File Sets…** (recent and pinned folders live in the menu bar's Folders & Paths) |
 | **Finder** | One or more files selected | **Upload selected files to server…** · **Open Markdown as Outlook draft** *(for `.md`)* · **Add selected files to a set…** | Background `scp` upload; local `mdgen email --open` `.eml` draft |
 | **Anywhere** | Jira key (`PROJ-123`) selected or hovered | **Open Jira `{key}`** *(when `jira_url` is configured)* | Opens directly in default browser |
 
@@ -209,7 +209,7 @@ Relative names (`CLAUDE.md`, `docs/a.md`) resolve against the folder of the prom
 foreground process), paths are on the server: they resolve against the remote prompt's folder and only **Download** is offered.
 
 - **Upload files to server…** → the Mark-files picker over the terminal: mark what's on screen (Space, ⌃A, `*.png`, `!rejects`), ⏎ → server → folder, one scp in the background.
-- **Remote path(s) detected** → grouped under **`DOWNLOAD FROM SERVER`** (lands safely in `~/Downloads`, auto-numbering if a file already exists so nothing is ever overwritten).
+- **Download files from server…** → server → folder (recent first, or type any path) → the folder's files in the same Mark-files picker (Space, ⌃A, globs) → ⏎ downloads what you marked to `~/Downloads` (the footer says so; auto-numbering, nothing is ever overwritten). In an `ssh` pane it opens that server's current folder straight away. Server files kept in a set: right-click → **Download Server Files…**.
 
 ![Upload files to server: the Mark-files picker in upload mode](images/08-terminal-scp.png)
 
@@ -396,7 +396,7 @@ Lens probe --at 1036,300      # Read "under the mouse" at a screen point (mouse 
 Lens check-ai [--bench]       # Transparently report Apple Foundation Models status (--bench times warm FM)
 Lens doctor [--bench] [--json]# Full diagnostic report (permissions, Apple FM, tools, settings, SSH; --bench times both)
 Lens jobs                     # Background jobs + recent activity (--json); Lens activity opens the panel
-Lens run path-scp-down … --live # Run an action from a terminal, streaming its output (scp's meter)
+Lens run terminal-scp-up … --live # Run an action from a terminal, streaming its output (scp's meter)
 make install                  # Build, sign, and install to /Applications
 make test                     # Run all Swift Testing unit tests
 Tests/vm/lens-vm run popup    # Run headless macOS VM GUI verification suite

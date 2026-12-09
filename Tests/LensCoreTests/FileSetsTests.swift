@@ -392,6 +392,17 @@ struct FileSetMenuTests {
         #expect(e.first { $0.title == "Zip Set" }?.submenu.map(\.title) == ["Flat", "Keep Folders"])
     }
 
+    @Test func serverItemsOfferDownloadOnlyWhenThereAreSome() {
+        // UI audit F14: host:path items can't be copied or zipped from this Mac, they download to ~/Downloads
+        let mixed = files + [FileSetItem(path: "/srv/a.log", host: "media"), FileSetItem(path: "/srv/b.log", host: "media")]
+        let e = FileSetMenu.entries(set: "logs", all: mixed, chosen: [], present: 3)
+        #expect(titles(e).contains("Download 2 Server Files…"))
+        #expect(titles(e).firstIndex(of: "Download 2 Server Files…")! == titles(e).firstIndex(of: "Upload Set to Server…")! + 1)
+        let one = FileSetMenu.entries(set: "logs", all: mixed, chosen: [mixed[3]], present: 0)
+        #expect(titles(one).contains("Download Server File…"))
+        #expect(!titles(FileSetMenu.entries(set: "proj", all: files, chosen: [], present: 3)).contains { $0.hasPrefix("Download") })
+    }
+
     @Test func someItemsHaveRemoveAndTrashInTheSameOrder() {
         let e = FileSetMenu.entries(set: "proj", all: files, chosen: Array(files.prefix(2)), present: 2)
         #expect(titles(e) == ["Copy 2 Files", "Copy Paths", "Show in Finder", "Upload 2 Files to Server…", "Zip 2 Files",

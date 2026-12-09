@@ -26,7 +26,7 @@ printf 'lens scp test %s\nline two\n' "$RANDOM" > $D/src.txt
 printf 'second file %s\n' "$RANDOM" > $D/src2.txt
 want=$(sum $D/src.txt); want2=$(sum $D/src2.txt)
 relaunch
-# test-scp-up (test.toml) / path-scp-down are apps = ["terminal"] actions: Terminal must be in front for `Lens run` to offer them
+# test-scp-up / test-scp-down (test.toml) are apps = ["terminal"] actions: Terminal must be in front for `Lens run` to offer them
 open -a Terminal; sleep 1.5
 
 # a. upload + ControlMaster reuse
@@ -44,9 +44,9 @@ check "first upload did not overwrite"   '[ "$(sum $D/up.txt)" = "$want" ]'
 # Put the remote source under ~/lens-scp-dl and run from /tmp so the relative path is treated as remote by Lens,
 # while scp resolves it against admin's $HOME on selftest.
 rm -rf $R; mkdir -p $R; cp $D/src.txt $R/src.txt
-( cd /tmp && L run path-scp-down --entity "lens-scp-dl/src.txt" --pick selftest --live ) > /tmp/scp-dn1.out 2>&1
+( cd /tmp && L run test-scp-down --entity "lens-scp-dl/src.txt" --pick selftest --live ) > /tmp/scp-dn1.out 2>&1
 check "download 1 lands as src.txt"      '[ "$(sum "$DL/src.txt")" = "$want" ]'
-( cd /tmp && L run path-scp-down --entity "lens-scp-dl/src.txt" --pick selftest --live ) > /tmp/scp-dn2.out 2>&1
+( cd /tmp && L run test-scp-down --entity "lens-scp-dl/src.txt" --pick selftest --live ) > /tmp/scp-dn2.out 2>&1
 check "download 2 lands as src (2).txt"  '[ "$(sum "$DL/src (2).txt")" = "$want" ]'
 check "download 2 did not overwrite 1"   '[ "$(sum "$DL/src.txt")" = "$want" ]'
 check "no stray src-2 / extra copies"    '[ ! -e "$DL/src (3).txt" ] && [ ! -e "$DL/src-2.txt" ]'

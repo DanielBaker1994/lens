@@ -460,7 +460,7 @@ enum Executor {
             case .clipboardOnly(let reason):
                 return .done("File copied to clipboard because \(reason).\nClick the message box in Webex and press ⌘V.", persistent: true)
             }
-        case "scp-down":
+        case "scp-down":   // a user's per-path row (settings.toml); the built-in download is the marking picker (F14)
             guard let host = pick?.value, !host.isEmpty else { return .failed("No server chosen.") }
             let remote = (item.entity?.value ?? input ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             guard !remote.isEmpty else { return .failed("No remote path given.") }
@@ -471,12 +471,6 @@ enum Executor {
             guard !sources.isEmpty else { return .failed("No local files to send.") }
             let dest = (input ?? "~").trimmingCharacters(in: .whitespacesAndNewlines)
             return await scpUpload(host: host, sources: sources, remoteDest: dest.isEmpty ? "~" : dest, env: config.environment, ctx: ctx)
-        case "remote-download":
-            // a saved server folder (pick) + a file listed in it (pick2) or a typed name / path (input)
-            guard let folder = pick.flatMap({ PickSources.parseRemoteDir($0.value) }) else { return .failed("No server folder chosen.") }
-            let name = (pick2?.value ?? input ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !name.isEmpty, name != PickSources.typeFilename else { return .failed("No file name given.") }
-            return await scpDownload(host: folder.host, remotePath: TransferPaths.remoteJoin(folder.dir, name), env: config.environment, ctx: ctx)
         default:
             return .failed("Unknown built-in lens:\(name)")
         }
@@ -596,6 +590,14 @@ enum Executor {
             case .scpUp(let host, let sources, let dest): _ = await scpUpload(host: host, sources: sources, remoteDest: dest, env: config.environment, ctx: ctx)
             case .scpDown(let host, let remote): _ = await scpDownload(host: host, remotePath: remote, env: config.environment, ctx: ctx)
             }
+        }
+    }
+
+    /// Downloads each server path into ~/Downloads as its own background job (shared connection, no overwrite).
+    /// Usage: `Executor.download(host: "media", paths: ["/srv/a.png"], config: c, ctx: ctx)` (UI audit F14)
+    static func download(host: String, paths: [String], config: Config, ctx: AppContext) {
+        Task { @MainActor in
+            for p in paths { _ = await scpDownload(host: host, remotePath: p, env: config.environment, ctx: ctx) }
         }
     }
 

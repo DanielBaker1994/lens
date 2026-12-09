@@ -63,7 +63,15 @@ public struct AppContext: Sendable, Codable, Equatable {
         set {
             capabilities.removeAll { $0 == Self.savedRemoteDirsCapability }
             if newValue { capabilities.append(Self.savedRemoteDirsCapability) }
+            updateDownloadCapability()
         }
+    }
+
+    /// Set in an ssh pane or once Lens knows server folders: gates "Download files from server…" (UI audit F14).
+    public static let downloadCapability = "download-ready"
+    public mutating func updateDownloadCapability() {
+        capabilities.removeAll { $0 == Self.downloadCapability }
+        if inRemoteShell || hasSavedRemoteDirs { capabilities.append(Self.downloadCapability) }
     }
 
     /// `capabilities` entry set when the terminal screen shows files or folders (gates "Mark files on screen…").
@@ -128,6 +136,7 @@ public struct AppContext: Sendable, Codable, Equatable {
             capabilities.append(Self.screenFilesCapability)
             if !inRemoteShell { capabilities.append(Self.localScreenFilesCapability) }
         }
+        updateDownloadCapability()
     }
 
     /// Diagnostic one-liner for `Lens probe` CLI.

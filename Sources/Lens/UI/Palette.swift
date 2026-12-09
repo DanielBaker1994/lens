@@ -208,6 +208,8 @@ final class PaletteModel {
     var marksRestored: [String]?
     /// Mark files on screen opened as "Upload files to server…": ⏎ uploads the marks instead of saving them to a set.
     var markUpload = false
+    /// Mark files opened on a server folder's listing (Download files from server…, UI audit F14): ⏎ downloads the marks.
+    var markDownload: (host: String, dir: String)?
     /// The marks are Finder's selection (Add selected files to a set…), not a terminal screen: Save to… and Saved say so.
     var marksFromFinder = false
     /// True while typing in the filter: Space types a space. Any move, Tab, ⏎ or Esc goes back to marking (Space marks).
@@ -287,7 +289,9 @@ final class PaletteModel {
         case .ask(let item, let p1, let p2, _, _):
             let picked = item.action.run == "lens:file-set-rename" ? [] : [p1?.title, p2?.title].compactMap { $0 }
             return ([taskName(item)] + picked, Self.askName(item))
-        case .mark: return (markUpload ? ["Upload files"] : ["Mark files"], markUpload ? "Pick files" : nil)
+        case .mark:
+            if let d = markDownload { return (["Download files", d.host, d.dir], "Pick files") }
+            return (markUpload ? ["Upload files"] : ["Mark files"], markUpload ? "Pick files" : nil)
         case .saveTo: return marksFromFinder ? (["Add \(Self.count(marks.files.count, "Finder item"))"], "Save to…") : (["Mark files"], "Save \(Self.count(saveCount, "file")) to…")
         case .saved: return (marksFromFinder ? ["Add \(Self.count(marks.files.count, "Finder item"))"] : ["Mark files"], "Saved")
         case .fileSet(let name):
@@ -305,7 +309,7 @@ final class PaletteModel {
         switch item.action.id {
         case "email-file-set": return "Attach"
         case "finder-scp": return "Upload \(Self.count(ctx.selectedFiles.count, "file"))"
-        case "terminal-scp-down-saved": return "Download"
+        case "terminal-scp-down-pick": return "Download files"
         default:
             var t = item.title
             for cut in ["…", " to server", " from server"] { t = t.replacingOccurrences(of: cut, with: "") }
@@ -326,8 +330,7 @@ final class PaletteModel {
 
     /// The ask step's name in the breadcrumb.
     static func askName(_ item: PaletteItem) -> String? {
-        if item.action.run == "lens:scp-up" { return "Folder" }
-        if item.action.run == "lens:remote-download" { return "File name" }
+        if item.action.run == "lens:scp-up" || item.action.run == "lens:list-download" { return "Folder" }
         if item.action.askOptional { return "Note" }
         return nil
     }
@@ -351,7 +354,7 @@ final class PaletteModel {
             }
         case .ask(let item, _, _, _, _):
             if item.action.run == "lens:scp-up" { return "Upload here" }
-            if item.action.run == "lens:remote-download" { return "Download" }
+            if item.action.run == "lens:list-download" { return "List this folder" }
             if item.action.run == "lens:file-set-rename" { return "Rename" }
             if item.action.askOptional { return "Polish (or run instruction)" }
             return item.title.split(separator: " ").first.map { String($0).replacingOccurrences(of: "…", with: "") } ?? "Go"
@@ -1131,6 +1134,8 @@ struct PaletteView: View {
         case .mark:
             return model.markTyping
                 ? "Space Types a space   ⏎ Done   ⌃N/⌃P Move   Tab Mark   Esc Clear"
+                : model.markDownload != nil
+                    ? "Space Mark   ⌃A All shown   ⏎ Download to ~/Downloads   ⌘L Filter   \(esc)"
                 : model.markUpload
                     ? "Space Mark   ⌃A All shown   ⏎ Upload marked (or this row)   ⌘L Filter   \(esc)"
                     : "Space Mark   ⌃A All shown   ⏎ Save…   ⌃U Upload   \(esc)"

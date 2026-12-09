@@ -2,12 +2,12 @@ import Foundation
 
 /// The one right-click menu for a file set or some of its items, used by the palette (set rows, the set view) and the
 /// File Sets window (sidebar, item rows), so the surfaces can't drift apart. One order for both scopes:
-/// Copy · Copy Paths · Show in Finder · Upload… · Zip ▸ (Flat / Keep Folders) · Rename… · Remove from Set ·
+/// Copy · Copy Paths · Show in Finder · Upload… · Download Server Files… (server items only) · Zip ▸ (Flat / Keep Folders) · Rename… · Remove from Set ·
 /// Move to Trash… · Delete Set…; a whole set gets Rename / Delete, some of its items get Remove / Trash.
 /// Folders are "folders" or "items", never "files". Usage: `FileSetMenu.entries(set: "q4", all: items, chosen: [], present: 3)`
 public enum FileSetMenu {
     public enum Command: String, Sendable, CaseIterable {
-        case copy, copyPaths, showInFinder, upload, zipFlat, zipFolders, rename, remove, trash, deleteSet
+        case copy, copyPaths, showInFinder, upload, download, zipFlat, zipFolders, rename, remove, trash, deleteSet
     }
 
     public struct Entry: Equatable, Sendable {
@@ -51,6 +51,11 @@ public enum FileSetMenu {
             e(.copyPaths, n == 1 ? "Copy Path" : "Copy Paths", "text.page", n > 0),
             e(.showInFinder, "Show in Finder", "folder", has),
             e(.upload, whole ? "Upload Set to Server…" : "Upload \(what) to Server…", "arrow.up.doc", has),
+        ]
+        // server items (host:path) can't be copied, zipped or dragged from this Mac: they download to ~/Downloads (UI audit F14)
+        let remote = target.filter { $0.host != nil }.count
+        if remote > 0 { out.append(e(.download, remote == 1 ? "Download Server File…" : "Download \(remote) Server Files…", "arrow.down.doc")) }
+        out += [
             .separator,
             Entry(command: nil, title: whole ? "Zip Set" : "Zip \(what)", symbol: "doc.zipper", enabled: has,
                   submenu: [e(.zipFlat, "Flat", "doc.zipper", has), e(.zipFolders, "Keep Folders", "folder.badge.gearshape", has)]),

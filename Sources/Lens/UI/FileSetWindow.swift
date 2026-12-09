@@ -32,6 +32,8 @@ final class FileSetWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NS
     var isVisible: Bool { window?.isVisible ?? false }
     /// "Upload … to Server…": the palette takes it from here (server pick, folder, background scp).
     var onUpload: (([FileSetItem], String) -> Void)?
+    /// Download Server Files…: the app downloads the set's host:path items to ~/Downloads.
+    var onDownload: (([FileSetItem]) -> Void)?
     private var library: FileSetLibrary { .shared }
     private var items: [FileSetItem] { selectedName.flatMap { library.set(named: $0)?.items } ?? [] }
 
@@ -570,6 +572,7 @@ final class FileSetWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NS
                 let c = FileSetActions.copyPaths(target); self.status("Copied \(c) path\(c == 1 ? "" : "s")")
             case .showInFinder: FileSetActions.reveal(target)
             case .upload: self.onUpload?(target, name)
+            case .download: self.onDownload?(target)
             case .zipFlat, .zipFolders: self.selectedName = name; self.zip(target, layout: cmd == .zipFolders ? .folders : .flat)
             case .rename: self.beginRename(name)
             case .remove: self.removeSelected()

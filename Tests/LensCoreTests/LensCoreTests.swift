@@ -211,11 +211,11 @@ struct MatcherTests {
         #expect(ids.isEmpty)   // one selected path, nothing listed on screen: no upload row (it picks from the screen)
     }
 
-    @Test func remotePathOffersDownloadOnly() {
+    @Test func remotePathHasNoPerPathRow() {
+        // UI audit F14: one "Download files from server…" row (marking picker), no per-path download rows
         let c = ctx { $0.bundleID = "com.mitchellh.ghostty"; $0.underMouse = "logs are in /var/log/app/x.log ok" }
         let items = ActionMatcher.items(actions, for: c, fileExists: { _ in false })
-        let pathIDs = items.filter { $0.action.id.hasPrefix("path-") }.map(\.action.id)
-        #expect(pathIDs == ["path-scp-down"])
+        #expect(items.filter { $0.action.id.hasPrefix("path-") }.isEmpty)
     }
 
     @Test func relativePathResolvedWithTerminalCwd() {
@@ -270,13 +270,13 @@ struct MatcherTests {
         let ids = Set(actions.map(\.id))
         for gone in ["path-copy", "url-open", "url-download", "url-copy", "jira-copy", "email-new", "email-copy", "ssh",
                      "polish-email", "polish-email-desktop", "webex-polish", "polish-draft-eml", "chrome-tabs", "path-open", "path-reveal",
-                     "scp-down", "path-outlook", "finder-outlook", "webex-files", "webex-connect", "path-webex", "finder-webex", "terminal-webex-code",
+                     "scp-down", "path-scp-down", "terminal-scp-down-saved", "path-outlook", "finder-outlook", "webex-files", "webex-connect", "path-webex", "finder-webex", "terminal-webex-code",
                      "fix-grammar-email-desktop", "rewrite-email-desktop", "draft-reply-desktop", "paste-md-outlook-desktop"] {
             #expect(!ids.contains(gone), "Pruned action still present: \(gone)")
         }
         #expect(ids == Set(["fix-grammar-email", "rewrite-email", "draft-reply", "paste-md-outlook", "strip-formatting",
                             "webex-fix-grammar", "webex-rewrite", "webex-attach",
-                            "path-scp-down", "terminal-scp-down-saved", "finder-scp", "finder-eml", "jira-open",
+                            "terminal-scp-down", "finder-scp", "finder-eml", "jira-open",
                             "terminal-mark-files", "finder-add-to-set", "email-file-set", "terminal-scp-up", "review-issues"]))
     }
 

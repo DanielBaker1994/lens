@@ -99,7 +99,7 @@ public enum PaletteSections {
     public static func header(for item: PaletteItem, sshHost: String?) -> String? {
         guard var t = header(for: item) else { return nil }
         let host = (sshHost ?? "").trimmingCharacters(in: .whitespaces)
-        if item.action.id == "path-scp-down", !host.isEmpty, t.lowercased().hasSuffix(" server") {
+        if item.action.run == "lens:scp-down", !host.isEmpty, t.lowercased().hasSuffix(" server") {   // a user's per-path row
             t = String(t.dropLast("server".count)) + host
         }
         return t

@@ -102,6 +102,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ))
         FileSetLibrary.shared.observe { [weak self] in self?.model.fileSetTick += 1 }
         FileSetWindow.shared.onUpload = { [weak self] items, name in self?.startUpload(items, from: "files of \(name)") }
+        FileSetWindow.shared.onDownload = { [weak self] items in self?.downloadServerItems(items) }
         panel.contentView = host
         model.onLayout = { [weak self] in
             guard let self, self.panel.isVisible else { return }
@@ -846,6 +847,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 let n = FileSetActions.copyPaths(target); self.flash("Copied \(n) path\(n == 1 ? "" : "s")")
             case .showInFinder: FileSetActions.reveal(target)
             case .upload: self.startUpload(target, from: "items of \(name)")
+            case .download: self.downloadServerItems(target)
             case .zipFlat, .zipFolders:
                 FileSetActions.zip(target, set: name, layout: cmd == .zipFolders ? .folders : .flat) { line, url in
                     self.flash(line)
@@ -939,7 +941,10 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Log.info("mark", "⌃A: \(model.marks.marked.count) marked, \(model.marks.shown.count) shown, \(model.marks.hiddenMarkedCount) hidden")
             return true
         }
-        if k.ctrlOnly && NavigationKey.key(k, "u", 32, control: "\u{15}") { uploadMarks(); return true }   // ⌃U: upload the marks
+        if k.ctrlOnly && NavigationKey.key(k, "u", 32, control: "\u{15}") {   // ⌃U: upload the marks (local files only)
+            if model.markDownload == nil { uploadMarks() }
+            return true
+        }   // ⌃U: upload the marks
         let intent = NavigationKey.classify(k, isQueryEmpty: queryEmpty)
         switch intent {
         case .escape:
@@ -949,6 +954,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return true
         case .accept:
             if model.markTyping { model.markTyping = false }
+            else if model.markDownload != nil { downloadMarks() }
             else if model.markUpload { uploadMarks() }
             else { openSaveTo() }
             return true
@@ -981,7 +987,65 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if files.isEmpty, let cur = model.marks.current { files = [cur] }
         guard !files.isEmpty else { return }
         model.markTyping = false
+        model.keptMarks.clear(folder: model.markKey)   // the task is done (like Save, Download): nothing kept for next time
         startUpload(files.map { FileSetItem($0) }, from: "marked files")
+    }
+
+    /// A server folder's files in the marking picker (UI audit F14): Space / ⌃A / globs as on screen, ⏎ downloads.
+    /// Marks are kept per server folder for the session, like marks on screen (F2).
+    private func listForDownload(host: String, dir rawDir: String) {
+        let dir = TransferPaths.cleanRemote(rawDir)
+        runTask?.cancel()
+        runID &+= 1
+        let myRunID = runID
+        model.mode = .running("Listing \(host):\(dir)…")
+        let env = model.config.environment
+        runTask = Task {
+            let names = await Executor.listRemoteFiles(host: host, directory: dir, env: env)
+            guard !Task.isCancelled, self.runID == myRunID else { return }
+            guard !names.isEmpty else {
+                return self.flash("No files to download in \(host):\(dir) (empty, only folders, or it can't be listed: see the log)")
+            }
+            let source = "\(host):\(dir)"
+            let files = names.map { ScreenFile(display: $0, path: TransferPaths.remoteJoin(dir, $0), host: host, source: source) }
+            var marks = FileMarks(files)
+            let kept = self.model.keptMarks.restore(into: &marks, folder: source)
+            self.model.markKey = source
+            self.model.marks = marks
+            self.model.marksRestored = kept > 0 ? marks.marked : nil
+            self.model.markTyping = false
+            self.model.markUpload = false
+            self.model.marksFromFinder = false
+            self.model.markDownload = (host, dir)
+            self.model.markFolder = (source, "on the server")
+            self.model.mode = .mark
+            self.model.query = ""
+            self.model.focusTick += 1
+            Log.info("ssh", "download: \(files.count) files in \(source)\(kept > 0 ? ", \(kept) marked · kept from before" : "")")
+        }
+    }
+
+    /// ⏎ in a server listing: the marks (or the row under the cursor) download to ~/Downloads, each a background job;
+    /// the palette closes at once (F11: background work never leaves a panel behind).
+    private func downloadMarks() {
+        guard let d = model.markDownload else { return }
+        var files = model.marks.markedFiles
+        if files.isEmpty, let cur = model.marks.current { files = [cur] }
+        guard !files.isEmpty else { return }
+        model.keptMarks.clear(folder: model.markKey)   // the task is done: nothing to keep for this folder
+        Log.info("ssh", "download \(files.count) file(s) from \(d.host):\(d.dir) → ~/Downloads")
+        Executor.download(host: d.host, paths: files.map(\.path), config: model.config, ctx: model.ctx)
+        hide()
+    }
+
+    /// Download Server Files… on a set (palette or window): its host:path items to ~/Downloads, one background job each.
+    func downloadServerItems(_ items: [FileSetItem]) {
+        let remote = items.filter { $0.host != nil }
+        for (host, group) in Dictionary(grouping: remote, by: { $0.host! }) {
+            Log.info("sets", "download \(group.count) server item(s) from \(host) → ~/Downloads")
+            Executor.download(host: host, paths: group.map(\.path), config: model.config, ctx: model.ctx)
+        }
+        if panel.isVisible { hide() }
     }
 
     /// Opens Mark files on screen over the terminal: every file and folder its screen shows, resolved to full paths.
@@ -999,6 +1063,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.marksRestored = kept > 0 ? marks.marked : nil
         model.markTyping = false
         model.markUpload = upload
+        model.markDownload = nil
         model.marksFromFinder = false
         model.markFolder = folder.map { ($0, ctx.terminalCwd != nil && !ctx.inRemoteShell ? "from herdr" : "from the prompt") }
         model.mode = .mark
@@ -1021,6 +1086,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.marks = FileMarks(files)
         model.marks.toggleAllShown()
         model.markUpload = false
+        model.markDownload = nil
         model.markFolder = nil
         model.marksFromFinder = true
         Log.info("sets", "Finder: \(files.count) selected → Save to…")
@@ -1124,6 +1190,17 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return a
     }()
 
+    /// The row behind "Download files from server…" (UI audit F14): pick a server, pick / type the folder, then its
+    /// listing in the marking picker; ⏎ downloads the marks to ~/Downloads (the mirror of upload).
+    private static let downloadAction: Action = {
+        var a = Action(id: "terminal-scp-down-pick", title: "Download files from server", run: "lens:list-download")
+        a.pick = "lens:ssh-hosts"
+        a.ask = "Folder on the server: pick a recent one, or type any path (empty = home)"
+        a.askPlaceholder = "Type a folder, e.g. /srv/media/outgoing or ~/builds"
+        a.askDefault = "~"
+        return a
+    }()
+
     /// Destination suggestions for many files: folders only (a single-file upload may have recorded a file path such
     /// as `/srv/x/notes.txt`, and several files sent to one file name would fail or overwrite it).
     private static func folderSuggestions(for host: String) -> [String] {
@@ -1195,7 +1272,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func askSuggestions(for item: PaletteItem, pick: PickOption?, pick2: PickOption? = nil) -> [String] {
         if item.action.askOptional { return History.shared.rewriteSuggestions() }
-        if item.action.id == Self.uploadAction.id, let host = pick?.value { return Self.folderSuggestions(for: host) }
+        if item.action.id == Self.uploadAction.id || item.action.id == Self.downloadAction.id, let host = pick?.value { return Self.folderSuggestions(for: host) }
         if item.action.run == "lens:scp-up", let host = pick?.value { return History.shared.dirSuggestions(for: host) }
         return []
     }
@@ -1203,7 +1280,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func openAsk(_ item: PaletteItem, pick: PickOption?, pick2: PickOption?, prompt: String) {
         let suggestions = askSuggestions(for: item, pick: pick, pick2: pick2)
         model.mode = .ask(item, pick, pick2, prompt, suggestions: suggestions)
-        if item.action.id == Self.uploadAction.id {
+        if item.action.id == Self.uploadAction.id || item.action.id == Self.downloadAction.id {
             // marks / sets: nothing pre-typed; the first recent folder is highlighted (⏎ takes it), typing any path
             // drops the highlight and ⏎ takes what you typed
             model.query = ""
@@ -1231,6 +1308,15 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if item.action.run == "lens:mark-files" { openMarking(); return }
         if item.action.run == "lens:mark-upload" { openMarking(upload: true); return }
+        if item.action.run == "lens:mark-download" {
+            // in an ssh pane: that server and the folder at its prompt, straight to the listing (the mirror of upload)
+            if model.ctx.inRemoteShell, let host = model.ctx.terminalSSHHost,
+               let dir = model.ctx.terminalRecent.flatMap(TerminalText.lastPromptFolder) {
+                navStack.append((model.mode, model.query))
+                return listForDownload(host: host, dir: dir)
+            }
+            return run(PaletteItem(action: Self.downloadAction, entity: nil, score: 0))
+        }
         if item.action.run == "lens:file-set-add" { openFinderSaveTo(); return }
         if item.action.run == DefaultActions.reviewIssuesRun { openReviewFromPalette(); return }
         if let spec = item.action.pick {
@@ -1310,37 +1396,25 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         flash("Copied \(path)")
     }
 
-    /// The row behind "Download from <host>:<dir>": a saved server folder's files, then a background scp download.
-    private static let remoteDownloadAction: Action = {
-        var a = Action(id: "terminal-scp-down-saved", title: "Download from saved folder…", run: "lens:remote-download")
-        a.pick = "lens:remote-dirs"
-        a.pick2 = "lens:remote-files {pick}"
-        a.output = .show
-        return a
-    }()
-
-    /// Opens the popup on the files in `directory` on `host` (newest first, plus "Type a filename in <dir>…");
-    /// choosing one downloads it to ~/Downloads as a background job (Activity, orb segment).
+    /// Opens the popup on the files in `directory` on `host` (menu bar Folders & Paths ▸ a server folder): the same
+    /// marking picker as Download files from server… (UI audit F14); ⏎ downloads the marks to ~/Downloads.
     func openRemoteDownload(host: String, directory: String) {
         changeToast.hide()
         reviewDrawer.hide(restoreFocus: false)
         button.hidePopover()
         if panel.isVisible { hide(restoreFocus: false) }
         model.ctx = ContextCapture.capture(mouse: false, config: model.config)
-        let dir = TransferPaths.cleanRemote(directory)
-        let item = PaletteItem(action: Self.remoteDownloadAction, entity: nil, score: 0)
-        let folder = PickSources.remoteDirValue(host: host, dir: dir)
-        Log.info("ssh", "download from \(folder): listing")
+        Log.info("ssh", "download from \(host):\(directory): listing")
         navStack.removeAll()
         model.query = ""
         model.selected = 0
-        model.mode = .running("Listing \(folder)…")
+        model.mode = .running("Listing \(host):\(directory)…")
         panel.place(window: model.ctx.windowFrame, size: LensPanel.size(for: model, window: model.ctx.windowFrame))
         ignoreResignUntil = Date().addingTimeInterval(0.45)
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
         installKeyMonitor()
-        loadPick(item, spec: Self.remoteDownloadAction.pick2!, first: PickOption(title: folder, value: folder))
+        listForDownload(host: host, dir: directory)
     }
 
     /// Menu / context menu shortcut: open popup and run a matching action directly (or show a helpful notice if it doesn't fit here).
@@ -1386,6 +1460,10 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func proceed(_ item: PaletteItem, pick: PickOption?, pick2: PickOption?, input: String?) {
         if item.action.run.hasPrefix("lens:file-set-") { return fileSetRun(item, pick: pick, pick2: pick2, input: input) }
+        if item.action.run == "lens:list-download", let host = pick?.value {
+            let typed = (input ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            return listForDownload(host: host, dir: typed.isEmpty ? "~" : typed)
+        }
         runTask?.cancel()
         runID &+= 1
         let myRunID = runID
@@ -1439,7 +1517,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     if !panel.isVisible { NSApp.activate(); panel.makeKeyAndOrderFront(nil); installKeyMonitor() }
                     return
                 }
-                if msg == nil, a.run.hasPrefix("lens:scp") || a.run == "lens:remote-download" { Log.info("run", "\(a.id): sent to the background, palette closed") }
+                if msg == nil, a.run.hasPrefix("lens:scp") { Log.info("run", "\(a.id): sent to the background, palette closed") }
                 hide(restoreFocus: !switchesApp)
             case .result(let text, let note, let safetyWarning, let original, let html, let replace):
                 model.showDiff = true

@@ -21,7 +21,7 @@ bar and the orb menu kept showing only Apple FM. One change, six surfaces; this 
 | app display name | how every surface names the app in front: `AppContext.displayAppName` (`Outlook Web`, `Gmail`, `Webex`, else the app's name), in the palette header, Activity, the orb menu | the browser's name for a webmail tab (`Google Chrome`) |
 <!-- guard:glossary:end -->
 
-Menus keep macOS Title Case with the palette's words (`Download from Saved Folder…` = `Download from saved folder…`).
+Menus keep macOS Title Case with the palette's words (`Download Files from Server…` = `Download files from server…`).
 The marking list's path strip reads `Full path: …`; a drafted reply's toast reads `Reply drafted` (with Undo).
 
 ---
@@ -88,8 +88,7 @@ Adding an engine: add its action(s) to `DefaultActions.swift`, then every row ab
 |---|---|---|---|---|
 | Upload (`terminal-scp-up`, `finder-scp`) | Terminal: one row `Upload files to server…` (local panes with files on screen) → `.mark` in upload mode (Space / ⌃A / filter, ⏎ = marks or the row) → host pick (`lens:ssh-hosts`) → folder (`folderSuggestions`: folders only). Finder: selected files → host → folder | — | — | `PickSources`, `ssh.ini`, `~/.ssh/config`; one scp via `scpUpload` |
 | Upload marks / sets | `.mark` `⌃U` (same as ⏎ in upload mode); `.fileSet` / set-row right-click `Upload … to Server…` → host → folder | — | — | File Sets window right-click (`onUpload` → `startUpload`); files in `model.uploadFiles`; missing / server files left out |
-| Download (`path-scp-down`) | `DOWNLOAD FROM SERVER` rows | remote folder rows click → list files | — | `PickSources` |
-| Saved folder (`terminal-scp-down-saved`) | `Download from saved folder…` (only when `saved-remote-dirs`) | `Folders & Paths ▸` server rows | — | `syncSavedRemoteDirs()` after every ⚙ menu |
+| Download (`terminal-scp-down`, UI audit F14) | one row `Download files from server…` (`download-ready`: an ssh pane, or server folders known) → server → folder (recent folders first, typed path wins) → the listing in `.mark` download mode (`listForDownload`: Space, ⌃A, globs; marks kept per server folder) → ⏎ downloads the marks (or the row) to `~/Downloads`, footer `⏎ Download to ~/Downloads`; in an ssh pane it goes straight to that server and prompt folder | `Folders & Paths ▸` server rows click → the same listing (`openRemoteDownload`) | — | `syncSavedRemoteDirs()` after every ⚙ menu; set menus: `Download Server Files…` for `host:path` items (`downloadServerItems`) |
 | Folder sections | — | `Folders & Paths ▸` → `addDirectorySections(8, 8)` | — (no history copies, F13) | `DirectoryHistory` |
 | Pin / edit (`addFolderManagement`) | pick rows `Edit servers & folders…` | `Pin Local Folder…`, `Pin Server Folder…`, `Edit Servers & Folders…` | `Edit Servers & Folders…`, `Edit SSH Config…`, `Open File Sets…` (`buildFolderSettings`) | `Settings & Files ▸` `Edit Servers & Folders…`, `Edit SSH Config…` |
 | Clear (`addClearDirectories`) | — | only when something to clear | — | — |
@@ -214,8 +213,7 @@ app it isn't for. User actions without `icon` fall back to their kind (`Action.s
 | `webex-rewrite` | `sparkles` | Webex | #2 | group C `· Sonnet` | — | drawer Sonnet chip |
 | `webex-attach` | `paperclip` | Webex | yes (`lens:recent-files`) | — | — | — |
 | `terminal-scp-up` | `arrow.up.doc` | Terminals (local panes, `local-screen-files`) | `Upload files to server…` (row 2, after Mark files) → `.mark` upload mode → host → folder | — | — | ⚙ `.scp`, `PickSources`, `.mark` `⌃U` |
-| `path-scp-down` | `arrow.down.doc` | Terminals | `DOWNLOAD FROM SERVER` | — | — | ⚙ `.scp` |
-| `terminal-scp-down-saved` | `arrow.down.doc` | Terminals | `Download from saved folder…` | `Folders & Paths ▸` | — | ⚙ `.scp` |
+| `terminal-scp-down` | `arrow.down.doc` | Terminals (`download-ready`) | `Download files from server…` → server → folder → `.mark` download → ⏎ to `~/Downloads` | `Folders & Paths ▸` | — | ⚙ `.scp`, set menus `Download Server Files…` |
 | `finder-scp` | `arrow.up.doc` | Finder | yes | — | — | ⚙ `.scp` |
 | `finder-eml` | `envelope.badge` | Finder (`.md`) | yes | — | — | — |
 | `jira-open` | `ticket` | Anywhere (Jira key) | yes (`jira_url`) | — | — | — |

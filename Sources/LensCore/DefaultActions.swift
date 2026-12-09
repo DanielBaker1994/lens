@@ -213,28 +213,14 @@ public enum DefaultActions {
     run = "lens:mark-upload"
 
     [[action]]
-    id = "path-scp-down"
-    title = "Download {entity} from server…"
+    id = "terminal-scp-down"
+    title = "Download files from server…"
     icon = "arrow.down.doc"
-    keywords = ["scp", "ssh", "fetch", "download", "server"]
+    keywords = ["scp", "ssh", "fetch", "download", "server", "files", "get", "pull"]
     apps = \(terminals)
-    entity = "path"
-    path_scope = "remote"
-    pick = "lens:ssh-hosts"
-    run = "lens:scp-down"
-    output = "show"
-
-    [[action]]
-    id = "terminal-scp-down-saved"
-    title = "Download from saved folder…"
-    icon = "arrow.down.doc"
-    keywords = ["scp", "ssh", "fetch", "download", "server", "folder", "pinned", "recent"]
-    apps = \(terminals)
-    needs = "saved-remote-dirs"
-    pick = "lens:remote-dirs"
-    pick2 = "lens:remote-files {pick}"
-    run = "lens:remote-download"
-    output = "show"
+    needs = "download-ready"
+    priority = 8
+    run = "lens:mark-download"
 
     # ---- Finder (selected files) ----
 
