@@ -149,7 +149,7 @@ enum LocalAI {
             switch self {
             case .unavailable(let s): return "Apple Foundation Models \(s)."
             case .cancelled: return ""
-            case .invalidOutput: return "Apple Foundation Models returned unexpected output; try Sonnet instead."
+            case .invalidOutput: return "Apple Foundation Models returned unexpected output; try Haiku instead."
             case .runtime(let s): return "Apple Foundation Models failed: \(s)"
             }
         }

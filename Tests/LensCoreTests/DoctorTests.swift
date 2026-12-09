@@ -26,10 +26,10 @@ import Testing
     @Test func missingPiecesAreNamed() {
         let t = DoctorReport.formatText(report(ax: false, mdgen: nil, herdr: nil, errors: ["line 3: bad"], settings: true))
         #expect(t.contains("Lens permissions"))
-        #expect(t.contains("Sonnet writing actions need mdgen + herdr"))
+        #expect(t.contains("Haiku writing actions need mdgen + herdr"))
         #expect(t.contains("1 error(s)"))
         #expect(t.contains("line 3: bad"))
-        #expect(!report(herdr: nil).sonnetReady)
+        #expect(!report(herdr: nil).haikuReady)
     }
 
     @Test func noSettingsFile() {

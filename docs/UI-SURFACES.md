@@ -35,7 +35,7 @@ Machine-checked: every `.swift` file in `Sources/Lens/UI/` must have a row here 
 |---|---|---|---|---|---|---|
 | `Sources/Lens/App/LensApp.swift` | Top menu bar (`NSStatusItem` + 6 submenus), header ⚙ menus (`showActionSettingsMenu`), palette key handler (`handle(_:)`), global hotkey | `NSStatusItem`, `NSMenu` | — | native menu | `hyper+space` (`hotkey`), menu `⌘Y` `⌘,` `⌘R` `⌘Z` `⌘Q` | builds them |
 | `Sources/Lens/UI/Palette.swift` | Actions Palette: `.list`, `.pick`, `.ask`, `.result` (diff / final), `.running`, `.message`, `.mark` (Mark files on screen), `.saveTo`, `.saved`, `.fileSet` (a set's files: drag out, right-click `fileSetMenu`) | `LensPanel: LensMovablePanel` (key) | `.windowDragArea()` + `isMovableByWindowBackground` (off while draggable file rows show: `FileDragNSView`) | regular (`lensGlass`) | `NavigationKey` (see §2.3) via `LensApp.handle` | yes, header ⚙ / `⌘K` |
-| `Sources/Lens/UI/ReviewDrawer.swift` | Review Drawer: issue list, batch CTA, engine bar (Apple FM · Sonnet · Strip) | `ReviewDrawerPanel: LensMovablePanel` (key), 392 pt wide | `.windowDragArea()` + `isMovableByWindowBackground` | regular | `NavigationKey` + `⏎` fix, `⇧⏎` fix all safe, `d`/`⌫` dismiss, `a` add word, `Tab` → palette | yes, `.writing` / `⌘K` |
+| `Sources/Lens/UI/ReviewDrawer.swift` | Review Drawer: issue list, batch CTA, engine bar (Apple FM · Haiku · Strip) | `ReviewDrawerPanel: LensMovablePanel` (key), 392 pt wide | `.windowDragArea()` + `isMovableByWindowBackground` | regular | `NavigationKey` + `⏎` fix, `⇧⏎` fix all safe, `d`/`⌫` dismiss, `a` add word, `Tab` → palette | yes, `.writing` / `⌘K` |
 | `Sources/Lens/UI/ActivityPanel.swift` | Activity Panel: jobs list + detail | private `Panel: NSPanel` (key) | `.windowDragArea()` + `isMovableByWindowBackground` | regular | `NavigationKey` (bare `j`/`k`), `⌘.` cancel, `c` copy, `r` retry, `z` undo, `⌘,` settings | — |
 | `Sources/Lens/UI/ChangeToast.swift` | Post-apply diff toast with Undo, 316 pt wide | private `ToastPanel: NSPanel` (key) | — (auto-hides; hover pauses) | regular (`lensGlass`) | `NavigationKey` Esc, `⌘Z` undo | — |
 | `Sources/Lens/UI/AppButton.swift` | Floating Orb controller + orb right-click menu (`buildContextMenu`) | drives `BadgePanel` | drag-to-move orb (per-app offset, `Reset Orb Position`) | — | click = palette / review, right-click = menu | — |
@@ -65,19 +65,19 @@ the pick row: `Edit servers & folders…`).
 
 "If you change X, check every surface in its row." Intentional exceptions are written in the row.
 
-### 2.1 Writing / Grammar Engines — order is always **Apple FM → Sonnet** (Harper was removed)
+### 2.1 Writing / Grammar Engines — order is always **Apple FM → Haiku** (Harper was removed)
 
-| Surface | Where (anchor) | Apple FM | Sonnet | Guarded |
+| Surface | Where (anchor) | Apple FM | Haiku | Guarded |
 |---|---|---|---|---|
 | Review Drawer entry | palette row 1 `review-issues` (“Review N issues”, `writing-issues` capability: the orb found issues in the field in front) · menu bar group C `Review N Issues…` · orb click / orb menu `Review N Issues…` | — | — | yes |
 | Palette · Email | `DefaultActions.swift` `fix-grammar-email` → `rewrite-email` (below `email-file-set`, row 1 once a set exists) | #1 of the engines | #2 | yes |
 | Palette · Webex | `webex-fix-grammar` → `webex-rewrite` | #1 | #2 | yes |
 | Menu bar group C | `LensApp.addFrontApp` | #1 (`— Unavailable`; dropped first when over 20 rows) | #2 (`— Not Set Up`) | yes |
-| Menu bar `Writing & AI ▸` | `LensApp.buildWritingAI` toggle + status rows | `Use Apple Intelligence` / `Apple FM:` | `Sonnet:` | yes |
+| Menu bar `Writing & AI ▸` | `LensApp.buildWritingAI` toggle + status rows | `Use Apple Intelligence` / `Apple FM:` | `Haiku:` | yes |
 | Orb right-click menu | `AppButton.buildContextMenu` (compose email / Webex) | #1 (greyed when unusable) | — *exception: orb menu is quick fixes only* | — |
 | Review Drawer engine bar | `ReviewDrawer.swift` engine chips | chip #1 | chip #2 | — |
 | Header ⚙ `.writing` | `LensApp.buildWritingSettings` | `Use Apple Intelligence` | — | — |
-| `Lens doctor` | `DoctorReport.formatText` | `Apple AI` | `Sonnet` | yes |
+| `Lens doctor` | `DoctorReport.formatText` | `Apple AI` | `Haiku` | yes |
 | Live checking | `WritingChecker.check` in `AppButton`, `LensApp` (Lens rules + macOS grammar; no live spelling: the mail app underlines misspellings). Grammar skips never-prose text (`ProtectedText.grammarRanges`: links, emails, code, @mentions incl. `@First Last`, Markdown links / tags / tables) | — | — | — |
 | Protected text (AI fix) | `Fix grammar & spelling · Apple FM` may change only plain words; `ProtectedText.restore` undoes anything else, by rule, not by list: (1) shape: a word that isn't plain letters (lowercase, or capitalised at a sentence start) is someone's identifier (camelCase, kebab-case, `config.yaml`, ALL CAPS, digits, `@handle`, emails, links, Markdown symbols); (2) context: a capitalised word mid-sentence, or one that also appears in the quoted thread / elsewhere in the message, is a name; (3) inside protected text only a Markdown repair is kept (same letters and spacing, no symbol lost). Structural spans: code, `~~ ~~` / `** **`, `[text](link)`, `<tags>`, tables, `@First Last` | — | — | — |
 
@@ -206,12 +206,12 @@ app it isn't for. User actions without `icon` fall back to their kind (`Action.s
 |---|---|---|---|---|---|---|
 | `review-issues` | `text.badge.checkmark` | Email, Webex (orb found issues: `writing-issues`) | row 1, “Review N issues” (`priority = 20`) → Review Drawer; Tab there → palette, Esc → drawer | group C first row `Review N Issues…` | `Review N Issues…` | orb click |
 | `fix-grammar-email` | `checkmark.circle` | Email | #2 (row 1 without sets) | group C #1 | #1 | drawer Apple FM chip |
-| `rewrite-email` | `sparkles` | Email | #3 (#2 without sets; ask, optional note) | group C `· Sonnet` | — | drawer Sonnet chip |
+| `rewrite-email` | `sparkles` | Email | #3 (#2 without sets; ask, optional note) | group C `· Haiku` | — | drawer Haiku chip |
 | `draft-reply` | `arrowshape.turn.up.left` | Email reply | reply threads only | group C | — | — |
 | `paste-md-outlook` | `doc.on.clipboard` | Outlook | Markdown clipboard only (ranks #1) | group C | — | — |
 | `strip-formatting` | `eraser` | Email | last | group C | yes | drawer Strip chip (email) |
 | `webex-fix-grammar` | `checkmark.circle` | Webex | #1 | group C #1 | #1 | drawer Apple FM chip |
-| `webex-rewrite` | `sparkles` | Webex | #2 | group C `· Sonnet` | — | drawer Sonnet chip |
+| `webex-rewrite` | `sparkles` | Webex | #2 | group C `· Haiku` | — | drawer Haiku chip |
 | `webex-attach` | `paperclip` | Webex | yes (`lens:recent-files`) | — | — | — |
 | `terminal-scp-up` | `arrow.up.doc` | Terminals (local panes, `local-screen-files`) | `Upload files to server…` (row 2, after Mark files) → `.mark` upload mode → host → folder | — | — | ⚙ `.scp`, `PickSources`, `.mark` `⌃U` |
 | `terminal-scp-down` | `arrow.down.doc` | Terminals (`download-ready`) | `Download files from server…` → server → folder → `.mark` download → ⏎ to `~/Downloads` | `Folders & Paths ▸` | — | ⚙ `.scp`, set menus `Download Server Files…` |

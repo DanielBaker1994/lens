@@ -1,5 +1,5 @@
 # esc: one Esc rule (UI audit F2/F3). Drawer → Tab → palette shows "Review › Actions" and Esc goes back to the drawer;
-# a Sonnet preview left with Esc goes back one step and its result waits in Activity as ready.
+# a Haiku preview left with Esc goes back one step and its result waits in Activity as ready.
 # Usage: Tests/vm/lens-vm run esc 120
 . ~/lens/bin/g.sh
 relaunch; serve; owa reply; focusbody
