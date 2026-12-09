@@ -59,7 +59,7 @@ While composing an email, Lens docks a translucent **Liquid Glass capsule** dire
 
 - **Transparent surrounding margin:** Only the frosted capsule and its soft ambient shadow are visible — zero rectangular bounding box.
 - **Draggable with per-app memory:** Drag the orb anywhere (≥ 4 pt travel; clicks under 4 pt still open the Review Drawer or palette) and Lens remembers the offset per app (`orb.offsetX/Y.<bundleID>`), always clamped inside the visible screen. Right-click → **Reset Orb Position** snaps it right back to its default anchor.
-- **Live issue counter:** Displays a compact red badge (`7`) while spelling/grammar issues are detected, shifting to a calm green checkmark (`✓`) once clean.
+- **Live issue counter:** Displays a compact red badge (`7`) while grammar issues are detected (spelling is left to the mail app's own underlines), shifting to a calm green checkmark (`✓`) once clean.
 - **Right-click quick controls:** Right-click the orb for *Review N Issues…*, *Open Lens*, *Fix Grammar & Spelling · Apple FM* (email or Webex; disabled with *— Unavailable* when Apple FM can't run), *Strip Formatting* (email), *Pause for 1 Hour* / *Resume Live Checking*, *Reset Orb Position* (when moved), and *Hide Orb in ⟨app⟩*.
 
 ![Floating Orb Under Email Subject](images/02-email-orb.png)
@@ -72,7 +72,7 @@ While composing an email, Lens docks a translucent **Liquid Glass capsule** dire
 
 Clicking the orb when issues are present, or the palette's row 1 **Review N issues** (menu bar: **Review N Issues…**), opens the **Anchored Review Drawer** directly beneath the Subject line:
 
-- **Instant local check (<30 ms via `WritingChecker`):** Two offline tiers in priority order: Lens's own rules, then macOS spelling & grammar.
+- **Instant local check (<30 ms via `WritingChecker`):** Two offline tiers in priority order: Lens's own rules, then macOS grammar. No live spelling (the mail app already underlines it), and never inside names, @mentions, email addresses, links, code or Markdown.
   - **One-click batch fix (`⇧⏎`):** **`Fix N spelling & grammar issues`** applies all deterministic correctness fixes in reverse-offset order directly in place, preserving bold text, hyperlinks, fonts, signatures, and quoted threads.
   - **Keyboard-first stepping:** `↑`/`↓` (`⌃N`/`⌃P`, `J`/`K`) selects issues (`⌥↑`/`⌥↓` page, `⌘↑`/`⌘↓` first/last, `⌘1`–`⌘9` jump), `⏎` fixes one word in place while advancing to the next, `⌫`/`D` dismisses for the session, `A` adds to `~/external/lens/dictionary.txt`, and **`Tab`** switches straight to the full **Actions** palette.
 - **Explicit engine & Formatting bar:** Direct buttons for **`Apple FM`** (fast on-device grammar/spelling + light broken-Markdown fix), **`Sonnet`** (more flexible grammar/writing polish), and **`Strip`** (instant formatting cleanup, no AI). Whichever AI engine isn't available on the Mac is visibly **greyed out** with its reason.
@@ -90,7 +90,7 @@ Clicking the orb or pressing `⌃⌥⇧⌘Space` opens a compact command palette
 1. **Paste Markdown as formatted email** *(Instant)* — Promoted above the writing rows (below Review and Attach) whenever your clipboard holds Markdown in Outlook Desktop or Outlook Web. Converts Markdown cleanly to Outlook-safe HTML locally with no AI call.
 2. **Review N issues** — Row 1 whenever the orb found issues: opens the Review Drawer (the menu bar has it too).
 3. **Attach a file set…** — Row 1 once a set exists: the set opens in a compact palette beside the message (never over it); drag its files into the mail.
-4. **Fix grammar & spelling · Apple FM** — On-device Foundation Models pass (greyed out when Apple FM can't run); also fixes light Markdown issues.
+4. **Fix grammar & spelling · Apple FM** — On-device Foundation Models pass (greyed out when Apple FM can't run); also fixes light Markdown issues. Names, @mentions, email addresses, links, code, Markdown and technical names (camelCase, snake_case, kebab-case, service / class names) are never changed: anything the model touches there is put back.
 5. **Fix & polish writing · Sonnet** — Press `⏎` to polish, pick a recent rewrite style, or type a custom instruction.
 6. **Draft reply from notes** *(Replies only)* — Turns rough bullet points into a complete reply using the quoted thread below as read-only context.
 7. **Strip formatting** *(Instant, no AI)* — Strips pasted bold, underline, shadows, highlights, and mismatched fonts/sizes so every line becomes Outlook's default: one font (Aptos), one size (12 pt), black, no styling, like text pasted from a browser's address bar; blank lines between paragraphs stay. Resets cleanly to your email client's default body font (e.g., Aptos 12).
@@ -164,7 +164,7 @@ Lens uses a transparent 3-tier writing architecture:
 
 | Tier | Engine | Latency | Network / Privacy | Used For |
 |---|---|---|---|---|
-| **1. Live Badge** | Lens rules → macOS `NSSpellChecker` | whole check < 30 ms | 100% local, offline | Live issue count on the floating orb|
+| **1. Live Badge** | Lens rules → macOS grammar (`NSSpellChecker`, grammar only) | whole check < 30 ms | 100% local, offline | Live issue count on the floating orb|
 | **2. Quick Grammar** | **Apple `FoundationModels`** *(macOS 26+ Apple Intelligence)* | ~0.7 s warm | 100% on-device, offline | Plain-text grammar & spelling fixes (zero unwanted Markdown) + optional light Markdown cleanup (broken backticks, unclosed links, mismatched bold) |
 | **3. Heavy Rewrites & Fallback** | `mdgen polish` *(via `herdr`)* | ~2–5 s | Explicit user trigger only | `Draft reply from notes`, custom tone rewrites, and automatic fallback on Macs where Apple Intelligence is disabled |
 
@@ -358,7 +358,7 @@ panel. Text-editing keys in the search field stay native (`⌃A` `⌃E` `⌃B` `
 | File Sets window | `⌃A` / `⌘A` · `⌘-click` · drag · right-click | Select all / some files; drag them out as the real files (missing / server files stay behind); right-click a set or rows for the palette's menu (Copy, Copy Paths, Show in Finder, Upload, Zip ▸, Rename / Remove, Move to Trash, Delete Set) |
 | File Sets window (sidebar) | double-click · `⏎` · `Esc` while renaming | Rename the set in place (⏎ keeps the new name, Esc the old one) |
 | File Sets window | `⌫` · `⌘Z` · `⏎` · `⌃N`/`⌃P` · `Esc` | Remove from the set (file stays) · Put back · Show in Finder · Move · Close |
-| Review Drawer | `↑` / `↓` · `⌃P` / `⌃N` · `K` / `J` | Navigate detected spelling, grammar, and clarity issues |
+| Review Drawer | `↑` / `↓` · `⌃P` / `⌃N` · `K` / `J` | Navigate detected grammar and clarity issues |
 | Review Drawer | `⌥↑` / `⌥↓` · `PageUp` / `PageDown` · `⌘↑` / `⌘↓` · `Home` / `End` | Page · First / last issue |
 | Review Drawer | `⌘1` – `⌘9` | Select issue 1–9 (never fixes by itself) |
 | Review Drawer | `⏎` · `⌤` · `⌃M` · `⌃J` · `⇧⏎` | Fix selected issue in place · Fix all safe issues in batch |

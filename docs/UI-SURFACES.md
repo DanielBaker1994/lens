@@ -78,7 +78,8 @@ the pick row: `Edit servers & folders…`).
 | Review Drawer engine bar | `ReviewDrawer.swift` engine chips | chip #1 | chip #2 | — |
 | Header ⚙ `.writing` | `LensApp.buildWritingSettings` | `Use Apple Intelligence` | — | — |
 | `Lens doctor` | `DoctorReport.formatText` | `Apple AI` | `Sonnet` | yes |
-| Live checking | `WritingChecker.check` in `AppButton`, `LensApp` (Lens rules + macOS spelling/grammar) | — | — | — |
+| Live checking | `WritingChecker.check` in `AppButton`, `LensApp` (Lens rules + macOS grammar; no live spelling: the mail app underlines misspellings). Grammar skips never-prose text (`ProtectedText.grammarRanges`: links, emails, code, @mentions incl. `@First Last`, Markdown links / tags / tables) | — | — | — |
+| Protected text (AI fix) | `Fix grammar & spelling · Apple FM` is told to leave names, @mentions, emails, links, paths, code, Markdown and identifiers alone, and `ProtectedText.restore` undoes any change it still makes inside them (`ProtectedText.ranges`: also names mid-sentence, Markdown emphasis, camelCase / PascalCase / snake_case / kebab-case / dotted / ALL CAPS / digits / flags) | — | — | — |
 
 Adding an engine: add its action(s) to `DefaultActions.swift`, then every row above, then the guard's marker lists.
 

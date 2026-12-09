@@ -367,7 +367,12 @@ final class AppButton {
                     lastText = text
                     lastCaret = caret
                     textChanged = true
+                    let before = currentIssues.map(\.original)
                     currentIssues = WritingChecker.check(mine, caretLocation: caret, tag: spellTag)
+                    let now = currentIssues.map(\.original)
+                    if now != before {   // what is flagged, when it changes: answers "why did it flag X?"
+                        Log.info("writing", "\(now.count) issue(s)\(now.isEmpty ? "" : ": " + now.prefix(12).map { "“\($0)”" }.joined(separator: " "))")
+                    }
                     popover.hide()
                 }
                 if !typing {

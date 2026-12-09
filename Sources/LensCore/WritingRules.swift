@@ -50,36 +50,7 @@ public enum WritingRules {
     /// UTF-16 ranges of URLs, emails, file paths, Jira keys, @mentions, inline code, and fenced code blocks
     /// that should never be flagged by spell or grammar checks.
     public static func ignoredRanges(in text: String) -> [NSRange] {
-        let ns = text as NSString
-        guard ns.length > 0 else { return [] }
-        let full = NSRange(location: 0, length: ns.length)
-        var out: [NSRange] = []
-
-        for e in Entities.detect(text) {
-            var search = full
-            while search.length > 0 {
-                let hit = ns.range(of: e.value, range: search)
-                guard hit.location != NSNotFound else { break }
-                out.append(hit)
-                let next = NSMaxRange(hit)
-                search = NSRange(location: next, length: ns.length - next)
-            }
-        }
-
-        // Fenced code blocks, inline code spans, and @mentions
-        let patterns = [
-            #"```[\s\S]*?```"#,
-            #"`[^`\n]+`"#,
-            #"(?<![A-Za-z0-9._%+-])@[A-Za-z0-9._-]+"#,
-        ]
-        for pat in patterns {
-            if let re = try? NSRegularExpression(pattern: pat) {
-                for m in re.matches(in: text, range: full) {
-                    out.append(m.range)
-                }
-            }
-        }
-        return out
+        ProtectedText.grammarRanges(in: text)   // links, emails, code, @mentions, Markdown links / tags (never prose)
     }
 
     /// True if a spelling token looks like a technical identifier, acronym, product name, or code token.

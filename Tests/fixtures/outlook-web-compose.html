@@ -793,6 +793,20 @@
         });
       }
 
+      // #body=<text>: a new message whose body is that text, one line per <div> (for checker tests: names, mentions…)
+      if (window.location.hash.indexOf("#body=") === 0) {
+        var text = decodeURIComponent(window.location.hash.slice(6));
+        var nb = document.getElementById("editor-new");
+        while (nb.firstChild) nb.removeChild(nb.firstChild);
+        text.split("\n").forEach(function (t) {
+          var d = document.createElement("div"); d.className = "elementToProof";
+          d.style.cssText = "font-family: Aptos, Calibri, Helvetica, sans-serif; font-size: 12pt; color: rgb(0, 0, 0);";
+          if (t) d.textContent = t; else d.appendChild(document.createElement("br"));
+          nb.appendChild(d);
+        });
+        history.replaceState(null, "", "#new");
+      }
+
       function syncVariant() {
         var isNew = window.location.hash.toLowerCase() === "#new";
         replySection.hidden = isNew;

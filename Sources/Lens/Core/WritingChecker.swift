@@ -3,7 +3,8 @@ import Foundation
 import LensCore
 
 /// Unified on-device writing checker, two tiers merged in priority order on overlapping spans:
-/// Lens `WritingRules` → macOS NSSpellChecker spelling + grammar.
+/// Lens `WritingRules` → macOS grammar. No live spelling: the mail app already underlines misspellings, and a second
+/// spell-checker only fought it (names, mentions, identifiers flagged). The AI fix still corrects spelling on request.
 /// All tiers share tech false-positive filtering, `PersonalDictionary` and session dismissals. Fully offline.
 @MainActor
 enum WritingChecker {
@@ -18,12 +19,12 @@ enum WritingChecker {
         let localIssues = WritingRules.checkLocalRules(in: text, caretLocation: caretLocation, ignoredRanges: skips)
             .filter { !dict.isDismissed($0) }
 
-        // 2. macOS NSSpellChecker spelling + native grammar
+        // 2. macOS NSSpellChecker native grammar (spelling is left to the mail app)
         let checker = NSSpellChecker.shared
         let results = checker.check(
             text,
             range: NSRange(location: 0, length: ns.length),
-            types: NSTextCheckingResult.CheckingType.spelling.rawValue | NSTextCheckingResult.CheckingType.grammar.rawValue,
+            types: NSTextCheckingResult.CheckingType.grammar.rawValue,
             options: nil,
             inSpellDocumentWithTag: tag,
             orthography: nil,
