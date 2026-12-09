@@ -312,6 +312,16 @@ public struct FileMarks: Sendable, Equatable {
 
     public mutating func clearMarks() { marked.removeAll() }
 
+    /// Marks again the files of `ids` that this screen shows (marks kept from before, UI audit F2), in their order.
+    /// Returns how many came back.
+    @discardableResult
+    public mutating func restore(_ ids: [String]) -> Int {
+        let present = Set(files.map(\.id))
+        let back = ids.filter { present.contains($0) && !marked.contains($0) }
+        marked.append(contentsOf: back)
+        return back.count
+    }
+
     /// Moves the cursor (moves wrap, pages and jumps clamp); false when the intent is not a move or nothing is shown.
     @discardableResult
     public mutating func move(_ intent: NavigationIntent) -> Bool {
@@ -328,5 +338,37 @@ public struct FileMarks: Sendable, Equatable {
     private mutating func refilter() {
         let f = FileFilter.parse(query)
         shown = f.isEmpty ? files : files.filter { f.matches($0.display) }
+    }
+}
+
+/// Marks kept per folder for the session (UI audit F2, Q2 = a): leaving Mark files on screen / Upload files to server…
+/// (Esc, a click away, an upload) keeps them; reopening in the same folder (`/Users/me/src`, or `host:/srv/x` in an ssh
+/// pane) marks them again; saving them to a set clears that folder. Memory only: an app restart forgets them.
+/// Usage: `kept.keep(marks, folder: f)` … `let n = kept.restore(into: &fresh, folder: f)`
+public struct KeptMarks: Sendable, Equatable {
+    private var byFolder: [String: [String]] = [:]
+
+    public init() {}
+
+    /// Remembers the marks for `folder`. Kept marks of files this screen doesn't show (scrolled away) stay kept.
+    public mutating func keep(_ marks: FileMarks, folder: String?) {
+        guard let folder else { return }
+        let onScreen = Set(marks.files.map(\.id))
+        let offScreen = (byFolder[folder] ?? []).filter { !onScreen.contains($0) && !marks.marked.contains($0) }
+        let all = marks.marked + offScreen
+        byFolder[folder] = all.isEmpty ? nil : all
+    }
+
+    /// Saved to a set: that folder starts empty next time.
+    public mutating func clear(folder: String?) {
+        if let folder { byFolder[folder] = nil }
+    }
+
+    public func ids(folder: String?) -> [String] { folder.flatMap { byFolder[$0] } ?? [] }
+
+    /// Marks again, in `marks`, what was kept for `folder` and is on screen. Returns how many came back.
+    @discardableResult
+    public func restore(into marks: inout FileMarks, folder: String?) -> Int {
+        marks.restore(ids(folder: folder))
     }
 }

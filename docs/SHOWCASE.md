@@ -352,6 +352,7 @@ panel. Text-editing keys in the search field stay native (`⌃A` `⌃E` `⌃B` `
 | Saved | `⏎` · `↑↓` · `Esc` | Done (closes) · Open the set here / Upload it / Mark more · Close |
 | Mark files on screen | `⌃U` | Upload the marks (or the row): host, then folder (⏎ takes the highlighted recent one; type any path to use it instead); one scp |
 | Mark files on screen | `Esc` · `⌫` on an empty filter | Clear the filter, then back to the action list · Back to the list |
+| Mark files on screen (again, same folder) | `⌃A` | Marks made earlier in this folder come back (`2 marked · kept from before · ⌃A clears`): Esc never loses them, saving them to a set clears them; ⌃A clears the kept marks. Kept until Lens quits |
 | File set in the palette (Attach a file set…) | drag a row · `Space` / `⌘-click` · `⌃A` | Drag files into the mail (dragging a marked row takes every marked file; a set row in the pick list drags the whole set) · Mark (square checkbox, as in marking) · Mark every row shown |
 | File set in the palette | `⏎` · `⌘C` · right-click · type · `Esc` | Copy the files (⌘V where files are accepted; in a terminal ⏎ types the quoted paths at the prompt instead) · Copy paths · Copy / Copy Paths / Show in Finder / Upload / Zip ▸ / Rename / Remove / Trash / Delete set · Filter · Clear the filter, then back (marks stay) |
 | File set in the palette | `⌫` · `⌘Z` | Remove the marked rows (or the cursor row) from the set, files stay on disk · Put back (the File Sets window's undo: ⌘Z in either undoes the last remove made in either). Going back is `Esc` only |

@@ -176,7 +176,19 @@ final class PaletteModel {
         }
     }
     /// Mark files on screen: every file the terminal shows, the filter, cursor and marks (by file, so they survive filtering).
-    var marks = FileMarks([])
+    /// Every change is kept for the folder (`markKey`) for the session (UI audit F2).
+    var marks = FileMarks([]) {
+        didSet {
+            keptMarks.keep(marks, folder: markKey)
+            if let r = marksRestored, r != marks.marked { marksRestored = nil }
+        }
+    }
+    /// Marks kept per folder for the session: reopening marking in the same folder restores them; saving clears them.
+    @ObservationIgnored var keptMarks = KeptMarks()
+    /// The folder the marks are kept under (`/path`, or `host:/path` in an ssh pane); nil = not kept (Finder's selection).
+    var markKey: String?
+    /// The marks put back on opening ("2 marked · kept from before · ⌃A clears"); nil once they change.
+    var marksRestored: [String]?
     /// Mark files on screen opened as "Upload files to server…": ⏎ uploads the marks instead of saving them to a set.
     var markUpload = false
     /// The marks are Finder's selection (Add selected files to a set…), not a terminal screen: Save to… and Saved say so.
@@ -1350,7 +1362,7 @@ struct PaletteView: View {
                 }
                 Spacer()
                 let hidden = m.hiddenMarkedCount
-                Text("\(m.marked.count) marked" + (hidden > 0 ? " · \(hidden) hidden by the filter" : "") + " · \(m.shown.count) of \(m.files.count) shown")
+                Text("\(m.marked.count) marked" + (model.marksRestored != nil ? " · kept from before · ⌃A clears" : "") + (hidden > 0 ? " · \(hidden) hidden by the filter" : "") + " · \(m.shown.count) of \(m.files.count) shown")
                     .foregroundStyle(.secondary)
             }
             .font(.system(size: 11.5))

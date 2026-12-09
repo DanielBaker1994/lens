@@ -297,6 +297,14 @@ struct UIConsistencyGuardTests {
         #expect(Self.read("Sources/Lens/UI/Palette.swift").contains("⌫ Remove   ⌘Z Undo"), "the set view's footer must show ⌫ Remove   ⌘Z Undo")
     }
 
+    // MARK: 4c''. marks are kept per folder for the session, saving clears them (UI audit F2)
+
+    @Test func marksAreKeptPerFolder() {
+        #expect((Self.body(of: "openMarking", in: Self.lensApp) ?? "").contains("keptMarks.restore("), "Mark files on screen must restore the folder's kept marks (docs/UI-SURFACES.md §2.3, UI audit F2)")
+        #expect((Self.body(of: "commitMarks", in: Self.lensApp) ?? "").contains("keptMarks.clear("), "saving marks to a set must clear the folder's kept marks")
+        #expect(Self.read("Sources/Lens/UI/Palette.swift").contains("kept from before"), "the marking line must say the marks were kept from before")
+    }
+
     // MARK: 4d. footers name the verb, headers are breadcrumbs after the list (UI audit F8)
 
     @Test func footersNameTheVerb() {

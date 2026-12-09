@@ -127,6 +127,11 @@ step), `⌃A` (mark every row shown) and `⌃U` (upload the marks to a server): 
 `.fileSet`). `⏎` opens Save to… (`.saveTo`, `LensApp.handleSaveTo`: typing names the new set, ↑↓ choose, ⏎ save, Esc back to the
 marks); Saved (`.saved`, `handleSaved`): ⏎ Done (closes), ↑↓ Open here / Upload / Mark more, Esc closes.
 Esc in `.mark` goes back to the action list (footer `Esc Back`), or closes when marking was opened with nothing behind it.
+Marks are kept per folder for the session (UI audit F2, `KeptMarks` in `PaletteModel.keptMarks`, key `markKey` = the
+terminal folder, or `host:/folder` in an ssh pane): leaving `.mark` any way (Esc, a click away, an upload) keeps them;
+reopening `Mark files on screen…` or `Upload files to server…` in the same folder marks them again with the line
+`N marked · kept from before · ⌃A clears` (⌃A then clears them; once they change, ⌃A is mark-all-shown again). Saving
+them to a set (Saved) clears that folder. Memory only: never written to disk, gone after an app restart.
 File set in the palette (`.fileSet`, `LensApp.handleFileSet`): `Space` marks a row (square checkbox), `⌃A` marks every row shown (`⌘A` too, empty filter), `⏎` copies the files (terminal: types the quoted paths),
 `⌘C` copies paths, `⌫` / `⌦` (empty filter) removes the marked rows or the cursor row from the set (`removeFromSetInPalette`,
 files stay on disk), `⌘Z` puts them back (UI audit F5), typing filters (globs, `!rejects`), moves via `NavigationKey.classify`;

@@ -417,3 +417,47 @@ struct FileSetMenuTests {
         #expect(e.first { $0.command == .rename }?.enabled == true)
     }
 }
+
+@Suite("KeptMarks · marks kept per folder for the session (UI audit F2)") struct KeptMarksTests {
+    let files = ["a.txt", "b.pdf", "c.png"].map { ScreenFile(display: $0, path: "/w/\($0)", source: "ls") }
+
+    @Test func reopeningTheSameFolderRestoresTheMarks() {
+        var kept = KeptMarks()
+        var m = FileMarks(files)
+        m.toggleCurrent(); m.toggleCurrent()   // a.txt, b.pdf
+        kept.keep(m, folder: "/w")
+        var again = FileMarks(files)
+        #expect(kept.restore(into: &again, folder: "/w") == 2)
+        #expect(again.marked == ["/w/a.txt", "/w/b.pdf"])
+        var other = FileMarks(files)
+        #expect(kept.restore(into: &other, folder: "/elsewhere") == 0)
+        #expect(kept.restore(into: &other, folder: "srv:/w") == 0)   // host:folder is another folder
+    }
+
+    @Test func savingClearsAndUnmarkingForgets() {
+        var kept = KeptMarks()
+        var m = FileMarks(files)
+        m.toggleCurrent()
+        kept.keep(m, folder: "/w")
+        kept.clear(folder: "/w")
+        #expect(kept.ids(folder: "/w").isEmpty)
+        kept.keep(m, folder: "/w")
+        m.clearMarks()
+        kept.keep(m, folder: "/w")
+        #expect(kept.ids(folder: "/w").isEmpty)
+        kept.keep(m, folder: nil)   // no folder known: nothing kept
+        #expect(kept == KeptMarks())
+    }
+
+    @Test func marksOfFilesScrolledAwayStayKept() {
+        var kept = KeptMarks()
+        var m = FileMarks(files)
+        m.toggleCurrent()   // a.txt
+        kept.keep(m, folder: "/w")
+        var later = FileMarks(Array(files.dropFirst()))   // a.txt scrolled off the screen
+        #expect(kept.restore(into: &later, folder: "/w") == 0)
+        later.toggleCurrent()   // b.pdf
+        kept.keep(later, folder: "/w")
+        #expect(Set(kept.ids(folder: "/w")) == ["/w/a.txt", "/w/b.pdf"])
+    }
+}

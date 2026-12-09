@@ -893,7 +893,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return true
         }
         if k.ctrlOnly && NavigationKey.key(k, "a", 0, control: "\u{01}") {   // ⌃A: all rows shown (the filter's), never hidden ones
-            model.marks.toggleAllShown()
+            if model.marksRestored != nil { model.marks.clearMarks() }   // marks kept from before: ⌃A clears them (F2)
+            else { model.marks.toggleAllShown() }
             model.markTyping = false
             Log.info("mark", "⌃A: \(model.marks.marked.count) marked, \(model.marks.shown.count) shown, \(model.marks.hiddenMarkedCount) hidden")
             return true
@@ -948,17 +949,22 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let ctx = model.ctx
         let files = ctx.screenFiles()
         navStack.append((model.mode, model.query))
-        model.marks = FileMarks(files)
+        let folder = ctx.inRemoteShell ? (ctx.terminalRecent.flatMap(TerminalText.lastPromptFolder)).map { "\(ctx.terminalSSHHost ?? ""):\($0)" }
+            : ctx.terminalCwd ?? ctx.terminalRecent.flatMap(TerminalText.lastPromptFolder).map { TerminalText.expand($0, home: NSHomeDirectory()) }
+        // marks kept for this folder earlier in the session come back (UI audit F2); a set saved from them cleared them
+        var marks = FileMarks(files)
+        let kept = model.keptMarks.restore(into: &marks, folder: folder)
+        model.markKey = folder
+        model.marks = marks
+        model.marksRestored = kept > 0 ? marks.marked : nil
         model.markTyping = false
         model.markUpload = upload
         model.marksFromFinder = false
-        let folder = ctx.inRemoteShell ? (ctx.terminalRecent.flatMap(TerminalText.lastPromptFolder)).map { "\(ctx.terminalSSHHost ?? ""):\($0)" }
-            : ctx.terminalCwd ?? ctx.terminalRecent.flatMap(TerminalText.lastPromptFolder).map { TerminalText.expand($0, home: NSHomeDirectory()) }
         model.markFolder = folder.map { ($0, ctx.terminalCwd != nil && !ctx.inRemoteShell ? "from herdr" : "from the prompt") }
         model.mode = .mark
         model.query = ""
         model.focusTick += 1
-        Log.info("mark", "\(files.count) files on screen (\(Set(files.map(\.source)).count) commands), folder \(folder ?? "-")\(ctx.inRemoteShell ? " on \(ctx.terminalSSHHost ?? "?")" : "")")
+        Log.info("mark", "\(files.count) files on screen (\(Set(files.map(\.source)).count) commands), folder \(folder ?? "-")\(ctx.inRemoteShell ? " on \(ctx.terminalSSHHost ?? "?")" : "")\(kept > 0 ? ", \(kept) marked · kept from before" : "")")
     }
 
     /// Finder's "Add selected files to a set…": the selection becomes the marks and goes straight to Save to… (a new set
@@ -970,6 +976,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return ScreenFile(display: (p as NSString).lastPathComponent, path: p, source: "Finder", isFolder: d.boolValue)
         }
         guard !files.isEmpty else { return flash("Select files in Finder first") }
+        model.markKey = nil   // Finder's selection is never kept as marks
+        model.marksRestored = nil
         model.marks = FileMarks(files)
         model.marks.toggleAllShown()
         model.markUpload = false
@@ -1010,6 +1018,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let lib = FileSetLibrary.shared
         let isNew = lib.set(named: FileSetStore.clean(name)) == nil
         let added = lib.add(files.map { FileSetItem($0) }, to: name)
+        model.keptMarks.clear(folder: model.markKey)   // saved: this folder starts with no marks next time (F2)
         let set = lib.current?.name ?? FileSetStore.clean(name)
         let total = lib.current?.items.count ?? added
         let already = files.count - added
