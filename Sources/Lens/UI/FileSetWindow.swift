@@ -24,7 +24,6 @@ final class FileSetWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NS
     private var present: [String: Bool] = [:]
     private var timer: Timer?
     private var observer: UUID?
-    private var lastRemoved: (set: String, items: [FileSetItem], positions: [Int])?
     private var lastZip: URL?
     /// The set whose name is being edited in the sidebar (New Set…, Rename…).
     private var renaming: String?
@@ -240,7 +239,7 @@ final class FileSetWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NS
         if remote > 0 { parts.append("\(remote) on a server") }
         countLabel.stringValue = selectedName == nil ? "" : parts.joined(separator: " · ")
         window?.title = selectedName.map { "File Sets — \($0)" } ?? "File Sets"
-        undoButton.isHidden = lastRemoved == nil && !library.canUndoDelete
+        undoButton.isHidden = !library.canUndo   // the store the palette's ⌘Z uses too
         revealButton.isHidden = lastZip == nil
         if selectedName == nil {
             statusLabel.stringValue = "Mark files in a terminal (⇪ space › Mark files on screen…) or drop files here."
@@ -333,7 +332,6 @@ final class FileSetWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NS
             let r = setsTable.selectedRow
             guard library.sets.indices.contains(r), library.sets[r].name != selectedName else { return }
             selectedName = library.sets[r].name
-            lastRemoved = nil
             statusLabel.stringValue = ""
             checkPresence(animated: false)
             itemsTable.reloadData()
@@ -445,25 +443,19 @@ final class FileSetWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NS
         let chosen = selectedItems
         guard !chosen.isEmpty else { return }
         let first = itemsTable.selectedRowIndexes.first ?? 0
-        let r = library.remove(Set(chosen.map(\.id)), from: name)
-        lastRemoved = (name, r.items, r.positions)
+        let r = library.remove(Set(chosen.map(\.id)), from: name)   // ⌘Z here or in the palette puts them back
         let n = r.items.count
         status("Removed \(n) from \(name) · files stay on disk · ⌘Z")
         let next = min(first, items.count - 1)
         if next >= 0 { itemsTable.selectRowIndexes([next], byExtendingSelection: false) }
     }
 
+    /// ⌘Z / Undo: the shared store (`FileSetLibrary.undoLast`), so a remove made in the palette undoes here too.
     @objc private func undo() {
-        if let r = lastRemoved {
-            library.restore(r.items, to: r.set, at: r.positions)
-            lastRemoved = nil
-            status("Put back \(r.items.count) \(FileSetMenu.noun(r.items, plural: r.items.count != 1).lowercased())")
-        } else if library.canUndoDelete, let name = library.lastDeleted?.set.name {
-            library.undoDelete()
-            selectedName = name
-            reloadAll()
-            status("Set \(name) is back")
-        }
+        guard let r = library.undoLast() else { return }
+        if selectedName != r.set { selectedName = r.set }
+        reloadAll()
+        status(r.line)
     }
 
     @objc private func openSelected() {
@@ -477,7 +469,6 @@ final class FileSetWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NS
         let name = library.store.untitledName()
         library.add([], to: name)
         selectedName = name
-        lastRemoved = nil
         reloadAll()
         status("Drop files here, or add them from Finder or a terminal")
         beginRename(name)
@@ -536,7 +527,6 @@ final class FileSetWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NS
                 guard resp == .alertFirstButtonReturn, let self else { return }
                 self.library.delete(name)
                 self.selectedName = self.library.sets.first?.name
-                self.lastRemoved = nil
                 self.reloadAll()
                 self.status("Deleted set \(name) · files stay on disk")
             }
@@ -547,7 +537,6 @@ final class FileSetWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NS
         guard let name = selectedName else { return }
         let n = FileSetActions.confirmTrash(selectedItems, from: name)
         guard n > 0 else { return }
-        lastRemoved = nil
         status("Moved \(n) to the Trash")
     }
 

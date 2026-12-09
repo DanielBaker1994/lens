@@ -16,6 +16,9 @@ final class FileSetLibrary {
     private var listeners: [UUID: () -> Void] = [:]
     /// The last deleted set, for Undo (menu bar and the window), kept 30 s.
     private(set) var lastDeleted: (set: FileSet, index: Int, at: Date)?
+    /// The last items taken out of a set (⌫ or Remove from Set, in the window or the palette): the one undo store
+    /// both surfaces' ⌘Z use (UI audit F5). Trash never lands here: those files left their folders.
+    private(set) var lastRemoved: (set: String, items: [FileSetItem], positions: [Int], at: Date)?
 
     private init() { store = FileSetStore.load(from: Self.url) }
 
@@ -58,13 +61,37 @@ final class FileSetLibrary {
         return added
     }
 
+    /// Takes items out of a set (the files stay). `undoable` (⌫, Remove from Set) keeps them for ⌘Z in the window
+    /// and the palette; Move to Trash passes false.
     @discardableResult
-    func remove(_ ids: Set<String>, from name: String) -> (items: [FileSetItem], positions: [Int]) {
+    func remove(_ ids: Set<String>, from name: String, undoable: Bool = true) -> (items: [FileSetItem], positions: [Int]) {
         let positions = (set(named: name)?.items ?? []).enumerated().filter { ids.contains($0.element.id) }.map(\.offset)
         var gone: [FileSetItem] = []
         mutate { gone = $0.remove(ids, from: name) }
-        Log.info("sets", "removed \(gone.count) from \(name) (files untouched)")
+        if undoable, !gone.isEmpty { lastRemoved = (name, gone, positions, Date()) }
+        else if !undoable, lastRemoved?.set == name { lastRemoved = nil }
+        Log.info("sets", "removed \(gone.count) from \(name) (files untouched)\(undoable ? "" : ", trashed")")
         return (gone, positions)
+    }
+
+    /// Something ⌘Z can put back: the last removed items, or a set deleted under 30 s ago.
+    var canUndo: Bool { lastRemoved != nil || canUndoDelete }
+
+    /// ⌘Z in the window or the palette: puts back whichever came last, removed items or a deleted set. Returns what
+    /// came back (`set` = the set to show), or nil when there was nothing to undo.
+    @discardableResult
+    func undoLast() -> (set: String, line: String)? {
+        let delAt = canUndoDelete ? lastDeleted?.at : nil
+        if let r = lastRemoved, delAt.map({ r.at >= $0 }) ?? true {
+            lastRemoved = nil
+            mutate { $0.restore(r.items, to: r.set, at: r.positions) }
+            Log.info("sets", "undo: put back \(r.items.count) in \(r.set)")
+            return (r.set, "Put back \(r.items.count) \(FileSetMenu.noun(r.items, plural: r.items.count != 1).lowercased()) in \(r.set)")
+        }
+        guard let name = lastDeleted?.set.name, canUndoDelete else { return nil }
+        undoDelete()
+        Log.info("sets", "undo: set \(name) is back")
+        return (name, "Set \(name) is back")
     }
 
     func restore(_ items: [FileSetItem], to name: String, at positions: [Int]) {
@@ -245,7 +272,7 @@ enum FileSetActions {
             do { try FileManager.default.trashItem(at: URL(fileURLWithPath: it.path), resultingItemURL: nil); moved.append(it) }
             catch { Log.error("sets", "trash \(it.path): \(error.localizedDescription)") }
         }
-        FileSetLibrary.shared.remove(Set(moved.map(\.id)), from: name)
+        FileSetLibrary.shared.remove(Set(moved.map(\.id)), from: name, undoable: false)
         Log.info("sets", "moved \(moved.count) item(s) of \(name) to the Trash")
         return moved.count
     }

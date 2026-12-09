@@ -128,9 +128,13 @@ step), `⌃A` (mark every row shown) and `⌃U` (upload the marks to a server): 
 marks); Saved (`.saved`, `handleSaved`): ⏎ Done (closes), ↑↓ Open here / Upload / Mark more, Esc closes.
 Esc in `.mark` goes back to the action list (footer `Esc Back`), or closes when marking was opened with nothing behind it.
 File set in the palette (`.fileSet`, `LensApp.handleFileSet`): `Space` marks a row (square checkbox), `⌃A` marks every row shown (`⌘A` too, empty filter), `⏎` copies the files (terminal: types the quoted paths),
-`⌘C` copies paths, typing filters (globs, `!rejects`), moves via `NavigationKey.classify`; Esc clears the filter, then
-goes back (the marks stay).
+`⌘C` copies paths, `⌫` / `⌦` (empty filter) removes the marked rows or the cursor row from the set (`removeFromSetInPalette`,
+files stay on disk), `⌘Z` puts them back (UI audit F5), typing filters (globs, `!rejects`), moves via `NavigationKey.classify`;
+Esc clears the filter, then goes back (the marks stay). Going back is Esc only (`⌫` never navigates here). Footer
+`Space Mark   ⌃A All shown   ⏎ Copy files   ⌫ Remove   ⌘Z Undo   Esc Back`; the header line says what ⌫ / ⌘Z did.
 File Sets window (`FileSetTableView`): `⌃N`/`⌃P`, `⏎` reveal, `Esc` close via `NavigationKey.classify`; `⌫`, `⌘Z`, `⌃A` / `⌘A` (all), `⌘-click`, `⌘C`.
+One undo store (`FileSetLibrary.remove` / `undoLast`): a remove made in the palette or the window (⌫, Remove from Set)
+undoes with ⌘Z in either, and the window's Undo button follows it; Move to Trash is never undone here.
 
 User-facing table: `docs/SHOWCASE.md` "Keyboard Reference" — update it with this one.
 
@@ -173,7 +177,7 @@ Status rows (`Apple FM: Ready`) and unusable engines (`— Unavailable` with a t
 | Add Finder files (`finder-add-to-set`) | yes (files selected) → `.saveTo` with the selection as the marks (`openFinderSaveTo`, header `Add N Finder items › Save to…`, counts as above) → `.saved` (Done · Open here · Upload; no Mark more) | `Features by App ▸` Finder | — | File Sets window: drop files in; **New Set…** makes `Untitled set` (`FileSetStore.untitledName`) with its name in edit mode in the sidebar (`beginRename`: ⏎ keeps, Esc reverts) |
 | Attach a set (`email-file-set`) | email, once a set exists (`file-sets` capability) → pick (a set row drags all its files) → `.fileSet` in the palette: drag rows into the mail. The hint follows the app (`PaletteModel.dropTargetPhrase`: email / Webex “into your message”, Finder “into a folder”, else “into any app”); in a terminal ⏎ types the quoted paths at the prompt (`insertPathsAtPrompt`), Copy stays in the menu | `Features by App ▸` Email | — | not in group C: the 20-row ceiling; `File Sets ▸` is one level away |
 | Open File Sets window | — (sets open in the palette: `.saved` Open here, Attach a file set…) | `File Sets ▸` rows + `Open File Sets…` (`addFileSetsShortcut`) | `Open File Sets…` (`addFileSetsShortcut`) in Terminal / Finder and email ⚙ | — |
-| Copy / reveal / zip / rename / remove / trash / delete | set rows of `lens:file-sets` picks and `.fileSet` rows right-click (`LensApp.fileSetMenu`); `⏎` copies files, `⌘C` paths; Rename… = the name step (`renameInPalette`, the name selected) | `File Sets ▸ Undo Delete “x”` (30 s) | — | File Sets window right-click on a set or rows (`menuNeedsUpdate`). Both build it with `FileSetActions.menu` → `FileSetMenu.entries`: Copy · Copy Paths · Show in Finder · Upload… · Zip ▸ Flat / Keep Folders · Rename… (whole set) · Remove from Set · Move to Trash… (items) · Delete Set… (whole set); folders are “folder” / “item”, never “file” (guarded) |
+| Copy / reveal / zip / rename / remove / trash / delete | set rows of `lens:file-sets` picks and `.fileSet` rows right-click (`LensApp.fileSetMenu`); `⏎` copies files, `⌘C` paths, `⌫` removes (⌘Z puts back, the window's undo store); Rename… = the name step (`renameInPalette`, the name selected) | `File Sets ▸ Undo Delete “x”` (30 s) | — | File Sets window right-click on a set or rows (`menuNeedsUpdate`). Both build it with `FileSetActions.menu` → `FileSetMenu.entries`: Copy · Copy Paths · Show in Finder · Upload… · Zip ▸ Flat / Keep Folders · Rename… (whole set) · Remove from Set · Move to Trash… (items) · Delete Set… (whole set); folders are “folder” / “item”, never “file” (guarded) |
 | Missing files | `.fileSet`: struck through + ✕, `missing` | `File Sets ▸` subtitle `n missing` | — | window: struck through + ✕, animated (`FileNameCell.setMissing`), skipped by drag and zip |
 | CLI | — | — | — | `Lens sets` (list, ✕ = missing), `sets open NAME` (window), `sets attach NAME` (`.fileSet` over the app in front), `sets zip NAME [--folders] [--to FILE]` |
 | Outlook Web inbox (no `AXURL`) | the email rows still match: `DefaultActions.webmailURL(fromTitle:)` in `ContextCapture` | — | — | — |

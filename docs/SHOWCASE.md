@@ -264,7 +264,8 @@ says so and saves nothing. A file is never added twice.
 A set opens **inside the palette** (here over Finder; in Outlook through **Attach a file set…**); its hint follows the
 app (“into your message” in email, “into a folder” in Finder, “into any app” elsewhere; in a terminal ⏎ types the
 quoted paths at the prompt): drag one row, or every
-marked row (Space, ⌃A for every row shown), into the app; right-click for the same menu as the File Sets window: Copy, Copy Paths, Show in Finder,
+marked row (Space, ⌃A for every row shown), into the app; ⌫ takes the marked rows (or the cursor row) out of the set
+and ⌘Z puts them back, as in the File Sets window; right-click for the same menu as the File Sets window: Copy, Copy Paths, Show in Finder,
 Upload, Zip ▸ (Flat / Keep Folders), Rename…, Remove from Set, Move to Trash…, Delete Set…. Missing files are struck
 through with a ✕ and never dragged.
 
@@ -352,7 +353,8 @@ panel. Text-editing keys in the search field stay native (`⌃A` `⌃E` `⌃B` `
 | Mark files on screen | `⌃U` | Upload the marks (or the row): host, then folder (⏎ takes the highlighted recent one; type any path to use it instead); one scp |
 | Mark files on screen | `Esc` · `⌫` on an empty filter | Clear the filter, then back to the action list · Back to the list |
 | File set in the palette (Attach a file set…) | drag a row · `Space` / `⌘-click` · `⌃A` | Drag files into the mail (dragging a marked row takes every marked file; a set row in the pick list drags the whole set) · Mark (square checkbox, as in marking) · Mark every row shown |
-| File set in the palette | `⏎` · `⌘C` · right-click · type · `Esc` | Copy the files (⌘V where files are accepted; in a terminal ⏎ types the quoted paths at the prompt instead) · Copy paths · Copy / Copy Paths / Show in Finder / Upload / Zip ▸ / Rename / Remove / Trash / Delete set · Filter · Clear the filter, then back (picks stay) |
+| File set in the palette | `⏎` · `⌘C` · right-click · type · `Esc` | Copy the files (⌘V where files are accepted; in a terminal ⏎ types the quoted paths at the prompt instead) · Copy paths · Copy / Copy Paths / Show in Finder / Upload / Zip ▸ / Rename / Remove / Trash / Delete set · Filter · Clear the filter, then back (marks stay) |
+| File set in the palette | `⌫` · `⌘Z` | Remove the marked rows (or the cursor row) from the set, files stay on disk · Put back (the File Sets window's undo: ⌘Z in either undoes the last remove made in either). Going back is `Esc` only |
 | File Sets window | `⌃A` / `⌘A` · `⌘-click` · drag · right-click | Select all / some files; drag them out as the real files (missing / server files stay behind); right-click a set or rows for the palette's menu (Copy, Copy Paths, Show in Finder, Upload, Zip ▸, Rename / Remove, Move to Trash, Delete Set) |
 | File Sets window (sidebar) | double-click · `⏎` · `Esc` while renaming | Rename the set in place (⏎ keeps the new name, Esc the old one) |
 | File Sets window | `⌫` · `⌘Z` · `⏎` · `⌃N`/`⌃P` · `Esc` | Remove from the set (file stays) · Put back · Show in Finder · Move · Close |

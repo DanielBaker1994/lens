@@ -207,8 +207,12 @@ final class PaletteModel {
     var uploadFiles: [String] = []
     /// File set view: the chosen rows (by item id); empty = the row under the cursor is what a drag or ⏎ takes.
     var setSelection: Set<String> = []
-    /// Bumped by the File Sets library and the presence check, so the file set view redraws (missing files).
-    var fileSetTick = 0
+    /// Bumped by the File Sets library and the presence check, so the file set view redraws (missing files) and
+    /// resizes (rows removed with ⌫ or put back with ⌘Z).
+    var fileSetTick = 0 { didSet { if case .fileSet = mode { onLayout?() } } }
+    /// The set view's last ⌫ / ⌘Z, in its header line ("Removed 2 files · files stay on disk · ⌘Z Undo") until the
+    /// next mark or move.
+    var fileSetNote: String?
     /// The set's files as shown (the search field filters them with the same words / globs / rejects as marking).
     var fileSetItems: [FileSetItem] {
         _ = fileSetTick
@@ -1079,7 +1083,7 @@ struct PaletteView: View {
             return original != nil ? "⌘D Toggle diff   \(esc)\(keep)" : "\(esc)\(keep)"
         case .message: return "⏎ Done   \(esc)"
         case .fileSet:
-            return "Drag rows out   Space Mark   ⌃A All shown   ⏎ \(model.inTerminal ? "Insert paths" : "Copy files")   Right-click More   \(esc)"
+            return "Space Mark   ⌃A All shown   ⏎ \(model.inTerminal ? "Insert paths" : "Copy files")   ⌫ Remove   ⌘Z Undo   \(esc)"
         case .saveTo:
             return "⏎ \(model.acceptVerb)   Type a name   ↑↓ Select   Esc Back\(model.marksFromFinder ? "" : " to marks")"
         case .saved:
@@ -1142,8 +1146,8 @@ struct PaletteView: View {
                 Text("· \(total) \(FileSetMenu.noun(all, plural: total != 1).lowercased())").foregroundStyle(.secondary)
                 Spacer()
                 let n = model.setSelection.count
-                Text(n > 0 ? "\(n) marked · drag one of them to take all \(n)" : "Drag a row \(model.dropTargetPhrase)")
-                    .foregroundStyle(.secondary)
+                Text(model.fileSetNote ?? (n > 0 ? "\(n) marked · drag one of them to take all \(n)" : "Drag a row \(model.dropTargetPhrase)"))
+                    .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
             }
             .font(.system(size: 11.5))
             .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 4)

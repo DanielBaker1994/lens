@@ -680,6 +680,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         FileSetLibrary.shared.use(name)   // sets are listed by last use
         navStack.append((model.mode, model.query))
         model.setSelection = []
+        model.fileSetNote = nil
         model.mode = .fileSet(name)
         model.query = ""
         model.selected = 0
@@ -702,9 +703,10 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    /// File set keys: ↑↓ / ⌃N ⌃P move, Space picks the row (and steps down), ⌘A picks all, ⏎ copies the files
-    /// (⌘V where files can be pasted), ⌘C copies their paths, ⌫ on an empty filter goes back, Esc clears the filter,
-    /// then goes back (never clears the picks). Typing filters (words, globs, `!rejects`).
+    /// File set keys: ↑↓ / ⌃N ⌃P move, Space marks the row (and steps down), ⌃A / ⌘A mark all shown, ⏎ copies the
+    /// files (⌘V where files can be pasted), ⌘C copies their paths, ⌫ (empty filter) takes the marks or the cursor row
+    /// out of the set and ⌘Z puts them back, as in the File Sets window (UI audit F5). Esc clears the filter, then goes
+    /// back (never clears the marks); going back is Esc only. Typing filters (words, globs, `!rejects`).
     private func handleFileSet(_ k: KeyStroke, name: String) -> Bool {
         let queryEmpty = model.query.isEmpty
         let items = model.fileSetItems
@@ -712,6 +714,21 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let id = items[model.selected].id
             if model.setSelection.contains(id) { model.setSelection.remove(id) } else { model.setSelection.insert(id) }
             if model.selected < items.count - 1 { model.selected += 1 }
+            model.fileSetNote = nil
+            return true
+        }
+        // ⌫ / ⌦ (empty filter): out of the set, the files stay on disk; ⌘Z: the window's undo store (UI audit F5)
+        if queryEmpty && k.noModifiers && (k.keyCode == NavigationKey.Code.delete || k.keyCode == NavigationKey.Code.forwardDelete) {
+            removeFromSetInPalette(name, model.fileSetTargets)
+            return true
+        }
+        if k.cmdOnly && NavigationKey.key(k, "z", 6) {
+            if let r = FileSetLibrary.shared.undoLast() {
+                if r.set != name, FileSetLibrary.shared.set(named: r.set) != nil { model.mode = .fileSet(r.set) }
+                model.fileSetNote = r.line
+            } else {
+                model.fileSetNote = "Nothing to undo"
+            }
             return true
         }
         // ⌃A: mark every row shown (again: unmark them), as in marking and the window (UI audit F5); ⌘A as AppKit expects
@@ -727,11 +744,10 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         switch NavigationKey.classify(k, allowTabCycle: true, isQueryEmpty: queryEmpty) {
         case .escape:
-            if !queryEmpty { model.query = "" } else { escapeBack() }   // picks stay until ⌘A or a click clears them
+            if !queryEmpty { model.query = "" } else { escapeBack() }   // marks stay until ⌃A or a click clears them
             return true
         case .backOnEmpty:
-            stepBack()
-            return true
+            return true   // handled above (⌫ removes); going back is Esc only
         case .accept:
             if model.inTerminal { insertPathsAtPrompt(model.fileSetTargets); return true }   // a shell takes paths, not files
             let n = FileSetActions.copyFiles(model.fileSetTargets)
@@ -739,11 +755,25 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                         : "Nothing to copy: those files are missing or on a server")
             return true
         case let i?:
-            if let t = ListCursor.index(for: i, from: model.selected, count: items.count) { model.selected = t; return true }
+            if let t = ListCursor.index(for: i, from: model.selected, count: items.count) { model.selected = t; model.fileSetNote = nil; return true }
             return handleCommon(i)
         case nil:
             return false
         }
+    }
+
+    /// ⌫ in the set view, or Remove from Set: the items leave the set (never the disk); ⌘Z, here or in the File Sets
+    /// window, puts them back where they were.
+    private func removeFromSetInPalette(_ name: String, _ items: [FileSetItem]) {
+        guard !items.isEmpty else { return }
+        let at = model.selected
+        let r = FileSetLibrary.shared.remove(Set(items.map(\.id)), from: name)
+        guard !r.items.isEmpty else { return }
+        model.setSelection.subtract(r.items.map(\.id))
+        model.selected = max(0, min(at, model.fileSetItems.count - 1))
+        let n = r.items.count
+        model.fileSetNote = "Removed \(n) \(FileSetMenu.noun(r.items, plural: n != 1).lowercased()) · files stay on disk · ⌘Z Undo"
+        Log.info("sets", "palette ⌫: removed \(n) from \(name)")
     }
 
     /// ⏎ in a set's view over a terminal: the palette closes and the items' paths, shell-quoted, are typed at the prompt
@@ -782,10 +812,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     if let url { NSWorkspace.shared.activateFileViewerSelecting([url]) }
                 }
             case .rename: self.renameInPalette(name)
-            case .remove:
-                FileSetLibrary.shared.remove(Set(target.map(\.id)), from: name)
-                self.model.setSelection = []
-                self.model.selected = 0
+            case .remove: self.removeFromSetInPalette(name, target)
             case .trash:
                 self.isPresentingMenu = true
                 defer { self.isPresentingMenu = false }

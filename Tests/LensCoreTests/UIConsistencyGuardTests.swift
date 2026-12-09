@@ -284,6 +284,19 @@ struct UIConsistencyGuardTests {
         #expect(!(Self.body(of: "buildFileSets", in: Self.lensApp) ?? "").contains("checked:"), "menu bar File Sets ▸ still ticks a “current” set")
     }
 
+    // MARK: 4c'. ⌫ in a set is the same verb on every surface: remove from the set, ⌘Z from one undo store (UI audit F5)
+
+    @Test func backspaceRemovesFromASetEverywhere() {
+        let handle = Self.body(of: "handleFileSet", in: Self.lensApp) ?? ""
+        #expect(handle.contains("removeFromSetInPalette("), "⌫ in the palette's set view must remove from the set, as the File Sets window does (docs/UI-SURFACES.md §2.3)")
+        #expect(handle.contains("undoLast()"), "⌘Z in the palette's set view must use FileSetLibrary.undoLast, the window's undo store")
+        #expect(!handle.contains("stepBack()"), "the palette's set view goes back with Esc only (escapeBack), never ⌫ (UI audit F5)")
+        let window = Self.read("Sources/Lens/UI/FileSetWindow.swift")
+        #expect(window.contains("library.undoLast()") && !window.contains("var lastRemoved"),
+                "File Sets window must undo through FileSetLibrary.undoLast (one store with the palette), not its own copy")
+        #expect(Self.read("Sources/Lens/UI/Palette.swift").contains("⌫ Remove   ⌘Z Undo"), "the set view's footer must show ⌫ Remove   ⌘Z Undo")
+    }
+
     // MARK: 4d. footers name the verb, headers are breadcrumbs after the list (UI audit F8)
 
     @Test func footersNameTheVerb() {

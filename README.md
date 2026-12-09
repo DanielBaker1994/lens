@@ -31,7 +31,7 @@ Finder (**Add selected files to a set…**, the same Save to… step) or by drop
 the menu bar only; sets otherwise open inside the palette). It opens small beside the mouse (never
 full screen, so the app you drag into stays in view) and lists a set's files with the folder each lives in: `⌃A` (or `⌘A`) /
 `⌘-click`, then drag them into Outlook, Slack, Finder or an upload box; `⌫` takes files out of the set (they stay on
-disk, `⌘Z` puts them back). A set and its items get the same right-click menu here and in the palette: Copy · Copy
+disk, `⌘Z` puts them back; the same in a set opened in the palette, one undo for both). A set and its items get the same right-click menu here and in the palette: Copy · Copy
 Paths · Show in Finder · Upload… · **Zip ▸** Flat / Keep Folders (`~/Downloads/<set>.zip`, flat with `Makefile (twigly)`
 for clashing names, or one folder per parent) · **Rename…** · Remove from Set · **Move to Trash…** (the one action that
 touches files, and asks first) · **Delete Set…** (the list only, Undo for 30 s). Rename a set in place: double-click it
