@@ -387,6 +387,7 @@ final class PaletteModel {
     func taskName(_ item: PaletteItem) -> String {
         switch item.action.id {
         case "email-file-set": return "Attach"
+        case "browser-file-set": return "Drag files"
         case "finder-scp": return "Upload \(Self.count(ctx.selectedFiles.count, "file"))"
         case "terminal-scp-down-pick": return "Download files"
         default:
@@ -461,6 +462,7 @@ final class PaletteModel {
     var dropTargetPhrase: String {
         if DefaultActions.isEmailContext(bundleID: ctx.bundleID, url: ctx.url) || ctx.bundleID == "Cisco-Systems.Spark" { return "into your message" }
         if ctx.bundleID == "com.apple.finder" { return "into a folder" }
+        if DefaultActions.browserIDs.contains(ctx.bundleID) { return "into the page" }
         return "into any app"
     }
 

@@ -358,6 +358,25 @@ import Testing
         #expect(!ids.contains("path-scp-up") && !ids.contains("terminal-scp-set"))
     }
 
+    @Test func browserOffersDragASetOnAnyPageButWebmail() {
+        let actions = ActionConfig.load(user: nil).actions
+        var c = AppContext()
+        c.bundleID = "com.google.Chrome"
+        c.url = "https://jira.example.com/browse/ABC-1"
+        #expect(!ActionMatcher.items(actions, for: c).contains { $0.action.id == "browser-file-set" })   // no sets yet
+        c.capabilities.append(AppContext.fileSetsCapability)
+        #expect(ActionMatcher.items(actions, for: c).contains { $0.action.id == "browser-file-set" })
+        #expect(!ActionMatcher.items(actions, for: c).contains { $0.action.id == "email-file-set" })
+        c.url = nil   // a page Chrome gives no URL for still gets it
+        #expect(ActionMatcher.items(actions, for: c).contains { $0.action.id == "browser-file-set" })
+        c.url = "https://mail.google.com/mail/u/0/#inbox"   // webmail: the email row only, never both
+        let ids = ActionMatcher.items(actions, for: c).map(\.action.id)
+        #expect(ids.contains("email-file-set") && !ids.contains("browser-file-set"))
+        c.bundleID = "com.microsoft.Outlook"
+        c.url = nil
+        #expect(!ActionMatcher.items(actions, for: c).contains { $0.action.id == "browser-file-set" })
+    }
+
     @Test func attachSetRowOnlyWhenThereAreSets() {
         var c = AppContext()
         c.bundleID = "com.microsoft.Outlook"

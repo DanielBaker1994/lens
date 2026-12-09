@@ -30,6 +30,8 @@ public struct Action: Sendable, Equatable, Identifiable {
     public var title: String
     public var apps: [String] = []
     public var url: String?
+    /// hide the row when the page's URL matches this regex (`not_url`): a browser row that leaves webmail to email rows
+    public var notURL: String?
     public var input: Input = .none
     public var entity: EntityKind?
     /// Shell command (bash -c) with {file} {text} {entity} {target} {url} {app}, or a built-in `lens:NAME`.
@@ -161,6 +163,7 @@ public enum ActionConfig {
             a.enabled = t["enabled"]?.bool ?? true
             a.apps = t["apps"]?.strings ?? []
             a.url = t["url"]?.string
+            a.notURL = t["not_url"]?.string
             a.keywords = t["keywords"]?.strings ?? []
             if let re = a.url, (try? NSRegularExpression(pattern: re)) == nil {
                 errors.append("action \(id): bad url regex"); continue
@@ -244,6 +247,7 @@ public enum ActionMatcher {
             if let re = a.url, a.apps.isEmpty || isBrowser {
                 guard let url = ctx.url, url.range(of: re, options: .regularExpression) != nil else { continue }
             }
+            if let re = a.notURL, let url = ctx.url, url.range(of: re, options: .regularExpression) != nil { continue }
             if let n = a.needs {
                 let has = ctx.capabilities.contains(n.hasPrefix("!") ? String(n.dropFirst()) : n)
                 if n.hasPrefix("!") ? has : !has { continue }

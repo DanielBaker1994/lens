@@ -11,6 +11,7 @@ public enum DefaultActions {
 
     static let emailApps = "[" + (mailAppIDs + browserIDs).map { "\"\($0)\"" }.joined(separator: ", ") + "]"
     static let reviewApps = "[" + (mailAppIDs + browserIDs + ["Cisco-Systems.Spark"]).map { "\"\($0)\"" }.joined(separator: ", ") + "]"
+    static let browsers = "[" + browserIDs.map { "\"\($0)\"" }.joined(separator: ", ") + "]"
     static let terminals = "[" + terminalIDs.map { "\"\($0)\"" }.joined(separator: ", ") + "]"
     static let outlookWebURLTOML = outlookWebURLPattern.replacingOccurrences(of: "\\", with: "\\\\")
     static let webmailURLTOML = webmailURLPattern.replacingOccurrences(of: "\\", with: "\\\\")
@@ -153,6 +154,18 @@ public enum DefaultActions {
     url = "\(webmailURLTOML)"
     needs = "file-sets"
     priority = 10
+    pick = "lens:file-sets"
+    run = "lens:file-set-open"
+
+    # any web page but webmail (email-file-set covers that): drag a set's files into an upload box, a chat, a ticket
+    [[action]]
+    id = "browser-file-set"
+    title = "Drag a file set into this page…"
+    icon = "paperclip"
+    keywords = ["attach", "set", "files", "group", "drag", "drop", "upload", "chrome", "browser"]
+    apps = \(browsers)
+    not_url = "\(webmailURLTOML)"
+    needs = "file-sets"
     pick = "lens:file-sets"
     run = "lens:file-set-open"
 

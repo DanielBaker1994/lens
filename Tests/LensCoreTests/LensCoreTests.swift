@@ -292,7 +292,7 @@ struct MatcherTests {
                             "webex-fix-grammar", "webex-rewrite", "webex-attach",
                             "terminal-scp-down", "finder-scp", "finder-eml", "jira-open",
                             "terminal-mark-files", "finder-add-to-set", "email-file-set", "terminal-scp-up", "review-issues",
-                            "terminal-ssh-space"]))
+                            "terminal-ssh-space", "browser-file-set"]))
     }
 
     @Test func sshHostsFollowIncludesAndGlobs() {

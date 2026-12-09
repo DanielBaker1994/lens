@@ -2939,7 +2939,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         addLiveChecking(to: m)
         addItem("Use Apple Intelligence (On-Device)", #selector(menuToggleAppleAI), to: m, checked: model.config.appleAI)
         m.addItem(.separator())
-        if email { addFileSetsShortcut(to: m) }
+        if email || DefaultActions.browserIDs.contains(model.ctx.bundleID) { addFileSetsShortcut(to: m) }
         addItem("Open Settings…", #selector(menuEdit), to: m, tip: "~/external/lens/settings.toml")
     }
 

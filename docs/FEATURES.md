@@ -247,6 +247,12 @@ tested. "Copy" = the Outlook Web copy in `Tests/fixtures/` (real Outlook Web mar
   `Lens sets upload NAME --to HOST:/path` (makes the folder; a `[pam]` server's password is read from stdin).
 - **Tested:** `Tests/vm/cases/upload-sets.sh` uploads a set and a set opened with → to utm-ubuntu.
 
+#### Drag a file set into this page… (Chrome, Edge, Safari, Brave; added 2026-12-09)
+- **Offered:** any web page except webmail (Outlook Web and Gmail keep **Attach a file set…**), once a file set exists.
+- **You:** pick a set; its files appear beside the page. Drag a row (or several marked rows) into an upload box, a chat,
+  a ticket, a form. ⏎ copies the files, ⌘C their paths.
+- **Also:** the browser's ⚙ menu has **Open File Sets…**; the File Sets window drags into the page the same way.
+
 #### Download <path> via scp…
 - **Offered:** a path under the mouse in the terminal that does not exist on this Mac (e.g. in remote logs).
 - **You:** pick the server. **Result:** saved to `~/Downloads`, adding " (2)" instead of overwriting.
@@ -404,9 +410,6 @@ clipboard history, window management, Confluence.
 
 ## 12. Known issues
 
-- Upload / Download to a `[pam]` server hangs about 2 min, then fails: the shared connection is opened with
-  `sshpass … ssh -fN`, and sshpass doesn't return while the detached ssh keeps its terminal open. SSH to server… on
-  `[pam]` servers works (VM case `ssh-space`, 2026-12-09). Fix in progress.
 - Each AI row takes about 6–9 s.
 - Webex personal tokens expire after 12 hours.
 - With OCR on, macOS periodically re-asks for screen access ("bypass the system private window picker").
