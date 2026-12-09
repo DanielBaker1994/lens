@@ -87,3 +87,35 @@ cat docs/review/WORK-PLAN.md      # this file: what I do, what is done, what I n
   swapping the host name in a /tmp copy: upload-sets fully PASS; ssh-space CLI + palette, [pam] login, wrong password,
   stacked panes, replace, HERDR_ENV all PASS (rc prompt checks limited by bash 3.2, above). These runs don't replace
   the utm runs.
+
+## 5. Report: SSH to server…, Upload file sets, Haiku label (2026-12-09, VM worker, resumed run)
+
+Commits (on main, not pushed; the WIP `7c5b565` was finished and split into one commit per feature):
+
+| Commit | What |
+|---|---|
+| `0026b4c` | SSH to server…: herdr space of stacked ssh panes, `[rc]` per server, `[pam]` passwords via the handoff socket, `[pam]` Upload / Download, `Lens ssh-space` / `Lens ssh` / `Lens pam-run`, doctor line, unit tests, `ssh-space.sh` |
+| `92dbffe` | Upload files: FILE SETS section, → / ← into sets and folders, one upload from every source, `<folder>/NAME` subfolder (mkdir -p), File Sets menu bar / window / `Lens sets upload`, unit tests, `upload-sets.sh` |
+| `0aa0840` | Sonnet → Haiku on every surface (palette titles + `rewritePlaceholder`, menu bar rows + readout, drawer chip, `Lens doctor`, `setup.sh`, UI-SURFACES §2.1, README, SHOWCASE, tests) |
+
+Tested:
+- `make test`: 563 tests green on the final tree (554 on the SSH-only commit, which also builds on its own).
+- Against the VM's own sshd (`selftest`; utm was down, see §4): `upload-sets.sh` all PASS (CLI, a set opened with →
+  plus a folder opened with →, a whole set into its offered subfolder, missing file left out). `ssh-space.sh` parts:
+  CLI 3 panes stacked in equal rows, replace on re-run, HERDR_ENV=1 in split panes, rc file + quote-hostile env var
+  read back, [pam] login with 2 panes, wrong-password message, palette Server · Tab · Panes · ⏎ and the [pam]
+  password pasted with ⌘V (3 rounds), Terminal back in front, password in no pane and no log: PASS.
+- Regression VM cases: kept-marks, crumbs, set-menus, esc PASS. popup.sh: 3 FAIL that predate this work (its
+  first check expects `fix-grammar-email` as row 0; since `12bdeef` the row "Review N issues" comes first when the
+  orb finds issues, so ⏎ opens the drawer). Not changed here.
+
+Not tested:
+- **Both cases against utm-ubuntu**: 192.168.64.1:2222 refused connections from 17:44 to 20:33 (the host answers,
+  nothing listens on 2222). Run `Tests/vm/lens-vm sync && Tests/vm/lens-vm run ssh-space 840 && Tests/vm/lens-vm run
+  upload-sets 240` once the UTM VM / port forward is back. Not covered until then: the `pamtest` user on utm with a
+  random special-character password, the rc prompt on bash 5 (expected fine, see §4 on bash 3.2), and `[pam]` Upload
+  (part 6 of ssh-space.sh; the shared connection via `Lens pam-run`).
+- AeroSpace focus (not installed in the VM; the activate fallback is what ran), Ghostty / iTerm (Terminal only).
+- One palette round of ~15 dropped typed keys right as Terminal restored a window (logged `SSH to server: self`).
+  Instrumented reruns (12+ rounds, also with forced context updates every 50 ms) never dropped a key, so I
+  couldn't pin it down. The cases fail loudly if it happens (exact space label, old space must be replaced).
