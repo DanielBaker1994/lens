@@ -25,7 +25,15 @@ OPTS=("${BASE[@]}" -o IdentitiesOnly=yes -o PasswordAuthentication=no -i "$KEY")
 die() { printf 'lens-vm: %s\n' "$*" >&2; exit 1; }
 say() { printf 'lens-vm: %s\n' "$*"; }
 running() { "$TART" list --format json | python3 -c "import json,sys;sys.exit(0 if any(v['Name']=='$VM' and v['State']=='running' for v in json.load(sys.stdin)) else 1)"; }
-ip() { "$TART" ip "$VM" --wait "${1:-5}" 2>/dev/null; }
+# tart reads the host's DHCP lease file, which forgets a VM whose lease expired while it kept running:
+# then the last address that answered ssh is tried (saved in $STATE/ip)
+ip() {
+    local a
+    if a=$("$TART" ip "$VM" --wait "${1:-5}" 2>/dev/null); then mkdir -p "$STATE"; echo "$a" >"$STATE/ip"; echo "$a"; return 0; fi
+    running || return 1
+    a=$(cat "$STATE/ip" 2>/dev/null) || return 1
+    "$SSH" "${OPTS[@]}" "$GUSER@$a" true 2>/dev/null && echo "$a"
+}
 gssh() { local a; a=$(ip) || die "VM not running (lens-vm up)"; "$SSH" "${OPTS[@]}" "$GUSER@$a" "$@"; }
 grsync() { local a x args=(); a=$(ip) || die "VM not running"; for x in "$@"; do args+=("${x/#:/$GUSER@$a:}"); done; rsync -a -e "$SSH ${OPTS[*]}" "${args[@]}"; }
 
