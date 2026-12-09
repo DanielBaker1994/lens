@@ -127,6 +127,9 @@ final class LensPanel: LensMovablePanel {
             // compact, at most 8 rows, beside the app you drag into (UI audit F1)
             let n = max(1, min(model.fileSetItems.count, 8))
             return NSSize(width: WindowFrameMath.dragOutWidth, height: chrome + 16 + 62 + CGFloat(n) * PaletteView.fileRowHeight)
+        case .sshForm:
+            let rows = CGFloat(model.ssh.field == .host && !model.ssh.transfer ? min(model.sshSuggestions.count, 6) : 0) * 28
+            return NSSize(width: w, height: chrome + 40 + (model.ssh.transfer ? 46 : 2 * 46) + (model.sshNeedsPassword ? 46 : 0) + rows + (model.ssh.note == nil ? 0 : 30))
         case .running: return NSSize(width: w, height: 170)
         case .message: return NSSize(width: w, height: 220)
         case .result:
@@ -157,7 +160,41 @@ final class PaletteModel {
         case saveTo
         /// After saving: what happened, then Done (⏎) · Open here · Upload · Mark more
         case saved(set: String, title: String, detail: String)
+        /// SSH to server…: the Server · Panes · Password boxes (`ssh`), Tab moves between them, ⏎ connects
+        case sshForm
     }
+
+    /// The boxes of SSH to server… (`.sshForm`).
+    enum SSHField: Hashable { case host, panes, password }
+    struct SSHForm {
+        var host = ""
+        var panes = ""
+        /// held only until ⏎: then copied to the handoff (bytes, zeroed after) and cleared here
+        var password = ""
+        var field: SSHField = .host
+        /// every server name, recent first (~/.ssh/config + Includes, ssh.ini)
+        var choices: [String] = []
+        /// the highlighted completion (↑↓); nil = ⏎ takes what is typed
+        var highlighted: Int?
+        var rules = SSHRules()
+        /// what is missing or wrong, under the boxes
+        var note: String?
+        /// Upload / Download to a `[pam]` server: only the Password box (Server shown, fixed), ⏎ opens the connection
+        var transfer = false
+    }
+    var ssh = SSHForm()
+    /// Server names as palette keywords: typing `utm` in a terminal finds SSH to server… (set when the palette opens).
+    var sshHostKeywords: [String] = []
+    /// The Server box's completions for what is typed.
+    var sshSuggestions: [String] { SSHChoices.complete(ssh.choices, typed: ssh.host) }
+    /// The server ⏎ would connect to: the highlighted completion, else what is typed.
+    var sshTarget: String {
+        let s = sshSuggestions
+        if let i = ssh.highlighted, s.indices.contains(i) { return s[i] }
+        return ssh.host.trimmingCharacters(in: .whitespaces)
+    }
+    /// The Password box shows only for a `[pam]` server.
+    var sshNeedsPassword: Bool { ssh.transfer || ssh.rules.isPAM(sshTarget) }
 
     /// One row of the Save to… step.
     struct SaveRow: Equatable {
@@ -208,6 +245,42 @@ final class PaletteModel {
     var marksRestored: [String]?
     /// Mark files on screen opened as "Upload files to server…": ⏎ uploads the marks instead of saving them to a set.
     var markUpload = false
+    /// Upload › Pick files: the marks of every source (screen, whole sets, inside a set or folder), one upload.
+    var basket = UploadBasket()
+    /// Upload › Pick files: the saved sets as files (missing ones flagged), for the FILE SETS rows and → on them.
+    var uploadSets: [(name: String, files: [ScreenFile])] = []
+    /// Upload › Pick files: the levels behind the one on screen (→ pushed them, ← / Esc pops one), and its name.
+    struct MarkLevel { var marks: FileMarks; var query: String; var folder: (path: String, source: String)?; var key: String?; var name: String? }
+    var markLevels: [MarkLevel] = []
+    var markLevelName: String?
+    /// The files of a set as picker rows: present ones markable, missing ones ✕ (left out).
+    func setFiles(_ name: String) -> [ScreenFile] { uploadSets.first { $0.name == name }?.files ?? [] }
+    /// How many files the marks hold: the basket in Upload, else this level's marks.
+    var markedCount: Int { markUpload ? basket.count : marks.marked.count }
+
+    /// Space / Tab / a click on the row under the cursor. In Upload a set row marks (or unmarks) all its present
+    /// files, a missing file stays unmarked; the basket follows every change.
+    func toggleCurrentMark(advance: Int) {
+        guard markUpload, let cur = marks.current else { return marks.toggleCurrent(advance: advance) }
+        if let set = cur.fileSet {
+            basket.toggleSet(setFiles(set))
+            if advance != 0 { marks.setCursor(min(max(marks.cursor + advance, 0), marks.shown.count - 1)) }
+        } else if cur.missing {
+            if advance != 0 { marks.setCursor(min(max(marks.cursor + advance, 0), marks.shown.count - 1)) }
+        } else {
+            marks.toggleCurrent(advance: advance)
+            basket.sync(marks)
+        }
+    }
+
+    /// ⌃A: every file row shown; in Upload never a FILE SETS row or a missing file (a set is taken on purpose,
+    /// with Space or →), and the basket follows.
+    func toggleAllShownMarks() {
+        guard markUpload else { return marks.toggleAllShown() }
+        marks.toggleAllShown { $0.fileSet == nil && !$0.missing }
+        basket.sync(marks)
+    }
+
     /// Mark files opened on a server folder's listing (Download files from server…, UI audit F14): ⏎ downloads the marks.
     var markDownload: (host: String, dir: String)?
     /// The marks are Finder's selection (Add selected files to a set…), not a terminal screen: Save to… and Saved say so.
@@ -236,6 +309,8 @@ final class PaletteModel {
     /// The files an "Upload to server" run sends (marks or set files), kept apart from `ctx` so a late herdr refresh of
     /// the terminal context can't drop them.
     var uploadFiles: [String] = []
+    /// The upload is one whole set: its name, the subfolder the folder box offers (made on the server first).
+    var uploadSubfolder: String?
     /// File set view: the chosen rows (by item id); empty = the row under the cursor is what a drag or ⏎ takes.
     var setSelection: Set<String> = []
     /// Bumped by the File Sets library and the presence check, so the file set view redraws (missing files) and
@@ -291,12 +366,16 @@ final class PaletteModel {
             return ([taskName(item)] + picked, Self.askName(item))
         case .mark:
             if let d = markDownload { return (["Download files", d.host, d.dir], "Pick files") }
+            if markUpload, let level = markLevelName { return (["Upload files", "Pick files"], level) }
             return (markUpload ? ["Upload files"] : ["Mark files"], markUpload ? "Pick files" : nil)
         case .saveTo: return marksFromFinder ? (["Add \(Self.count(marks.files.count, "Finder item"))"], "Save to…") : (["Mark files"], "Save \(Self.count(saveCount, "file")) to…")
         case .saved: return (marksFromFinder ? ["Add \(Self.count(marks.files.count, "Finder item"))"] : ["Mark files"], "Saved")
         case .fileSet(let name):
             let t = back()
             return ((t.isEmpty ? ["File set"] : t) + [name], nil)
+        case .sshForm:
+            if ssh.transfer { return (behind.last.map { self.crumbParts($0, behind: behind.dropLast()).task } ?? [], "Password") }
+            return (["SSH to server"], nil)
         case .result: return (back(), "Preview")
         case .running, .message: return (back(), nil)
         }
@@ -330,7 +409,7 @@ final class PaletteModel {
 
     /// The ask step's name in the breadcrumb.
     static func askName(_ item: PaletteItem) -> String? {
-        if item.action.run == "lens:scp-up" || item.action.run == "lens:list-download" { return "Folder" }
+        if item.action.run.hasPrefix("lens:scp-up") || item.action.run == "lens:list-download" { return "Folder" }
         if item.action.askOptional { return "Note" }
         return nil
     }
@@ -353,7 +432,7 @@ final class PaletteModel {
             default: return "Use this"
             }
         case .ask(let item, _, _, _, _):
-            if item.action.run == "lens:scp-up" { return "Upload here" }
+            if item.action.run.hasPrefix("lens:scp-up") { return "Upload here" }
             if item.action.run == "lens:list-download" { return "List this folder" }
             if item.action.run == "lens:file-set-rename" { return "Rename" }
             if item.action.askOptional { return "Polish (or run instruction)" }
@@ -361,6 +440,9 @@ final class PaletteModel {
         case .saveTo:
             let rows = saveRows
             return rows.indices.contains(selected) && rows[selected].isNew ? "Create set" : "Add to set"
+        case .sshForm:
+            if ssh.transfer { return "Connect to \(ssh.host)" }
+            return ssh.field == .host && ssh.highlighted != nil ? "Connect to \(sshTarget)" : "Connect"
         default: return ""
         }
     }
@@ -415,6 +497,11 @@ final class PaletteModel {
 
     var allItems: [PaletteItem] {
         ActionMatcher.items(config.actions, for: ctx).map { item in
+            if item.action.run == DefaultActions.sshSpaceRun, !sshHostKeywords.isEmpty {   // a server's name finds the row
+                var a = item.action
+                a.keywords += sshHostKeywords
+                return PaletteItem(action: a, entity: item.entity, score: item.score)
+            }
             guard item.action.run == DefaultActions.reviewIssuesRun else { return item }
             var a = item.action
             a.title = DefaultActions.reviewTitle(reviewIssueCount)   // "Review 4 issues"
@@ -532,6 +619,7 @@ struct PaletteView: View {
     var chooseSaved: (Int) -> Void = { _ in }
 
     @FocusState private var searchFocused: Bool
+    @FocusState private var sshFocus: PaletteModel.SSHField?
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -546,8 +634,15 @@ struct PaletteView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipShape(RoundedRectangle(cornerRadius: LensRadius.panel, style: .continuous))
         .lensGlass(cornerRadius: LensRadius.panel)
-        .onAppear { searchFocused = true }
-        .onChange(of: model.focusTick) { searchFocused = true }
+        .onAppear { focusField() }
+        .onChange(of: model.focusTick) { focusField() }
+        .onChange(of: model.ssh.field) { _, f in if case .sshForm = model.mode { sshFocus = f } }
+        .onChange(of: sshFocus) { _, f in if let f, case .sshForm = model.mode, model.ssh.field != f { model.ssh.field = f } }
+    }
+
+    /// The search field, or in SSH to server… the box the form is on.
+    private func focusField() {
+        if case .sshForm = model.mode { sshFocus = model.ssh.field } else { searchFocused = true }
     }
 
     private var header: some View {
@@ -556,8 +651,8 @@ struct PaletteView: View {
                 if let icon = appIcon { Image(nsImage: icon).resizable().frame(width: 18, height: 18) }
                 Text(headerTitle).font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary).lineLimit(1)
                 Spacer()
-                if case .mark = model.mode, !model.marks.marked.isEmpty {
-                    Text("\(model.marks.marked.count) marked").font(.system(size: 11, weight: .semibold)).foregroundStyle(.orange)
+                if case .mark = model.mode, model.markedCount > 0 {
+                    Text("\(model.markedCount) marked").font(.system(size: 11, weight: .semibold)).foregroundStyle(.orange)
                         .padding(.horizontal, 8).padding(.vertical, 2).background(Color.orange.opacity(0.14), in: Capsule())
                 }
                 let running = JobCenter.shared.backgroundActive.count
@@ -715,6 +810,8 @@ struct PaletteView: View {
             saveToContent
         case .saved(let set, let title, let detail):
             savedContent(set: set, title: title, detail: detail)
+        case .sshForm:
+            sshFormContent
         case .running(let title):
             VStack(spacing: 12) {
                 ProgressView()
@@ -1036,7 +1133,7 @@ struct PaletteView: View {
             rowLabel(item, selected: selected, disabled: disabled, grouped: grouped)
             Spacer(minLength: 8)
             if let reason = disabledReason {
-                let short = reason.lowercased().contains("not installed") ? "Not set up" : "Unavailable"
+                let short = reason.hasPrefix("Needs ") ? reason : reason.lowercased().contains("not installed") ? "Not set up" : "Unavailable"
                 Text(short)
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(.secondary)
@@ -1119,7 +1216,7 @@ struct PaletteView: View {
                 : "⏎ \(model.acceptVerb)   ↑↓ Select   ⌘Y Activity   \(esc)"
         case .pick: return "⏎ \(model.acceptVerb)   Type to filter   \(esc)"
         case .ask(let item, _, _, _, let suggestions):
-            let folder = item.action.run == "lens:scp-up" || item.action.run == "lens:list-download"   // a server folder: Tab completes it
+            let folder = item.action.run.hasPrefix("lens:scp-up") || item.action.run == "lens:list-download"   // a server folder: Tab completes it
             return "⏎ \(model.acceptVerb)\(item.action.askOptional || !suggestions.isEmpty ? "   ↑↓ Recent" : "")\(folder ? "   Tab Complete" : "")   \(esc)"
         case .running: return "Esc Background   ⌘. Cancel"
         case .result(_, _, _, let original, _, let replace):
@@ -1132,13 +1229,16 @@ struct PaletteView: View {
             return "⏎ \(model.acceptVerb)   Type a name   ↑↓ Select   Esc Back\(model.marksFromFinder ? "" : " to marks")"
         case .saved:
             return "⏎ Done   ↑↓ Select   Esc Close"
+        case .sshForm:
+            if model.ssh.transfer { return "⏎ \(model.acceptVerb)   ⌘V Paste   \(esc)" }
+            return "⏎ \(model.acceptVerb)   Tab Next box\(model.ssh.field == .host && !model.sshSuggestions.isEmpty ? "   ↑↓ Server" : "")   ⌘V Paste   \(esc)"
         case .mark:
             return model.markTyping
                 ? "Space Types a space   ⏎ Done   ⌃N/⌃P Move   Tab Mark   Esc Clear"
                 : model.markDownload != nil
                     ? "Space Mark   ⌃A All shown   ⏎ Download to ~/Downloads   ⌘L Filter   \(esc)"
                 : model.markUpload
-                    ? "Space Mark   ⌃A All shown   ⏎ Upload marked (or this row)   ⌘L Filter   \(esc)"
+                    ? "Space Mark   → Open   ⏎ Upload marked (or this row)   ⌘L Filter   \(esc)"
                     : "Space Mark   ⌃A All shown   ⏎ Save…   ⌃U Upload   \(esc)"
         }
     }
@@ -1160,6 +1260,77 @@ struct PaletteView: View {
         case .ask(let item, _, _, let prompt, _): item.action.askPlaceholder ?? prompt
         default: "Filter actions…"
         }
+    }
+
+    // MARK: SSH to server…
+
+    /// Server (completions under it, recent first) · Panes · Password (only for a `[pam]` server, hidden, ⌘V pastes).
+    @ViewBuilder private var sshFormContent: some View {
+        let suggestions = model.sshSuggestions
+        VStack(alignment: .leading, spacing: 8) {
+          if model.ssh.transfer {
+            sshBox("Server", hint: "logs in with a password ([pam] in ssh.ini)") {
+                Text(model.ssh.host).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+            }
+          } else {
+            sshBox("Server", hint: "an ssh name from ~/.ssh/config, or any host") {
+                TextField("utm, prod-web1, me@host…", text: $model.ssh.host)
+                    .focused($sshFocus, equals: .host)
+                    .onChange(of: model.ssh.host) { model.ssh.highlighted = nil; model.ssh.note = nil }
+            }
+            if model.ssh.field == .host, !suggestions.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(suggestions.indices, id: \.self) { i in
+                        let on = model.ssh.highlighted == i
+                        HStack(spacing: 8) {
+                            Image(systemName: "server.rack").font(.system(size: 11))
+                            Text(suggestions[i]).font(.system(size: 13)).lineLimit(1)
+                            if model.ssh.rules.isPAM(suggestions[i]) { Text("password").font(.system(size: 10, weight: .medium)).opacity(0.7) }
+                            Spacer()
+                        }
+                        .foregroundStyle(on ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
+                        .padding(.horizontal, 8).frame(height: 26)
+                        .background(on ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 6))
+                        .contentShape(Rectangle())
+                        .onTapGesture { model.ssh.host = suggestions[i]; model.ssh.highlighted = nil; model.ssh.field = .panes }
+                    }
+                }
+                .padding(.leading, 88)
+            }
+            sshBox("Panes", hint: "stacked top to bottom · 1–\(SSHSpace.maxPanes), empty = \(SSHSpace.defaultPanes)") {
+                TextField("\(SSHSpace.defaultPanes)", text: $model.ssh.panes)
+                    .focused($sshFocus, equals: .panes)
+                    .frame(width: 60)
+                    .onChange(of: model.ssh.panes) { model.ssh.note = nil }
+            }
+          }
+            if model.sshNeedsPassword {
+                sshBox("Password", hint: "typed every time, never stored") {
+                    SecureField("for \(model.sshTarget)", text: $model.ssh.password)
+                        .focused($sshFocus, equals: .password)
+                        .onChange(of: model.ssh.password) { model.ssh.note = nil }
+                }
+            }
+            if let note = model.ssh.note {
+                Label(note, systemImage: "info.circle").font(.system(size: 12)).foregroundStyle(.orange)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func sshBox<Field: View>(_ label: String, hint: String, @ViewBuilder field: () -> Field) -> some View {
+        HStack(spacing: 10) {
+            Text(label).font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary).frame(width: 78, alignment: .trailing)
+            field()
+                .textFieldStyle(.plain)
+                .font(.system(size: 15))
+                .padding(.horizontal, 8).padding(.vertical, 6)
+                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 7))
+            Text(hint).font(.system(size: 11)).foregroundStyle(.tertiary).lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .frame(minHeight: 38)
     }
 
     // MARK: mark files on screen
@@ -1400,7 +1571,7 @@ struct PaletteView: View {
                 Spacer()
               }
                 let hidden = m.hiddenMarkedCount
-                Text("\(m.marked.count) marked" + (model.marksRestored != nil ? " · kept from before · ⌃A clears" : "") + (hidden > 0 ? " · \(hidden) hidden by the filter" : "") + " · \(m.shown.count) of \(m.files.count) shown")
+                Text("\(model.markedCount) marked" + (model.markLevels.isEmpty ? "" : " in all") + (model.marksRestored != nil ? " · kept from before · ⌃A clears" : "") + (hidden > 0 ? " · \(hidden) hidden by the filter" : "") + " · \(m.shown.count) of \(m.files.count) shown")
                     .foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
             }
             .font(.system(size: 11.5))
@@ -1412,11 +1583,11 @@ struct PaletteView: View {
                             if let h = section.header { sectionHeader(h) }
                             ForEach(Array(section.files.enumerated()), id: \.element.id) { j, f in
                                 let i = section.start + j
-                                markRow(f, selected: i == m.cursor, marked: m.isMarked(f), inSet: inSet[f.id])
+                                markRow(f, selected: i == m.cursor, marked: markState(f, m), inSet: inSet[f.id])
                                     .id(f.id)
                                     .onTapGesture {
                                         model.marks.setCursor(i)
-                                        model.marks.toggleCurrent(advance: 0)
+                                        model.toggleCurrentMark(advance: 0)
                                         model.markTyping = false
                                     }
                             }
@@ -1446,17 +1617,39 @@ struct PaletteView: View {
         }
     }
 
-    private func markRow(_ f: ScreenFile, selected: Bool, marked: Bool, inSet: String?) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: marked ? "checkmark.square.fill" : "square")
+    /// The checkbox of a mark row: a set row is full when all its present files are marked, a dash when some are;
+    /// a missing file (in a set) is ✕, never marked.
+    enum MarkState { case off, on, partial, missing }
+    private func markState(_ f: ScreenFile, _ m: FileMarks) -> MarkState {
+        if f.missing { return .missing }
+        guard let set = f.fileSet else { return m.isMarked(f) ? .on : .off }
+        let files = model.setFiles(set)
+        return model.basket.isWhole(files) ? .on : model.basket.isPartial(files) ? .partial : .off
+    }
+
+    private func markRow(_ f: ScreenFile, selected: Bool, marked state: MarkState, inSet: String?) -> some View {
+        let marked = state == .on || state == .partial
+        return HStack(spacing: 10) {
+            Image(systemName: state == .on ? "checkmark.square.fill" : state == .partial ? "minus.square.fill" : state == .missing ? "xmark.square" : "square")
                 .font(.system(size: 15))
                 .foregroundStyle(marked ? AnyShapeStyle(Color.orange) : selected ? AnyShapeStyle(.white.opacity(0.85)) : AnyShapeStyle(.tertiary))
                 .frame(width: 18)
                 .accessibilityHidden(true)
-            Image(systemName: f.isFolder ? "folder" : "doc")
+            Image(systemName: f.fileSet != nil ? "tray.full" : f.isFolder ? "folder" : "doc")
                 .foregroundStyle(selected ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary)).frame(width: 16)
             Text(f.display).font(.system(size: 13, design: .monospaced)).lineLimit(1).truncationMode(.middle)
+                .strikethrough(state == .missing).opacity(state == .missing ? 0.55 : 1)
             Spacer(minLength: 8)
+            if let set = f.fileSet {
+                let files = model.setFiles(set)
+                let gone = files.filter(\.missing).count
+                Text("\(files.count) file\(files.count == 1 ? "" : "s")" + (gone > 0 ? " · \(gone) missing" : "") + "  →")
+                    .font(.system(size: 10.5)).foregroundStyle(selected ? .white.opacity(0.85) : .secondary)
+            } else if state == .missing {
+                Text("missing · left out").font(.system(size: 10.5)).foregroundStyle(selected ? .white.opacity(0.85) : .secondary)
+            } else if f.isFolder && model.markUpload && model.markLevels.isEmpty && f.host == nil {
+                Text("→").font(.system(size: 10.5)).foregroundStyle(selected ? .white.opacity(0.85) : .secondary)
+            }
             if let inSet {
                 Text("in \(inSet)").font(.system(size: 10, weight: .medium))
                     .foregroundStyle(selected ? .white.opacity(0.85) : .secondary)
@@ -1470,9 +1663,9 @@ struct PaletteView: View {
         .background(selected ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 7))
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(f.display)\(marked ? ", marked" : "")")
+        .accessibilityLabel("\(f.display)\(state == .on ? ", marked" : state == .partial ? ", partly marked" : state == .missing ? ", missing" : "")")
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .help(f.host.map { "\($0):\(f.path)" } ?? f.path)
+        .help(f.fileSet.map { "File set \($0): Space marks all its files, → opens it" } ?? f.host.map { "\($0):\(f.path)" } ?? f.path)
     }
 
     private var appIcon: NSImage? {

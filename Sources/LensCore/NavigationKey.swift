@@ -50,6 +50,10 @@ public enum NavigationIntent: Sendable, Equatable {
     case openSettings
     /// ⌘1–⌘9 → row 0–8
     case quickSelect(Int)
+    /// → where a row opens (a file set or a folder in Upload › Pick files)
+    case openRow
+    /// ← back out of what → opened
+    case closeRow
 }
 
 /// Classifies a key press. Text-editing keys of macOS fields (⌃A ⌃E ⌃B ⌃F ⌃D ⌃H ⌃K ⌃W ⌃U, ⌃C) are never claimed.
@@ -58,7 +62,7 @@ public enum NavigationKey {
     public enum Code {
         public static let returnKey: UInt16 = 36, enter: UInt16 = 76, escape: UInt16 = 53, tab: UInt16 = 48
         public static let delete: UInt16 = 51, forwardDelete: UInt16 = 117
-        public static let down: UInt16 = 125, up: UInt16 = 126
+        public static let down: UInt16 = 125, up: UInt16 = 126, left: UInt16 = 123, right: UInt16 = 124
         public static let pageUp: UInt16 = 116, pageDown: UInt16 = 121, home: UInt16 = 115, end: UInt16 = 119
         public static let n: UInt16 = 45, p: UInt16 = 35, j: UInt16 = 38, k: UInt16 = 40, m: UInt16 = 46
         public static let l: UInt16 = 37, leftBracket: UInt16 = 33, comma: UInt16 = 43
@@ -69,9 +73,13 @@ public enum NavigationKey {
     /// - allowBareVimKeys: bare j / k move (only where no text field takes typing).
     /// - allowTabCycle: Tab / ⇧Tab wrap-move (off where Tab means something else, e.g. the Review drawer).
     /// - isQueryEmpty: ⌫ steps back only when there is nothing left to delete.
+    /// - allowHorizontal: bare → / ← open and close rows (only where no text caret needs them).
     public static func classify(_ k: KeyStroke, allowBareVimKeys: Bool = false, allowTabCycle: Bool = false,
-                                isQueryEmpty: Bool = false) -> NavigationIntent? {
+                                isQueryEmpty: Bool = false, allowHorizontal: Bool = false) -> NavigationIntent? {
         switch k.keyCode {
+        case Code.left, Code.right:
+            guard allowHorizontal, !k.cmd && !k.ctrl && !k.opt && !k.shift else { return nil }
+            return k.keyCode == Code.right ? .openRow : .closeRow
         case Code.down, Code.up:
             guard !k.ctrl else { return nil }
             let down = k.keyCode == Code.down

@@ -11,7 +11,9 @@ import LensCore
 //   Lens doctor [--bench] [--json]                             check permissions, Apple FM, tools, settings & SSH
 //   Lens check-ai [--bench]                                    is Apple FM usable (exit 0/1); --bench adds warm latency
 //   Lens servers                                               hosts from ~/.ssh/config (MRU first)
-//   Lens sets [open NAME | attach NAME | zip NAME [--folders] [--to FILE]]  file sets: list, window, palette, zip
+//   Lens sets [open NAME | attach NAME | zip NAME [--folders] [--to FILE] | upload NAME --to HOST:/path]  file sets: list, window, palette, zip, upload
+//   Lens ssh-space HOST [PANES]                                SSH to server…: a herdr space, PANES panes stacked
+//   Lens ssh HOST [--handoff ID]                               what each pane runs (rc file, [pam] password via the app)
 //   Lens permissions                                           the running app asks for Accessibility
 //   Lens version                                               version and commit (also --version, -v)
 
@@ -25,8 +27,11 @@ Lens: app-aware popup (~/external/lens/settings.toml). No arguments = the menu b
   Lens activity                                          (open the Activity panel of the running app)
   Lens doctor [--bench] [--json]                         (diagnostics: permissions, Apple FM, tools, config, SSH)
   Lens servers                                           (hosts from ~/.ssh/config, MRU first)
-  Lens sets [open NAME | attach NAME | zip NAME [--folders] [--to FILE]]  (file sets: list, window, palette over the front app, zip)
+  Lens sets [open NAME | attach NAME | zip NAME [--folders] [--to FILE] | upload NAME --to HOST:/path]  (file sets: list, window, palette over the front app, zip, upload; a [pam] password from stdin)
   Lens check-ai [--bench]                                (report Apple on-device Foundation Models status)
+  Lens ssh-space HOST [PANES]                            (SSH to server…: herdr space HOST, PANES panes stacked, 1–8, default 2;
+                                                          a [pam] server's password is read from stdin, no echo)
+  Lens ssh HOST [--handoff ID]                           (ssh with the server's [rc] file; --handoff: the [pam] password from Lens)
   Lens permissions                                       (the running app asks for Accessibility)
   Lens version                                           (also --version, -v: "Lens 1.0.N (sha)")
 """
@@ -209,6 +214,12 @@ case "doctor":
     exit(report.accessibility ? 0 : 1)
 case "servers":
     for h in History.shared.sshHosts() { print(h) }
+case "ssh-space":
+    exit(await SSHSpaces.cliSpace(Array(args.dropFirst())))
+case "ssh":
+    exit(SSHSpaces.cliSSH(Array(args.dropFirst())))
+case "pam-run":   // internal: a transfer's ssh connection to a [pam] server, the password from the handoff socket
+    exit(SSHSpaces.cliPamRun(Array(args.dropFirst())))
 case "sets":
     args.removeFirst()
     let lib = FileSetLibrary.shared
@@ -231,6 +242,42 @@ case "sets":
             for s in skipped { print("left out: \(s.host.map { "\($0):" } ?? "")\(s.path)") }
         } catch {
             print("zip failed: \(error.localizedDescription)"); exit(1)
+        }
+    case "upload":
+        // the set's files (missing / server ones left out) into HOST:/path; the folder is made first (mkdir -p).
+        // A [pam] server's password is read from stdin (no echo), handed to sshpass through Lens's socket.
+        args.removeFirst()
+        let to = option("--to")
+        let words = args.prefix { !$0.hasPrefix("--") }
+        guard let set = lib.set(named: words.joined(separator: " ")), let to, let colon = to.firstIndex(of: ":"),
+              SSHSpace.isValidHost(String(to[..<colon])) else {
+            print("Lens sets upload NAME --to HOST:/path   (no such set, or no HOST:/path)"); exit(2)
+        }
+        let host = String(to[..<colon])
+        let dest = String(to[to.index(after: colon)...]).isEmpty ? "~" : String(to[to.index(after: colon)...])
+        let paths = FileSetActions.urls(set.items).map(\.path)
+        let left = set.items.count - paths.count
+        guard !paths.isEmpty else { print("Nothing to upload: the files of \(set.name) are missing or on a server"); exit(1) }
+        let config = Config.load()
+        if SSHSpaces.rules.isPAM(host), await !Executor.connectionOpen(host: host, env: config.environment) {
+            guard var secret = SSHSpaces.readSecret(prompt: "Password for \(host): ") else { print("no password given"); exit(1) }
+            let server: HandoffServer
+            do { server = try HandoffServer(store: HandoffStore(), folder: SSHSpaces.handoffFolder); server.start() }
+            catch { HandoffStore.zero(&secret); print("password handoff: \(error)"); exit(1) }
+            let id = server.store.issue(secret, uses: 1)
+            HandoffStore.zero(&secret)
+            let err = await Executor.openPAMConnection(host: host, handoff: id, env: config.environment)
+            server.stop()
+            if let err { print(err); exit(1) }
+        }
+        let ctx = await captureForCLI(mouse: false, config: config)
+        let out = await Executor.upload(host: host, sources: paths, dest: dest, mkdir: true, config: config, ctx: ctx)
+        if left > 0 { print("left out: \(left) missing or on a server") }
+        switch out {
+        case .failed(let m): print(m); exit(1)
+        case .result(let text, _, _, _, _, _): print(text)
+        case .done(let m, _): print(m ?? "done")
+        default: print("done")
         }
     default:
         if lib.sets.isEmpty { print("No file sets (\(FileSetLibrary.url.path))") }

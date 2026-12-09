@@ -83,6 +83,9 @@ enum Executor {
         if action.run == "lens:paste-md-outlook", findExecutable("mdgen") == nil {
             return "mdgen is not installed on PATH."
         }
+        if action.run == DefaultActions.sshSpaceRun, findExecutable("herdr") == nil {
+            return "Needs herdr"   // the row's badge says it as is; the row does nothing
+        }
         return nil
     }
 
@@ -474,6 +477,11 @@ enum Executor {
             guard !sources.isEmpty else { return .failed("No local files to send.") }
             let dest = (input ?? "~").trimmingCharacters(in: .whitespacesAndNewlines)
             return await scpUpload(host: host, sources: sources, remoteDest: dest.isEmpty ? "~" : dest, env: config.environment, ctx: ctx)
+        case "scp-up-mkdir":   // a whole file set: its subfolder is made on the server first (mkdir -p), then the upload
+            guard let host = pick?.value, !host.isEmpty else { return .failed("No server chosen.") }
+            guard !files.isEmpty else { return .failed("No local files to send.") }
+            let dest = (input ?? "~").trimmingCharacters(in: .whitespacesAndNewlines)
+            return await scpUpload(host: host, sources: files, remoteDest: dest.isEmpty ? "~" : dest, env: config.environment, ctx: ctx, mkdir: true)
         default:
             return .failed("Unknown built-in lens:\(name)")
         }
@@ -485,19 +493,12 @@ enum Executor {
     /// scp options, after making sure a shared ssh connection to `host` is open. scp itself never opens one (it passes
     /// ControlMaster=no), so Lens starts it with `ssh -fN`: one passphrase / PIN / touch, then every transfer for 10 min
     /// reuses it. Uses the host's own ControlPath when your ssh config sets one, else Lens's. nil error = ready.
-    private static func prepareConnection(host: String, env: [String: String]) async -> (options: String, error: String?) {
+    private static func prepareConnection(host: String, env: [String: String], handoff: String? = nil) async -> (options: String, error: String?) {
         let q = Template.quote(host)
         // setup chatter (ssh's whole config, "no control socket") is not the job's output: say what happens instead
         let say = JobOutput.sink
         let quiet: @Sendable (String) -> Void = { _ in }
-        let g = await Runner.run("ssh -G \(q)", env: env, timeout: 5, onOutput: quiet)
-        let configured = g.stdout.split(separator: "\n").first { $0.hasPrefix("controlpath ") }.map { String($0.dropFirst(12)) }
-        var path = ""
-        if configured == nil || configured == "none" {
-            let dir = cache.appendingPathComponent("cm").path
-            try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-            path = " -o ControlPath=\(Template.quote(dir + "/%C"))"
-        }
+        let path = await controlPathOption(host: host, env: env)
         let base = "-r -o ConnectTimeout=10\(path)"
         if await Runner.run("ssh\(path) -O check \(q)", env: env, timeout: 5, onOutput: quiet).status == 0 {
             Log.info("scp", "reusing the open connection to \(host)")
@@ -508,18 +509,51 @@ enum Executor {
         defer { try? FileManager.default.removeItem(atPath: err) }
         // the master detaches after login; its output goes to files so Runner isn't left waiting on its pipes.
         // Bounded: the passphrase panel cancels itself after AskPass.timeout, Runner kills ssh soon after.
-        let master = "ssh\(path) -o ControlMaster=yes -o ControlPersist=10m -o ConnectTimeout=10 -fN \(q)"
+        var master = "ssh\(path) -o ControlMaster=yes -o ControlPersist=10m -o ConnectTimeout=10 -fN \(q)"
+        if let handoff, let lens = Bundle.main.executablePath {
+            // a [pam] server: the typed password, fetched by `Lens pam-run` from the handoff socket into sshpass's
+            // environment only (never this command line); password logins only
+            master = "\(Template.quote(lens)) pam-run --handoff \(Template.quote(handoff)) -- ssh\(path) "
+                + SSHSpace.passwordOptions.map(Template.quote).joined(separator: " ")
+                + " -o ControlMaster=yes -o ControlPersist=10m -o ConnectTimeout=10 -fN \(q)"
+        }
         say?("Connecting to \(host)…\n")
         let r = await Runner.run("\(master) </dev/null >/dev/null 2>\(Template.quote(err))", env: env, timeout: AskPass.timeout + 30, onOutput: quiet)
         if r.cancelled || Task.isCancelled { return (base, "cancelled") }
         guard r.status == 0 else {
+            if handoff != nil && r.status == 5 {
+                Log.error("scp", "\(host): wrong password (sshpass exit 5)")
+                return (base, "Wrong password for \(host): start the transfer again and retype it.")
+            }
             let msg = ((try? String(contentsOfFile: err, encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            Log.error("scp", "could not open a connection to \(host) (\(r.timedOut ? "no login in \(Int(AskPass.timeout + 30)) s, killed" : "exit \(r.status)")): \(AppContext.short(msg, 300)); to try it in a terminal: \(master)")
+            Log.error("scp", "could not open a connection to \(host) (\(r.timedOut ? "no login in \(Int(AskPass.timeout + 30)) s, killed" : "exit \(r.status)")): \(AppContext.short(msg, 300)); to try it in a terminal: \(handoff == nil ? master : "ssh \(host)")")
             return (base, "Couldn't connect to \(host).\n\(scpErrorHint(msg: msg, timedOut: r.timedOut))\(msg.isEmpty ? "" : "\n\(msg)")")
         }
-        Log.info("scp", "opened a shared connection to \(host) (10 min)")
+        Log.info("scp", "opened a shared connection to \(host) (10 min)\(handoff != nil ? ", password: (given)" : "")")
         say?("Connected to \(host)\n")
         return (base, nil)
+    }
+
+    /// ` -o ControlPath=…` (Lens's own folder) unless the host's ssh config sets a ControlPath.
+    private static func controlPathOption(host: String, env: [String: String]) async -> String {
+        let g = await Runner.run("ssh -G \(Template.quote(host))", env: env, timeout: 5, onOutput: { _ in })
+        let configured = g.stdout.split(separator: "\n").first { $0.hasPrefix("controlpath ") }.map { String($0.dropFirst(12)) }
+        guard configured == nil || configured == "none" else { return "" }
+        let dir = cache.appendingPathComponent("cm").path
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        return " -o ControlPath=\(Template.quote(dir + "/%C"))"
+    }
+
+    /// True when a shared connection to `host` is open (a [pam] server then needs no password for this transfer).
+    @MainActor static func connectionOpen(host: String, env: [String: String]) async -> Bool {
+        let e = sshEnv(env)
+        let path = await controlPathOption(host: host, env: e)
+        return await Runner.run("ssh\(path) -O check \(Template.quote(host))", env: e, timeout: 5, onOutput: { _ in }).status == 0
+    }
+
+    /// A [pam] server's shared connection, opened with the password behind `handoff` (one fetch). nil = open.
+    @MainActor static func openPAMConnection(host: String, handoff: String, env: [String: String]) async -> String? {
+        await prepareConnection(host: host, env: sshEnv(env), handoff: handoff).error
     }
 
     /// Files (not folders) in `directory` on `host`, newest first, at most 60, secrets left out; [] when the folder
@@ -643,7 +677,16 @@ enum Executor {
     }
 
     /// Uploads local file(s) via scp.
-    private static func scpUpload(host: String, sources: [String], remoteDest: String, env: [String: String], ctx: AppContext) async -> Outcome {
+    /// Uploads files to `host:dest` from outside the palette (`Lens sets upload NAME --to HOST:/path`): the folder
+    /// is made first when `mkdir`; a [pam] server's connection must already be open (`openPAMConnection`).
+    static func upload(host: String, sources: [String], dest: String, mkdir: Bool, config: Config, ctx: AppContext) async -> Outcome {
+        await scpUpload(host: host, sources: sources, remoteDest: dest, env: config.environment, ctx: ctx, mkdir: mkdir)
+    }
+
+    /// `mkdir -p` for a server folder as one remote command (`~/x y` → `mkdir -p -- "$HOME"/'x y'`).
+    static func remoteMkdir(_ path: String) -> String { "mkdir -p -- " + TransferPaths.remoteShellQuoted(path) }
+
+    private static func scpUpload(host: String, sources: [String], remoteDest: String, env: [String: String], ctx: AppContext, mkdir: Bool = false) async -> Outcome {
         let quotedSources = sources.map(Template.quote).joined(separator: " ")
         let e = sshEnv(env)
         let names = JobTitles.payload(sources, isFolder: isDirectory)
@@ -657,6 +700,15 @@ enum Executor {
         return await transfer(rec) {
             let c = await prepareConnection(host: host, env: e)
             if let err = c.error { return err == "cancelled" ? .done(nil) : .failed(err) }
+            if mkdir {
+                let sshOpts = c.options.hasPrefix("-r ") ? String(c.options.dropFirst(3)) : c.options   // -r is scp's
+                let r = await Runner.run("ssh \(sshOpts) \(Template.quote(host)) \(Template.quote(remoteMkdir(remoteDest)))", env: e, timeout: 30)
+                guard r.status == 0 else {
+                    Log.error("scp", "mkdir \(host):\(remoteDest) failed (exit \(r.status)): \(AppContext.short(r.stderr, 300))")
+                    return .failed("Couldn't make the folder \(remoteDest) on \(host).\n\(r.stderr.trimmingCharacters(in: .whitespacesAndNewlines))")
+                }
+                Log.info("scp", "made the folder \(host):\(remoteDest)")
+            }
             let res = await runSCP("scp \(c.options) -- \(quotedSources) \(spec)", env: e, what: "upload", ok: "Sent \(names) to \(host):\(remoteDest)")
             if case .result = res {
                 History.shared.recordSSH(host: host, remoteDir: remoteDest)

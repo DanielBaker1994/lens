@@ -32,6 +32,18 @@ import Testing
         #expect(!report(herdr: nil).haikuReady)
     }
 
+    /// SSH to server…: herdr, the [rc] files, and sshpass for [pam] servers are named when missing.
+    @Test func sshSpacesLine() {
+        #expect(DoctorReport.formatText(report()).contains("ok SSH spaces     no [rc] rules (plain ssh)"))
+        var r = report(herdr: nil)
+        r.ssh = .init(iniExists: true, iniHosts: 0, iniFolders: 0, sshConfigHosts: 0, rcRules: 2, rcMissing: ["prod.bashrc"], pamRules: 1, sshpassPath: nil)
+        let t = DoctorReport.formatText(r)
+        #expect(t.contains("-- SSH spaces     needs herdr on PATH; 2 [rc] rule(s), missing in rc/: prod.bashrc, 1 [pam] line(s) but sshpass is not on PATH"))
+        r = report()
+        r.ssh = .init(iniExists: true, iniHosts: 0, iniFolders: 0, sshConfigHosts: 0, rcRules: 1, pamRules: 1, sshpassPath: "/bin/sshpass")
+        #expect(DoctorReport.formatText(r).contains("ok SSH spaces     1 [rc] rule(s), 1 [pam] line(s) (sshpass /bin/sshpass)"))
+    }
+
     @Test func noSettingsFile() {
         #expect(DoctorReport.formatText(report(settings: false)).contains("no settings.toml yet"))
     }

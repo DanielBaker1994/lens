@@ -49,3 +49,73 @@ cat docs/review/WORK-PLAN.md      # this file: what I do, what is done, what I n
 - 2026-12-06: Webex personal token dropped in favour of an OAuth integration later (audit Appendix 3).
 - 2026-12-06: VM `lens-test` cloned from bansho's `ks-test` (APFS clone, no disk cost; 18 GB free on the Mac).
 - 2026-12-06: GUI tests use a deterministic `mdgen` stand-in in the VM (no AI agent, no credentials in the VM).
+- 2026-12-09 (SSH to server…): the first box is labelled **Server**, not Host (GLOSSARY: "server" in UI text); the
+  CLI keeps `HOST` (ssh's word).
+- 2026-12-09: `Lens ssh` spawns sshpass and waits (not `exec`) so it can print "Wrong password for HOST…" on exit 5
+  and fall back to interactive ssh. sshpass runs with `-v`; its "SSHPASS:" lines are filtered and tell the monitor
+  when the password went out. After that, a read line that is neither the password prompt nor output we expect
+  counts as an extra prompt (OTP), so `Lens ssh` re-runs plain interactive ssh.
+- 2026-12-09: pane commands start 0.4 s apart. utm's port forward resets several logins that open in the same instant
+  (kex reset); real servers don't, but the delay is short.
+- 2026-12-09: panes inherit herdr's environment, not Lens's, so `LENS_SSH_INI` (the test override) goes through
+  `--env` on the space and on every split, the same way `HERDR_ENV=1` does. In normal use it isn't set.
+- 2026-12-09: for Upload / Download to a [pam] server, the Password box shows right after the Server step. The shared
+  connection opens with the password via `Lens pam-run --handoff ID -- ssh …` (sshpass -e, SSHPASS only in that
+  process). If the connection is already open (10 min), nothing is asked.
+- 2026-12-09: the password box is a SwiftUI `SecureField`, and its String can't be zeroed. On ⏎ it is copied to bytes
+  for the handoff, and the String is cleared. The handoff bytes are zeroed (`memset_s`) after the last fetch or 60 s.
+- 2026-12-09: the [rc] remote command needs bash with `<( )` on the server. A server without bash fails the login with
+  a visible error; leave it out of [rc].
+- 2026-12-09: sshpass sits between the pane and ssh, so a window resize reaches ssh through sshpass's pty (sshpass
+  ≥1.06 forwards SIGWINCH). Ctrl-C goes to the remote shell; `Lens ssh` ignores SIGINT/SIGQUIT while sshpass runs.
+- 2026-12-09: VM `g.sh install_stubs` no longer overwrites a real herdr binary with the stub (`herdr` is now in
+  ~/.local/bin).
+- 2026-12-09: utm-ubuntu test setup: a `pamtest` user (password set by the case, random each run, special
+  characters), and a `Match User pamtest` block in sshd_config allowing password + keyboard-interactive logins for
+  that user only.
+- 2026-12-09: the `[rc]` command stays exactly as approved (`exec bash --rcfile <(echo B64 | base64 -d) -i`). Measured
+  limit: bash 3.2 (macOS as the *server*) sizes the rc read with `fstat`, and a pipe's size is only what is buffered,
+  so when `base64 -d` hasn't written yet it loads an empty rc (VM sshd: about 1 pane in 3). bash ≥4 (every Linux
+  server, utm-ubuntu) reads to EOF. Not worth a different command for macOS servers.
+- 2026-12-09: VM cases ssh-space / upload-sets: `check` runs its test in a subshell (an `exit 1` inside a check used
+  to end the whole case without a FAIL line); ssh-space wipes its own herdr session folder first (herdr restores a
+  session's workspaces on restart, so an old "utm" space came back with bare shells); a 0.6 s pause after a step
+  opens before typing into it (the log line comes before the box is on screen and focused).
+- 2026-12-09: utm-ubuntu's port forward (192.168.64.1:2222) refused connections all through this run (the host
+  answers, nothing listens on 2222; it is outside this VM). While waiting, both cases ran against the VM's own sshd
+  (`selftest`, 127.0.0.1, the existing test alias; a temporary `selftest-pam` alias with the VM login password) by
+  swapping the host name in a /tmp copy: upload-sets fully PASS; ssh-space CLI + palette, [pam] login, wrong password,
+  stacked panes, replace, HERDR_ENV all PASS (rc prompt checks limited by bash 3.2, above). These runs don't replace
+  the utm runs.
+
+## 5. Report: SSH to server…, Upload file sets, Haiku label (2026-12-09, VM worker, resumed run)
+
+Commits (on main, not pushed; the WIP `7c5b565` was finished and split into one commit per feature):
+
+| Commit | What |
+|---|---|
+| `0026b4c` | SSH to server…: herdr space of stacked ssh panes, `[rc]` per server, `[pam]` passwords via the handoff socket, `[pam]` Upload / Download, `Lens ssh-space` / `Lens ssh` / `Lens pam-run`, doctor line, unit tests, `ssh-space.sh` |
+| `92dbffe` | Upload files: FILE SETS section, → / ← into sets and folders, one upload from every source, `<folder>/NAME` subfolder (mkdir -p), File Sets menu bar / window / `Lens sets upload`, unit tests, `upload-sets.sh` |
+| `0aa0840` | Sonnet → Haiku on every surface (palette titles + `rewritePlaceholder`, menu bar rows + readout, drawer chip, `Lens doctor`, `setup.sh`, UI-SURFACES §2.1, README, SHOWCASE, tests) |
+
+Tested:
+- `make test`: 563 tests green on the final tree (554 on the SSH-only commit, which also builds on its own).
+- Against the VM's own sshd (`selftest`; utm was down, see §4): `upload-sets.sh` all PASS (CLI, a set opened with →
+  plus a folder opened with →, a whole set into its offered subfolder, missing file left out). `ssh-space.sh` parts:
+  CLI 3 panes stacked in equal rows, replace on re-run, HERDR_ENV=1 in split panes, rc file + quote-hostile env var
+  read back, [pam] login with 2 panes, wrong-password message, palette Server · Tab · Panes · ⏎ and the [pam]
+  password pasted with ⌘V (3 rounds), Terminal back in front, password in no pane and no log: PASS.
+- Regression VM cases: kept-marks, crumbs, set-menus, esc PASS. popup.sh: 3 FAIL that predate this work (its
+  first check expects `fix-grammar-email` as row 0; since `12bdeef` the row "Review N issues" comes first when the
+  orb finds issues, so ⏎ opens the drawer). Not changed here.
+
+Not tested:
+- **Both cases against utm-ubuntu**: 192.168.64.1:2222 refused connections from 17:44 to 20:33 (the host answers,
+  nothing listens on 2222). Run `Tests/vm/lens-vm sync && Tests/vm/lens-vm run ssh-space 840 && Tests/vm/lens-vm run
+  upload-sets 240` once the UTM VM / port forward is back. Not covered until then: the `pamtest` user on utm with a
+  random special-character password, the rc prompt on bash 5 (expected fine, see §4 on bash 3.2), and `[pam]` Upload
+  (part 6 of ssh-space.sh; the shared connection via `Lens pam-run`).
+- AeroSpace focus (not installed in the VM; the activate fallback is what ran), Ghostty / iTerm (Terminal only).
+- One palette round of ~15 dropped typed keys right as Terminal restored a window (logged `SSH to server: self`).
+  Instrumented reruns (12+ rounds, also with forced context updates every 50 ms) never dropped a key, so I
+  couldn't pin it down. The cases fail loudly if it happens (exact space label, old space must be replaced).

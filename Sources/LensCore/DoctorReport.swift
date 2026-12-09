@@ -32,8 +32,16 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
         public var iniHosts: Int
         public var iniFolders: Int
         public var sshConfigHosts: Int
-        public init(iniExists: Bool, iniHosts: Int, iniFolders: Int, sshConfigHosts: Int) {
+        /// ssh.ini `[rc]` lines, and the rc files they name that are missing from the rc folder
+        public var rcRules: Int
+        public var rcMissing: [String]
+        /// ssh.ini `[pam]` pattern lines (servers that log in with a typed password: need sshpass)
+        public var pamRules: Int
+        public var sshpassPath: String?
+        public init(iniExists: Bool, iniHosts: Int, iniFolders: Int, sshConfigHosts: Int,
+                    rcRules: Int = 0, rcMissing: [String] = [], pamRules: Int = 0, sshpassPath: String? = nil) {
             self.iniExists = iniExists; self.iniHosts = iniHosts; self.iniFolders = iniFolders; self.sshConfigHosts = sshConfigHosts
+            self.rcRules = rcRules; self.rcMissing = rcMissing; self.pamRules = pamRules; self.sshpassPath = sshpassPath
         }
     }
 
@@ -82,6 +90,12 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
         }
         line("ok", "Dictionary", "\(r.dictionaryWords) word\(r.dictionaryWords == 1 ? "" : "s")")
         line("ok", "SSH", "\(r.ssh.iniHosts) ssh.ini host(s), \(r.ssh.iniFolders) folder(s), \(r.ssh.sshConfigHosts) in ~/.ssh/config" + (r.ssh.iniExists ? "" : " (no ssh.ini yet)"))
+        // SSH to server… (terminals): herdr makes the space; [pam] servers need sshpass; [rc] files must exist
+        let x = r.ssh
+        let rcText = x.rcRules == 0 ? "no [rc] rules (plain ssh)" : "\(x.rcRules) [rc] rule(s)" + (x.rcMissing.isEmpty ? "" : ", missing in rc/: \(x.rcMissing.joined(separator: ", "))")
+        let pamText = x.pamRules == 0 ? "" : ", \(x.pamRules) [pam] line(s)" + (x.sshpassPath == nil ? " but sshpass is not on PATH" : " (sshpass \(x.sshpassPath!))")
+        let spaceOK = r.herdrPath != nil && x.rcMissing.isEmpty && (x.pamRules == 0 || x.sshpassPath != nil)
+        line(spaceOK ? "ok" : "--", "SSH spaces", (r.herdrPath == nil ? "needs herdr on PATH; " : "") + rcText + pamText)
         line("ok", "Hotkey", r.hotkey)
         return out.joined(separator: "\n")
     }

@@ -33,7 +33,12 @@ enum Doctor {
             settings: .init(exists: settingsExists, actionCount: config.actions.count, errors: config.errors),
             dictionaryWords: dict.words.count,
             ssh: .init(iniExists: fm.fileExists(atPath: History.serversINI.path), iniHosts: ini.hosts.count,
-                       iniFolders: ini.paths.values.reduce(0) { $0 + $1.count }, sshConfigHosts: sshHosts.count),
+                       iniFolders: ini.paths.values.reduce(0) { $0 + $1.count }, sshConfigHosts: sshHosts.count,
+                       rcRules: ini.rules.rc.count,
+                       rcMissing: ini.rules.rc.map(\.file).filter { f in
+                           !fm.fileExists(atPath: f.hasPrefix("/") || f.hasPrefix("~") ? (f as NSString).expandingTildeInPath : SSHSpaces.rcFolder.appendingPathComponent(f).path)
+                       },
+                       pamRules: ini.rules.pam.count, sshpassPath: Executor.findExecutable("sshpass")),
             hotkey: HotkeyFormat.display(config.hotkey)
         )
     }
