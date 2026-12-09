@@ -18,7 +18,7 @@ Status: `todo`, `doing`, `partial`, `done`, `waiting` (blocked on an owner quest
 | F10 | done | 5618c18 | Set view hint follows the app; in a terminal ⏎ types the quoted paths at the prompt |
 | F11 | done | 92cf998 | No timed messages: palette work ends in a step that stays, transfers close at once; job titles name the payload. Checked in the VM (results, activity cases) |
 | F12 | done | 12bdeef | "Review N issues" is row 1 in email / Webex when there are issues, and leads menu bar group C |
-| F13 | doing | 263404c | Names and ⚙ done; Q5 = (a): remove Features by App; Q6 = (a): Apple FM rows stay greyed with the reason |
+| F13 | done | 263404c, 70dfc6a | One ssh.ini name; ⚙ = this app's settings; Features by App removed (Q5 = a); Apple FM rows stay greyed with the reason (Q6 = a) |
 | F14 | doing | | Q4 = (a): download redesign, always ~/Downloads, shown in the footer |
 | F15 | done | 92cf998 | Pip shows ↑✓ ↓✓ ✕ instead of colour alone; clears when Activity opens. Checked in the VM |
 | F16 | done | 37a4455 | Glossary in UI-SURFACES §0 (guarded); menus use the palette's words; folders count as items; "Full path:", "Reply drafted" |
