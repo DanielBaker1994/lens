@@ -11,7 +11,10 @@ Tests/vm/lens-vm pull /Users/admin/lens/shots/r1.png /tmp/r1.png
 - Chrome is installed in the VM; `owa reply|new|notes` opens the Outlook Web copy as an app window.
 - `guest/mdgen` is a deterministic stand-in (fixes the fixture's known typos, keeps line breaks; `email` writes simple
   HTML), so GUI tests need no AI agent. Real agent quality is checked on the host with `mdgen polish` on a file.
-- scp tests: the UTM VM `utm-ubuntu`, never real hosts.
+- scp tests: the UTM VM `utm-ubuntu`, never real hosts. Start it with `utmctl start ubuntu-usb`
+  (`open -g -a UTM` first if UTM isn't running). macOS quits a windowless UTM after ~5 min and the VM dies with it
+  (port 2222 then refuses); `defaults write com.utmapp.UTM NSDisableAutomaticTermination -bool YES` stops that
+  (set on the owner's Mac 2026-12-09).
 - Another VM for parallel work: `tart clone ks-test lens-jobs`, then `LENS_VM=lens-jobs Tests/vm/lens-vm sync|run|ssh …`
   (its build, key and log live in `~/Library/Caches/LensBuild/vm-lens-jobs`, apart from `lens-test`'s).
 - `cases/activity.sh` needs the ssh alias `selftest` (the VM's own sshd, a test-only key), set up once in the VM:

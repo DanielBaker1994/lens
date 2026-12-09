@@ -404,6 +404,9 @@ clipboard history, window management, Confluence.
 
 ## 12. Known issues
 
+- Upload / Download to a `[pam]` server hangs about 2 min, then fails: the shared connection is opened with
+  `sshpass … ssh -fN`, and sshpass doesn't return while the detached ssh keeps its terminal open. SSH to server… on
+  `[pam]` servers works (VM case `ssh-space`, 2026-12-09). Fix in progress.
 - Each AI row takes about 6–9 s.
 - Webex personal tokens expire after 12 hours.
 - With OCR on, macOS periodically re-asks for screen access ("bypass the system private window picker").
