@@ -7,6 +7,9 @@ import AppKit
 enum AskPass {
     static var isAskPass: Bool { ProcessInfo.processInfo.environment["LENS_ASKPASS"] == "1" }
 
+    /// The variables `environment()` sets: a command that must not use the askpass panel (`Lens pam-run`) drops them.
+    nonisolated static let variables = ["SSH_ASKPASS", "SSH_ASKPASS_REQUIRE", "LENS_ASKPASS", "DISPLAY"]
+
     /// SSH_ASKPASS pointing at this binary; `force` so ssh uses it even without a terminal or DISPLAY.
     static func environment() -> [String: String] {
         guard let exe = Bundle.main.executablePath else { return [:] }

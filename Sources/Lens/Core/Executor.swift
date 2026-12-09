@@ -510,7 +510,11 @@ enum Executor {
         // the master detaches after login; its output goes to files so Runner isn't left waiting on its pipes.
         // Bounded: the passphrase panel cancels itself after AskPass.timeout, Runner kills ssh soon after.
         var master = "ssh\(path) -o ControlMaster=yes -o ControlPersist=10m -o ConnectTimeout=10 -fN \(q)"
+        var env = env
         if let handoff, let lens = Bundle.main.executablePath {
+            // no askpass here: LENS_ASKPASS=1 would make `Lens pam-run` itself the askpass panel, and SSH_ASKPASS_REQUIRE
+            // would send ssh's password prompt there instead of to sshpass's pty (it then waited until killed)
+            for k in AskPass.variables { env[k] = nil }
             // a [pam] server: the typed password, fetched by `Lens pam-run` from the handoff socket into sshpass's
             // environment only (never this command line); password logins only
             master = "\(Template.quote(lens)) pam-run --handoff \(Template.quote(handoff)) -- ssh\(path) "

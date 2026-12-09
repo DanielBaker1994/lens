@@ -215,6 +215,7 @@ enum SSHSpaces {
             HandoffStore.zero(&secret)
             FileHandle.standardError.write(Data("sshpass is not installed (needed for [pam] servers)\n".utf8)); return 1
         }
+        for k in AskPass.variables { unsetenv(k) }   // ssh's password prompt must reach sshpass's pty, not a panel
         setenv("SSHPASS", String(decoding: secret, as: UTF8.self), 1)
         HandoffStore.zero(&secret)
         var cmd = Array(rawArgs[(dash + 1)...])
