@@ -52,6 +52,28 @@ struct ProtectedTextTests {
                 == "The ~~old~~ path is `src/mian.swift`, ask jo.smith@corp.com. It doesn't work.")
     }
 
+    @Test func shapeNotAListDecidesWhatIsCorrectable() {
+        // nothing below is listed anywhere: none of it is a plain word, so it stays as written
+        for w in ["Ns3Bucket", "x86_64", "v2", "k8s", "pre-prod", "foo/bar", "a+b", "#general", "$HOME", "~/x", "IDs", "iOS", "2fa"] {
+            #expect(protects("check \(w) today", w), "\(w) should be left alone")
+        }
+        for w in ["recieve", "dont", "don't", "teh"] { #expect(!protects("we \(w) it", w), "\(w) is a plain word") }
+    }
+
+    @Test func aNameAtASentenceStartIsKnownFromTheThread() {
+        let mine = "Siobhan, can you check?"
+        let r = (mine as NSString).range(of: "Siobhan")
+        #expect(!ProtectedText.isProtected(r, in: ProtectedText.ranges(in: mine)))
+        #expect(ProtectedText.isProtected(r, in: ProtectedText.ranges(in: mine, context: "From: Siobhan Murphy\nSent: Monday")))
+        #expect(ProtectedText.isProtected(r, in: ProtectedText.ranges(in: mine + " Thanks to Siobhan too.")))   // seen mid-sentence
+    }
+
+    @Test func punctuationFixesInsideProtectedTextAreKept() {
+        #expect(ProtectedText.restore(original: "See **Note* and `cmd' now.", revised: "See **Note** and `cmd` now.")
+                == "See **Note** and `cmd` now.")
+        #expect(ProtectedText.restore(original: "Ask PaymentServce.", revised: "Ask PaymentService.") == "Ask PaymentServce.")
+    }
+
     @Test func grammarStillReachesWordsBesideNamesAndIdentifiers() {
         // grammar rules skip only never-prose text, so these still get fixed
         let g = ProtectedText.grammarRanges(in: "All of our APIs was down and me and Sam left.")

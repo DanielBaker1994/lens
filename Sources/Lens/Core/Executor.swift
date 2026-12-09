@@ -396,7 +396,7 @@ enum Executor {
             case .success(let modelRevised):
                 if Task.isCancelled { return .done(nil) }
                 // names, @mentions, emails, links, code, Markdown and identifiers stay exactly as written
-                let localRevised = ProtectedText.restore(original: text, revised: modelRevised)
+                let localRevised = ProtectedText.restore(original: text, revised: modelRevised, context: fieldSnapshot ?? "")   // the quoted thread knows the names
                 if localRevised != modelRevised { Log.info("run", "\(item.action.id): put back changes the model made to protected text (names, mentions, Markdown, identifiers)") }
                 if localRevised == text { return .done("No spelling or grammar issues found.") }
                 var replace: Replace? = allowReplace

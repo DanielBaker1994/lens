@@ -79,7 +79,7 @@ the pick row: `Edit servers & folders…`).
 | Header ⚙ `.writing` | `LensApp.buildWritingSettings` | `Use Apple Intelligence` | — | — |
 | `Lens doctor` | `DoctorReport.formatText` | `Apple AI` | `Sonnet` | yes |
 | Live checking | `WritingChecker.check` in `AppButton`, `LensApp` (Lens rules + macOS grammar; no live spelling: the mail app underlines misspellings). Grammar skips never-prose text (`ProtectedText.grammarRanges`: links, emails, code, @mentions incl. `@First Last`, Markdown links / tags / tables) | — | — | — |
-| Protected text (AI fix) | `Fix grammar & spelling · Apple FM` is told to leave names, @mentions, emails, links, paths, code, Markdown and identifiers alone, and `ProtectedText.restore` undoes any change it still makes inside them (`ProtectedText.ranges`: also names mid-sentence, Markdown emphasis, camelCase / PascalCase / snake_case / kebab-case / dotted / ALL CAPS / digits / flags) | — | — | — |
+| Protected text (AI fix) | `Fix grammar & spelling · Apple FM` may change only plain words; `ProtectedText.restore` undoes anything else, by rule, not by list: (1) shape: a word that isn't plain letters (lowercase, or capitalised at a sentence start) is someone's identifier (camelCase, kebab-case, `config.yaml`, ALL CAPS, digits, `@handle`, emails, links, Markdown symbols); (2) context: a capitalised word mid-sentence, or one that also appears in the quoted thread / elsewhere in the message, is a name; (3) inside protected text only a Markdown repair is kept (same letters and spacing, no symbol lost). Structural spans: code, `~~ ~~` / `** **`, `[text](link)`, `<tags>`, tables, `@First Last` | — | — | — |
 
 Adding an engine: add its action(s) to `DefaultActions.swift`, then every row above, then the guard's marker lists.
 

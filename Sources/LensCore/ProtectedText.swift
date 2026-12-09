@@ -1,12 +1,18 @@
 import Foundation
 
-/// What the writing tools must never "correct": names, @mentions, email addresses, links, paths, code, Markdown and
-/// technical identifiers (camelCase, PascalCase, snake_case, kebab-case, dotted names, ALL CAPS, words with digits).
-/// One list for the live checker (it skips these ranges), the local grammar rules, and the AI grammar fix (any change
-/// it makes inside them is put back: `restore`). Usage: `ProtectedText.ranges(in: body)`, `ProtectedText.restore(original:revised:)`
+/// What the writing tools may correct, decided by rule rather than by a list of things to skip:
+/// 1. Shape: only plain words are correctable (letters, optionally one apostrophe; all lowercase, or capitalised at a
+///    sentence start). Anything else is someone's identifier and stays as written: PaymentService, order-service,
+///    max_retries, config.yaml, KUBERNETES, s3, @dbaker, --dry-run, emails, links, words carrying Markdown symbols.
+/// 2. Context: a capitalised word inside a sentence is a name, and so is a capitalised word that also appears elsewhere
+///    in the message or the quoted thread ("Siobhan, can you…" when she wrote the mail below).
+/// 3. What may change: inside protected text only a Markdown repair (`**Note*` → `**Note**`): same letters, digits and
+///    spacing, no Markdown symbol lost.
+/// Spans whose inner words look like prose are structural: code, `~~a b~~`, `**a b**`, `[text](link)`, `<tags>`,
+/// table rows, `@First Last`. Usage: `ProtectedText.restore(original: mine, revised: fixed, context: wholeField)`
 public enum ProtectedText {
-    /// Text that is never prose (links, email addresses, paths, code, @mentions, Markdown links / tags / tables):
-    /// grammar rules skip it. Names and identifiers are not in it: "APIs was down" and "me and Sam" are still grammar.
+    /// Text that is never prose (links, emails, paths, code, @mentions, Markdown links / tags / tables): grammar rules
+    /// skip it. Names and identifiers are not in it: "APIs was down" and "me and Sam" are still grammar.
     public static func grammarRanges(in text: String) -> [NSRange] {
         let ns = text as NSString
         guard ns.length > 0 else { return [] }
@@ -16,20 +22,21 @@ public enum ProtectedText {
         return out
     }
 
-    /// Every protected range in `text` (UTF-16), possibly overlapping: never prose, plus names, Markdown emphasis and
-    /// identifiers. Spelling and the AI fix leave all of it alone.
-    public static func ranges(in text: String) -> [NSRange] {
+    /// Every range of `text` whose spelling must not change (UTF-16, possibly overlapping). `context`: the rest of the
+    /// field (quoted thread, signature) whose capitalised words count as names.
+    public static func ranges(in text: String, context: String = "") -> [NSRange] {
         let ns = text as NSString
         guard ns.length > 0 else { return [] }
         let full = NSRange(location: 0, length: ns.length)
         var out = grammarRanges(in: text)
-
-        for re in patterns {
-            for m in re.matches(in: text, range: full) { out.append(m.range) }
-        }
-        // a capitalised word inside a sentence is a name (Siobhan, Kubernetes, PagerDuty): not a spelling mistake
-        for m in capitalised.matches(in: text, range: full) where !startsSentence(ns, at: m.range.location) {
-            out.append(m.range)
+        for re in emphasis { for m in re.matches(in: text, range: full) { out.append(m.range) } }
+        let names = capitalisedWords(in: context)
+        for (range, core, coreRange) in tokens(ns) {
+            if !isPlain(core) { out.append(range); continue }                       // rule 1: not a plain word
+            guard let first = core.unicodeScalars.first, CharacterSet.uppercaseLetters.contains(first) else { continue }
+            if !startsSentence(ns, at: coreRange.location) || names.contains(core) || appearsMidSentence(core, in: ns) {
+                out.append(coreRange)                                               // rule 2: a name
+            }
         }
         return out
     }
@@ -39,20 +46,21 @@ public enum ProtectedText {
         protected.contains { NSIntersectionRange($0, range).length > 0 || (range.length == 0 && NSLocationInRange(range.location, $0) && range.location != $0.location) }
     }
 
-    /// `revised` with every change that touches protected text in `original` undone (names, mentions, Markdown,
-    /// identifiers stay exactly as written); every other change kept.
-    public static func restore(original: String, revised: String) -> String {
+    /// `revised` with every edit that changes the letters of protected text undone; everything else kept (rule 3:
+    /// punctuation fixes inside protected text are fine).
+    public static func restore(original: String, revised: String, context: String = "") -> String {
         guard original != revised else { return revised }
-        let protected = ranges(in: original)
+        let protected = ranges(in: original, context: context)
         guard !protected.isEmpty else { return revised }
         // one edit = changes joined by nothing but whitespace ("PaymentService" → "Payment" + " " + "Service"), so a
-        // half-undone edit can't leave "PaymentService Service"; an edit touching protected text is undone whole
+        // half-undone edit can't leave "PaymentService Service"; an edit is kept or undone whole
         var out = "", pos = 0
         var orig = "", new = "", start: Int?, changed = false
         func flush() {
             if let s = start {
                 let r = NSRange(location: s, length: orig.utf16.count)
-                out += changed && !isProtected(r, in: protected) ? new : orig
+                let keep = changed && (!isProtected(r, in: protected) || isMarkupRepair(orig, new))
+                out += keep ? new : orig
             }
             start = nil; orig = ""; new = ""; changed = false
         }
@@ -76,6 +84,59 @@ public enum ProtectedText {
         return out
     }
 
+    // MARK: rules
+
+    /// A plain word: letters with at most one inner apostrophe, all lowercase or capitalised (`dont`, `Their`, `don't`).
+    static func isPlain(_ w: String) -> Bool {
+        guard let m = plainWord.firstMatch(in: w, range: NSRange(location: 0, length: (w as NSString).length)),
+              m.range.length == (w as NSString).length else { return false }
+        return true
+    }
+
+    /// Whitespace-separated tokens: the whole token, and its core without sentence punctuation around it
+    /// ("(Siobhan," → "Siobhan"). Markdown and code symbols stay in the core, so they make it not plain.
+    private static func tokens(_ ns: NSString) -> [(NSRange, String, NSRange)] {
+        var out: [(NSRange, String, NSRange)] = []
+        for m in token.matches(in: ns as String, range: NSRange(location: 0, length: ns.length)) {
+            var a = m.range.location, b = NSMaxRange(m.range)
+            while a < b, let c = Unicode.Scalar(ns.character(at: a)), edgePunct.contains(c) { a += 1 }
+            while b > a, let c = Unicode.Scalar(ns.character(at: b - 1)), edgePunct.contains(c) { b -= 1 }
+            guard b > a else { continue }
+            let core = NSRange(location: a, length: b - a)
+            out.append((m.range, ns.substring(with: core), core))
+        }
+        return out
+    }
+
+    private static func capitalisedWords(in text: String) -> Set<String> {
+        guard !text.isEmpty else { return [] }
+        let ns = text as NSString
+        return Set(tokens(ns).map(\.1).filter { isPlain($0) && $0.first?.isUppercase == true })
+    }
+
+    /// The same capitalised word somewhere else in the text, not at a sentence start: a name.
+    private static func appearsMidSentence(_ word: String, in ns: NSString) -> Bool {
+        tokens(ns).contains { $0.1 == word && !startsSentence(ns, at: $0.2.location) }
+    }
+
+    /// Rule 3: inside protected text only a Markdown repair is fine: the same letters, digits and spacing, and no
+    /// Markdown symbol lost (`**Note*` → `**Note**`, `` `cmd' `` → `` `cmd` ``); never `~~old~~` → `~old~` or a split word.
+    static func isMarkupRepair(_ orig: String, _ new: String) -> Bool {
+        func keep(_ s: String, _ set: CharacterSet) -> String { String(s.unicodeScalars.filter { set.contains($0) }) }
+        let markup = CharacterSet(charactersIn: "*_~`")
+        return keep(orig, .alphanumerics) == keep(new, .alphanumerics)
+            && keep(orig, .whitespacesAndNewlines) == keep(new, .whitespacesAndNewlines)
+            && keep(new, markup).count >= keep(orig, markup).count
+    }
+
+    /// A word at the start of a sentence: the text's or a line's start, or after . ! ? : ; or a bullet.
+    private static func startsSentence(_ ns: NSString, at loc: Int) -> Bool {
+        var i = loc - 1
+        while i >= 0, let c = Unicode.Scalar(ns.character(at: i)), " \t\"'“‘([".unicodeScalars.contains(c) { i -= 1 }
+        guard i >= 0, let c = Unicode.Scalar(ns.character(at: i)) else { return true }
+        return ".!?\n\r:;•-–—".unicodeScalars.contains(c)
+    }
+
     /// Links, email addresses, paths, Jira keys: every occurrence.
     private static func entityRanges(_ ns: NSString, text: String, full: NSRange) -> [NSRange] {
         var out: [NSRange] = []
@@ -92,6 +153,11 @@ public enum ProtectedText {
         return out
     }
 
+    private static let plainWord = try! NSRegularExpression(pattern: #"(?:\p{Ll}+|\p{Lu}\p{Ll}*)(?:['’]\p{Ll}+)?"#)
+    private static let token = try! NSRegularExpression(pattern: #"\S+"#)
+    private static let edgePunct = CharacterSet(charactersIn: ".,!?;:\"'“”‘’()…")
+
+    /// Multi-word spans whose inner words look like prose.
     private static let nonProse: [NSRegularExpression] = [
         #"```[\s\S]*?```"#,                                         // fenced code
         #"`[^`\n]+`"#,                                              // inline code
@@ -101,27 +167,8 @@ public enum ProtectedText {
         #"(?<![\w.%+-])@[\p{L}0-9._-]+(?:[ \x{00A0}]\p{Lu}[\p{L}'’-]*){0,2}"#,   // @handle, @First Last
     ].map { try! NSRegularExpression(pattern: $0, options: [.anchorsMatchLines]) }
 
-    private static let patterns: [NSRegularExpression] = [
+    private static let emphasis: [NSRegularExpression] = [
         #"~~[^~\n]+~~"#, #"\*\*[^*\n]+\*\*"#, #"__[^_\n]+__"#,      // Markdown strike, bold
         #"(?<![\w*])\*[^*\s][^*\n]*\*(?![\w*])"#, #"(?<![\w_])_[^_\s][^_\n]*_(?![\w_])"#,   // Markdown italics
-        #"[^\s]*[`~*#|\\{}\[\]<>=^$][^\s]*"#,                       // any word touching Markdown / code punctuation
-        #"\b\p{Ll}+\p{Lu}[\p{L}\d]*\b"#,                             // camelCase (useState, iPhone)
-        #"\b\p{Lu}[\p{L}\d]*\p{Lu}[\p{L}\d]*\b"#,                    // PascalCase / mixed (PaymentService, GitHub, AXUIElement)
-        #"\b[\p{L}\d]+(?:_[\p{L}\d]+)+\b"#,                          // snake_case, SCREAMING_CASE
-        #"\b\p{Ll}[\p{Ll}\d]*(?:-[\p{Ll}\d]+)+\b"#,                   // kebab-case (order-service, us-east-1)
-        #"\b[\p{L}\d]+(?:\.[\p{L}\d]+)+\b"#,                          // dotted (com.apple.finder, config.yaml, v2.1)
-        #"\b\p{Lu}{2,}\b"#,                                          // ALL CAPS (API, KUBERNETES)
-        #"\b[\p{L}]*\d[\p{L}\d]*\b"#,                                 // words with digits (s3, x86, Q3)
-        #"(?<!\S)--?[\p{L}][\p{L}\d-]*"#,                             // command-line flags (--dry-run, -v)
     ].map { try! NSRegularExpression(pattern: $0, options: [.anchorsMatchLines]) }
-
-    private static let capitalised = try! NSRegularExpression(pattern: #"\b\p{Lu}\p{Ll}[\p{L}'’]*\b"#)
-
-    /// A word at the start of a sentence: the text's or a line's start, or after . ! ? (and quotes / brackets).
-    private static func startsSentence(_ ns: NSString, at loc: Int) -> Bool {
-        var i = loc - 1
-        while i >= 0, let c = Unicode.Scalar(ns.character(at: i)), " \t\"'“‘([".unicodeScalars.contains(c) { i -= 1 }
-        guard i >= 0, let c = Unicode.Scalar(ns.character(at: i)) else { return true }
-        return ".!?\n\r:;•-–—".unicodeScalars.contains(c)
-    }
 }
