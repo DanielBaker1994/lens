@@ -19,7 +19,7 @@ Status: `todo`, `doing`, `partial`, `done`, `waiting` (blocked on an owner quest
 | F11 | done | 92cf998 | No timed messages: palette work ends in a step that stays, transfers close at once; job titles name the payload. Checked in the VM (results, activity cases) |
 | F12 | done | 12bdeef | "Review N issues" is row 1 in email / Webex when there are issues, and leads menu bar group C |
 | F13 | done | 263404c, 70dfc6a | One ssh.ini name; ⚙ = this app's settings; Features by App removed (Q5 = a); Apple FM rows stay greyed with the reason (Q6 = a) |
-| F14 | doing | | Q4 = (a): download redesign, always ~/Downloads, shown in the footer |
+| F14 | done | 24bbe4a | One "Download files from server…" row: server → folder → mark files → ~/Downloads (Q4 = a); set menus: Download Server Files…; VM download case |
 | F15 | done | 92cf998 | Pip shows ↑✓ ↓✓ ✕ instead of colour alone; clears when Activity opens. Checked in the VM |
 | F16 | done | 37a4455 | Glossary in UI-SURFACES §0 (guarded); menus use the palette's words; folders count as items; "Full path:", "Reply drafted" |
 | F17 | done | 6889d2a, 831b09b | Status line and columns fit at 560 pt (Size no longer cut off); floats only while Lens or a drop target is in front. Checked in the VM |
@@ -37,3 +37,5 @@ Q1 (a) compact palette beside the compose window · Q2 (a) keep marks per folder
 terminal rows · Q4 (a) downloads always to ~/Downloads, shown in the footer · Q5 (a) remove Features by App ·
 Q6 (a) Apple FM rows stay greyed with the reason · Q7 (a) keep the File Sets window, palette menu matches (done in F6) ·
 Q8 (a) ⌫ in the palette set view removes from the set, ⌘Z undoes.
+
+All 18 findings done 2026-12-09. The VM worker's token hit the org's monthly spend limit during F1; F1, F13, F14 were finished on the host.
