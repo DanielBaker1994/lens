@@ -6,7 +6,7 @@ Status: `todo`, `doing`, `partial`, `done`, `waiting` (blocked on an owner quest
 
 | F | Status | Commit | Note |
 |---|---|---|---|
-| F1 | doing | | Q1 = (a): compact palette beside the compose window, never over its body |
+| F1 | done | 8fdf536 | Set over an email opens compact, beside the message, never over it (Q1 = a); VM: a row drags into the body |
 | F2 | done | 09e7543, 47d168f | Footer tells the truth; marks kept per folder for the session, restored on reopen, cleared by Save (Q2 = a) |
 | F3 | done | 09e7543 | One Esc rule: Esc returns to the drawer, a left preview waits in Activity, picks are never cleared by Esc |
 | F4 | done | 7201dee | Finder add → Save to… (counts) → Saved; window New Set… names the set inline |
