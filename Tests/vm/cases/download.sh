@@ -19,7 +19,10 @@ L dev-run terminal-scp-down; waitlog "pick: terminal-scp-down-pick lens:ssh-host
 check "the row is offered and starts at the server" 'new | grep -q "pick: terminal-scp-down-pick lens:ssh-hosts"'
 L dev-choose selftest; sleep 1.2
 shot dl-0-folder
-~/lens/bin/typekeys "$SRC"; sleep 0.3; ~/lens/bin/keytap 36; sleep 4          # a typed folder wins over the recent ones
+~/lens/bin/typekeys "${SRC%-src}-s"; sleep 0.3; ~/lens/bin/keytap 48; sleep 3   # Tab completes the folder from the server
+check "Tab completes the folder from the server" 'new | grep -q "Tab selftest:${SRC%-src}-s → $SRC/"'
+shot dl-0b-tab
+~/lens/bin/keytap 36; sleep 4                                                    # a typed folder wins over the recent ones
 check "the folder's files open in the marking picker" 'new | grep -q "download: 3 files in selftest:$SRC"'
 shot dl-1-listing
 ~/lens/bin/typekeys '*.txt'; sleep 0.5; ~/lens/bin/keytap 0 ctrl; sleep 0.4    # ⌃A marks only the 2 shown

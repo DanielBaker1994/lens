@@ -638,6 +638,12 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         case .ask(let item, let pick, let pick2, _, _):
             if k.cmdOnly && NavigationKey.key(k, "a", 0) { selectAllInField(); return true }   // ⌘A: the whole field (no Edit menu)
+            // Tab in a server folder step with something typed: complete it from the server, like a shell
+            if k.keyCode == NavigationKey.Code.tab, !k.cmd, !k.ctrl, !k.opt, !k.shift, !queryEmpty,
+               item.action.id == Self.uploadAction.id || item.action.id == Self.downloadAction.id, let host = pick?.value {
+                completeRemoteFolder(host: host)
+                return true
+            }
             let intent = NavigationKey.classify(k, allowTabCycle: !model.askSuggestions.isEmpty, isQueryEmpty: queryEmpty)
             switch intent {
             case .escape:
@@ -1201,7 +1207,28 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return a
     }()
 
-    /// Destination suggestions for many files: folders only (a single-file upload may have recorded a file path such
+    /// Tab in the folder step: lists the typed folder on the server and extends the text to the longest common
+    /// folder name; several matches become the suggestions (↑↓ / ⏎ pick one). Nothing matches: the text stays.
+    private func completeRemoteFolder(host: String) {
+        let typed = model.query
+        let (dir, _) = RemoteDirs.split(typed)
+        let env = model.config.environment
+        Task {
+            let listing = await Executor.listRemoteEntries(host: host, dir: dir, env: env)
+            guard case .ask(let item, let p1, let p2, let prompt, _) = self.model.mode, self.model.query == typed else { return }
+            let (text, candidates) = RemoteDirs.complete(typed: typed, listing: listing, dirsOnly: true)
+            Log.info("ssh", "Tab \(host):\(typed) → \(text) (\(candidates.count) match\(candidates.count == 1 ? "" : "es"))")
+            self.model.query = text
+            if candidates.count > 1 {
+                self.model.mode = .ask(item, p1, p2, prompt, suggestions: candidates)
+                self.model.query = text
+                self.model.askSelectedSuggestion = nil
+            }
+            self.model.focusTick += 1
+        }
+    }
+
+    /// Destination suggestions for many files: folders only    /// Destination suggestions for many files: folders only (a single-file upload may have recorded a file path such
     /// as `/srv/x/notes.txt`, and several files sent to one file name would fail or overwrite it).
     private static func folderSuggestions(for host: String) -> [String] {
         let dirs = History.shared.dirSuggestions(for: host).filter { !TerminalText.looksLikeFile($0) && !$0.hasPrefix("/dev/") }

@@ -1119,7 +1119,8 @@ struct PaletteView: View {
                 : "⏎ \(model.acceptVerb)   ↑↓ Select   ⌘Y Activity   \(esc)"
         case .pick: return "⏎ \(model.acceptVerb)   Type to filter   \(esc)"
         case .ask(let item, _, _, _, let suggestions):
-            return "⏎ \(model.acceptVerb)\(item.action.askOptional || !suggestions.isEmpty ? "   ↑↓ Recent" : "")   \(esc)"
+            let folder = item.action.run == "lens:scp-up" || item.action.run == "lens:list-download"   // a server folder: Tab completes it
+            return "⏎ \(model.acceptVerb)\(item.action.askOptional || !suggestions.isEmpty ? "   ↑↓ Recent" : "")\(folder ? "   Tab Complete" : "")   \(esc)"
         case .running: return "Esc Background   ⌘. Cancel"
         case .result(_, _, _, let original, _, let replace):
             let keep = replace != nil ? " (stays in Activity)" : ""

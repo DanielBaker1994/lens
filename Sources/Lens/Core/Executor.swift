@@ -539,6 +539,18 @@ enum Executor {
         return files
     }
 
+    /// The names in `dir` on `host` as `ls -1p` prints them (folders end in `/`), over the shared connection; [] when
+    /// it can't be listed. For Tab completion in the folder step. Usage: `await Executor.listRemoteEntries(host: "media", dir: "/srv/")`
+    @MainActor static func listRemoteEntries(host: String, dir: String, env: [String: String]) async -> [String] {
+        let e = sshEnv(env)
+        let c = await prepareConnection(host: host, env: e)
+        if c.error != nil { return [] }
+        let opts = c.options.split(separator: " ").filter { $0 != "-r" }.joined(separator: " ")
+        let cmd = "ssh \(opts) \(Template.quote(host)) \(Template.quote(RemoteDirs.lsCommand(dir: dir, hidden: true)))"
+        let r = await Runner.run(cmd, env: e, timeout: 10, onOutput: { _ in })
+        return r.status == 0 ? r.stdout.split(separator: "\n").map(String.init) : []
+    }
+
     /// The environment for ssh/scp: Lens answers passphrase, PIN and touch prompts in a native dialog (no terminal).
     @MainActor private static func sshEnv(_ env: [String: String]) -> [String: String] {
         env.merging(AskPass.environment()) { _, new in new }

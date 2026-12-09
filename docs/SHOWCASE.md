@@ -209,7 +209,7 @@ Relative names (`CLAUDE.md`, `docs/a.md`) resolve against the folder of the prom
 foreground process), paths are on the server: they resolve against the remote prompt's folder and only **Download** is offered.
 
 - **Upload files to server…** → the Mark-files picker over the terminal: mark what's on screen (Space, ⌃A, `*.png`, `!rejects`), ⏎ → server → folder, one scp in the background.
-- **Download files from server…** → server → folder (recent first, or type any path) → the folder's files in the same Mark-files picker (Space, ⌃A, globs) → ⏎ downloads what you marked to `~/Downloads` (the footer says so; auto-numbering, nothing is ever overwritten). In an `ssh` pane it opens that server's current folder straight away. Server files kept in a set: right-click → **Download Server Files…**.
+- **Download files from server…** → server → folder (recent first, or type any path; `Tab` completes it from the server, in the upload folder step too) → the folder's files in the same Mark-files picker (Space, ⌃A, globs) → ⏎ downloads what you marked to `~/Downloads` (the footer says so; auto-numbering, nothing is ever overwritten). In an `ssh` pane it opens that server's current folder straight away. Server files kept in a set: right-click → **Download Server Files…**.
 
 ![Upload files to server: the Mark-files picker in upload mode](images/08-terminal-scp.png)
 
