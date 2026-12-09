@@ -7,7 +7,7 @@ Status: `todo`, `doing`, `partial`, `done`, `waiting` (blocked on an owner quest
 | F | Status | Commit | Note |
 |---|---|---|---|
 | F1 | doing | | Q1 = (a): compact palette beside the compose window, never over its body |
-| F2 | doing | 09e7543 | Footer done; Q2 = (a): marks kept per folder for the session |
+| F2 | done | 09e7543, 47d168f | Footer tells the truth; marks kept per folder for the session, restored on reopen, cleared by Save (Q2 = a) |
 | F3 | done | 09e7543 | One Esc rule: Esc returns to the drawer, a left preview waits in Activity, picks are never cleared by Esc |
 | F4 | done | 7201dee | Finder add → Save to… (counts) → Saved; window New Set… names the set inline |
 | F5 | done | 37a4455, ba7a0af | One marking grammar; ⌫ removes from the set in palette and window, ⌘Z undoes either (Q8 = a) |
