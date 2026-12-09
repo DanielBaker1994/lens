@@ -136,12 +136,12 @@ check "drag logged from the window" 'new | grep -q "sets: drag out: 4 file"'
 rm -f $DROP/*; sleep 0.5
 open $DROP; sleep 1.5
 L sets attach marktest; waitlog "sets: palette: marktest" 6
-read px py pw ph <<< "$(~/lens/bin/wins Lens | awk -F'\t' '$6>=500 && $6<=700 && $7>=150 {print $4,$5,$6,$7; exit}')"
+read px py pw ph <<< "$(~/lens/bin/wins Lens | awk -F'\t' '$6>=260 && $6<=480 && $7>=150 {print $4,$5,$6,$7; exit}')"   # compact set view (F1)
 echo "palette $px,$py ${pw}x$ph"
 shot filesets-10-palette
 check "set opens in the palette, not a window (${pw}x${ph})" '[ -n "$px" ] && [ "$pw" -le 700 ]'
-# drop on the folder's empty content area: right of Finder's sidebar, left of the palette, above the File Sets window
-~/lens/bin/drag $((px + 200)) $((py + 124)) $(( (fx + 230 + px) / 2 )) $((fy + 160)); sleep 2.5
+# drop on the folder's empty content area, right of Finder's sidebar (the palette sits beside Finder since F1)
+~/lens/bin/drag $((px + 120)) $((py + 140)) $((fx + 300)) $((fy + 160)); sleep 2.5
 shot filesets-11-palette-drop
 ls -la $DROP
 check "a palette row dragged into Finder (one real file copied)" '[ "$(ls $DROP | wc -l | tr -d " ")" = 1 ]'
