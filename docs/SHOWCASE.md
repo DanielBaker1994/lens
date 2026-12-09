@@ -90,7 +90,7 @@ Clicking the orb or pressing `⌃⌥⇧⌘Space` opens a compact command palette
 
 1. **Paste Markdown as formatted email** *(Instant)* — Promoted above the writing rows (below Review and Attach) whenever your clipboard holds Markdown in Outlook Desktop or Outlook Web. Converts Markdown cleanly to Outlook-safe HTML locally with no AI call.
 2. **Review N issues** — Row 1 whenever the orb found issues: opens the Review Drawer (the menu bar has it too).
-3. **Attach a file set…** — Row 1 once a set exists: drag the set's files into the mail.
+3. **Attach a file set…** — Row 1 once a set exists: the set opens in a compact palette beside the message (never over it); drag its files into the mail.
 4. **Fix grammar & spelling · Apple FM** — On-device Foundation Models pass (greyed out when Apple FM can't run); also fixes light Markdown issues.
 5. **Fix & polish writing · Sonnet** — Press `⏎` to polish, pick a recent rewrite style, or type a custom instruction.
 6. **Draft reply from notes** *(Replies only)* — Turns rough bullet points into a complete reply using the quoted thread below as read-only context.

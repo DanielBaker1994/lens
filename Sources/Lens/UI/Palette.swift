@@ -38,6 +38,11 @@ final class LensPanel: LensMovablePanel {
         onResignKey?()
     }
 
+    /// Set while a drag-out step (`.fileSet`, `.mark`) is up: the content you drop into (Cocoa coordinates) and the
+    /// caret's x when known. `resize` then follows `WindowFrameMath.dragOutFrame` instead of the orb anchor.
+    var dragOutContent: NSRect?
+    var dragOutCaretX: CGFloat?
+
     /// Top-right corner anchor beside the right-edge Lens button (Cocoa coordinates).
     private var anchorRight = NSPoint.zero
     private var window: CGRect?
@@ -63,6 +68,15 @@ final class LensPanel: LensMovablePanel {
     /// Resize anchored to the right edge (beside the Lens button), moved only as far as needed to stay inside the window & screen.
     /// Once the user dragged the popup, it keeps its top-right corner where they put it instead.
     func resize(to size: NSSize) {
+        if !userMoved, let c = dragOutContent {
+            // a step you drag files out of: beside the field / window you drop into, never over it (UI audit F1)
+            let screen = NSScreen.screens.first { $0.frame.contains(NSPoint(x: c.midX, y: c.midY)) } ?? NSScreen.main
+            let f = screen.map { WindowFrameMath.dragOutFrame(size: size, avoiding: c, in: $0.visibleFrame, caretX: dragOutCaretX) }
+                ?? NSRect(origin: frame.origin, size: size)
+            setFrameProgrammatically(f)
+            invalidateShadow()
+            return
+        }
         if userMoved {
             setFrameProgrammatically(WindowFrameMath.resize(keepingTopRightOf: frame, to: size, in: currentVisibleFrame))
             invalidateShadow()
@@ -98,18 +112,21 @@ final class LensPanel: LensMovablePanel {
             let extra = suggestions.isEmpty ? 0 : min(suggestions.count, 5) * 30 + 26
             return NSSize(width: w, height: CGFloat(190 + extra))
         case .mark:
+            // compact beside the terminal's text, at most 60 % of the screen tall (UI audit F1)
             let shown = Array(model.marks.shown.prefix(PaletteView.markVisibleRows))
             let headers = PaletteView.markSections(shown).filter { $0.header != nil }.count
             let rows = CGFloat(max(1, shown.count)) * PaletteView.markRowHeight + CGFloat(headers) * sectionHeaderStepMark
-            return NSSize(width: 660, height: chrome + 74 + rows)
+            let cap = (NSScreen.main?.visibleFrame.height ?? 800) * WindowFrameMath.markHeightShare
+            return NSSize(width: WindowFrameMath.markWidth, height: min(cap, chrome + 16 + 92 + rows))
         case .saveTo:
             let n = min(model.saveRows.count, 8)
             return NSSize(width: w, height: chrome + 64 + CGFloat(n) * 42 + (model.saveNote == nil ? 0 : 44))
         case .saved:
             return NSSize(width: w, height: 330)
         case .fileSet:
-            let n = max(1, min(model.fileSetItems.count, 9))
-            return NSSize(width: w, height: chrome + 46 + CGFloat(n) * PaletteView.fileRowHeight)
+            // compact, at most 8 rows, beside the app you drag into (UI audit F1)
+            let n = max(1, min(model.fileSetItems.count, 8))
+            return NSSize(width: WindowFrameMath.dragOutWidth, height: chrome + 16 + 62 + CGFloat(n) * PaletteView.fileRowHeight)
         case .running: return NSSize(width: w, height: 170)
         case .message: return NSSize(width: w, height: 220)
         case .result:
@@ -342,6 +359,14 @@ final class PaletteModel {
             let rows = saveRows
             return rows.indices.contains(selected) && rows[selected].isNew ? "Create set" : "Add to set"
         default: return ""
+        }
+    }
+
+    /// A step whose job is dragging files out (UI audit F1): compact, beside the app you drop into, never over it.
+    var isDragOutStep: Bool {
+        switch mode {
+        case .fileSet, .mark: true
+        default: false
         }
     }
 
@@ -1051,11 +1076,13 @@ struct PaletteView: View {
         HStack {
             footerShortcuts
             Spacer()
-            HStack(spacing: 4) {
-                LensIrisIcon(size: 11)
-                Text("Lens").font(.system(size: 11, weight: .semibold))
+            if !model.isDragOutStep {   // compact steps give the keys the whole width (two lines)
+                HStack(spacing: 4) {
+                    LensIrisIcon(size: 11)
+                    Text("Lens").font(.system(size: 11, weight: .semibold))
+                }
+                .foregroundStyle(.secondary)
             }
-            .foregroundStyle(.secondary)
         }
         .padding(.horizontal, 16).padding(.vertical, 8)
         .windowDragArea()
@@ -1071,12 +1098,13 @@ struct PaletteView: View {
                 var key = AttributedString(parts[0])
                 key.font = .system(size: 11, weight: .medium)
                 out.append(key)
-                out.append(AttributedString(" " + parts[1]))
+                out.append(AttributedString("\u{00A0}" + parts[1].replacingOccurrences(of: " ", with: "\u{00A0}")))   // a key and its label never split across lines
             } else {
-                out.append(AttributedString(group))
+                out.append(AttributedString(group.replacingOccurrences(of: " ", with: "\u{00A0}")))
             }
         }
-        return Text(out).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+        return Text(out).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(model.isDragOutStep ? 2 : 1)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private var footerText: String {
@@ -1151,12 +1179,14 @@ struct PaletteView: View {
         let total = FileSetLibrary.shared.set(named: name)?.items.count ?? 0
         let home = NSHomeDirectory()
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
-                Image(systemName: "folder").foregroundStyle(.orange)
-                Text(name).fontWeight(.semibold)
-                let all = FileSetLibrary.shared.set(named: name)?.items ?? []
-                Text("· \(total) \(FileSetMenu.noun(all, plural: total != 1).lowercased())").foregroundStyle(.secondary)
-                Spacer()
+            VStack(alignment: .leading, spacing: 3) {   // compact (UI audit F1): the set, then what to do / what happened
+                HStack(spacing: 6) {
+                    Image(systemName: "folder").foregroundStyle(.orange)
+                    Text(name).fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
+                    let all = FileSetLibrary.shared.set(named: name)?.items ?? []
+                    Text("· \(total) \(FileSetMenu.noun(all, plural: total != 1).lowercased())").foregroundStyle(.secondary)
+                    Spacer()
+                }
                 let n = model.setSelection.count
                 Text(model.fileSetNote ?? (n > 0 ? "\(n) marked · drag one of them to take all \(n)" : "Drag a row \(model.dropTargetPhrase)"))
                     .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
@@ -1354,16 +1384,18 @@ struct PaletteView: View {
         let inSet: [String: String] = Dictionary(FileSetLibrary.shared.sets.reversed().flatMap { set in set.items.map { ($0.id, set.name) } },
                                                  uniquingKeysWith: { _, newer in newer })
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: 3) {   // compact (UI audit F1): the folder, then the counts
+              HStack(spacing: 6) {
                 if let f = model.markFolder {
                     Text("Folder").foregroundStyle(.secondary)
                     Text(PathDisplay(f.path, home: NSHomeDirectory()).full).font(.system(size: 11.5, design: .monospaced)).lineLimit(1).truncationMode(.head)
-                    Text("· \(f.source)").foregroundStyle(.secondary)
+                    Text("· \(f.source)").foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer()
+              }
                 let hidden = m.hiddenMarkedCount
                 Text("\(m.marked.count) marked" + (model.marksRestored != nil ? " · kept from before · ⌃A clears" : "") + (hidden > 0 ? " · \(hidden) hidden by the filter" : "") + " · \(m.shown.count) of \(m.files.count) shown")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
             }
             .font(.system(size: 11.5))
             .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 4)

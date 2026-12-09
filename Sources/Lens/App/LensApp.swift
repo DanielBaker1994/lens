@@ -66,6 +66,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var isPresentingMenu = false
     /// While a file set shows in the palette: re-checks which of its files still exist.
     private var fileSetTimer: Timer?
+    /// Where drag-out steps go (UI audit F1), found once per palette show.
+    private var dropTarget: (pid: pid_t, content: NSRect, caretX: CGFloat?)?
     private let button = AppButton()
     private let changeToast = ChangeToast()
     private let reviewDrawer = ReviewDrawer()
@@ -103,6 +105,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel.contentView = host
         model.onLayout = { [weak self] in
             guard let self, self.panel.isVisible else { return }
+            self.updateDragOutPlacement()
             self.panel.resize(to: LensPanel.size(for: self.model, window: self.model.ctx.windowFrame))
         }
         panel.onResignKey = { [weak self] in
@@ -361,6 +364,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.mode = .list
         navStack.removeAll()
         model.fromDrawer = false
+        dropTarget = nil
+        panel.dragOutContent = nil
         Log.info("show", "\(model.ctx.summary)\(model.ctx.capabilities.isEmpty ? "" : " [\(model.ctx.capabilities.joined(separator: ","))]") → \(model.items.map(\.action.id).joined(separator: " "))")
         model.focusTick += 1
         panel.place(window: model.ctx.windowFrame, pill: anchorOverride ?? button.currentFrame, size: LensPanel.size(for: model, window: model.ctx.windowFrame))
@@ -673,6 +678,41 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .saved:
             return handleSaved(k)
         }
+    }
+
+    /// Drag-out steps (`.fileSet`, `.mark`) sit beside what you drop into, never over it (UI audit F1,
+    /// `WindowFrameMath.dragOutFrame`); every other step goes back to the orb anchor.
+    private func updateDragOutPlacement() {
+        guard model.isDragOutStep else { panel.dragOutContent = nil; panel.dragOutCaretX = nil; return }
+        if dropTarget?.pid != model.ctx.pid { dropTarget = Self.dropTarget(for: model.ctx) }
+        panel.dragOutContent = dropTarget?.content
+        panel.dragOutCaretX = dropTarget?.caretX
+    }
+
+    /// The content of the app in front you drop into (Cocoa coordinates): the focused compose field in email / Webex
+    /// (the target app keeps its AX focus while Lens is key), else its window; and the caret's x when the app tells it.
+    private static func dropTarget(for ctx: AppContext) -> (pid: pid_t, content: NSRect, caretX: CGFloat?)? {
+        guard let win = ctx.windowFrame, ctx.pid > 0 else { return nil }
+        let app = AXUIElementCreateApplication(ctx.pid)
+        var content = GrammarBadge.cocoa(win)
+        var caretX: CGFloat?
+        if let field = AX.element(app, kAXFocusedUIElementAttribute as String) {
+            if !DefaultActions.terminalIDs.contains(ctx.bundleID), let r = GrammarBadge.visibleFrame(of: field, window: win),
+               r.width > 160, r.height > 60, win.contains(CGPoint(x: r.midX, y: r.midY)) {
+                content = GrammarBadge.cocoa(r)
+            }
+            var range: CFTypeRef?
+            if AXUIElementCopyAttributeValue(field, kAXSelectedTextRangeAttribute as CFString, &range) == .success, let v = range,
+               CFGetTypeID(v) == AXValueGetTypeID() {
+                var cf = CFRange()
+                if AXValueGetValue(v as! AXValue, .cfRange, &cf),
+                   let b = GrammarBadge.bounds(of: NSRange(location: cf.location, length: max(cf.length, 1)), in: field) {
+                    caretX = b.minX
+                }
+            }
+        }
+        Log.info("palette", "drag-out target: \(Int(content.minX)),\(Int(content.minY)) \(Int(content.width))×\(Int(content.height))\(caretX.map { ", caret x \(Int($0))" } ?? "")")
+        return (ctx.pid, content, caretX)
     }
 
     /// A file set in the palette (Attach a file set…): the set's files over the mail, small enough to drag them into it.

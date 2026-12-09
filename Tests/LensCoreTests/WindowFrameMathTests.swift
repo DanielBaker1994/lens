@@ -66,4 +66,55 @@ struct WindowFrameMathTests {
                                        to: CGSize(width: 200, height: 50), in: nil)
         #expect(f == CGRect(x: -150, y: 50, width: 200, height: 50))
     }
+
+    // MARK: drag-out placement (UI audit F1): beside the drop target, never over it; else docked opposite the caret
+
+    @Test func dragOutGoesBesideTheTargetOnTheFreerSide() {
+        let mail = CGRect(x: 100, y: 200, width: 700, height: 600)   // 640 free on the right, 100 on the left
+        let f = WindowFrameMath.dragOutFrame(size: CGSize(width: 360, height: 300), avoiding: mail, in: screen)
+        #expect(!f.intersects(mail), "never over the content you drop into (§2.5)")
+        #expect(f.minX == mail.maxX + WindowFrameMath.edgeMargin)
+        #expect(f.maxY == mail.maxY)
+        #expect(f.width == 360)
+        let leftMail = CGRect(x: 700, y: 200, width: 700, height: 600)
+        let g = WindowFrameMath.dragOutFrame(size: CGSize(width: 360, height: 300), avoiding: leftMail, in: screen)
+        #expect(!g.intersects(leftMail))
+        #expect(g.maxX == leftMail.minX - WindowFrameMath.edgeMargin)
+    }
+
+    @Test func dragOutShrinksToFitASideBeforeDocking() {
+        let mail = CGRect(x: 0, y: 0, width: 1090, height: 900)   // 334 free on the right
+        let f = WindowFrameMath.dragOutFrame(size: CGSize(width: 360, height: 300), avoiding: mail, in: screen)
+        #expect(!f.intersects(mail))
+        #expect(f.width == 334)
+        #expect(screen.contains(f))
+    }
+
+    @Test func aNarrowFolderListBesideTheMailIsRoomEnough() {
+        // a 1024 pt screen, the compose body from x 313 to 933: ~300 pt free on the left (Outlook's folder list)
+        let small = CGRect(x: 0, y: 0, width: 1024, height: 768)
+        let body = CGRect(x: 313, y: 79, width: 620, height: 344)
+        let f = WindowFrameMath.dragOutFrame(size: CGSize(width: 360, height: 220), avoiding: body, in: small)
+        #expect(!f.intersects(body), "beside the message, never over it")
+        #expect(f.maxX <= body.minX)
+    }
+
+    @Test func noRoomDocksOppositeTheCaret() {
+        let full = CGRect(x: 20, y: 20, width: 1400, height: 860)
+        let size = CGSize(width: 360, height: 300)
+        let right = WindowFrameMath.dragOutFrame(size: size, avoiding: full, in: screen, caretX: 200)
+        #expect(right.maxX == screen.maxX - WindowFrameMath.edgeMargin)
+        let left = WindowFrameMath.dragOutFrame(size: size, avoiding: full, in: screen, caretX: 1200)
+        #expect(left.minX == screen.minX + WindowFrameMath.edgeMargin)
+        let noCaret = WindowFrameMath.dragOutFrame(size: size, avoiding: full, in: screen)
+        #expect(noCaret.maxX == screen.maxX - WindowFrameMath.edgeMargin, "text starts at the left: dock right")
+        #expect(screen.contains(right) && screen.contains(left))
+    }
+
+    @Test func dragOutNeverLeavesTheScreen() {
+        let tall = WindowFrameMath.dragOutFrame(size: CGSize(width: 360, height: 2000), avoiding: CGRect(x: 0, y: 0, width: 300, height: 900), in: screen)
+        #expect(tall.height == screen.height - 2 * WindowFrameMath.edgeMargin)
+        #expect(screen.contains(tall))
+    }
 }
+
