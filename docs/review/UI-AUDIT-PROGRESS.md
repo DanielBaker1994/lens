@@ -6,11 +6,11 @@ Status: `todo`, `doing`, `partial`, `done`, `waiting` (blocked on an owner quest
 
 | F | Status | Commit | Note |
 |---|---|---|---|
-| F1 | waiting | | Q1: where a set's files appear over an email |
-| F2 | partial | 09e7543 | Footer now says Esc Back / Esc Close truthfully; keeping marks after Esc waits on Q2 |
+| F1 | doing | | Q1 = (a): compact palette beside the compose window, never over its body |
+| F2 | doing | 09e7543 | Footer done; Q2 = (a): marks kept per folder for the session |
 | F3 | done | 09e7543 | One Esc rule: Esc returns to the drawer, a left preview waits in Activity, picks are never cleared by Esc |
 | F4 | done | 7201dee | Finder add → Save to… (counts) → Saved; window New Set… names the set inline |
-| F5 | partial | 37a4455 | One marking grammar (square box, Space Mark, ⌃A) in palette set view and window; ⌫ in the palette waits on Q8 |
+| F5 | doing | 37a4455 | Grammar done; Q8 = (a): ⌫ removes from the set, ⌘Z undoes |
 | F6 | done | 93da5dd | One right-click menu for sets in palette and window; Rename in both (inline in the window) |
 | F7 | done | 93da5dd | "current" gone from picks, menu bar, window and Lens sets; sets ordered by last use |
 | F8 | done | 5618c18 | Headers show a › breadcrumb of the task after the first step; footers name the verb |
@@ -18,8 +18,8 @@ Status: `todo`, `doing`, `partial`, `done`, `waiting` (blocked on an owner quest
 | F10 | done | 5618c18 | Set view hint follows the app; in a terminal ⏎ types the quoted paths at the prompt |
 | F11 | done | 92cf998 | No timed messages: palette work ends in a step that stays, transfers close at once; job titles name the payload. Checked in the VM (results, activity cases) |
 | F12 | done | 12bdeef | "Review N issues" is row 1 in email / Webex when there are issues, and leads menu bar group C |
-| F13 | partial | 263404c | Done: one name "Edit Servers & Folders…", ⚙ = this app's settings (Terminal / Finder: servers, SSH config, File Sets; email gains File Sets). Waiting: Features by App (Q5), Apple FM rows (Q6) |
-| F14 | waiting | | Q4: where downloads land (whole download redesign) |
+| F13 | doing | 263404c | Names and ⚙ done; Q5 = (a): remove Features by App; Q6 = (a): Apple FM rows stay greyed with the reason |
+| F14 | doing | | Q4 = (a): download redesign, always ~/Downloads, shown in the footer |
 | F15 | done | 92cf998 | Pip shows ↑✓ ↓✓ ✕ instead of colour alone; clears when Activity opens. Checked in the VM |
 | F16 | done | 37a4455 | Glossary in UI-SURFACES §0 (guarded); menus use the palette's words; folders count as items; "Full path:", "Reply drafted" |
 | F17 | done | 6889d2a, 831b09b | Status line and columns fit at 560 pt (Size no longer cut off); floats only while Lens or a drop target is in front. Checked in the VM |
@@ -30,3 +30,10 @@ Status: `todo`, `doing`, `partial`, `done`, `waiting` (blocked on an owner quest
 - a59d37c + 5078cb3 Strip formatting: every line Aptos 12 pt, black, no styling (Outlook's default), instead of Paste and Match Style. Verified on the Outlook Web copy in the VM (blank lines kept, the next line no longer merged in).
 
 VM run 2026-12-08 after all fixes: results, activity, esc, finder-set, set-menus, crumbs, review-row, filesets all PASS (review-row passed on the second run).
+
+## Owner decisions (2026-12-08)
+
+Q1 (a) compact palette beside the compose window · Q2 (a) keep marks per folder for the session · Q3 (a) keep both
+terminal rows · Q4 (a) downloads always to ~/Downloads, shown in the footer · Q5 (a) remove Features by App ·
+Q6 (a) Apple FM rows stay greyed with the reason · Q7 (a) keep the File Sets window, palette menu matches (done in F6) ·
+Q8 (a) ⌫ in the palette set view removes from the set, ⌘Z undoes.
