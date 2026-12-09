@@ -236,6 +236,17 @@ tested. "Copy" = the Outlook Web copy in `Tests/fixtures/` (real Outlook Web mar
 - **Servers offered:** your Lens servers (menu bar → Servers…, stored in `~/external/lens/ssh_config`) first, then
   the hosts in `~/.ssh/config` and its Includes.
 
+#### Upload files to server… (file sets and folders, added 2026-12-09)
+- **Offered:** local terminal panes with files on screen (one row; the Mark-files picker in upload mode).
+- **You:** mark files on screen. When a file set exists, a **FILE SETS** section lists each set with its file count:
+  `Space` marks a whole set; `→` opens it (`Upload files › Pick files › NAME`, all its files marked, a missing file ✕
+  and left out). `→` on a folder on screen opens it one level. `←` / `Esc` go back with the marks kept. Marks from the
+  screen, sets and folders combine; `⏎` goes on to Server → Folder (the marks, or the row under the cursor).
+- **A whole set on its own:** the folder box is filled with `<recent folder>/NAME`; Lens runs `mkdir -p` on the server first.
+- **Also:** File Sets window right-click **Upload…** (same steps), menu bar **File Sets ▸ NAME ▸ Upload to Server…**,
+  `Lens sets upload NAME --to HOST:/path` (makes the folder; a `[pam]` server's password is read from stdin).
+- **Tested:** `Tests/vm/cases/upload-sets.sh` uploads a set and a set opened with → to utm-ubuntu.
+
 #### Download <path> via scp…
 - **Offered:** a path under the mouse in the terminal that does not exist on this Mac (e.g. in remote logs).
 - **You:** pick the server. **Result:** saved to `~/Downloads`, adding " (2)" instead of overwriting.
@@ -357,6 +368,7 @@ Lens probe [--json]          # what Lens sees in the app in front
 Lens items                   # the rows it would offer
 Lens run ID [--pick V] [--input V] [--apply]   # run a row from the terminal (pasting needs the app: see dev-run)
 Lens servers                 # the hosts the server pickers offer
+Lens sets upload NAME --to HOST:/path   # a file set's files into a server folder (made first)
 Lens ssh-space HOST [PANES]  # SSH to server…: a herdr space of PANES stacked ssh panes
 Lens permissions             # raise the macOS prompts
 # with the app launched as LENS_DEV=1 (tests only):

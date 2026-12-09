@@ -1068,17 +1068,17 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let chars = k.characters.lowercased()
         let queryEmpty = model.query.isEmpty
         if k.keyCode == NavigationKey.Code.tab && !k.cmd && !k.ctrl && !k.opt {
-            model.marks.toggleCurrent(advance: k.shift ? -1 : 1)
+            model.toggleCurrentMark(advance: k.shift ? -1 : 1)
             model.markTyping = false
             return true
         }
         if k.keyCode == 49 && !model.markTyping && !k.cmd && !k.ctrl && !k.opt {   // Space marks unless you are typing
-            model.marks.toggleCurrent(advance: k.shift ? -1 : 1)
+            model.toggleCurrentMark(advance: k.shift ? -1 : 1)
             return true
         }
         if k.ctrlOnly && NavigationKey.key(k, "a", 0, control: "\u{01}") {   // ⌃A: all rows shown (the filter's), never hidden ones
-            if model.marksRestored != nil { model.marks.clearMarks() }   // marks kept from before: ⌃A clears them (F2)
-            else { model.marks.toggleAllShown() }
+            if model.marksRestored != nil { model.marks.clearMarks(); if model.markUpload { model.basket = UploadBasket() } }   // marks kept from before: ⌃A clears them (F2)
+            else { model.toggleAllShownMarks() }
             model.markTyping = false
             Log.info("mark", "⌃A: \(model.marks.marked.count) marked, \(model.marks.shown.count) shown, \(model.marks.hiddenMarkedCount) hidden")
             return true
@@ -1087,12 +1087,18 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if model.markDownload == nil { uploadMarks() }
             return true
         }   // ⌃U: upload the marks
-        let intent = NavigationKey.classify(k, isQueryEmpty: queryEmpty)
+        let intent = NavigationKey.classify(k, isQueryEmpty: queryEmpty, allowHorizontal: model.markUpload && !model.markTyping)
         switch intent {
+        case .openRow:
+            openMarkRow()
+            return true
+        case .closeRow:
+            _ = closeMarkLevel()
+            return true
         case .escape:
             if model.markTyping { model.markTyping = false; if !queryEmpty { model.query = "" } }
             else if !queryEmpty { model.query = "" }
-            else { escapeBack() }
+            else if !closeMarkLevel() { escapeBack() }   // inside a set / folder: back a level first
             return true
         case .accept:
             if model.markTyping { model.markTyping = false }
@@ -1125,11 +1131,13 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// The marks (or the row under the cursor) → server pick → folder → one scp.
     private func uploadMarks() {
-        var files = model.marks.markedFiles
-        if files.isEmpty, let cur = model.marks.current { files = [cur] }
+        var files = model.markUpload ? model.basket.files : model.marks.markedFiles
+        if files.isEmpty, let cur = model.marks.current {
+            files = cur.fileSet.map { UploadBasket.present(model.setFiles($0)) } ?? (cur.missing ? [] : [cur])
+        }
         guard !files.isEmpty else { return }
         model.markTyping = false
-        model.keptMarks.clear(folder: model.markKey)   // the task is done (like Save, Download): nothing kept for next time
+        model.keptMarks.clear(folder: model.markLevels.first?.key ?? model.markKey)   // the task is done (like Save, Download): nothing kept for next time
         startUpload(files.map { FileSetItem($0) }, from: "marked files")
     }
 
@@ -1198,8 +1206,17 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let folder = ctx.inRemoteShell ? (ctx.terminalRecent.flatMap(TerminalText.lastPromptFolder)).map { "\(ctx.terminalSSHHost ?? ""):\($0)" }
             : ctx.terminalCwd ?? ctx.terminalRecent.flatMap(TerminalText.lastPromptFolder).map { TerminalText.expand($0, home: NSHomeDirectory()) }
         // marks kept for this folder earlier in the session come back (UI audit F2); a set saved from them cleared them
-        var marks = FileMarks(files)
+        // Upload: the saved sets under the screen's files (FILE SETS), each a row that marks / opens the whole set
+        let sets = upload ? FileSetLibrary.shared.sets.filter { !$0.items.isEmpty } : []
+        model.uploadSets = sets.map { s in (s.name, s.items.filter { $0.host == nil }.map(Self.pickerRow)) }
+        let setRows = sets.map { ScreenFile(display: $0.name, path: "", source: "file sets", fileSet: $0.name) }
+        var marks = FileMarks(files + setRows)
         let kept = model.keptMarks.restore(into: &marks, folder: folder)
+        marks.unmark(Set(setRows.map(\.id)))
+        model.markLevels = []
+        model.markLevelName = nil
+        model.basket = UploadBasket()
+        model.basket.add(marks.markedFiles)
         model.markKey = folder
         model.marks = marks
         model.marksRestored = kept > 0 ? marks.marked : nil
@@ -1212,6 +1229,65 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.query = ""
         model.focusTick += 1
         Log.info("mark", "\(files.count) files on screen (\(Set(files.map(\.source)).count) commands), folder \(folder ?? "-")\(ctx.inRemoteShell ? " on \(ctx.terminalSSHHost ?? "?")" : "")\(kept > 0 ? ", \(kept) marked · kept from before" : "")")
+    }
+
+    /// A set item as a picker row: present files markable, missing ones ✕ (left out of the upload).
+    private static func pickerRow(_ it: FileSetItem) -> ScreenFile {
+        ScreenFile(display: it.name + (it.isFolder ? "/" : ""), path: it.path, source: it.folder(), isFolder: it.isFolder,
+                   missing: !FileSetLibrary.exists(it))
+    }
+
+    /// → in Upload › Pick files: a set row opens its files (all marked when none were yet), a folder on screen opens
+    /// its entries (one level down); the level behind keeps its marks, cursor and filter for ←.
+    private func openMarkRow() {
+        guard model.markUpload, let cur = model.marks.current else { return }
+        let rows: [ScreenFile], name: String, folder: (path: String, source: String)
+        if let set = cur.fileSet {
+            rows = model.setFiles(set)
+            if model.basket.isPartial(rows) == false && !model.basket.isWhole(rows) { model.basket.add(rows) }   // none yet: all
+            name = set
+            folder = (set, "file set · \(rows.filter { !$0.missing }.count) of \(rows.count) there")
+        } else if cur.isFolder, cur.host == nil, model.markLevels.isEmpty {
+            let entries = ((try? FileManager.default.contentsOfDirectory(atPath: cur.path)) ?? []).filter { !$0.hasPrefix(".") }.sorted {
+                $0.localizedStandardCompare($1) == .orderedAscending
+            }
+            rows = entries.map { e -> ScreenFile in
+                let p = (cur.path as NSString).appendingPathComponent(e)
+                var d: ObjCBool = false
+                FileManager.default.fileExists(atPath: p, isDirectory: &d)
+                return ScreenFile(display: e + (d.boolValue ? "/" : ""), path: p, source: cur.display, isFolder: d.boolValue)
+            }
+            name = (cur.path as NSString).lastPathComponent
+            folder = (cur.path, "folder")
+        } else { return }
+        model.markLevels.append(.init(marks: model.marks, query: model.query, folder: model.markFolder, key: model.markKey, name: model.markLevelName))
+        model.markKey = nil   // inside a set / folder: the basket holds the marks
+        var marks = FileMarks(rows)
+        model.basket.restore(into: &marks)
+        model.marks = marks
+        model.marksRestored = nil
+        model.markFolder = folder
+        model.markLevelName = name
+        model.markTyping = false
+        model.query = ""
+        model.focusTick += 1
+        Log.info("mark", "upload: opened \(cur.fileSet != nil ? "set" : "folder") \(name) (\(rows.count) rows, \(model.basket.count) marked in all)")
+    }
+
+    /// ← (or Esc) inside a set / folder: back one level, its marks as the basket has them now.
+    private func closeMarkLevel() -> Bool {
+        guard let back = model.markLevels.popLast() else { return false }
+        model.markKey = back.key
+        var marks = back.marks
+        model.basket.restore(into: &marks)
+        marks.unmark(Set(marks.files.filter { $0.fileSet == nil && !$0.missing && !model.basket.contains($0.id) }.map(\.id)))
+        model.markFolder = back.folder
+        model.markLevelName = back.name
+        model.marks = marks
+        model.query = back.query
+        model.markTyping = false
+        model.focusTick += 1
+        return true
     }
 
     /// Finder's "Add selected files to a set…": the selection becomes the marks and goes straight to Save to… (a new set
@@ -1387,10 +1463,22 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !panel.isVisible { toggle() }
         if case .fileSet = model.mode {} else if case .mark = model.mode {} else { navStack.removeAll() }
         model.uploadFiles = paths
-        Log.info("scp", "upload \(paths.count) \(what)\(skipped > 0 ? " (\(skipped) missing or on a server, left out)" : "")")
+        // exactly one whole set (its files still there, nothing else): the folder box offers a subfolder named after it
+        model.uploadSubfolder = Self.wholeSet(paths)
+        Log.info("scp", "upload \(paths.count) \(what)\(skipped > 0 ? " (\(skipped) missing or on a server, left out)" : "")\(model.uploadSubfolder.map { ", the whole set \($0)" } ?? "")")
         var a = Self.uploadAction
+        if model.uploadSubfolder != nil { a.run = "lens:scp-up-mkdir" }   // the subfolder is made on the server first
         a.title = paths.count == 1 ? "Upload \((paths[0] as NSString).lastPathComponent) to server" : "Upload \(paths.count) files to server"
         run(PaletteItem(action: a, entity: nil, score: 0))
+    }
+
+    /// The set whose present local files are exactly `paths` (a whole set), if any.
+    private static func wholeSet(_ paths: [String]) -> String? {
+        let want = Set(paths)
+        return FileSetLibrary.shared.sets.first { s in
+            let have = Set(FileSetActions.urls(s.items).map(\.path))
+            return !have.isEmpty && have == want
+        }?.name
     }
 
     /// Work that finished inside the palette: a result step that stays (UI audit F11, no timed messages). ⏎ Done
@@ -1436,19 +1524,25 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func askSuggestions(for item: PaletteItem, pick: PickOption?, pick2: PickOption? = nil) -> [String] {
         if item.action.askOptional { return History.shared.rewriteSuggestions() }
         if item.action.id == Self.uploadAction.id || item.action.id == Self.downloadAction.id, let host = pick?.value { return Self.folderSuggestions(for: host) }
-        if item.action.run == "lens:scp-up", let host = pick?.value { return History.shared.dirSuggestions(for: host) }
+        if item.action.run.hasPrefix("lens:scp-up"), let host = pick?.value { return History.shared.dirSuggestions(for: host) }
         return []
     }
 
     private func openAsk(_ item: PaletteItem, pick: PickOption?, pick2: PickOption?, prompt: String) {
         let suggestions = askSuggestions(for: item, pick: pick, pick2: pick2)
         model.mode = .ask(item, pick, pick2, prompt, suggestions: suggestions)
-        if item.action.id == Self.uploadAction.id || item.action.id == Self.downloadAction.id {
+        if item.action.id == Self.uploadAction.id, let sub = model.uploadSubfolder {
+            // a whole set: its own subfolder of the most recent folder, typed in the box (made on the server first)
+            let inSub = suggestions.map { TransferPaths.remoteJoin($0, sub) }
+            model.mode = .ask(item, pick, pick2, "Folder on the server: a subfolder “\(sub)” is made for the set (edit it, or pick another)", suggestions: inSub)
+            model.query = inSub.first ?? "~/\(sub)"
+            model.askSelectedSuggestion = nil
+        } else if item.action.id == Self.uploadAction.id || item.action.id == Self.downloadAction.id {
             // marks / sets: nothing pre-typed; the first recent folder is highlighted (⏎ takes it), typing any path
             // drops the highlight and ⏎ takes what you typed
             model.query = ""
             model.askSelectedSuggestion = suggestions.isEmpty ? nil : 0
-        } else if item.action.run == "lens:scp-up", let firstDir = suggestions.first {
+        } else if item.action.run.hasPrefix("lens:scp-up"), let firstDir = suggestions.first {
             model.query = firstDir
         } else {
             model.query = item.action.askDefault
@@ -1548,7 +1642,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// Transfers whose server pick asks a `[pam]` server's password first (once per transfer).
-    private static let transferRuns: Set<String> = ["lens:scp-up", "lens:list-download", "lens:scp-down"]
+    private static let transferRuns: Set<String> = ["lens:scp-up", "lens:scp-up-mkdir", "lens:list-download", "lens:scp-down"]
     /// The transfer waiting for its `[pam]` password.
     private var pendingTransfer: (item: PaletteItem, server: PickOption)?
 
@@ -2791,8 +2885,12 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for s in lib.sets.prefix(10) {   // most recently used first
             let missing = s.items.filter { !FileSetLibrary.exists($0) }.count
             let noun = FileSetMenu.noun(s.items, plural: s.items.count != 1).lowercased()   // folders are items, not files
-            let item = addItem(s.name, #selector(menuOpenFileSet(_:)), to: sub, symbol: "folder", object: s.name,
-                               tip: "\(s.items.count) \(noun) · click to open, drag out")
+            // each set: open it, or upload it (the palette's Server → Folder steps, a subfolder named after the set)
+            let item = addSubmenu(s.name, to: sub, symbol: "folder") { m in
+                _ = addItem("Open in File Sets Window", #selector(menuOpenFileSet(_:)), to: m, object: s.name, tip: "Drag files out · ⌫ removes from the set · zip")
+                _ = addItem("Upload to Server…", #selector(menuUploadFileSet(_:)), to: m, symbol: "arrow.up.doc", object: s.name,
+                        tip: "Server, then folder (a subfolder “\(s.name)” is offered); missing files are left out")
+            }
             item.subtitle = "\(s.items.count) \(noun)" + (missing > 0 ? " · \(missing) missing" : "")
         }
         sub.addItem(.separator())
@@ -2810,6 +2908,11 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func menuOpenFileSet(_ sender: NSMenuItem) {
         if panel.isVisible { hide(restoreFocus: false) }
         FileSetWindow.shared.show(set: sender.representedObject as? String)
+    }
+
+    @objc private func menuUploadFileSet(_ sender: NSMenuItem) {
+        guard let name = sender.representedObject as? String, let set = FileSetLibrary.shared.set(named: name) else { return }
+        startUpload(set.items, from: "files of \(name)")
     }
 
     @objc private func menuUndoDeleteFileSet() {

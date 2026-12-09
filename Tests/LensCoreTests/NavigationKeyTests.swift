@@ -230,3 +230,14 @@ struct ListCursorTests {
         #expect(ListCursor.index(for: .moveUp, from: 5, count: 5) == 4)
     }
 }
+
+@Suite struct NavigationKeyHorizontalTests {
+    @Test func arrowsOpenAndCloseOnlyWhereAllowed() {
+        let right = KeyStroke(keyCode: NavigationKey.Code.right), left = KeyStroke(keyCode: NavigationKey.Code.left)
+        #expect(NavigationKey.classify(right) == nil && NavigationKey.classify(left) == nil, "the field's caret keeps ← → by default")
+        #expect(NavigationKey.classify(right, allowHorizontal: true) == .openRow)
+        #expect(NavigationKey.classify(left, allowHorizontal: true) == .closeRow)
+        #expect(NavigationKey.classify(KeyStroke(keyCode: NavigationKey.Code.right, shift: true), allowHorizontal: true) == nil)
+        #expect(NavigationKey.classify(KeyStroke(keyCode: NavigationKey.Code.left, cmd: true), allowHorizontal: true) == nil)
+    }
+}

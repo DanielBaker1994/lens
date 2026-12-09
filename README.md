@@ -40,6 +40,13 @@ or press ⏎ in the sidebar (in the palette, Rename… opens the name field). Se
 through with a ✕ (animated when it happens while you look), and is left out of drags and zips; it comes back if the
 file does. Server files (`host:path`) are listed but can't be dragged.
 
+Uploading sets: in a terminal, **Upload files to server…** lists your sets under the screen's files (**FILE SETS**, each
+with its file count). `Space` marks a whole set, `→` opens it (all its files marked, missing ones ✕ and left out; unmark
+what you don't want), and `→` on a folder on screen opens it one level. `←` goes back with your marks kept, so marks from
+the screen, sets and folders go up as one upload. A whole set on its own offers a subfolder named after the set in the
+folder box (made on the server first). The same steps run from the File Sets window (right-click **Upload…**), the menu
+bar (**File Sets ▸ NAME ▸ Upload to Server…**), and from a terminal: `Lens sets upload NAME --to HOST:/path`.
+
 ## Activity: nothing blocks you
 
 Every action that takes a while runs as a job: transfers start in the background at once, and **Esc** while an action

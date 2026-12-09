@@ -77,3 +77,13 @@ cat docs/review/WORK-PLAN.md      # this file: what I do, what is done, what I n
   limit: bash 3.2 (macOS as the *server*) sizes the rc read with `fstat`, and a pipe's size is only what is buffered,
   so when `base64 -d` hasn't written yet it loads an empty rc (VM sshd: about 1 pane in 3). bash ≥4 (every Linux
   server, utm-ubuntu) reads to EOF. Not worth a different command for macOS servers.
+- 2026-12-09: VM cases ssh-space / upload-sets: `check` runs its test in a subshell (an `exit 1` inside a check used
+  to end the whole case without a FAIL line); ssh-space wipes its own herdr session folder first (herdr restores a
+  session's workspaces on restart, so an old "utm" space came back with bare shells); a 0.6 s pause after a step
+  opens before typing into it (the log line comes before the box is on screen and focused).
+- 2026-12-09: utm-ubuntu's port forward (192.168.64.1:2222) refused connections all through this run (the host
+  answers, nothing listens on 2222; it is outside this VM). While waiting, both cases ran against the VM's own sshd
+  (`selftest`, 127.0.0.1, the existing test alias; a temporary `selftest-pam` alias with the VM login password) by
+  swapping the host name in a /tmp copy: upload-sets fully PASS; ssh-space CLI + palette, [pam] login, wrong password,
+  stacked panes, replace, HERDR_ENV all PASS (rc prompt checks limited by bash 3.2, above). These runs don't replace
+  the utm runs.

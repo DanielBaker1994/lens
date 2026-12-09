@@ -245,6 +245,42 @@ final class PaletteModel {
     var marksRestored: [String]?
     /// Mark files on screen opened as "Upload files to server…": ⏎ uploads the marks instead of saving them to a set.
     var markUpload = false
+    /// Upload › Pick files: the marks of every source (screen, whole sets, inside a set or folder), one upload.
+    var basket = UploadBasket()
+    /// Upload › Pick files: the saved sets as files (missing ones flagged), for the FILE SETS rows and → on them.
+    var uploadSets: [(name: String, files: [ScreenFile])] = []
+    /// Upload › Pick files: the levels behind the one on screen (→ pushed them, ← / Esc pops one), and its name.
+    struct MarkLevel { var marks: FileMarks; var query: String; var folder: (path: String, source: String)?; var key: String?; var name: String? }
+    var markLevels: [MarkLevel] = []
+    var markLevelName: String?
+    /// The files of a set as picker rows: present ones markable, missing ones ✕ (left out).
+    func setFiles(_ name: String) -> [ScreenFile] { uploadSets.first { $0.name == name }?.files ?? [] }
+    /// How many files the marks hold: the basket in Upload, else this level's marks.
+    var markedCount: Int { markUpload ? basket.count : marks.marked.count }
+
+    /// Space / Tab / a click on the row under the cursor. In Upload a set row marks (or unmarks) all its present
+    /// files, a missing file stays unmarked; the basket follows every change.
+    func toggleCurrentMark(advance: Int) {
+        guard markUpload, let cur = marks.current else { return marks.toggleCurrent(advance: advance) }
+        if let set = cur.fileSet {
+            basket.toggleSet(setFiles(set))
+            if advance != 0 { marks.setCursor(min(max(marks.cursor + advance, 0), marks.shown.count - 1)) }
+        } else if cur.missing {
+            if advance != 0 { marks.setCursor(min(max(marks.cursor + advance, 0), marks.shown.count - 1)) }
+        } else {
+            marks.toggleCurrent(advance: advance)
+            basket.sync(marks)
+        }
+    }
+
+    /// ⌃A: every file row shown; in Upload never a FILE SETS row or a missing file (a set is taken on purpose,
+    /// with Space or →), and the basket follows.
+    func toggleAllShownMarks() {
+        guard markUpload else { return marks.toggleAllShown() }
+        marks.toggleAllShown { $0.fileSet == nil && !$0.missing }
+        basket.sync(marks)
+    }
+
     /// Mark files opened on a server folder's listing (Download files from server…, UI audit F14): ⏎ downloads the marks.
     var markDownload: (host: String, dir: String)?
     /// The marks are Finder's selection (Add selected files to a set…), not a terminal screen: Save to… and Saved say so.
@@ -273,6 +309,8 @@ final class PaletteModel {
     /// The files an "Upload to server" run sends (marks or set files), kept apart from `ctx` so a late herdr refresh of
     /// the terminal context can't drop them.
     var uploadFiles: [String] = []
+    /// The upload is one whole set: its name, the subfolder the folder box offers (made on the server first).
+    var uploadSubfolder: String?
     /// File set view: the chosen rows (by item id); empty = the row under the cursor is what a drag or ⏎ takes.
     var setSelection: Set<String> = []
     /// Bumped by the File Sets library and the presence check, so the file set view redraws (missing files) and
@@ -328,6 +366,7 @@ final class PaletteModel {
             return ([taskName(item)] + picked, Self.askName(item))
         case .mark:
             if let d = markDownload { return (["Download files", d.host, d.dir], "Pick files") }
+            if markUpload, let level = markLevelName { return (["Upload files", "Pick files"], level) }
             return (markUpload ? ["Upload files"] : ["Mark files"], markUpload ? "Pick files" : nil)
         case .saveTo: return marksFromFinder ? (["Add \(Self.count(marks.files.count, "Finder item"))"], "Save to…") : (["Mark files"], "Save \(Self.count(saveCount, "file")) to…")
         case .saved: return (marksFromFinder ? ["Add \(Self.count(marks.files.count, "Finder item"))"] : ["Mark files"], "Saved")
@@ -370,7 +409,7 @@ final class PaletteModel {
 
     /// The ask step's name in the breadcrumb.
     static func askName(_ item: PaletteItem) -> String? {
-        if item.action.run == "lens:scp-up" || item.action.run == "lens:list-download" { return "Folder" }
+        if item.action.run.hasPrefix("lens:scp-up") || item.action.run == "lens:list-download" { return "Folder" }
         if item.action.askOptional { return "Note" }
         return nil
     }
@@ -393,7 +432,7 @@ final class PaletteModel {
             default: return "Use this"
             }
         case .ask(let item, _, _, _, _):
-            if item.action.run == "lens:scp-up" { return "Upload here" }
+            if item.action.run.hasPrefix("lens:scp-up") { return "Upload here" }
             if item.action.run == "lens:list-download" { return "List this folder" }
             if item.action.run == "lens:file-set-rename" { return "Rename" }
             if item.action.askOptional { return "Polish (or run instruction)" }
@@ -612,8 +651,8 @@ struct PaletteView: View {
                 if let icon = appIcon { Image(nsImage: icon).resizable().frame(width: 18, height: 18) }
                 Text(headerTitle).font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary).lineLimit(1)
                 Spacer()
-                if case .mark = model.mode, !model.marks.marked.isEmpty {
-                    Text("\(model.marks.marked.count) marked").font(.system(size: 11, weight: .semibold)).foregroundStyle(.orange)
+                if case .mark = model.mode, model.markedCount > 0 {
+                    Text("\(model.markedCount) marked").font(.system(size: 11, weight: .semibold)).foregroundStyle(.orange)
                         .padding(.horizontal, 8).padding(.vertical, 2).background(Color.orange.opacity(0.14), in: Capsule())
                 }
                 let running = JobCenter.shared.backgroundActive.count
@@ -1177,7 +1216,7 @@ struct PaletteView: View {
                 : "⏎ \(model.acceptVerb)   ↑↓ Select   ⌘Y Activity   \(esc)"
         case .pick: return "⏎ \(model.acceptVerb)   Type to filter   \(esc)"
         case .ask(let item, _, _, _, let suggestions):
-            let folder = item.action.run == "lens:scp-up" || item.action.run == "lens:list-download"   // a server folder: Tab completes it
+            let folder = item.action.run.hasPrefix("lens:scp-up") || item.action.run == "lens:list-download"   // a server folder: Tab completes it
             return "⏎ \(model.acceptVerb)\(item.action.askOptional || !suggestions.isEmpty ? "   ↑↓ Recent" : "")\(folder ? "   Tab Complete" : "")   \(esc)"
         case .running: return "Esc Background   ⌘. Cancel"
         case .result(_, _, _, let original, _, let replace):
@@ -1199,7 +1238,7 @@ struct PaletteView: View {
                 : model.markDownload != nil
                     ? "Space Mark   ⌃A All shown   ⏎ Download to ~/Downloads   ⌘L Filter   \(esc)"
                 : model.markUpload
-                    ? "Space Mark   ⌃A All shown   ⏎ Upload marked (or this row)   ⌘L Filter   \(esc)"
+                    ? "Space Mark   → Open   ⏎ Upload marked (or this row)   ⌘L Filter   \(esc)"
                     : "Space Mark   ⌃A All shown   ⏎ Save…   ⌃U Upload   \(esc)"
         }
     }
@@ -1532,7 +1571,7 @@ struct PaletteView: View {
                 Spacer()
               }
                 let hidden = m.hiddenMarkedCount
-                Text("\(m.marked.count) marked" + (model.marksRestored != nil ? " · kept from before · ⌃A clears" : "") + (hidden > 0 ? " · \(hidden) hidden by the filter" : "") + " · \(m.shown.count) of \(m.files.count) shown")
+                Text("\(model.markedCount) marked" + (model.markLevels.isEmpty ? "" : " in all") + (model.marksRestored != nil ? " · kept from before · ⌃A clears" : "") + (hidden > 0 ? " · \(hidden) hidden by the filter" : "") + " · \(m.shown.count) of \(m.files.count) shown")
                     .foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
             }
             .font(.system(size: 11.5))
@@ -1544,11 +1583,11 @@ struct PaletteView: View {
                             if let h = section.header { sectionHeader(h) }
                             ForEach(Array(section.files.enumerated()), id: \.element.id) { j, f in
                                 let i = section.start + j
-                                markRow(f, selected: i == m.cursor, marked: m.isMarked(f), inSet: inSet[f.id])
+                                markRow(f, selected: i == m.cursor, marked: markState(f, m), inSet: inSet[f.id])
                                     .id(f.id)
                                     .onTapGesture {
                                         model.marks.setCursor(i)
-                                        model.marks.toggleCurrent(advance: 0)
+                                        model.toggleCurrentMark(advance: 0)
                                         model.markTyping = false
                                     }
                             }
@@ -1578,17 +1617,39 @@ struct PaletteView: View {
         }
     }
 
-    private func markRow(_ f: ScreenFile, selected: Bool, marked: Bool, inSet: String?) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: marked ? "checkmark.square.fill" : "square")
+    /// The checkbox of a mark row: a set row is full when all its present files are marked, a dash when some are;
+    /// a missing file (in a set) is ✕, never marked.
+    enum MarkState { case off, on, partial, missing }
+    private func markState(_ f: ScreenFile, _ m: FileMarks) -> MarkState {
+        if f.missing { return .missing }
+        guard let set = f.fileSet else { return m.isMarked(f) ? .on : .off }
+        let files = model.setFiles(set)
+        return model.basket.isWhole(files) ? .on : model.basket.isPartial(files) ? .partial : .off
+    }
+
+    private func markRow(_ f: ScreenFile, selected: Bool, marked state: MarkState, inSet: String?) -> some View {
+        let marked = state == .on || state == .partial
+        return HStack(spacing: 10) {
+            Image(systemName: state == .on ? "checkmark.square.fill" : state == .partial ? "minus.square.fill" : state == .missing ? "xmark.square" : "square")
                 .font(.system(size: 15))
                 .foregroundStyle(marked ? AnyShapeStyle(Color.orange) : selected ? AnyShapeStyle(.white.opacity(0.85)) : AnyShapeStyle(.tertiary))
                 .frame(width: 18)
                 .accessibilityHidden(true)
-            Image(systemName: f.isFolder ? "folder" : "doc")
+            Image(systemName: f.fileSet != nil ? "tray.full" : f.isFolder ? "folder" : "doc")
                 .foregroundStyle(selected ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary)).frame(width: 16)
             Text(f.display).font(.system(size: 13, design: .monospaced)).lineLimit(1).truncationMode(.middle)
+                .strikethrough(state == .missing).opacity(state == .missing ? 0.55 : 1)
             Spacer(minLength: 8)
+            if let set = f.fileSet {
+                let files = model.setFiles(set)
+                let gone = files.filter(\.missing).count
+                Text("\(files.count) file\(files.count == 1 ? "" : "s")" + (gone > 0 ? " · \(gone) missing" : "") + "  →")
+                    .font(.system(size: 10.5)).foregroundStyle(selected ? .white.opacity(0.85) : .secondary)
+            } else if state == .missing {
+                Text("missing · left out").font(.system(size: 10.5)).foregroundStyle(selected ? .white.opacity(0.85) : .secondary)
+            } else if f.isFolder && model.markUpload && model.markLevels.isEmpty && f.host == nil {
+                Text("→").font(.system(size: 10.5)).foregroundStyle(selected ? .white.opacity(0.85) : .secondary)
+            }
             if let inSet {
                 Text("in \(inSet)").font(.system(size: 10, weight: .medium))
                     .foregroundStyle(selected ? .white.opacity(0.85) : .secondary)
@@ -1602,9 +1663,9 @@ struct PaletteView: View {
         .background(selected ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 7))
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(f.display)\(marked ? ", marked" : "")")
+        .accessibilityLabel("\(f.display)\(state == .on ? ", marked" : state == .partial ? ", partly marked" : state == .missing ? ", missing" : "")")
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .help(f.host.map { "\($0):\(f.path)" } ?? f.path)
+        .help(f.fileSet.map { "File set \($0): Space marks all its files, → opens it" } ?? f.host.map { "\($0):\(f.path)" } ?? f.path)
     }
 
     private var appIcon: NSImage? {

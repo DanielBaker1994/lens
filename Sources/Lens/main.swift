@@ -243,6 +243,42 @@ case "sets":
         } catch {
             print("zip failed: \(error.localizedDescription)"); exit(1)
         }
+    case "upload":
+        // the set's files (missing / server ones left out) into HOST:/path; the folder is made first (mkdir -p).
+        // A [pam] server's password is read from stdin (no echo), handed to sshpass through Lens's socket.
+        args.removeFirst()
+        let to = option("--to")
+        let words = args.prefix { !$0.hasPrefix("--") }
+        guard let set = lib.set(named: words.joined(separator: " ")), let to, let colon = to.firstIndex(of: ":"),
+              SSHSpace.isValidHost(String(to[..<colon])) else {
+            print("Lens sets upload NAME --to HOST:/path   (no such set, or no HOST:/path)"); exit(2)
+        }
+        let host = String(to[..<colon])
+        let dest = String(to[to.index(after: colon)...]).isEmpty ? "~" : String(to[to.index(after: colon)...])
+        let paths = FileSetActions.urls(set.items).map(\.path)
+        let left = set.items.count - paths.count
+        guard !paths.isEmpty else { print("Nothing to upload: the files of \(set.name) are missing or on a server"); exit(1) }
+        let config = Config.load()
+        if SSHSpaces.rules.isPAM(host), await !Executor.connectionOpen(host: host, env: config.environment) {
+            guard var secret = SSHSpaces.readSecret(prompt: "Password for \(host): ") else { print("no password given"); exit(1) }
+            let server: HandoffServer
+            do { server = try HandoffServer(store: HandoffStore(), folder: SSHSpaces.handoffFolder); server.start() }
+            catch { HandoffStore.zero(&secret); print("password handoff: \(error)"); exit(1) }
+            let id = server.store.issue(secret, uses: 1)
+            HandoffStore.zero(&secret)
+            let err = await Executor.openPAMConnection(host: host, handoff: id, env: config.environment)
+            server.stop()
+            if let err { print(err); exit(1) }
+        }
+        let ctx = await captureForCLI(mouse: false, config: config)
+        let out = await Executor.upload(host: host, sources: paths, dest: dest, mkdir: true, config: config, ctx: ctx)
+        if left > 0 { print("left out: \(left) missing or on a server") }
+        switch out {
+        case .failed(let m): print(m); exit(1)
+        case .result(let text, _, _, _, _, _): print(text)
+        case .done(let m, _): print(m ?? "done")
+        default: print("done")
+        }
     default:
         if lib.sets.isEmpty { print("No file sets (\(FileSetLibrary.url.path))") }
         for s in lib.sets {

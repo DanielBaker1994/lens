@@ -13,17 +13,24 @@ public struct ScreenFile: Sendable, Equatable, Hashable, Codable {
     public var source: String
     /// Known to be a folder (exists as one locally, or `ls -F` / `ls -p` marked it with `/`).
     public var isFolder: Bool
+    /// Upload › Pick files: a row that stands for a whole file set (its name); Space marks all its files, → opens it.
+    public var fileSet: String?
+    /// A set's file that is no longer there: shown ✕, never marked, left out of the upload.
+    public var missing = false
 
-    public init(display: String, path: String, host: String? = nil, source: String = "screen", isFolder: Bool = false) {
+    public init(display: String, path: String, host: String? = nil, source: String = "screen", isFolder: Bool = false,
+                fileSet: String? = nil, missing: Bool = false) {
         self.display = display
         self.path = path
         self.host = host
         self.source = source
         self.isFolder = isFolder
+        self.fileSet = fileSet
+        self.missing = missing
     }
 
     /// One identity per real file: `host:path` on a server, the path here. Marks and sets key on it.
-    public var id: String { host.map { "\($0):\(path)" } ?? path }
+    public var id: String { fileSet.map { "set:\($0)" } ?? host.map { "\($0):\(path)" } ?? path }
 }
 
 /// The files and folders a terminal screen shows, each with the path Lens keeps: relative names (`Makefile`) are joined
@@ -299,9 +306,10 @@ public struct FileMarks: Sendable, Equatable {
     }
 
     /// ⌃A: mark every row shown; when all shown are marked already, unmark just those. Hidden marks are left alone.
-    public mutating func toggleAllShown() {
-        guard !shown.isEmpty else { return }
-        let ids = shown.map(\.id)
+    /// `markable`: rows ⌃A may take (Upload leaves FILE SETS rows and missing files to Space / →).
+    public mutating func toggleAllShown(where markable: (ScreenFile) -> Bool = { _ in true }) {
+        let ids = shown.filter(markable).map(\.id)
+        guard !ids.isEmpty else { return }
         if ids.allSatisfy(marked.contains) {
             let drop = Set(ids)
             marked.removeAll { drop.contains($0) }
@@ -311,6 +319,9 @@ public struct FileMarks: Sendable, Equatable {
     }
 
     public mutating func clearMarks() { marked.removeAll() }
+
+    /// Takes these ids off the marks (set rows and missing files after ⌃A: the basket decides for them).
+    public mutating func unmark(_ ids: Set<String>) { marked.removeAll { ids.contains($0) } }
 
     /// Marks again the files of `ids` that this screen shows (marks kept from before, UI audit F2), in their order.
     /// Returns how many came back.

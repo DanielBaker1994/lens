@@ -477,6 +477,11 @@ enum Executor {
             guard !sources.isEmpty else { return .failed("No local files to send.") }
             let dest = (input ?? "~").trimmingCharacters(in: .whitespacesAndNewlines)
             return await scpUpload(host: host, sources: sources, remoteDest: dest.isEmpty ? "~" : dest, env: config.environment, ctx: ctx)
+        case "scp-up-mkdir":   // a whole file set: its subfolder is made on the server first (mkdir -p), then the upload
+            guard let host = pick?.value, !host.isEmpty else { return .failed("No server chosen.") }
+            guard !files.isEmpty else { return .failed("No local files to send.") }
+            let dest = (input ?? "~").trimmingCharacters(in: .whitespacesAndNewlines)
+            return await scpUpload(host: host, sources: files, remoteDest: dest.isEmpty ? "~" : dest, env: config.environment, ctx: ctx, mkdir: true)
         default:
             return .failed("Unknown built-in lens:\(name)")
         }
@@ -672,7 +677,16 @@ enum Executor {
     }
 
     /// Uploads local file(s) via scp.
-    private static func scpUpload(host: String, sources: [String], remoteDest: String, env: [String: String], ctx: AppContext) async -> Outcome {
+    /// Uploads files to `host:dest` from outside the palette (`Lens sets upload NAME --to HOST:/path`): the folder
+    /// is made first when `mkdir`; a [pam] server's connection must already be open (`openPAMConnection`).
+    static func upload(host: String, sources: [String], dest: String, mkdir: Bool, config: Config, ctx: AppContext) async -> Outcome {
+        await scpUpload(host: host, sources: sources, remoteDest: dest, env: config.environment, ctx: ctx, mkdir: mkdir)
+    }
+
+    /// `mkdir -p` for a server folder as one remote command (`~/x y` → `mkdir -p -- "$HOME"/'x y'`).
+    static func remoteMkdir(_ path: String) -> String { "mkdir -p -- " + TransferPaths.remoteShellQuoted(path) }
+
+    private static func scpUpload(host: String, sources: [String], remoteDest: String, env: [String: String], ctx: AppContext, mkdir: Bool = false) async -> Outcome {
         let quotedSources = sources.map(Template.quote).joined(separator: " ")
         let e = sshEnv(env)
         let names = JobTitles.payload(sources, isFolder: isDirectory)
@@ -686,6 +700,15 @@ enum Executor {
         return await transfer(rec) {
             let c = await prepareConnection(host: host, env: e)
             if let err = c.error { return err == "cancelled" ? .done(nil) : .failed(err) }
+            if mkdir {
+                let sshOpts = c.options.hasPrefix("-r ") ? String(c.options.dropFirst(3)) : c.options   // -r is scp's
+                let r = await Runner.run("ssh \(sshOpts) \(Template.quote(host)) \(Template.quote(remoteMkdir(remoteDest)))", env: e, timeout: 30)
+                guard r.status == 0 else {
+                    Log.error("scp", "mkdir \(host):\(remoteDest) failed (exit \(r.status)): \(AppContext.short(r.stderr, 300))")
+                    return .failed("Couldn't make the folder \(remoteDest) on \(host).\n\(r.stderr.trimmingCharacters(in: .whitespacesAndNewlines))")
+                }
+                Log.info("scp", "made the folder \(host):\(remoteDest)")
+            }
             let res = await runSCP("scp \(c.options) -- \(quotedSources) \(spec)", env: e, what: "upload", ok: "Sent \(names) to \(host):\(remoteDest)")
             if case .result = res {
                 History.shared.recordSSH(host: host, remoteDir: remoteDest)
