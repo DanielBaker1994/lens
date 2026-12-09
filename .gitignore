@@ -1,3 +1,11 @@
 .build/
 .swiftpm/
 *.zip
+
+# exported renders (local only)
+docs/SHOWCASE.html
+docs/SHOWCASE.pdf
+docs/SHOWCASE.png
+PRODUCT.html
+PRODUCT.pdf
+PRODUCT.png
