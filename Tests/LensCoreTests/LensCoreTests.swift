@@ -163,7 +163,7 @@ struct MatcherTests {
         ] {
             let c = ctx { $0.bundleID = "com.google.Chrome"; $0.url = url; $0.focusedEditable = true; $0.focusedRole = "AXTextArea"; $0.selectionReliable = true }
             let items = ActionMatcher.items(actions, for: c)
-            #expect(items.map(\.action.id) == ["fix-grammar-email", "rewrite-email", "strip-formatting"], "URL failed: \(url)")
+            #expect(items.map(\.action.id) == ["fix-grammar-email", "rewrite-email", "strip-formatting", "grammar-fast"], "URL failed: \(url)")
         }
     }
 
@@ -185,13 +185,13 @@ struct MatcherTests {
 
     @Test func jiraPageWithoutEntitiesShowsNothing() {
         let c = ctx { $0.bundleID = "com.google.Chrome"; $0.url = "https://jira.corp.com" }
-        #expect(ActionMatcher.items(actions, for: c).isEmpty)
+        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["grammar-fast"])
     }
 
     @Test func terminalWithoutPathShowsOnlySSH() {
         // SSH to server… belongs to the terminal itself (approved 2026-12-09); nothing else without files on screen
         let c = ctx { $0.bundleID = "com.mitchellh.ghostty"; $0.focusedEditable = true; $0.selectionReliable = true }
-        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["terminal-ssh-space"])
+        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["terminal-ssh-space", "grammar-fast"])
     }
 
     @Test func sshRowIsTerminalOnly() {
@@ -209,7 +209,7 @@ struct MatcherTests {
 
     @Test func webexTokenFreeActions() {
         let c = ctx { $0.bundleID = "Cisco-Systems.Spark" }
-        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["webex-fix-grammar", "webex-rewrite", "webex-attach"])
+        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["webex-fix-grammar", "webex-rewrite", "webex-attach", "grammar-fast"])
     }
 
     @Test func polishQueryFindsRewrite() {
@@ -222,7 +222,7 @@ struct MatcherTests {
     @Test func localPathOffersUploadNotDownload() {
         let c = ctx { $0.bundleID = "com.mitchellh.ghostty"; $0.selection = "/Users/me/q3.pdf"; $0.selectionReliable = true }
         let ids = ActionMatcher.items(actions, for: c, fileExists: { $0 == "/Users/me/q3.pdf" }).map(\.action.id)
-        #expect(ids == ["terminal-ssh-space"])   // one selected path, nothing listed on screen: no upload row (it picks from the screen)
+        #expect(ids == ["terminal-ssh-space", "grammar-fast"])   // one selected path, nothing listed on screen: no upload row (it picks from the screen)
     }
 
     @Test func remotePathHasNoPerPathRow() {
@@ -240,7 +240,7 @@ struct MatcherTests {
         c.refreshEntities(fileExists: { $0 == "/Users/me/proj/docs/ACTIONS.md" })
         let items = ActionMatcher.items(actions, for: c, fileExists: { $0 == "/Users/me/proj/docs/ACTIONS.md" })
         #expect(c.entities.first?.value == "/Users/me/proj/docs/ACTIONS.md")
-        #expect(items.map(\.action.id) == ["terminal-ssh-space"])
+        #expect(items.map(\.action.id) == ["terminal-ssh-space", "grammar-fast"])
     }
 
     @Test func pathRowsOnlyInTheTerminal() {
@@ -292,7 +292,7 @@ struct MatcherTests {
                             "webex-fix-grammar", "webex-rewrite", "webex-attach",
                             "terminal-scp-down", "finder-scp", "finder-eml", "jira-open",
                             "terminal-mark-files", "finder-add-to-set", "email-file-set", "terminal-scp-up", "review-issues",
-                            "terminal-ssh-space", "browser-file-set"]))
+                            "terminal-ssh-space", "browser-file-set", "grammar-fast"]))
     }
 
     @Test func sshHostsFollowIncludesAndGlobs() {
@@ -312,17 +312,17 @@ struct MatcherTests {
 
     @Test func nothingGenericInAnEmail() {
         let c = ctx { $0.bundleID = "com.google.Chrome"; $0.url = "https://outlook.live.com/mail/0/"; $0.focusedEditable = true; $0.focusedRole = "AXTextArea"; $0.selectionReliable = true }
-        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["fix-grammar-email", "rewrite-email", "strip-formatting"])
+        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["fix-grammar-email", "rewrite-email", "strip-formatting", "grammar-fast"])
     }
 
     @Test func searchBoxIsNotWriting() {
         let c = ctx { $0.bundleID = "com.google.Chrome"; $0.url = "https://www.google.com/search?q=x"; $0.focusedEditable = true; $0.focusedRole = "AXComboBox"; $0.selectionReliable = true }
-        #expect(ActionMatcher.items(actions, for: c).isEmpty)
+        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["grammar-fast"])
     }
 
     @Test func plainPageShowsNothing() {
         let c = ctx { $0.bundleID = "com.google.Chrome"; $0.url = "https://news.ycombinator.com"; $0.selectionReliable = true }
-        #expect(ActionMatcher.items(actions, for: c).isEmpty)
+        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["grammar-fast"])
     }
 
     @Test func draftReplyOfferedOnlyOnReplies() {
@@ -368,7 +368,7 @@ struct MatcherTests {
                 $0.selectionReliable = true
                 $0.hasQuotedThread = EmailSplit.hasQuotedThread(replyBody)
             }
-            #expect(ActionMatcher.items(actions, for: replyCtx).map(\.action.id) == ["fix-grammar-email", "rewrite-email", "draft-reply", "strip-formatting"], "Reply URL failed: \(url)")
+            #expect(ActionMatcher.items(actions, for: replyCtx).map(\.action.id) == ["fix-grammar-email", "rewrite-email", "draft-reply", "strip-formatting", "grammar-fast"], "Reply URL failed: \(url)")
 
             let newCtx = ctx {
                 $0.bundleID = "com.google.Chrome"
@@ -378,7 +378,7 @@ struct MatcherTests {
                 $0.selectionReliable = true
                 $0.hasQuotedThread = EmailSplit.hasQuotedThread(newBody)
             }
-            #expect(ActionMatcher.items(actions, for: newCtx).map(\.action.id) == ["fix-grammar-email", "rewrite-email", "strip-formatting"], "New URL failed: \(url)")
+            #expect(ActionMatcher.items(actions, for: newCtx).map(\.action.id) == ["fix-grammar-email", "rewrite-email", "strip-formatting", "grammar-fast"], "New URL failed: \(url)")
         }
 
         // Outlook desktop: single unified email rows (no -desktop duplicates)
@@ -390,7 +390,7 @@ struct MatcherTests {
                 $0.selectionReliable = true
                 $0.hasQuotedThread = true
             }
-            #expect(ActionMatcher.items(actions, for: replyCtx).map(\.action.id) == ["fix-grammar-email", "rewrite-email", "draft-reply", "strip-formatting"])
+            #expect(ActionMatcher.items(actions, for: replyCtx).map(\.action.id) == ["fix-grammar-email", "rewrite-email", "draft-reply", "strip-formatting", "grammar-fast"])
 
             let newCtx = ctx {
                 $0.bundleID = app
@@ -399,7 +399,7 @@ struct MatcherTests {
                 $0.selectionReliable = true
                 $0.hasQuotedThread = false
             }
-            #expect(ActionMatcher.items(actions, for: newCtx).map(\.action.id) == ["fix-grammar-email", "rewrite-email", "strip-formatting"])
+            #expect(ActionMatcher.items(actions, for: newCtx).map(\.action.id) == ["fix-grammar-email", "rewrite-email", "strip-formatting", "grammar-fast"])
         }
 
         // Subject / search box (AXTextField) or non-webmail page hides draft-reply even if hasQuotedThread is true

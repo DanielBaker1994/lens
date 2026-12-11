@@ -70,6 +70,9 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var dropTarget: (pid: pid_t, content: NSRect, caretX: CGFloat?)?
     private let button = AppButton()
     private let changeToast = ChangeToast()
+    private var grammar = GrammarFast.State()
+    private var grammarUndo: (() -> Void)?
+    private var grammarTimer: Timer?
     private let reviewDrawer = ReviewDrawer()
     /// Snapshot of target captured right when opening the Review Drawer.
     private var reviewTarget: WritingTargetSnapshot?
@@ -128,6 +131,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         button.fmUsableProvider = { [weak self] in LocalAI.status(config: self?.model.config ?? Config.load()).isUsable }
         button.onClick = { [weak self] in self?.toggle() }
         button.onOpenReview = { [weak self] in self?.openReviewDrawer() }
+        button.onGrammarFast = { [weak self] in self?.menuGrammarFast() }
         button.onFixGrammar = { [weak self] in self?.runActionDirectly(ids: ["fix-grammar-email", "webex-fix-grammar"], fallbackTitle: "Fix spelling & grammar") }
         button.onStripFormatting = { [weak self] in self?.runActionDirectly(ids: ["strip-formatting"], fallbackTitle: "Strip formatting") }
         button.onApplySingleIssue = { [weak self] issue, rep, snap in
@@ -176,7 +180,9 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if self?.panel.isVisible == false { self?.button.forceRecheck() }
         }
 
-        changeToast.onUndo = { [weak self] in self?.performUndo() }
+        changeToast.onUndo = { [weak self] in
+            if let undo = self?.grammarUndo { self?.grammarUndo = nil; undo() } else { self?.performUndo() }
+        }
         DistributedNotificationCenter.default().addObserver(forName: Self.showNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.toggle() }
         }
@@ -347,6 +353,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: show / hide
 
     func toggle(anchorOverride: NSRect? = nil) {
+        if !grammar.isWorking, grammar.phase != .idle { grammar.used(); syncGrammarOrb(); grammarSeen() }   // you used Lens: the outcome is acknowledged
         changeToast.hide()
         reviewDrawer.hide(restoreFocus: false)
         button.hidePopover()
@@ -434,6 +441,10 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             model.sshRefreshRun()
             if halves.count > 1 { model.ssh.run = halves[1]; model.ssh.runEdited = true }
             Log.info("dev", "dev-choose ssh: \(model.ssh.host) \(model.ssh.panes) then run: \(model.ssh.run)")
+        case .grammarFast:   // the text to polish: fills the box and polishes (⌘⏎)
+            Log.info("dev", "dev-choose grammar: \(text.count) chars")
+            model.grammarText = text
+            polishGrammar()
         case .scpLine:   // fills the part the cursor is in, then ⏎ (Server → Remote path; elsewhere: copy)
             Log.info("dev", "dev-choose scp \(model.scp.part.rawValue): \(text)")
             model.scpSetText(model.scp.part, text)
@@ -705,7 +716,118 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return handleSSHForm(k)
         case .scpLine:
             return handleSCPLine(k)
+        case .grammarFast:
+            return handleGrammarFast(k)
         }
+    }
+
+    // MARK: Grammar fast…
+
+    /// ⏎ is a new line (the box gets it), ⌘⏎ polishes, ⌘V pastes, ⌘A selects all, Esc closes.
+    private func handleGrammarFast(_ k: KeyStroke) -> Bool {
+        if k.cmdOnly && NavigationKey.key(k, "v", 9) { NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: nil); return true }
+        if k.cmdOnly && NavigationKey.key(k, "a", 0) { selectAllInField(); return true }
+        if k.cmdOnly && (k.keyCode == 36 || k.keyCode == 76) { polishGrammar(); return true }
+        if NavigationKey.classify(k) == .escape { escapeBack(); return true }
+        return false
+    }
+
+    /// The row: the clipboard's text (when it is text) in the box, all selected, so ⌘⏎ polishes it straight away.
+    private func openGrammarFast() {
+        navStack.append((model.mode, model.query))
+        model.grammarText = NSPasteboard.general.string(forType: .string) ?? ""
+        model.query = ""
+        model.mode = .grammarFast
+        model.focusTick += 1
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil) }
+    }
+
+    /// ⌘⏎: the palette closes at once, the job polishes in the background, the clipboard gets the result (or keeps the original).
+    private func polishGrammar() {
+        let text = model.grammarText
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        let ctx = model.ctx
+        var rec = JobRecord(actionID: GrammarFast.actionID, title: "Grammar fast", kind: .command, appName: ctx.displayAppName, bundleID: ctx.bundleID)
+        rec.key = "grammar-fast"
+        rec.subject = String(text.prefix(60))
+        hide()
+        let (id, started) = JobCenter.shared.start(rec) { [weak self] in
+            guard let self else { return .failed("Lens quit") }
+            return await self.runGrammar(text, ctx: ctx)
+        }
+        Log.info("grammar", "\(started ? "started" : "already running"): \(text.count) chars")
+        if !started { showActivity(id) }
+    }
+
+    private func runGrammar(_ text: String, ctx: AppContext) async -> Executor.Outcome {
+        grammar.start()
+        syncGrammarOrb()
+        let t0 = Date()
+        var result = await GrammarAgent.polish(text)
+        // the lines came back in another shape (a dropped or joined line): one retry that names the shape to keep
+        if case .success(let first) = result, GrammarFast.shapeProblem(original: text, result: GrammarFast.stripWrapper(first.text, original: text)) != nil {
+            Log.info("grammar", "line shape changed; retrying once with the shape")
+            result = await GrammarAgent.polish(text, note: GrammarFast.shapeNote(text))
+        }
+        let secs = String(format: "%.1f", Date().timeIntervalSince(t0))
+        var verdict = GrammarFast.Verdict.refused("")
+        var fileNote = ""
+        var way = ""
+        switch result {
+        case .failure(.message(let why, let file)):
+            verdict = .refused(why)
+            fileNote = file.map { "\nAgent's file: \($0.path)" } ?? ""
+        case .success(let reply):
+            verdict = GrammarFast.check(original: text, result: reply.text)
+            fileNote = "\nAgent's file: \(reply.file.path)"
+            way = "\(reply.way), \(reply.warm ? "warm" : "cold")"
+        }
+        grammar.finish(verdict)
+        syncGrammarOrb()
+        let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? ctx.pid   // whatever app is in front when the reply lands
+        switch verdict {
+        case .ok(let polished):
+            TextIO.setClipboard(polished)
+            Log.info("grammar", "polished in \(secs) s (\(way)): \(text.count) → \(polished.count) chars")
+            grammarUndo = { [weak self] in
+                TextIO.setClipboard(text)
+                self?.changeToast.show(title: "Original copied to clipboard", subtitle: "⌘V to paste it", changes: [], anchorPill: self?.button.currentFrame,
+                                       windowFrame: ctx.windowFrame, targetPID: pid, canUndo: false)
+            }
+            changeToast.show(title: GrammarFast.toastTitle, subtitle: GrammarFast.toastSubtitle + " · \(secs) s",
+                             changes: ChangeDiff.pairs(original: text, revised: polished), anchorPill: button.currentFrame,
+                             windowFrame: ctx.windowFrame, targetPID: pid, canUndo: true)
+            return .done("Polished text copied · \(secs) s · \(way)\(fileNote)")
+        case .refused(let why):
+            TextIO.setClipboard(text)   // the clipboard keeps the user's original
+            grammarUndo = nil
+            Log.error("grammar", "refused after \(secs) s: \(why)")
+            changeToast.show(title: "Grammar fast: not copied", subtitle: "\(why) · your original is on the clipboard", changes: [],
+                             anchorPill: button.currentFrame, windowFrame: ctx.windowFrame, targetPID: pid, canUndo: false)
+            return .failed("Not polished: \(why). Your original text is still on the clipboard.\(fileNote)")
+        }
+    }
+
+    /// The orb (and the pip, from the job) show working / green ✓ / red ✕ until you next use Lens, or 2 minutes.
+    private func syncGrammarOrb() {
+        grammarTimer?.invalidate()
+        grammar.expire()
+        button.grammarOrb = switch grammar.phase {
+        case .idle: nil
+        case .working: .polishing
+        case .polished: .polished
+        case .failed: .polishFailed
+        }
+        if grammar.phase != .idle, !grammar.isWorking {
+            grammarTimer = Timer.scheduledTimer(withTimeInterval: GrammarFast.outcomeSeconds + 1, repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated { self?.syncGrammarOrb(); self?.grammarSeen() }
+            }
+        }
+    }
+
+    /// The finished Grammar fast job counts as seen (the pip stops showing it).
+    private func grammarSeen() {
+        for r in JobCenter.shared.store.records where r.actionID == GrammarFast.actionID && r.state.isFinished && !r.seen { JobCenter.shared.markSeen(r.id) }
     }
 
     // MARK: SCP remote → local / SCP local → remote
@@ -1760,6 +1882,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             return openSCPLine(.download)
         }
+        if item.action.run == GrammarFast.run { openGrammarFast(); return }
         if item.action.run == "lens:file-set-add" { openFinderSaveTo(); return }
         if item.action.run == DefaultActions.sshSpaceRun { openSSHForm(); return }
         if item.action.run == DefaultActions.reviewIssuesRun { openReviewFromPalette(); return }
@@ -2173,6 +2296,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             : stripped && changes.isEmpty ? "Formatting stripped"
             : "\(changes.count) fix\(changes.count == 1 ? "" : "es") applied"
         let subtitle = stripped && changes.isEmpty ? "Aptos 12 pt, no formatting · Undo restores original" : nil
+        grammarUndo = nil
         lastToastInfo = (title, subtitle, changes, windowFrame, pid, canUndo)
         var where_ = AppContext()
         let app = NSRunningApplication(processIdentifier: pid)
@@ -2672,21 +2796,23 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Which front-app actions group C shows (Lens itself in front counts as `.other`).
     private enum FrontKind {
-        case email, webex, terminal, finder, other
+        case email, webex, terminal, finder, chat, other
         init(bundleID: String?) {
             guard let id = bundleID else { self = .other; return }
             if (DefaultActions.mailAppIDs + DefaultActions.browserIDs).contains(id) { self = .email }
             else if id == "Cisco-Systems.Spark" { self = .webex }
             else if DefaultActions.terminalIDs.contains(id) { self = .terminal }
             else if id == "com.apple.finder" { self = .finder }
+            else if GrammarFast.isOffered(bundleID: id) { self = .chat }   // Slack, Teams, Notes, TextEdit, Messages
             else { self = .other }
         }
-        /// group C rows: email 5, Webex 2, terminal 2 (the SCP lines), Finder 1 (SCP Local → Remote…)
+        /// group C rows: email 6, Webex 3, terminal 3 (the SCP lines + Grammar Fast…), Finder 1 (SCP Local → Remote…), chat apps 1 (Grammar Fast…)
         var actionRows: Int {
             switch self {
-            case .email: 5
-            case .webex, .terminal: 2
-            case .finder: 1
+            case .email: 6
+            case .webex: 3
+            case .terminal: 3
+            case .finder, .chat: 1
             case .other: 0
             }
         }
@@ -2771,6 +2897,11 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if kind == .terminal || kind == .finder {   // the palette's rows, in the menu's Title Case
             if kind == .terminal { addItem(SCPDirection.download.menuTitle, #selector(menuSCPDownload), to: m, symbol: "arrow.down.doc") }
             addItem(SCPDirection.upload.menuTitle, #selector(menuSCPUpload), to: m, symbol: "arrow.up.doc")
+            if kind == .terminal { addItem(GrammarFast.menuTitle, #selector(menuGrammarFast), to: m, symbol: "wand.and.sparkles") }
+            return
+        }
+        if kind == .chat {
+            addItem(GrammarFast.menuTitle, #selector(menuGrammarFast), to: m, symbol: "wand.and.sparkles")
             return
         }
         if review > 0 {   // the palette's row 1, in the menu's Title Case
@@ -2785,6 +2916,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         addItem("Fix & Polish Writing · Haiku" + (haiku ? "" : " — Not Set Up"),
                 haiku ? #selector(menuQuickRewrite) : nil, to: m, symbol: "sparkles", tip: haikuTip)
+        addItem(GrammarFast.menuTitle, #selector(menuGrammarFast), to: m, symbol: "wand.and.sparkles")
         guard kind == .email else { return }
         addItem("Draft Reply from Notes · Haiku" + (haiku ? "" : " — Not Set Up"),
                 haiku ? #selector(menuQuickDraftReply) : nil, to: m, symbol: "arrowshape.turn.up.left", tip: haikuTip)
@@ -3126,6 +3258,10 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// File Sets (its row 1 is Attach a file set…).
     private func buildWritingSettings(_ m: NSMenu, email: Bool) {
         let words = PersonalDictionary.shared.sortedWords
+        if GrammarFast.isOffered(bundleID: model.ctx.bundleID) {
+            addItem(GrammarFast.menuTitle, #selector(menuGrammarFast), to: m, symbol: "wand.and.sparkles", tip: "Paste a block; Haiku polishes it; the result lands on the clipboard")
+            m.addItem(.separator())
+        }
         let dict = addSubmenu("Personal Dictionary", to: m) { sub in
             addItem("Add Word…", #selector(menuAddDictionaryWord), to: sub)
             addItem("Edit dictionary.txt…", #selector(menuOpenDictionary), to: sub, tip: PersonalDictionary.fileURL.path)
@@ -3273,6 +3409,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func menuQuickFixGrammar() { runActionDirectly(ids: ["fix-grammar-email", "webex-fix-grammar"], fallbackTitle: "Fix spelling & grammar") }
     @objc private func menuQuickRewrite() { runActionDirectly(ids: ["rewrite-email", "webex-rewrite"], fallbackTitle: "Polish or rewrite…") }
+    @objc private func menuGrammarFast() { runActionDirectly(ids: [GrammarFast.actionID], fallbackTitle: GrammarFast.title, hint: "It works in email, chat, notes, browser and terminal windows.") }
     @objc private func menuQuickDraftReply() { runActionDirectly(ids: ["draft-reply"], fallbackTitle: "Draft reply from notes") }
     @objc private func menuQuickStripFormatting() { runActionDirectly(ids: ["strip-formatting"], fallbackTitle: "Strip formatting") }
     @objc private func menuQuickPasteMarkdown() { runActionDirectly(ids: ["paste-md-outlook"], fallbackTitle: "Paste Markdown as formatted email") }

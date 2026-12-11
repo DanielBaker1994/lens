@@ -136,6 +136,8 @@ final class LensPanel: LensMovablePanel {
             let rows = CGFloat(min(model.scpShown.count, PaletteView.scpListRows))
             let list = model.scp.completion.listOpen ? max(1, rows) * PaletteView.scpRowHeight + 12 : 0
             return NSSize(width: PaletteView.scpLineWidth, height: chrome + 58 + list + (model.scp.note == nil ? 0 : 26))
+        case .grammarFast:
+            return NSSize(width: CGFloat(GrammarFast.boxWidth) + 40, height: chrome + 40 + CGFloat(GrammarFast.boxLines) * 20 + 30)
         case .running: return NSSize(width: w, height: 170)
         case .message: return NSSize(width: w, height: 220)
         case .result:
@@ -170,6 +172,8 @@ final class PaletteModel {
         case sshForm
         /// SCP remote → local / SCP local → remote: one line in scp's order (`scp`), ⌃Y completes, Tab moves, ⏎ copies
         case scpLine
+        /// Grammar fast…: one large multi-line box (`grammarText`), ⌘⏎ polishes it headless and the result lands on the clipboard
+        case grammarFast
     }
 
     /// The boxes of SSH to server… (`.sshForm`).
@@ -244,6 +248,8 @@ final class PaletteModel {
         var note: String?
     }
     var scp = SCPLineState()
+    /// Grammar fast…: the paste box's text (prefilled with the clipboard)
+    var grammarText = ""
 
     /// The text of a part (Send shows its label).
     func scpText(_ p: SCPPart) -> String {
@@ -507,6 +513,8 @@ final class PaletteModel {
         case .sshForm:
             if ssh.transfer { return (behind.last.map { self.crumbParts($0, behind: behind.dropLast()).task } ?? [], "Password") }
             return (["SSH to server"], nil)
+        case .grammarFast:
+            return ([GrammarFast.title.replacingOccurrences(of: "…", with: "")], nil)
         case .scpLine:
             return ([scp.direction.title], nil)   // the line itself shows the server and paths
         case .result: return (back(), "Preview")
@@ -572,6 +580,7 @@ final class PaletteModel {
         case .saveTo:
             let rows = saveRows
             return rows.indices.contains(selected) && rows[selected].isNew ? "Create set" : "Add to set"
+        case .grammarFast: return "Polish → clipboard"
         case .scpLine:
             if scp.part == .server { return "Use this server" }
             return scp.direction == .download ? "Copy to this Mac" : "Copy to \(scp.server.isEmpty ? "server" : scp.server)"
@@ -757,6 +766,7 @@ struct PaletteView: View {
     @FocusState private var searchFocused: Bool
     @FocusState private var sshFocus: PaletteModel.SSHField?
     @FocusState private var scpFocus: SCPPart?
+    @FocusState private var grammarFocused: Bool
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -781,6 +791,7 @@ struct PaletteView: View {
     /// The search field, or in SSH to server… the box the form is on.
     private func focusField() {
         if case .sshForm = model.mode { sshFocus = model.ssh.field }
+        else if case .grammarFast = model.mode { grammarFocused = true }
         else if case .scpLine = model.mode { scpFocus = model.scp.part.isText ? model.scp.part : nil }
         else { searchFocused = true }
     }
@@ -954,6 +965,8 @@ struct PaletteView: View {
             sshFormContent
         case .scpLine:
             scpLineContent
+        case .grammarFast:
+            grammarFastContent
         case .running(let title):
             VStack(spacing: 12) {
                 ProgressView()
@@ -1370,6 +1383,8 @@ struct PaletteView: View {
             return "⏎ \(model.acceptVerb)   Type a name   ↑↓ Select   Esc Back\(model.marksFromFinder ? "" : " to marks")"
         case .saved:
             return "⏎ Done   ↑↓ Select   Esc Close"
+        case .grammarFast:
+            return GrammarFast.footer
         case .scpLine:
             let list = model.scp.completion.listOpen
             return "⏎ \(model.acceptVerb)   ⌃Y \(list ? "Next" : "Complete")   Tab Next part   ⌃R Swap\(list && model.scpShown.contains(where: \.forgettable) ? "   ⌫ Forget" : "")   \(list ? "Esc Close list" : esc)"
@@ -1402,6 +1417,26 @@ struct PaletteView: View {
         case .ask(let item, _, _, let prompt, _): item.action.askPlaceholder ?? prompt
         default: "Filter actions…"
         }
+    }
+
+    // MARK: Grammar fast…
+
+    /// One large box: ⏎ = new line, ⌘⏎ polishes (`LensApp.handleGrammarFast`), ⌘V pastes, scrolls past 10 lines.
+    @ViewBuilder private var grammarFastContent: some View {
+        TextEditor(text: $model.grammarText)
+            .font(.system(size: 14))
+            .scrollContentBackground(.hidden)
+            .focused($grammarFocused)
+            .padding(8)
+            .frame(width: CGFloat(GrammarFast.boxWidth), height: CGFloat(GrammarFast.boxLines) * 20 + 16)
+            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+            .overlay(alignment: .topLeading) {
+                if model.grammarText.isEmpty {
+                    Text("Paste or type the text to polish").foregroundStyle(.tertiary).font(.system(size: 14)).padding(14).allowsHitTesting(false)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .padding(16)
     }
 
     // MARK: SSH to server…

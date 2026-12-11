@@ -332,6 +332,25 @@ tested. "Copy" = the Outlook Web copy in `Tests/fixtures/` (real Outlook Web mar
 
 ---
 
+### 4.5b Grammar fast… (email, Webex, browsers, Slack, Teams, Notes, TextEdit, Messages, terminals)
+
+- **Grammar fast…** (last row; keywords grammar, fast, polish, fix, spelling, paste, clipboard, haiku) opens one large
+  box (720 pt wide, 10 lines, scrolls), prefilled with the clipboard's text and all selected. ⏎ is a new line,
+  **⌘⏎ polishes**, ⌘V pastes, Esc closes. Footer: `⌘⏎ Polish → clipboard   ⌘V Paste   Esc`.
+- ⌘⏎ closes the palette at once. A job `Grammar fast` shows in Activity; the orb (and the pip) show working, then a
+  **green ✓** with the polished text on the clipboard (plain text, line breaks kept) and a toast "Polished text copied ·
+  ⌘V to paste" with **Undo** (the original back on the clipboard) and the diff. Red ✕ on failure, the original stays on
+  the clipboard. Green / red stay until you next use Lens or 2 minutes.
+- The agent: headless Haiku (low effort) with its own rules, `Contents/Resources/grammar-agent/CLAUDE.md` +
+  `.claude/settings.json`, copied to `~/Library/Application Support/Lens/grammar-agent/` (rebuilt whenever the bundle's
+  copy differs). Warm in a herdr workspace `lens-grammar` (never focused); without herdr, `claude -p` in that folder.
+  Per request: a new file `req-*.md` there, `polish FILE`, Lens reads the file back; `/clear` before each.
+- Guard before the clipboard changes: one wrapping ``` fence or pair of quotes is stripped; a preface ("Here's",
+  "Sure", "I've", "Polished") the text did not have, front matter, or a result under 50 % / over 150 % of the length
+  (texts over 40 characters) is refused: the clipboard keeps the original, the orb turns red, Activity says why and
+  names the agent's file.
+- Test stub: `LENS_GRAMMAR_AGENT=stub` (fixes "teh") or `stub-preface` (writes a preface: the guard refuses it).
+
 ## 5. Your own prompts
 
 Add an action to `~/external/lens/settings.toml` with `prompt` instead of `run`; it shows up as a row in the apps

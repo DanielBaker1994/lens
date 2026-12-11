@@ -66,6 +66,18 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
     public var dictionaryWords: Int
     public var ssh: SSH
     public var hotkey: String
+    /// `claude` on PATH (Grammar fast's fallback when herdr is missing)
+    public var claudePath: String?
+    /// LENS_GRAMMAR_AGENT test stub in effect
+    public var grammarStub: String?
+
+    /// How Grammar fast will run: the stub, the warm herdr agent, `claude -p`, or not at all.
+    public var grammarWay: (mark: String, text: String) {
+        if let s = grammarStub { return ("--", "test stub “\(s)” (LENS_GRAMMAR_AGENT)") }
+        if let h = herdrPath, claudePath != nil { return ("ok", "warm agent in herdr (\(h)), the workspace “\(GrammarFast.agentName)”") }
+        if let c = claudePath { return ("ok", "claude -p headless (\(c)); herdr not found, so no warm agent") }
+        return ("!!", "needs claude (and herdr for the warm agent) on PATH")
+    }
 
     public init(accessibility: Bool, ai: AI, mdgenPath: String?, herdrPath: String?, settings: Settings,
                 dictionaryWords: Int, ssh: SSH, hotkey: String) {
@@ -118,6 +130,8 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
         line(scpPam ? "--" : "ok", "SCP lines", (x.copiedPaths == 0 ? "no copied paths yet (Remote path ⌃Y lists them once you copy)"
             : "\(x.copiedPaths) copied path\(x.copiedPaths == 1 ? "" : "s") on \(x.copiedServers) server\(x.copiedServers == 1 ? "" : "s")")
             + (scpPam ? "; [pam] servers need sshpass on PATH" : ""))
+        let g = r.grammarWay
+        line(g.mark, "Grammar fast", g.text)
         line("ok", "Hotkey", r.hotkey)
         return out.joined(separator: "\n")
     }

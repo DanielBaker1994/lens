@@ -401,6 +401,13 @@ final class JobCenter: NSObject, UNUserNotificationCenterDelegate {
         changed()
     }
 
+    func markSeen(_ id: UUID) {
+        guard store.record(id)?.seen == false else { return }
+        store.markSeen(id)
+        scheduleSave()
+        changed()
+    }
+
     func markAllSeen() {
         guard store.records.contains(where: { $0.state.isFinished && !$0.seen }) else { return }
         store.markAllSeen()

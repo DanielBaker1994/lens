@@ -25,7 +25,7 @@ enum Doctor {
             .filter { $0 != "github.com" }
         let dict = DictionaryFile.parse((try? String(contentsOf: PersonalDictionary.fileURL, encoding: .utf8)) ?? "")
 
-        return Report(
+        var report = Report(
             accessibility: Permissions.accessibility,
             ai: .init(usable: status.isUsable, status: status.summary, benchmark: benchmark),
             mdgenPath: Executor.findExecutable("mdgen"),
@@ -46,6 +46,9 @@ enum Doctor {
                        sshRules: ini.rules.ssh.count, sshBad: ini.rules.badSSHLines),
             hotkey: HotkeyFormat.display(config.hotkey)
         )
+        report.claudePath = Executor.findExecutable("claude")
+        report.grammarStub = GrammarAgent.stubMode
+        return report
     }
 
     static func formatText(_ report: Report) -> String { DoctorReport.formatText(report) }

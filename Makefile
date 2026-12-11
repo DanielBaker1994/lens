@@ -58,6 +58,7 @@ app: build
 	@v=1.0.$$(git rev-list --count HEAD 2>/dev/null || echo 0); sha=$$(git rev-parse --short HEAD 2>/dev/null || echo unknown); \
 	  /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $$v" -c "Set :CFBundleVersion $$v" -c "Add :LensGitCommit string $$sha" "$(CONTENTS)/Info.plist"
 	@cp Resources/setup.sh "$(CONTENTS)/Resources/setup.sh"
+	@rm -rf "$(CONTENTS)/Resources/grammar-agent" && cp -R Resources/grammar-agent "$(CONTENTS)/Resources/grammar-agent"
 	@printf 'APPL????' > "$(CONTENTS)/PkgInfo"
 	@xattr -cr "$(BUNDLE)"
 	@codesign --force --sign "$(SIGN_ID)" --options runtime --timestamp=none "$(BUNDLE)"

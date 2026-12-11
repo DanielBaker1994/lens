@@ -12,6 +12,7 @@ public enum DefaultActions {
     static let emailApps = "[" + (mailAppIDs + browserIDs).map { "\"\($0)\"" }.joined(separator: ", ") + "]"
     static let reviewApps = "[" + (mailAppIDs + browserIDs + ["Cisco-Systems.Spark"]).map { "\"\($0)\"" }.joined(separator: ", ") + "]"
     static let browsers = "[" + browserIDs.map { "\"\($0)\"" }.joined(separator: ", ") + "]"
+    static let grammarFastApps = "[" + GrammarFast.appIDs.map { "\"\($0)\"" }.joined(separator: ", ") + "]"
     static let terminals = "[" + terminalIDs.map { "\"\($0)\"" }.joined(separator: ", ") + "]"
     static let outlookWebURLTOML = outlookWebURLPattern.replacingOccurrences(of: "\\", with: "\\\\")
     static let webmailURLTOML = webmailURLPattern.replacingOccurrences(of: "\\", with: "\\\\")
@@ -287,5 +288,15 @@ public enum DefaultActions {
     entity = "jira"
     needs = "jira_url"
     run = "[ -n \\"$LENS_JIRA_URL\\" ] || { echo 'set jira_url in ~/external/lens/settings.toml'; exit 1; }; open \\"$LENS_JIRA_URL/browse/\\"{entity}"
+
+    # ---- Grammar fast…: paste a block, Haiku polishes it headless, the result lands on the clipboard ----
+
+    [[action]]
+    id = "\(GrammarFast.actionID)"
+    title = "\(GrammarFast.title)"
+    icon = "wand.and.sparkles"
+    keywords = ["grammar", "fast", "polish", "fix", "spelling", "paste", "clipboard", "haiku"]
+    apps = \(grammarFastApps)
+    run = "\(GrammarFast.run)"
     """
 }

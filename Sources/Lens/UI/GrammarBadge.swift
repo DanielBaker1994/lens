@@ -32,6 +32,9 @@ enum WidgetVisualState: Equatable {
     case clean                             // compose checked, 0 issues
     case issues(correctness: Int, clarity: Int) // compose checked, N spelling/grammar/clarity issues
     case paused                            // live checking paused by user
+    case polishing                         // Grammar fast: Haiku is polishing the pasted text
+    case polished                          // Grammar fast: polished text is on the clipboard (green ✓)
+    case polishFailed                      // Grammar fast: refused or failed, the original is on the clipboard (red ✕)
 
     var totalIssues: Int {
         if case .issues(let c, let cl) = self { return c + cl }
@@ -143,7 +146,7 @@ final class BadgePanel: NSPanel {
         // Extra transparent padding (10 pt per side) guarantees the capsule's soft shadow fades to 0 alpha well inside the panel (zero visible bounding rectangle).
         switch state {
         case .issues: return NSSize(width: 78, height: 48)
-        case .clean: return NSSize(width: 66, height: 48)
+        case .clean, .polishing, .polished, .polishFailed: return NSSize(width: 66, height: 48)
         case .dormant, .paused: return compact ? NSSize(width: 48, height: 48) : NSSize(width: 50, height: 48)
         }
     }
@@ -157,6 +160,12 @@ final class BadgePanel: NSPanel {
             return "Lens (\(hotkey)): looks clean · Click for rewrite/strip formatting, right-click for options"
         case .paused:
             return "Lens (\(hotkey)): live checking paused · Right-click to resume"
+        case .polishing:
+            return "Lens: Haiku is polishing the text…"
+        case .polished:
+            return "Lens: polished text copied · ⌘V to paste"
+        case .polishFailed:
+            return "Lens: Grammar fast failed · the original text is still on the clipboard · see Activity (⌘Y)"
         case .dormant:
             return "Lens (\(hotkey)) in \(appName) · Drag to move, right-click to hide"
         }
@@ -199,6 +208,7 @@ struct WidgetPillView: View {
         case .issues: 0.96
         case .clean: 0.78
         case .paused: 0.50
+        case .polishing, .polished, .polishFailed: 1.0
         case .dormant: compact ? 0.62 : 0.74
         }
     }
@@ -223,6 +233,20 @@ struct WidgetPillView: View {
                     .foregroundStyle(.white)
                     .frame(width: 14, height: 14)
                     .background(DiffInk.confirm(.light), in: Circle())
+            case .polishing:
+                ProgressView().controlSize(.mini).frame(width: 14, height: 14)
+            case .polished:
+                Image(systemName: "checkmark")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 14, height: 14)
+                    .background(Color.green, in: Circle())
+            case .polishFailed:
+                Image(systemName: "xmark")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 14, height: 14)
+                    .background(Color.red, in: Circle())
             case .paused:
                 Image(systemName: "pause.fill")
                     .font(.system(size: 7, weight: .bold))

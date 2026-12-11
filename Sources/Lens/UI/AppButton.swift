@@ -25,6 +25,7 @@ final class AppButton {
     var onClick: (() -> Void)?
     var onOpenReview: (() -> Void)?
     var onFixGrammar: (() -> Void)?
+    var onGrammarFast: (() -> Void)?
     var onStripFormatting: (() -> Void)?
     var onApplySingleIssue: ((WritingIssue, String, WritingTargetSnapshot) -> Void)?
     var onDismissIssue: ((WritingIssue) -> Void)?
@@ -43,6 +44,8 @@ final class AppButton {
         ("Ghostty", "com.mitchellh.ghostty"),
         ("Finder", "com.apple.finder"),
     ]
+    /// Grammar fast's outcome on the orb (nil = the usual state); `LensApp` sets it from `GrammarFast.State`.
+    var grammarOrb: WidgetVisualState? { didSet { if grammarOrb != oldValue { forceRecheck() } } }
     static func isOn(_ id: String) -> Bool { UserDefaults.standard.object(forKey: "button." + id) as? Bool ?? true }
     static func set(_ id: String, _ on: Bool) { UserDefaults.standard.set(on, forKey: "button." + id) }
 
@@ -451,6 +454,7 @@ final class AppButton {
         let wf = GrammarBadge.cocoa(winFrame)
         let screen = NSScreen.screens.first { $0.frame.intersects(wf) }?.visibleFrame ?? wf
         let compact = !isWritingApp
+        if let g = grammarOrb { state = g }   // Grammar fast: working / green ✓ / red ✕ over whatever the field says
         let sz = BadgePanel.size(for: state, compact: compact)
         let visualW = sz.width - 20
         let visualH = sz.height - 20
@@ -595,6 +599,9 @@ final class AppButton {
         if inComposeEmail {
             add("Strip Formatting", #selector(ctxStripFormatting))
         }
+        if GrammarFast.isOffered(bundleID: currentBundleID) {
+            add(GrammarFast.menuTitle, #selector(ctxGrammarFast))
+        }
         m.addItem(.separator())
         if isCheckingPaused {
             add("Resume Live Checking", #selector(ctxResumeChecking))
@@ -613,6 +620,7 @@ final class AppButton {
     @objc private func ctxOpenReview() { onOpenReview?() }
     @objc private func ctxOpen() { onClick?() }
     @objc private func ctxFixGrammar() { onFixGrammar?() }
+    @objc private func ctxGrammarFast() { onGrammarFast?() }
     @objc private func ctxStripFormatting() { onStripFormatting?() }
     @objc private func ctxPauseChecking() { pauseChecking(minutes: 60) }
     @objc private func ctxResumeChecking() { resumeChecking() }

@@ -43,3 +43,9 @@ Goal: **draft and fix text in place, and handle app-specific file chores without
 | When | Row | Does | Output |
 |---|---|---|---|
 | Jira key selected or under mouse (`jira_url` set) | **Open Jira `{entity}`** | Opens `$LENS_JIRA_URL/browse/{entity}` | Default browser |
+
+## grammar-fast (Grammar fast…)
+
+Apps: email, Webex, browsers, Slack, Teams, Notes, TextEdit, Messages, terminals. `run = "lens:grammar-fast"`: opens the
+paste box (`.grammarFast`); ⌘⏎ runs the Haiku agent headless (`GrammarAgent`), `GrammarFast.check` guards its file, the
+clipboard gets the text. Not a `{file}` command, so it has no `mdgen` template.
