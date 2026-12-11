@@ -44,8 +44,10 @@ enum Doctor {
                        runRules: ini.rules.run.count,
                        runPrompt: ini.rules.promptRegex == SSHRun.defaultPrompt ? nil : ini.rules.promptRegex,
                        sshRules: ini.rules.ssh.count, sshBad: ini.rules.badSSHLines),
-            hotkey: HotkeyFormat.display(config.hotkey)
+            hotkey: config.hotkeys.summary
         )
+        report.hotkeyProblems = config.hotkeys.problems
+        report.banshoQuick = await BanshoQuickClient.ping()
         report.claudePath = Executor.findExecutable("claude")
         report.grammarStub = GrammarAgent.stubMode
         return report

@@ -66,6 +66,10 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
     public var dictionaryWords: Int
     public var ssh: SSH
     public var hotkey: String
+    /// one line per `[hotkeys]` key that cannot be used (bad spec, same key twice)
+    public var hotkeyProblems: [String] = []
+    /// does Bansho's quick agent answer `ping` on `$TMPDIR/ks-quick.sock`? (nil = not checked)
+    public var banshoQuick: Bool?
     /// `claude` on PATH (Grammar fast's fallback when herdr is missing)
     public var claudePath: String?
     /// LENS_GRAMMAR_AGENT test stub in effect
@@ -132,7 +136,13 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
             + (scpPam ? "; [pam] servers need sshpass on PATH" : ""))
         let g = r.grammarWay
         line(g.mark, "Grammar fast", g.text)
-        line("ok", "Hotkey", r.hotkey)
+        line(r.hotkey == "none" ? "--" : "ok", "Hotkeys", r.hotkey)
+        for p in r.hotkeyProblems { line("!!", "Hotkey", p) }
+        if let up = r.banshoQuick {
+            line(up ? "ok" : "--", "Bansho quick agent", up
+                ? "answering on \(BanshoQuick.socketPath()): Recent, Shots, Tools and Hyper+X forward there (its own quick-hotkey-palette / -screenshot must be empty: Lens holds those keys)"
+                : "not answering on \(BanshoQuick.socketPath()): the Recent / Shots / Tools rows say Needs Bansho and Hyper+X shows a warning")
+        }
         return out.joined(separator: "\n")
     }
 }

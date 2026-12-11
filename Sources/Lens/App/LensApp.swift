@@ -26,7 +26,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let model = PaletteModel()
     private var status: NSStatusItem?
     private var keyMonitor: Any?
-    private var hotkeyError: String?
+    /// one line per global key that is not registered (bad spec, same key twice, taken by another app)
+    private var hotkeyErrors: [(slot: String, message: String)] = []
     private var runTask: Task<Void, Never>?
     private var runID: UInt64 = 0
     /// Previous modes + queries for step-by-step Esc navigation (list → pick → pick2 → ask).
@@ -299,6 +300,12 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
         installKeyMonitor()
+        Task { [weak self] in   // is Bansho's quick agent there? (no: its rows say Needs Bansho)
+            let up = await BanshoQuickClient.ping()
+            guard let self, self.panel.isVisible else { return }
+            self.model.banshoUp = up
+            if case .list = self.model.mode, !up, self.model.query.isEmpty { self.model.selected = self.model.firstEnabledIndex() }
+        }
         Log.info("jobs", "opened ready result of \(ready.item.action.id) for \(ready.ctx.appName)")
     }
 
@@ -339,20 +346,69 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.config = Config.load()
         Log.info("config", "\(model.config.actions.count) actions from defaults + \(Config.url.path)\(model.config.errors.isEmpty ? "" : ", \(model.config.errors.count) errors")")
         Hotkey.unregisterAll()
-        do {
-            try Hotkey.register(model.config.hotkey) { [weak self] in self?.toggle() }
-            hotkeyError = nil
-            Log.info("hotkey", "registered \(model.config.hotkey)")
-        } catch {
-            hotkeyError = "\(error)"
-            Log.error("hotkey", "\(error)")
+        hotkeyErrors = []
+        let plan = model.config.hotkeys
+        for p in plan.problems {
+            hotkeyErrors.append((String(p.dropFirst(7).prefix(while: { $0 != ":" })), p))
+            Log.error("hotkey", p)
+        }
+        for e in plan.entries {
+            do {
+                try Hotkey.register(e.spec) { [weak self] in self?.hotkeyPressed(e.slot) }
+                Log.info("hotkey", "registered \(e.slot.rawValue) \(e.spec)")
+            } catch {
+                hotkeyErrors.append((e.slot.rawValue, "\(error)"))
+                Log.error("hotkey", "\(e.slot.rawValue): \(error)")
+            }
         }
         status?.menu = menu()
     }
 
     // MARK: show / hide
 
-    func toggle(anchorOverride: NSRect? = nil) {
+    /// A global key: the pill keys open the palette on their pill (or move / close it while it is open); Hyper+X screenshots.
+    private func hotkeyPressed(_ slot: HotkeySlot) {
+        guard slot != .screenshot else { return screenshotKey() }
+        let open = panel.isVisible
+        if open, case .list = model.mode, !model.fromDrawer {} else if open { return hide() }   // a later step: the key closes, as before
+        guard let press = PillKeys.press(slot, open: open, current: model.pill) else { return }
+        switch press {
+        case .open(let p): toggle(pill: p)
+        case .switchTo(let p): model.switchPill(to: p)
+        case .close: hide()
+        }
+    }
+
+    /// Hyper+X: Bansho's screenshot overlay (Lens forwards; Phase 2 brings the engine in).
+    private func screenshotKey() {
+        if panel.isVisible { hide() }
+        forwardToBansho(.screenshot, what: "screenshot", after: 0)
+    }
+
+    /// Sends `request` to Bansho's quick agent off the main thread (1 s limit); no answer → an orange toast.
+    private func forwardToBansho(_ request: BanshoQuick.Request, what: String, after delay: Double = 0.15) {
+        let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in   // the closed palette hands focus back first
+            Task.detached {
+                let reply = BanshoQuickClient.send(request)
+                await MainActor.run {
+                    var title: String?
+                    switch reply {
+                    case nil: title = request == .screenshot ? BanshoQuick.noScreenshotWarning : "Bansho isn't running: no \(what)"
+                    case .failed(let m)?: title = "Bansho: \(m)"
+                    case .ok?: break
+                    }
+                    guard let title else { return }
+                    Log.error("bansho", "\(what): \(title)")
+                    self?.changeToast.show(title: title, subtitle: "", changes: [], anchorPill: nil, windowFrame: nil,
+                                           targetPID: pid, canUndo: false, warning: true)
+                }
+            }
+        }
+    }
+
+    /// Opens the palette on `pill` over the app in front (Hyper+S: Recent, Hyper+Space: Here); closes it when it is up.
+    func toggle(anchorOverride: NSRect? = nil, pill: Pill = .here) {
         if !grammar.isWorking, grammar.phase != .idle { grammar.used(); syncGrammarOrb(); grammarSeen() }   // you used Lens: the outcome is acknowledged
         changeToast.hide()
         reviewDrawer.hide(restoreFocus: false)
@@ -367,6 +423,9 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if model.reviewIssueCount > 0 { ctx.capabilities.append(AppContext.writingIssuesCapability) }
         model.sshHostKeywords = DefaultActions.terminalIDs.contains(ctx.bundleID) ? History.shared.sshTargets() : []
         model.ctx = ctx
+        model.pills.open(on: pill)
+        model.herdrFound = Executor.findExecutable("herdr") != nil
+        model.banshoUp = nil
         model.query = ""
         model.selected = model.firstEnabledIndex()
         model.showDiff = true
@@ -607,6 +666,12 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if (chars == "c" || (k.ctrl && k.keyCode == 8)) && (k.ctrl || (k.cmd && queryEmpty)),
                let item = model.selectedItem, item.entity?.kind == .path {
                 copyAbsolutePath(item)
+                return true
+            }
+            if !model.fromDrawer,
+               let move = PillKeys.move(keyCode: k.keyCode, ctrl: k.ctrl, shift: k.shift, otherModifiers: k.cmd || k.opt,
+                                        queryEmpty: queryEmpty, rightOpensRow: false) {   // list rows never open with →
+                model.switchPill(to: move == .next ? model.pill.next : model.pill.previous)
                 return true
             }
             let intent = NavigationKey.classify(k, allowTabCycle: true, isQueryEmpty: queryEmpty)
@@ -1866,6 +1931,11 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Log.info("run", "\(item.action.id) disabled: \(reason)")
             return
         }
+        if let id = BanshoQuick.commandID(ofRun: item.action.run) {   // Recent / Shots / Tools: the palette closes, Bansho opens it
+            hide()
+            forwardToBansho(.open(id), what: item.title.lowercased())
+            return
+        }
         if item.action.run == "lens:mark-files" { openMarking(); return }
         if item.action.run == "lens:mark-upload" {   // SCP local → remote: terminals mark the files first (Send)
             if DefaultActions.terminalIDs.contains(model.ctx.bundleID) { openMarking(upload: true); return }
@@ -2783,7 +2853,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         func endGroup() { if let last = m.items.last, !last.isSeparatorItem { m.addItem(.separator()) } }
         addHealth(to: m); endGroup()
-        addOpenLens(to: m); endGroup()
+        addOpenLens(to: m); addScreenshot(to: m); endGroup()
         addFrontApp(to: m, kind: kind, name: front?.localizedName ?? "", header: frontHeader, appleFM: showAppleFM, review: reviewCount); endGroup()
         if hasLastEdit { addLastEdit(to: m); endGroup() }
         addActivity(to: m, running: running, unseen: unseen, shownRunning: shownRunning, shownUnseen: shownUnseen); endGroup()
@@ -2848,7 +2918,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private var healthRowCount: Int {
-        (Permissions.accessibility ? 0 : 1) + (hotkeyError == nil ? 0 : 1) + (model.config.errors.isEmpty ? 0 : 1)
+        (Permissions.accessibility ? 0 : 1) + hotkeyErrors.count + (model.config.errors.isEmpty ? 0 : 1)
             + (model.config.grammarBadge && button.isCheckingPaused ? 1 : 0)
     }
 
@@ -2858,8 +2928,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !Permissions.accessibility {
             addItem("Allow Accessibility Access…", #selector(menuPermissions), to: m, symbol: warn)
         }
-        if let e = hotkeyError {
-            addItem("Hotkey Not Registered", #selector(menuEdit), to: m, symbol: warn, tip: e)
+        for e in hotkeyErrors {   // each failing key on its own line
+            addItem("Hotkey Not Registered: \(e.slot)", #selector(menuEdit), to: m, symbol: warn, tip: e.message)
         }
         let errors = model.config.errors
         if errors.count == 1 {
@@ -2881,12 +2951,25 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Group B: Open Lens with the global hotkey right-aligned.
     private func addOpenLens(to m: NSMenu) {
-        let hotkey = model.config.hotkey
+        guard let hotkey = model.config.hotkeys.spec(.palette) else {   // Hyper+S: opens on Recent
+            addItem("Open Lens", #selector(menuShow), to: m, symbol: "sparkle.magnifyingglass")
+            return
+        }
         guard let ke = HotkeyFormat.keyEquivalent(hotkey) else {
             addItem("Open Lens (\(HotkeyFormat.display(hotkey)))", #selector(menuShow), to: m, symbol: "sparkle.magnifyingglass")
             return
         }
         let i = addItem("Open Lens", #selector(menuShow), to: m, key: ke.key, symbol: "sparkle.magnifyingglass")
+        i.keyEquivalentModifierMask = NSEvent.ModifierFlags(rawValue: ke.mods)
+    }
+
+    /// Group B: Screenshot with Hyper+X right-aligned (forwards to Bansho).
+    private func addScreenshot(to m: NSMenu) {
+        guard let spec = model.config.hotkeys.spec(.screenshot), let ke = HotkeyFormat.keyEquivalent(spec) else {
+            addItem("Screenshot", #selector(menuScreenshot), to: m, symbol: "camera.viewfinder")
+            return
+        }
+        let i = addItem("Screenshot", #selector(menuScreenshot), to: m, key: ke.key, symbol: "camera.viewfinder")
         i.keyEquivalentModifierMask = NSEvent.ModifierFlags(rawValue: ke.mods)
     }
 
@@ -3484,7 +3567,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let id = sender.representedObject as? UUID { JobCenter.shared.cancel(id) }
     }
     @objc private func menuShowJob(_ sender: NSMenuItem) { showActivity(sender.representedObject as? UUID) }
-    @objc private func menuShow() { toggle() }
+    @objc private func menuScreenshot() { forwardToBansho(.screenshot, what: "screenshot") }
+    @objc private func menuShow() { toggle(pill: .recent) }
     @objc private func menuShowDelayed() {
         Task { try? await Task.sleep(for: .seconds(3)); toggle() }
     }

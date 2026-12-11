@@ -584,7 +584,9 @@ final class AppButton {
         if !currentIssues.isEmpty {
             add("Review \(currentIssues.count) Issue\(currentIssues.count == 1 ? "" : "s")…", #selector(ctxOpenReview))
         }
-        if let ke = HotkeyFormat.keyEquivalent(cfg.hotkey) {
+        if cfg.hotkey.isEmpty {
+            add("Open Lens", #selector(ctxOpen))
+        } else if let ke = HotkeyFormat.keyEquivalent(cfg.hotkey) {
             let open = add("Open Lens", #selector(ctxOpen))
             open.keyEquivalent = ke.key
             open.keyEquivalentModifierMask = NSEvent.ModifierFlags(rawValue: ke.mods)

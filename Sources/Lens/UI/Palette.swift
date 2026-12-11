@@ -640,8 +640,28 @@ final class PaletteModel {
         return false
     }
 
+    /// The pill strip: Here (today's rows) · Recent · Shots · Tools (rows that forward to Bansho, plus Grammar fast…).
+    var pills = PillState()
+    var pill: Pill { pills.current }
+    /// does Bansho's quick agent answer? nil = not asked yet (rows look enabled until it says no)
+    var banshoUp: Bool?
+    /// herdr on PATH (Pane Shot only shows then); read when the palette opens
+    var herdrFound = false
+
+    /// Leave the current pill for `target`: each keeps its own filter and selection until the palette closes.
+    func switchPill(to target: Pill) {
+        guard target != pills.current else { return }
+        let m = pills.switchTo(target, query: query, selected: selected)
+        query = m.query   // resets `selected` and re-lays the panel out
+        selected = m == PillState.Memory() ? firstEnabledIndex() : max(0, min(m.selected, items.count - 1))
+        onLayout?()
+    }
+
     var allItems: [PaletteItem] {
-        ActionMatcher.items(config.actions, for: ctx).map { item in
+        if pills.current != .here {
+            return BanshoQuick.actions(for: pills.current, herdr: herdrFound).map { PaletteItem(action: $0, entity: nil, score: 0) }
+        }
+        return ActionMatcher.items(config.actions, for: ctx).map { item in
             if item.action.run == DefaultActions.sshSpaceRun, !sshHostKeywords.isEmpty {   // a server's name finds the row
                 var a = item.action
                 a.keywords += sshHostKeywords
@@ -690,7 +710,8 @@ final class PaletteModel {
     }
 
     func disabledReason(for item: PaletteItem) -> String? {
-        Executor.unavailableReason(for: item.action, config: config)
+        if BanshoQuick.commandID(ofRun: item.action.run) != nil, banshoUp == false { return BanshoQuick.needsBansho }
+        return Executor.unavailableReason(for: item.action, config: config)
     }
 
     /// Index of the first enabled row in `items` (falling back to 0 if all are disabled).
@@ -796,11 +817,45 @@ struct PaletteView: View {
         else { searchFocused = true }
     }
 
+    /// Pills show in the list step only (a later step has its own breadcrumb; the drawer's list is `Review › Actions`).
+    private var showsPills: Bool {
+        if case .list = model.mode { return !model.fromDrawer }
+        return false
+    }
+
+    /// `Here · Recent · Shots · Tools`: click one, or ⌃Tab / ← →.
+    private var pillStrip: some View {
+        HStack(spacing: 2) {
+            ForEach(Pill.allCases, id: \.self) { p in
+                let on = p == model.pill
+                Button {
+                    model.switchPill(to: p)
+                    model.focusTick += 1
+                } label: {
+                    Text(p.title)
+                        .font(.system(size: 12, weight: on ? .semibold : .medium))
+                        .foregroundStyle(on ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                        .padding(.horizontal, 9).padding(.vertical, 3)
+                        .background(on ? Color.primary.opacity(0.12) : .clear, in: Capsule())
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .focusEffectDisabled()
+                .help("\(p.title) (⌃Tab)")
+                .accessibilityLabel("\(p.title) pill")
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+    }
+
     private var header: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 if let icon = appIcon { Image(nsImage: icon).resizable().frame(width: 18, height: 18) }
-                Text(headerTitle).font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary).lineLimit(1)
+                if showsPills { pillStrip }
+                if !showsPills || model.pill == .here {
+                    Text(headerTitle).font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary).lineLimit(1)
+                }
                 Spacer()
                 if case .mark = model.mode, model.markedCount > 0 {
                     Text("\(model.markedCount) marked").font(.system(size: 11, weight: .semibold)).foregroundStyle(.orange)
@@ -1367,8 +1422,8 @@ struct PaletteView: View {
         switch model.mode {
         case .list:
             return model.selectedItem?.entity?.kind == .path
-                ? "⏎ \(model.acceptVerb)   ⌃C Copy path   ↑↓ Select   ⌘Y Activity   \(esc)"
-                : "⏎ \(model.acceptVerb)   ↑↓ Select   ⌘Y Activity   \(esc)"
+                ? "⏎ \(model.acceptVerb)   ⌃C Copy path   ↑↓ Select   ⌃Tab Next pill   ⌘Y Activity   \(esc)"
+                : "⏎ \(model.acceptVerb)   ↑↓ Select   ⌃Tab Next pill   ⌘Y Activity   \(esc)"
         case .pick: return "⏎ \(model.acceptVerb)   Type to filter   \(esc)"
         case .ask(let item, _, _, _, let suggestions):
             return "⏎ \(model.acceptVerb)\(item.action.askOptional || !suggestions.isEmpty ? "   ↑↓ Recent" : "")   \(esc)"

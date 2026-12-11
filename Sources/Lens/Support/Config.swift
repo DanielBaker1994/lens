@@ -13,8 +13,14 @@ struct Config: Sendable {
     var actions: [Action]
     var settings: [String: TOMLValue]
     var errors: [String]
+    /// the `[hotkeys]` table
+    var hotkeyTable: [String: TOMLValue] = [:]
 
-    var hotkey: String { settings["hotkey"]?.string ?? "hyper+space" }
+    /// Every global key: palette (Hyper+S, opens on Recent), screenshot (Hyper+X), here (Hyper+Space, opens on Here),
+    /// and recent / shots / tools (off until set). The old top-level `hotkey = …` means `here`.
+    var hotkeys: HotkeyPlan { HotkeyPlan.resolve(top: settings, table: hotkeyTable) }
+    /// the key that opens Lens on Here (the orb's), or "" when off
+    var hotkey: String { hotkeys.spec(.here) ?? "" }
     /// Proactive live checking + status indicator in email/Webex compose fields (on by default; toggleable from menu bar).
     var grammarBadge: Bool {
         if let v = UserDefaults.standard.object(forKey: "pref.liveChecking") as? Bool { return v }
@@ -45,7 +51,7 @@ struct Config: Sendable {
         let text = try? String(contentsOf: url, encoding: .utf8)
         let l = ActionConfig.load(user: text)
         for e in l.errors { Log.error("config", e) }
-        return Config(actions: l.actions, settings: l.settings, errors: l.errors)
+        return Config(actions: l.actions, settings: l.settings, errors: l.errors, hotkeyTable: l.hotkeys)
     }
 
     /// Creates ~/external/lens/settings.toml with commented examples when it does not exist yet.
@@ -59,10 +65,20 @@ struct Config: Sendable {
 # ~/external/lens/settings.toml: Lens settings for this Mac (never in a repo). Read at launch and on "Reload".
 # Run `Lens items` to see active actions. Same id here overrides a built-in; `enabled = false` hides it.
 
-hotkey = "hyper+space"     # modifiers: hyper cmd ctrl opt shift; keys: a-z 0-9 space return f1-f12 / , . ; ' [ ] - =
 # apple_ai = true          # use Apple's on-device Foundation Models for fast offline grammar fixes when available
 # grammar_badge = true     # live spelling/grammar indicator in email/Webex compose fields (on by default)
 # jira_url = "https://yourco.atlassian.net"   # actions see it as $LENS_JIRA_URL
+
+# Global keys (modifiers: hyper cmd ctrl opt shift; keys: a-z 0-9 space return f1-f12 / , . ; ' [ ] - =). "" = off.
+# An old top-level `hotkey = "…"` still works and means `here`.
+[hotkeys]
+palette = "hyper+s"        # opens the palette on Recent; pressed again while open: the next pill (Recent → Shots → Tools → Here)
+screenshot = "hyper+x"     # Bansho's screenshot (Bansho must run)
+here = "hyper+space"       # opens the palette on Here (the rows for the app in front)
+# recent = "hyper+r"       # open straight on Recent / Shots / Tools (off by default)
+# shots = ""
+# tools = ""
+# (keep top-level settings above [hotkeys]: a key below it belongs to the table)
 
 # Your own writing prompt (expands to mdgen polish + preview; mine_only and Outlook HTML are added for email apps):
 # [[action]]

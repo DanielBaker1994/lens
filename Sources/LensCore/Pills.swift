@@ -13,7 +13,7 @@ public enum Pill: String, CaseIterable, Sendable {
 /// Which pill is showing, and the filter + selection each one keeps until the palette closes.
 /// Usage: `var p = PillState(); p.open(on: .recent); p.switchTo(.tools, query: q, selected: s)` → the saved state of Tools.
 public struct PillState: Equatable, Sendable {
-    public struct Memory: Equatable, Sendable { public var query = ""; public var selected = 0 }
+    public struct Memory: Equatable, Sendable { public var query = ""; public var selected = 0; public init(query: String = "", selected: Int = 0) { self.query = query; self.selected = selected } }
     public private(set) var current: Pill = .here
     private var memory: [Pill: Memory] = [:]
 

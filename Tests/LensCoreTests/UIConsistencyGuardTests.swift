@@ -496,4 +496,41 @@ struct UIConsistencyGuardTests {
             #expect(Self.doc.contains(anchor), "docs/UI-SURFACES.md no longer mentions `\(anchor)`, which UIConsistencyGuardTests checks")
         }
     }
+
+    /// Bansho merge Phase 1: the pill strip, the hotkeys and the forwarded rows reach every surface of docs/UI-SURFACES.md §2.7.
+    private enum Body { static func has(_ s: String, in b: String?) -> Bool { b?.contains(s) ?? false } }
+
+    @Test func pillsHotkeysAndForwardedRowsStayInStep() {
+        let palette = Self.read("Sources/Lens/UI/Palette.swift")
+        let section = "docs/UI-SURFACES.md §2.7 Pills, forwarded rows and global hotkeys"
+        Self.expectOrder(["Here", "Recent", "Shots", "Tools"], in: Pill.allCases.map(\.title).joined(separator: " "), surface: "Pill order", section: section)
+        #expect(palette.contains("pillStrip") && palette.contains("⌃Tab Next pill"), "Palette header / footer lost the pill strip: \(section)")
+        #expect(Self.lensApp.contains("PillKeys.move") && Self.lensApp.contains("hotkeyPressed"), "palette keys / hotkeys: \(section)")
+        Self.expectOrder(["addOpenLens(to: m)", "addScreenshot(to: m)"], in: Self.lensApp, surface: "Menu bar group B", section: section)
+        #expect(Body.has("Hotkey Not Registered", in: Self.body(of: "addHealth", in: Self.lensApp)), "menu bar health group lost the per-key hotkey rows: \(section)")
+        #expect(Self.read("Sources/Lens/Support/Doctor.swift").contains("BanshoQuickClient.ping"), "`Lens doctor` lost the Bansho quick agent line: \(section)")
+        #expect(DoctorReport.formatText(DoctorReport(accessibility: true, ai: .init(usable: true, status: ""), mdgenPath: nil, herdrPath: nil,
+                                                      settings: .init(exists: false, actionCount: 0), dictionaryWords: 0,
+                                                      ssh: .init(iniExists: false, iniHosts: 0, iniFolders: 0, sshConfigHosts: 0), hotkey: "x")).contains("Hotkeys"))
+        for needle in ["pillStrip", "BanshoQuick", "Needs Bansho", "Bansho quick agent", "Hyper+X", "[hotkeys]"] {
+            #expect(Self.doc.contains(needle), "docs/UI-SURFACES.md lost `\(needle)`: \(section)")
+        }
+        // every forwarded row id is real in Bansho's palette and none of them leaked into the built-in actions
+        let builtIn = Set(ActionConfig.load(user: nil).actions.map(\.id))
+        for r in BanshoQuick.rows { #expect(!builtIn.contains(r.id), "`\(r.id)` must stay a forwarded row, not a Here action") }
+    }
+
+    /// The settings template parses: top-level keys above `[hotkeys]`, actions after it still load.
+    @Test func settingsTemplateParses() throws {
+        let src = Self.read("Sources/Lens/Support/Config.swift")
+        guard let a = src.range(of: "template = #\"\"\"\n"), let b = src.range(of: "\n\"\"\"#", range: a.upperBound..<src.endIndex) else {
+            Issue.record("Config.template not found"); return
+        }
+        // the commented examples uncommented, as a user would: the table must still end where the actions start
+        let doc = try MiniTOML.parse(String(src[a.upperBound..<b.lowerBound]) + "\n[[action]]\nid = \"x\"\ntitle = \"X\"\nrun = \"true\"\n")
+        #expect(doc.tables["action"]?.count == 1)
+        #expect(doc.tables["hotkeys"]?.first?["palette"]?.string == "hyper+s")
+        let plan = HotkeyPlan.resolve(top: doc.top, table: doc.tables["hotkeys"]?.first ?? [:])
+        #expect(plan.entries.map(\.slot) == [.palette, .screenshot, .here] && plan.problems.isEmpty)
+    }
 }

@@ -19,6 +19,7 @@ bar and the orb menu kept showing only Apple FM. One change, six surfaces; this 
 | `folder` | a directory, on this Mac or a server (`Folders & Paths ▸`, `Pin Local Folder…`, `Pinned Folders`) | directory |
 | `server` | an ssh host from `ssh.ini` / `~/.ssh/config` (`Edit Servers & Folders…`, `Use this server`) | host (in UI text), remote |
 | app display name | how every surface names the app in front: `AppContext.displayAppName` (`Outlook Web`, `Gmail`, `Webex`, else the app's name), in the palette header, Activity, the orb menu | the browser's name for a webmail tab (`Google Chrome`) |
+| `pill` | one tab of the palette's header strip: `Here · Recent · Shots · Tools` (`Pill`, `PillState`); ⌃Tab / ← → / click switch | tab, mode, view |
 <!-- guard:glossary:end -->
 
 Menus keep macOS Title Case with the palette's words (`SCP Remote → Local…` = `SCP remote → local`).
@@ -126,7 +127,7 @@ click does). Saved ends the task, so its stack is empty and Esc closes. The foot
 | `⌘,` openSettings | `settings.toml` | `settings.toml` | `settings.toml` | — |
 | `⌘L` focusSearch | yes (`.mark`: starts typing mode) | — (no field) | — (no field) | — |
 | `⌘Z` | — | — | `z` undo edit | Undo |
-| header / footer | list: app icon + context summary (`ctx.headerSummary`; `Review › Actions` from the drawer); every later step: a › breadcrumb of the task (`PaletteModel.breadcrumb` from `backModes` = navStack: `SCP local → remote › Pick files`, `Attach › proj 2`, `Add 9 Finder items › Save to…`), no breadcrumb in the body; footer `⏎ <verb>` (`PaletteModel.acceptVerb`: `Copy to this Mac`, `Use this server`, `Add to set`, `Create set`, `Open this set`, `Rename`; never `Run` / `Choose`) | title + issue count | `Activity` | — |
+| header / footer | list: app icon + pill strip (§2.7) + (Here) context summary (`ctx.headerSummary`; `Review › Actions` from the drawer); every later step: a › breadcrumb of the task (`PaletteModel.breadcrumb` from `backModes` = navStack: `SCP local → remote › Pick files`, `Attach › proj 2`, `Add 9 Finder items › Save to…`), no breadcrumb in the body; footer `⏎ <verb>` (`PaletteModel.acceptVerb`: `Copy to this Mac`, `Use this server`, `Add to set`, `Create set`, `Open this set`, `Rename`; never `Run` / `Choose`) | title + issue count | `Activity` | — |
 
 Mark files on screen (`.mark`, `LensApp.handleMark`) claims `Space` (unless typing in the filter), `Tab`/`⇧Tab` (mark and
 step), `⌃A` (mark every row shown) and `⌃U` (send the marks with SCP local → remote): the text-editing keys Lens claims (`⌃A` also in
@@ -177,7 +178,7 @@ User-facing table: `docs/SHOWCASE.md` "Keyboard Reference" — update it with th
 | `PersonalDictionary` (`dictionary.txt`) + session dismissals | `WritingChecker`, drawer, popover | `Writing & AI ▸ Dictionary`, ⚙ `.writing ▸ Personal Dictionary`, drawer `a`, popover; `Reset Dismissed Suggestions` (`addResetDismissed`, only when > 0) |
 | `ssh.ini`, `~/.ssh/config` (ssh.ini `[rc]`: server globs → rc file in `~/external/lens/rc/`; `[pam]`: servers that log in with a typed password, `prompt =`; `[run]`: typed into each pane after login, `prompt =` regex; `[ssh]`: extra ssh options, checked by `SSHFlags`) | `SSHServers`, `SSHRules`, `PickSources`, `SSHSpaces`, SSH to server…'s Then run prefill, `Lens doctor` | `Edit Servers & Folders…` (one name: menu bar, ⚙, Settings & Files ▸; pick row `Edit servers & folders…`), `Edit SSH Config…` |
 | Then run per server (`history.json` `sshRun`, only when it differs from `[run]`) | `openSSHForm` → `SSHRun.prefill` | `connectSSH` (`History.recordSSHRun`); cleared by `Recent History ▸ Clear Recent History`; the CLI neither reads nor writes it |
-| `settings.toml` (`hotkey`, `jira_url`, actions) | `ActionConfig`, `Hotkey` | `Open Settings…` `⌘,`, `Reload Settings` `⌘R`, ⚙ `.general` |
+| `settings.toml` (`[hotkeys]` palette / screenshot / here / recent / shots / tools, old `hotkey` = `here`, `jira_url`, actions) | `ActionConfig`, `HotkeyPlan`, `Hotkey` | `Open Settings…` `⌘,`, `Reload Settings` `⌘R`, ⚙ `.general` |
 | `AppVersion` | — | `Settings & Files ▸ Version …` (click copies) |
 | File sets (`~/Library/Application Support/lens/sets.json`, `$LENS_SETS`), most recently used first; no “current” set is shown anywhere (guarded) | `FileSetLibrary` → palette `.mark` (`in <set>` badges), `.saveTo`, `.fileSet`, `lens:file-sets` picks, `File Sets ▸`, File Sets window, `Lens sets`, `file-sets` capability | `.saveTo` (`⏎` after marking, and `finder-add-to-set`), window drop / `⌫` / New Set… (inline `Untitled set`) / Delete Set…, palette and window right-click (Rename, Remove, Trash, Delete Set) |
 
@@ -220,6 +221,21 @@ Status rows (`Apple FM: Ready`) and unusable engines (`— Unavailable` with a t
 No timed messages (UI audit F11): work that ends inside the palette ends in a step that stays (`.saved`, or `.message` via
 `LensApp.flash`: copied files / paths, zip, nothing to upload; footer `⏎ Done · Esc Back`, Esc returns to the step it
 came from); work sent to the background closes the palette at once (pip + menu bar icon pulse). VM case `results`.
+
+### 2.7 Pills, forwarded rows and global hotkeys (Bansho merge, Phase 1)
+
+Palette pill strip `Here · Recent · Shots · Tools` (`PaletteView.pillStrip`, model `PillState` in `Pills.swift`). **Here** =
+the rows for the app in front (rule: every Here row is tied to the app in front or to what is selected / under the mouse).
+Recent / Shots / Tools are the everywhere tools: their rows are `BanshoQuick.rows` plus `Grammar fast…`, never in `DefaultActions`.
+
+| Feature | Palette | Menu bar | Orb menu | Header ⚙ | `Lens doctor` |
+|---|---|---|---|---|---|
+| Pill strip (list step only; not from the drawer) | `pillStrip` in the header; `⌃Tab` / `⌃⇧Tab`, bare `←` `→` on an empty filter (`PillKeys.move`), click; each pill keeps filter + selection until the palette closes; footer `⌃Tab Next pill` | `Open Lens (Hyper+S)` opens on Recent | `Open Lens (Hyper+Space)` opens on Here | — | — |
+| Hotkeys (`[hotkeys]`: `palette` `hyper+s` → Recent, `screenshot` `hyper+x`, `here` `hyper+space` (old top-level `hotkey` = `here`), `recent` / `shots` / `tools` off) | Hyper+S while open = next pill (Recent → Shots → Tools → Here); a pill key on its own pill closes | group B `Open Lens (Hyper+S)`, `Screenshot (Hyper+X)`; group A one `Hotkey Not Registered: KEY` row per failing key | tooltip names the `here` key | — | `Hotkeys` line + one `Hotkey` line per bad / duplicate key |
+| Forwarded rows (`BanshoQuick`: `open\tID`, `screenshot`, `ping` on `$TMPDIR/ks-quick.sock`, 1 s, off the main thread) | Recent `Find Recent Files`; Shots `Screenshot Recents`; Tools `Screenshot`, `Create File`, `Pretty Print`, `Text to Table`, `Find Window`, `Pane Shot` (herdr only), `Grammar fast…`; the palette closes first; no `ping` answer → rows `Needs Bansho` | `Screenshot (Hyper+X)` | — | — | `Bansho quick agent` line: answering or not |
+| Hyper+X without Bansho | — | toast `Bansho isn't running: no screenshot` (orange, `ChangeToast` warning) | — | — | `Bansho quick agent` not answering |
+
+VM case: `Tests/vm/cases/pills.sh` (stub `ks-quick.sock`). Each later phase replaces one forwarded row with a native one.
 
 ---
 
