@@ -257,7 +257,7 @@ pane), visible and in the shell's history. It starts with what you typed for tha
 ```ini
 [run]                       # typed into each pane once the prompt shows (first match wins)
 prod*  = sudo -iu appsvc | tail -f /var/log/app.log
-prompt = [$#%>] ?$          # optional: the cursor line that means "logged in"
+prompt = [$#%>❯] ?$          # optional: the cursor line that means "logged in"
 [ssh]                       # extra ssh options (options and their values only; transfers use ~/.ssh/config)
 prod*  = -A -J bastion
 ```

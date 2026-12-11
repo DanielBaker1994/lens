@@ -46,7 +46,7 @@ public enum SSHHostPattern {
 ///     prompt = assword
 ///     [run]
 ///     prod*  = sudo -iu appsvc | tail -f /var/log/app.log
-///     prompt = [$#%>] ?$
+///     prompt = [$#%>❯] ?$
 ///     [ssh]
 ///     prod*  = -A -J bastion
 ///     *      = -o ServerAliveInterval=30

@@ -6,10 +6,10 @@ import Foundation
 ///     [run]
 ///     prod*  = sudo -iu appsvc | tail -f /var/log/app.log   # ` | ` = per pane: pane 1 | pane 2 …
 ///     uat    = cd /srv/app                                  # one command = every pane
-///     prompt = [$#%>] ?$                                    # "logged in" (the default)
+///     prompt = [$#%>❯] ?$                                    # "logged in" (the default)
 public enum SSHRun {
     /// The prompt regex (herdr's Rust regex, matched against the cursor line only): ends in `$ # % >`, maybe a space.
-    public static let defaultPrompt = "[$#%>] ?$"
+    public static let defaultPrompt = "[$#%>❯] ?$"
     /// How long a pane may take to show the prompt (a [pam] password, a one-time code): then nothing is typed.
     public static let timeout: TimeInterval = 60
 

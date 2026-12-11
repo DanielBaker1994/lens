@@ -58,7 +58,7 @@ import Testing
 
     @Test func promptDefaultAndOverride() {
         #expect(SSHRules.parse(Self.ini).promptRegex == SSHRun.defaultPrompt)
-        #expect(SSHRun.defaultPrompt == "[$#%>] ?$")
+        #expect(SSHRun.defaultPrompt == "[$#%>❯] ?$")
         let r = SSHRules.parse("[run]\nprompt = ❯ $\nutm = ls")
         #expect(r.promptRegex == "❯ $")
         #expect(r.run == [SSHRules.Line(patterns: "utm", value: "ls")], "prompt is a key, not a server")

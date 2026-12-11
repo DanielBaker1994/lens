@@ -92,7 +92,7 @@ prompt = assword            # what sshpass waits for (sshpass -P), default "assw
 [run]                       # SSH to server…: typed into each pane once the server's prompt shows (first match wins)
 prod*  = sudo -iu appsvc | tail -f /var/log/app.log   # ` | ` = per pane: pane 1 | pane 2 …
 uat    = cd /srv/app        # one command = every pane
-prompt = [$#%>] ?$          # optional: regex for "logged in" (the cursor line); this is the default
+prompt = [$#%>❯] ?$          # optional: regex for "logged in" (the cursor line); this is the default
 
 [ssh]                       # extra ssh options for SSH to server… (first match wins)
 prod*  = -A -J bastion

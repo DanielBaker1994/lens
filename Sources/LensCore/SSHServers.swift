@@ -103,7 +103,7 @@ public struct SSHServersINI: Sendable, Equatable {
     # [run]
     # prod*  = sudo -iu appsvc | tail -f /var/log/app.log
     # uat    = cd /srv/app
-    # prompt = [$#%>] ?$
+    # prompt = [$#%>❯] ?$
 
     # Extra ssh options for SSH to server… (first match wins; quotes work as in a shell). Options and their values
     # only: a bare word would become the server or a command, so that line is refused (Lens doctor says which).
