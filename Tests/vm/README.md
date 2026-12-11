@@ -21,3 +21,17 @@ Tests/vm/lens-vm pull /Users/admin/lens/shots/r1.png /tmp/r1.png
   `ssh-keygen -q -t ed25519 -N "" -f ~/.ssh/selftest; cat ~/.ssh/selftest.pub >> ~/.ssh/authorized_keys;`
   `printf 'Host selftest\n HostName 127.0.0.1\n User admin\n IdentityFile ~/.ssh/selftest\n IdentitiesOnly yes\n StrictHostKeyChecking accept-new\n' >> ~/.ssh/config`.
   Uploads go to `/dev/null` from sparse files: no disk used.
+
+## Worker jobs (a Claude agent in the VM)
+
+```bash
+Tests/vm/lens-vm job NAME BRIEF.md [REPO…]   # bundle REPOs (PATH or name=PATH; default: this repo as `lens`), clone as ~/NAME-<repo> in the VM,
+                                             # copy the brief, start `claude -p … --dangerously-skip-permissions` detached (env: ~/.config/lens-agent/env), log ~/NAME.log
+Tests/vm/lens-vm job-log NAME [LINES]        # tail the log (default 60 lines)
+Tests/vm/lens-vm job-fetch NAME              # fetch each clone's main into its host repo as branch vm/NAME (review, then merge by hand)
+```
+
+- Cases: `pills.sh` runs against a python3 stub of Bansho's quick agent (`guest/ks-quick-stub.py`, socket `$TMPDIR/ks-quick.sock`):
+  `Tests/vm/lens-vm run pills 150`; screenshots of every pill land in `~/lens/runs/pills-*.png`. It uses Finder as the app in front
+  (no Chrome needed). Synthetic ⌃Tab is swallowed by macOS in the VM (the app switcher opens), so the case switches with ← / →;
+  ⌃Tab is covered by `PillTests.switchKeys` only.

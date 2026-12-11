@@ -382,7 +382,7 @@ clone per job, and are reviewed on the host before landing.
 | S3 | **Pass.** Unix-socket round trip, app → helper: connect + ping + close median **32 µs** (p95 57 µs); kept-open median 17 µs. Next to a ~10–50 ms overlay show, the hop costs nothing; no need to keep the connection open. |
 | S4 | **Done by measurement, not screenshots** (owner: "you choose"). WCAG contrast on Bansho's live `[theme]`: text 10.1:1 on the background (7.2 on the selected row), dim 7.2 (5.2), accent 5.6 (4.0), success 6.6, warning 8.9, info 8.4. Lens's dark `DiffInk` holds up: removed 8.6, added 11.8, clarity 7.6, confirm 9.5. Fixes for Phase 4: **danger `C94F6D` is 3.6:1**, so icons / borders only, and text uses `DiffInk.removed(.dark)`; **accent / accent2 text on the selected row** (4.0 / 3.3), so the selected row uses `text`; white on `fixGreen` is 3.4:1 (already true in Lens today), so darken the pill to ≥ 4.5. |
 
-### Phase 1: one key, one place (forwarding; 2–3 days, S–M)
+### Phase 1: one key, one place (forwarding; 2–3 days, S–M) — **done 2026-12-11** (VM worker, `lens-jobs`; not pushed, not released)
 
 Lens owns Hyper+S, Hyper+X and Hyper+/; the pills exist; the Tools / Recent / Shots rows **forward to Bansho's running
 quick agent** (`$TMPDIR/ks-quick.sock`: `paths`, `screenshot-recents`, `filefast`, `text-table`, `prettyprint`,
@@ -391,6 +391,14 @@ quick agent** (`$TMPDIR/ks-quick.sock`: `paths`, `screenshot-recents`, `filefast
 - What you get at once: one key, one menu, Here and the tools side by side. Nothing is ported yet, so nothing can be
   lost. If Bansho isn't running, the rows say "Needs Bansho" (the `needs` capability).
 - Lens: `[hotkeys]` table, pill strip, `BanshoQuick` socket client (`LensCore`: verb formatting + replies, unit-tested).
+- **Verified:** `make test` 635 pass (hotkey plan, pill state / keys, BanshoQuick messages and rows, settings template, parity guard);
+  Bansho `cargo test -p ks-core` 546 pass (`open\tID` round trip); VM case `pills.sh` all PASS against a python3 stub (Hyper+S opens on Recent,
+  ← → switch and wrap, Hyper+S while open = next pill, per-pill filter kept, Create File sends `open\tfilefast` after the palette closes,
+  Hyper+X sends `screenshot`, stub stopped → `Needs Bansho` and the Hyper+X warning); screenshots of every pill in `~/lens/runs/`.
+- **Not verified:** against the real Bansho quick agent (the Rust change is unit-tested only; focus hand-back after `open` and the real
+  `ping` / `screenshot` closing without a reply); ⌃Tab / ⌃⇧Tab live (macOS swallows the synthetic key in the VM; unit-tested);
+  Hyper+/ and the empty-Here `TOOLS` heading (later); `Lens doctor` run by hand; the `[hotkeys]` file on the owner's Mac
+  (set Bansho's `quick-hotkey-*` empty in `~/external/bansho` first, or both processes hold Hyper+S: Carbon does not refuse it).
 - This is the strangler step: every later phase replaces one forwarded row with a native one, and you can see the
   difference.
 

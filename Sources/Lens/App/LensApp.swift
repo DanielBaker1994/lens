@@ -300,12 +300,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
         installKeyMonitor()
-        Task { [weak self] in   // is Bansho's quick agent there? (no: its rows say Needs Bansho)
-            let up = await BanshoQuickClient.ping()
-            guard let self, self.panel.isVisible else { return }
-            self.model.banshoUp = up
-            if case .list = self.model.mode, !up, self.model.query.isEmpty { self.model.selected = self.model.firstEnabledIndex() }
-        }
         Log.info("jobs", "opened ready result of \(ready.item.action.id) for \(ready.ctx.appName)")
     }
 
@@ -391,6 +385,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in   // the closed palette hands focus back first
             Task.detached {
                 let reply = BanshoQuickClient.send(request)
+                Log.info("bansho", "\(what): \(reply.map { "\($0)" } ?? "no answer")")
                 await MainActor.run {
                     var title: String?
                     switch reply {
@@ -424,6 +419,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.sshHostKeywords = DefaultActions.terminalIDs.contains(ctx.bundleID) ? History.shared.sshTargets() : []
         model.ctx = ctx
         model.pills.open(on: pill)
+        Log.info("pill", "opened on \(pill.rawValue)")
         model.herdrFound = Executor.findExecutable("herdr") != nil
         model.banshoUp = nil
         model.query = ""
@@ -441,6 +437,13 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
         installKeyMonitor()
+        Task { [weak self] in   // is Bansho's quick agent there? (no: its rows say Needs Bansho)
+            let up = await BanshoQuickClient.ping()
+            Log.info("bansho", "ping: \(up ? "answering" : "no answer")")
+            guard let self, self.panel.isVisible else { return }
+            self.model.banshoUp = up
+            if case .list = self.model.mode, !up, self.model.query.isEmpty { self.model.selected = self.model.firstEnabledIndex() }
+        }
         if DefaultActions.terminalIDs.contains(model.ctx.bundleID) {
             let captured = model.ctx
             let env = model.config.environment

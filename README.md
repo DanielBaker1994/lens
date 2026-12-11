@@ -1,7 +1,9 @@
 # Lens
 
 ```bash
-hyper+space                     # anywhere: popup with actions for the active app, field, selection, or item under the mouse
+hyper+s                         # anywhere: the palette, opened on Recent (pills Here · Recent · Shots · Tools; ⌃Tab or ← → switch; hyper+s again = next pill)
+hyper+x                         # screenshot (Bansho's overlay; Bansho must run)
+hyper+space                     # the palette opened on Here: actions for the active app, field, selection, or item under the mouse
 make install                    # build, sign, install to /Applications via ~/.dotfiles/setup.sh apps
 Lens probe                      # inspect what Lens sees in the app in front (--json, --delay 2, --app ID, --at X,Y)
 Lens jobs                       # background jobs and recent activity (--json); Lens activity opens the panel
@@ -137,7 +139,8 @@ and `Lens doctor` names it. SCP transfers don't use `[ssh]`: they read `~/.ssh/c
 | `~/Library/Application Support/lens/activity.json` | Activity history (newest 50 jobs, 7 days) |
 | `~/Library/Caches/lens/activity/<id>.log` | each job's output (last ~1 MB) |
 | `~/Library/Logs/lens/lens.log` | log |
+| `$TMPDIR/ks-quick.sock` | Bansho's quick agent (read only for Lens): the Recent / Shots / Tools rows and Hyper+X send `open\tID`, `screenshot`, `ping` there; its absence shows `Needs Bansho`; `$LENS_BANSHO_SOCK` overrides it for tests |
 
 ## Settings and custom prompts: `~/external/lens/settings.toml`
 
-Open from the menu bar (**Settings & Files ▸ Open Settings…** (⌘,)). Top-level keys: `hotkey` (`hyper+space`), `grammar_badge` (`true`), `apple_ai` (`true`: use Apple Foundation Models when available), and any `name = "value"` exposed as `$LENS_NAME` (e.g. `jira_url`). Add custom `[[action]]` entries with `prompt = "..."` (or `run = "..."`), override any built-in by `id`, or set `enabled = false` to hide it.
+Open from the menu bar (**Settings & Files ▸ Open Settings…** (⌘,)). Top-level keys: `grammar_badge` (`true`), `apple_ai` (`true`: use Apple Foundation Models when available), and any `name = "value"` exposed as `$LENS_NAME` (e.g. `jira_url`). Add custom `[[action]]` entries with `prompt = "..."` (or `run = "..."`), override any built-in by `id`, or set `enabled = false` to hide it. Global keys live in a `[hotkeys]` table (keep it below the top-level keys): `palette = "hyper+s"` (opens on Recent), `screenshot = "hyper+x"`, `here = "hyper+space"` (opens on Here; an old top-level `hotkey = …` still works and means `here`), and `recent` / `shots` / `tools` (empty = off: open straight on that pill). `""` turns any key off; a key that fails to register or is used twice gets its own line in the menu bar and in `Lens doctor`. Bansho's own `quick-hotkey-palette` / `quick-hotkey-screenshot` must be empty (Lens holds those keys).

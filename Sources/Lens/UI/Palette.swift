@@ -652,6 +652,7 @@ final class PaletteModel {
     func switchPill(to target: Pill) {
         guard target != pills.current else { return }
         let m = pills.switchTo(target, query: query, selected: selected)
+        Log.info("pill", "→ \(target.rawValue)")
         query = m.query   // resets `selected` and re-lays the panel out
         selected = m == PillState.Memory() ? firstEnabledIndex() : max(0, min(m.selected, items.count - 1))
         onLayout?()

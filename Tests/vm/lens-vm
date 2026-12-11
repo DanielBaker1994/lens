@@ -5,6 +5,12 @@
 #   Tests/vm/lens-vm ssh [CMD…]                   shell or one command in the VM (Lens at ~/lens)
 #   Tests/vm/lens-vm run CASE [SECONDS]           run Tests/vm/cases/CASE.sh in the VM under a watchdog (default 120 s)
 #   Tests/vm/lens-vm pull GUEST HOST              copy a file out (screenshots, logs)
+#   Tests/vm/lens-vm job NAME BRIEF.md [REPO…]    start a Claude worker in the VM, detached: bundles each REPO (a path, or
+#                                                 name=path; default: this repo as `lens`), clones it there as ~/NAME-<repo>,
+#                                                 copies the brief, runs `claude -p` (--dangerously-skip-permissions, env from
+#                                                 ~/.config/lens-agent/env in the VM) in the first clone; log ~/NAME.log
+#   Tests/vm/lens-vm job-log NAME [LINES]         tail the worker's log (default 60 lines)
+#   Tests/vm/lens-vm job-fetch NAME               fetch each clone's main into its host repo as branch vm/NAME
 # The VM (lens-test) is an APFS clone of bansho's ks-test (macOS 26, login admin/admin, sshd has
 # Accessibility + Screen Recording). scp tests use the UTM VM (utm-ubuntu), never real hosts.
 set -euo pipefail
@@ -70,7 +76,46 @@ sync_in() {
     say "synced: $G/Lens.app"
 }
 
+# job NAME BRIEF [REPO…]: repo args are PATH or NAME=PATH; NAME defaults to the folder's name (lens-p1 → lens-p1; pass lens=PATH to rename)
+job_start() {
+    local name=$1 brief=$2; shift 2
+    [ -f "$brief" ] || die "no brief: $brief"
+    [[ $name =~ ^[A-Za-z0-9._-]+$ ]] || die "bad job name: $name"
+    local repos=("$@"); [ ${#repos[@]} -gt 0 ] || repos=("lens=$ROOT")
+    up >/dev/null
+    local tmp; tmp=$(mktemp -d); mkdir -p "$STATE/jobs"; : >"$STATE/jobs/$name"
+    local first="" r rn rp
+    for r in "${repos[@]}"; do
+        if [[ $r == *=* ]]; then rn=${r%%=*}; rp=${r#*=}; else rp=$r; rn=$(basename "$rp"); fi
+        rp=$(cd "$rp" && pwd -P) || die "no repo: $r"
+        git -C "$rp" bundle create "$tmp/$rn.bundle" --all >/dev/null 2>&1 || die "bundle failed: $rp"
+        grsync "$tmp/$rn.bundle" ":/tmp/$name-$rn.bundle"
+        gssh "rm -rf ~/$name-$rn && git clone -q /tmp/$name-$rn.bundle ~/$name-$rn && git -C ~/$name-$rn remote remove origin; git -C ~/$name-$rn checkout -q main 2>/dev/null; true"
+        printf '%s\t%s\t%s\n' "$rn" "$rp" "$(git -C "$rp" symbolic-ref --short HEAD 2>/dev/null || echo main)" >>"$STATE/jobs/$name"
+        [ -n "$first" ] || first=$rn
+    done
+    grsync "$brief" ":$name-BRIEF.md"
+    gssh "set -a; [ -f ~/.config/lens-agent/env ] && . ~/.config/lens-agent/env; set +a; cd ~/$name-$first && : >~/$name.log && nohup sh -c 'claude -p \"\$(cat ~/$name-BRIEF.md)\" --dangerously-skip-permissions' >>~/$name.log 2>&1 </dev/null &
+sleep 1; echo started"
+    rm -rf "$tmp"
+    say "job $name started in ~/$name-$first (log ~/$name.log): lens-vm job-log $name"
+}
+
+job_fetch() {
+    local name=$1 rn rp br tmp; [ -f "$STATE/jobs/$name" ] || die "unknown job $name"
+    tmp=$(mktemp -d)
+    while IFS=$'\t' read -r rn rp br; do
+        gssh "git -C ~/$name-$rn bundle create /tmp/$name-$rn.out.bundle main" >/dev/null 2>&1 || { say "$rn: no main to bundle"; continue; }
+        grsync ":/tmp/$name-$rn.out.bundle" "$tmp/$rn.bundle"
+        git -C "$rp" fetch -q "$tmp/$rn.bundle" "main:vm/$name" --force && say "$rn: fetched into $rp as vm/$name ($(git -C "$rp" rev-parse --short vm/$name))"
+    done <"$STATE/jobs/$name"
+    rm -rf "$tmp"
+}
+
 case "${1:-}" in
+    job) [ $# -ge 3 ] || die "usage: lens-vm job NAME BRIEF.md [REPO…]"; shift; job_start "$@" ;;
+    job-log) [ $# -ge 2 ] || die "usage: lens-vm job-log NAME [LINES]"; gssh "tail -n ${3:-60} ~/$2.log" ;;
+    job-fetch) [ $# -eq 2 ] || die "usage: lens-vm job-fetch NAME"; job_fetch "$2" ;;
     up) up ;;
     down) running && "$TART" stop "$VM" >/dev/null && say stopped || say "not running" ;;
     status) running && echo "running ($(ip || echo no ip))" || echo stopped ;;
@@ -82,5 +127,5 @@ case "${1:-}" in
          # perl's alarm is the watchdog (the VM has no timeout(1)); stdin closed so nothing holds the session open
          gssh "mkdir -p $G/runs; . $G/bin/g.sh; cleanup; perl -e 'alarm shift; exec @ARGV' ${3:-120} zsh $G/cases/$2.sh >$G/runs/$2.log 2>&1 </dev/null; rc=\$?; [ \$rc = 142 ] && echo 'WATCHDOG: killed after ${3:-120} s' >>$G/runs/$2.log; cleanup; cat $G/runs/$2.log; exit \$rc" </dev/null ;;
     pull) [ $# -eq 3 ] || die "usage: lens-vm pull GUEST HOST"; grsync ":$2" "$3" ;;
-    *) die "usage: lens-vm up|down|status|ip|sync|ssh [cmd]|pull GUEST HOST" ;;
+    *) die "usage: lens-vm up|down|status|ip|sync|ssh [cmd]|run CASE|pull GUEST HOST|job NAME BRIEF [REPO…]|job-log NAME|job-fetch NAME" ;;
 esac

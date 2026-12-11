@@ -38,6 +38,14 @@ cat docs/review/WORK-PLAN.md      # this file: what I do, what is done, what I n
 
 ## 4. Decisions log
 
+- 2026-12-11 (Bansho merge Phase 1, worker in `lens-jobs`): Bansho's `open` verb had to be added to `socket.rs` `RAW_VERBS` too
+  (else the socket never calls `raw_deferred`); the quick agent replies `ok` before the main thread runs the pick. Lens's forwarded rows are
+  not `DefaultActions` (they are not tied to an app; the registry guard would demand app rows): `BanshoQuick.rows` + a guard test.
+  Orb menu `Open Lens` keeps opening Here (labelled with the `here` key); menu bar `Open Lens (Hyper+S)` opens Recent. Bare `←`/`→` wrap
+  like ⌃Tab. Palette sends to Bansho 0.15 s after closing so focus is back on the app in front (Bansho's Open takes the frontmost non-own
+  app as its return target). Not done (not in the brief): the empty-Here-search `TOOLS` heading, Hyper+/ key sheet. VM case uses Finder
+  (no Chrome in `lens-jobs`) and `←`/`→`, because the VM's macOS turns a synthetic ⌃Tab into the app switcher.
+
 - 2026-12-06: worker commits are landed re-authored to the owner with the Claude trailers; `BRIEF.md` stays out of
   git (`.git/info/exclude` in the VM clone).
 - 2026-12-06: the passphrase panel activates Lens (it steals focus while up, macOS gives it back on close): a
