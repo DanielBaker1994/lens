@@ -38,6 +38,36 @@ cat docs/review/WORK-PLAN.md      # this file: what I do, what is done, what I n
 
 ## 4. Decisions log
 
+- 2026-12-11 (Bansho merge Phase 2, VM worker, Sonnet 5.5):
+  - **History:** `git filter-repo` on a scratch clone kept `rust/ks-core`, `rust/.cargo`, `rust/Cargo.lock` and `bin/ks-livetext.swift`
+    (renamed to `rust/helpers/ks-livetext.swift`), one `--allow-unrelated-histories` merge, so `git log -- rust/ks-core` explains the engine.
+  - **Cut to what lens-shot reaches, compiler as judge:** ks-core 62k lines → 29.6k (screenshot.rs is 13k of it). Gone: Files views
+    and actions, switcher, tools, paths panel, panes / vim keys, path shelf, recent files, polish, file ops, switcher status, the Python
+    helper (`config`, `config_text`, `paths` lost their helper calls: config is one line-scanned file now), cli, hotkey, live panes,
+    sidebar / list panel / pickers / web pane / sheet / field / card, the status-item menu (replaced by a 40-line Edit menu), global hotkeys.
+    Kept: `ui` bits the overlay draws with, `file_popup` (the Recents preview; its right-click menu is now four rows: Open, Reveal in
+    Finder, Copy File, Copy Absolute Path, instead of the Files rule-2 menu), `ansi_render` (pane shot), `registry`, `process_run`.
+    I stopped there: the rest is inside `screenshot.rs`, where a cut means editing 13k lines of one controller.
+  - **Config:** `lens-shot --config FILE` sets `WS_COMMANDS_CONF` to FILE and `WS_COMMANDS_OVERRIDE` empty, so the old config
+    reader reads exactly that file. Lens writes only the keys you set in `[screenshot]` / `[pane-shot]` plus `history-dir`; the
+    defaults stay in Rust (`ScreenshotConfig::default`), one place. `MiniTOML` now reads floats as their text (`help-opacity = 0.14`).
+  - **Paths:** log is one file `~/Library/Logs/lens/lens-shot.log` (2 MB, one `.1`), not date folders; history and
+    `screenshot-state.json` in `~/Library/Application Support/Lens/`; OCR marker file `lens-ocr-accurate` beside Vision's cache for
+    Lens's bundle id (lens-shot's `NSBundle.mainBundle` is Lens.app, so the id is Lens's); Live Text helper at
+    `Lens.app/Contents/Resources/bin/ks-livetext` (built by `make app` with swiftc).
+  - **Reveal in Files** from Recents now opens Finder (Bansho's own Files window is not in lens-shot); "Open Text to Table" after
+    Copy Text and the path-shelf notification are no-ops until Phase 3.
+  - **Supervision:** `ShotHelperService` starts `lens-shot` with `Process` (env `LENS_VERSION`), asks a leftover helper of a crashed
+    Lens to `quit` first, restarts after 1 s then 5 s, gives up on the third exit in a row (a run of 30 s resets the count). The helper
+    also exits when its parent changes (checked every second) because `pkill Lens` (SIGTERM) skips `applicationShouldTerminate`.
+  - **Rows:** Screenshot, Screenshot Recents, Pane Shot got ids `shot-*` and `lens:shot:*` runs; they grey out (`Needs the screenshot
+    helper`) only when the helper gave up. `Lens doctor` asks the socket (the CLI is another process), label column widened per line.
+  - **Verified (VM, this clone):** `make test` (Swift 644 + cargo 254 + `UIConsistencyGuard`), `Tests/vm/cases/screenshot.sh` 22 checks
+    PASS twice, `pills.sh` still PASS (edited: Hyper+X no longer reaches the stub). Not verified: a real Developer-ID-signed build
+    (VM signs ad hoc), Screen Recording prompt text naming Lens (VM's grant comes from sshd), recording (V) start / stop, pin, Pane
+    Shot against real herdr + Ghostty, the history move in `setup.sh install` (written, `bash -n` only), `make release` / `make zip`
+    with the helper (the recipes depend on `app`, not run), accurate-OCR first compile on the owner's Mac.
+
 - 2026-12-11 (Bansho merge Phase 1, worker in `lens-jobs`): Bansho's `open` verb had to be added to `socket.rs` `RAW_VERBS` too
   (else the socket never calls `raw_deferred`); the quick agent replies `ok` before the main thread runs the pick. Lens's forwarded rows are
   not `DefaultActions` (they are not tied to an app; the registry guard would demand app rows): `BanshoQuick.rows` + a guard test.

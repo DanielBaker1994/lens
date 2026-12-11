@@ -324,6 +324,18 @@ mod appkit {
             }
         }
 
+        // Lens started us (it sets LENS_VERSION): when Lens goes away without telling us (kill, crash) so do we.
+        if std::env::var("LENS_VERSION").is_ok_and(|v| !v.is_empty()) {
+            let parent = unsafe { libc::getppid() };
+            std::thread::spawn(move || loop {
+                std::thread::sleep(Duration::from_secs(1));
+                if unsafe { libc::getppid() } != parent {
+                    log(&format!("parent {parent} is gone: exiting"));
+                    std::process::exit(0);
+                }
+            });
+        }
+
         // SCK + OCR warm-up off the critical path.
         crate::views::screenshot::prewarm_capture();
         let _ = dispatch2::DispatchQueue::main().after(dispatch2::DispatchTime::NOW.time(1_500_000_000), move || {
@@ -332,7 +344,6 @@ mod appkit {
                 crate::engines::screenshot_text::ShotOCR::warm_up_in_background(cfg, true);
             }
         });
-        let _ = Duration::from_millis(0);
         log(&format!("lens-shot {}: pid {} socket {sock}", env!("CARGO_PKG_VERSION"), std::process::id()));
         app.run();
     }
