@@ -136,6 +136,8 @@ public enum ActionConfig {
         public var hotkeys: [String: TOMLValue] = [:]
         /// the `[screenshot]` / `[pane-shot]` tables (lens-shot's settings, Bansho's keys)
         public var shot: [String: [String: TOMLValue]] = [:]
+        /// the `[recent]` table (`ignore`, `days`, `limit`: the Recent pill)
+        public var recent: [String: TOMLValue] = [:]
     }
 
     /// Defaults, then the user's file: same id replaces the default, `enabled = false` hides it.
@@ -145,11 +147,13 @@ public enum ActionConfig {
         var settings: [String: TOMLValue] = [:]
         var hotkeys: [String: TOMLValue] = [:]
         var shot: [String: [String: TOMLValue]] = [:]
+        var recent: [String: TOMLValue] = [:]
         if let text {
             do {
                 let doc = try MiniTOML.parse(text)
                 settings = doc.top
                 hotkeys = doc.tables["hotkeys"]?.first ?? [:]
+                recent = doc.tables["recent"]?.first ?? [:]
                 for name in ShotHelper.configSections { if let t = doc.tables[name]?.first { shot[name] = t } }
                 for a in decode(doc, errors: &errors) {
                     if let i = actions.firstIndex(where: { $0.id == a.id }) { actions[i] = a } else { actions.append(a) }
@@ -158,7 +162,7 @@ public enum ActionConfig {
                 errors.append("settings.toml \(error)")
             }
         }
-        return Loaded(actions: actions.filter(\.enabled), settings: settings, errors: errors, hotkeys: hotkeys, shot: shot)
+        return Loaded(actions: actions.filter(\.enabled), settings: settings, errors: errors, hotkeys: hotkeys, shot: shot, recent: recent)
     }
 
     static func decode(_ doc: TOMLDoc, errors: inout [String]) -> [Action] {
