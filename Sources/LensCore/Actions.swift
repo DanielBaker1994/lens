@@ -132,6 +132,8 @@ public enum ActionConfig {
         public var actions: [Action]
         public var settings: [String: TOMLValue]
         public var errors: [String]
+        /// the `[hotkeys]` table (palette, screenshot, here, recent, shots, tools)
+        public var hotkeys: [String: TOMLValue] = [:]
     }
 
     /// Defaults, then the user's file: same id replaces the default, `enabled = false` hides it.
@@ -139,10 +141,12 @@ public enum ActionConfig {
         var errors: [String] = []
         var actions = (try? decode(MiniTOML.parse(DefaultActions.toml), errors: &errors)) ?? []
         var settings: [String: TOMLValue] = [:]
+        var hotkeys: [String: TOMLValue] = [:]
         if let text {
             do {
                 let doc = try MiniTOML.parse(text)
                 settings = doc.top
+                hotkeys = doc.tables["hotkeys"]?.first ?? [:]
                 for a in decode(doc, errors: &errors) {
                     if let i = actions.firstIndex(where: { $0.id == a.id }) { actions[i] = a } else { actions.append(a) }
                 }
@@ -150,7 +154,7 @@ public enum ActionConfig {
                 errors.append("settings.toml \(error)")
             }
         }
-        return Loaded(actions: actions.filter(\.enabled), settings: settings, errors: errors)
+        return Loaded(actions: actions.filter(\.enabled), settings: settings, errors: errors, hotkeys: hotkeys)
     }
 
     static func decode(_ doc: TOMLDoc, errors: inout [String]) -> [Action] {
