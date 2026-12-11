@@ -36,15 +36,7 @@ const SEND_TIMEOUT_SECS: i64 = 5;
 const READ_MAX: usize = 2048;
 const LISTEN_BACKLOG: i32 = 64;
 
-const RAW_VERBS: [&str; 7] = [
-    "reload",
-    "restart",
-    "screenshot",
-    "screenshot-permission",
-    "pane-shot",
-    "window-shot",
-    "open",
-];
+const RAW_VERBS: [&str; 6] = ["screenshot", "screenshot-permission", "pane-shot", "edit", "merge", "copy-text"];
 
 /// The reply side of one raw-verb connection: a dup of the client fd that the
 /// handler may answer now or later, from any thread (Swift keeps `cfd` open
@@ -758,11 +750,11 @@ mod tests {
     #[test]
     fn raw_verb_returns_its_line() {
         let mut h = FakeHandler::default();
-        h.raw.insert("reload".into(), "{\"ok\":true}".into());
+        h.raw.insert("edit".into(), "{\"ok\":true}".into());
         let h = Arc::new(h);
         let (_s, path) = start(h, "raw");
         assert_eq!(
-            request(&path, "reload").unwrap().as_deref(),
+            request(&path, "edit").unwrap().as_deref(),
             Some("{\"ok\":true}")
         );
     }
@@ -840,7 +832,7 @@ mod tests {
         let path = temp_path("raw-deferred");
         let _s = CommandServer::start(&path, Arc::new(Later) as Arc<dyn CommandHandler>).unwrap();
         assert_eq!(request(&path, "pane-shot\t--copy\t/a").unwrap().as_deref(), Some("done"));
-        assert_eq!(request(&path, "reload").unwrap().as_deref(), Some("sync"), "handed back: sync path");
+        assert_eq!(request(&path, "edit").unwrap().as_deref(), Some("sync"), "handed back: sync path");
     }
 
     #[test]

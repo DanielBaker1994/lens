@@ -739,13 +739,8 @@ impl ScreenshotConfig {
         let Some(text) = crate::app::config::read_config_text() else {
             return ScreenshotConfig::default();
         };
-        let lines = crate::engines::config_text::config_lines(&text);
-        let entries = crate::engines::config_text::config_section_entries(&lines, "screenshot");
-        let mut map: HashMap<String, String> = HashMap::new();
-        for (_, k, v) in entries {
-            map.insert(k, v);
-        }
-        ScreenshotConfig::from_entries(&map)
+        let sections = crate::app::sections::parse_sections(&text);
+        ScreenshotConfig::from_entries(&sections.get("screenshot").cloned().unwrap_or_default())
     }
 
     /// Pure mirror of the `load()` key parsing (python-free, testable).
@@ -1633,7 +1628,7 @@ impl Default for ShotHistory {
     fn default() -> Self {
         let home = std::env::var("HOME").unwrap_or_default();
         ShotHistory {
-            dir: format!("{home}/Library/Caches/bansho/screenshots"),
+            dir: format!("{home}/Library/Application Support/Lens/screenshots"),
         }
     }
 }
@@ -1747,7 +1742,7 @@ fn now_stamp() -> String {
 pub const PIN_MARGIN: f64 = 6.0;
 
 /// `[screenshot] history-dir` default: the Recents folder.
-pub const DEFAULT_HISTORY_DIR: &str = "~/Library/Caches/bansho/screenshots";
+pub const DEFAULT_HISTORY_DIR: &str = "~/Library/Application Support/Lens/screenshots";
 
 /// The folder Hyper+X captures are kept in (`[screenshot] history-dir`),
 /// absolute. What the Files sidebar's "Screenshots" pin opens.
@@ -9951,8 +9946,8 @@ impl ScreenshotController {
         };
         ScreenshotController {
             config: ScreenshotConfig::default(),
-            state_path: format!("{home}/Library/Caches/bansho/screenshot-state.json"),
-            history: ShotHistory::new(format!("{home}/Library/Caches/bansho/screenshots")),
+            state_path: format!("{home}/Library/Application Support/Lens/screenshot-state.json"),
+            history: ShotHistory::new(format!("{home}/Library/Application Support/Lens/screenshots")),
             screens: Vec::new(),
             session: None,
             pins: Vec::new(),

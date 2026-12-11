@@ -341,7 +341,10 @@ fn current_environment() -> HashMap<String, String> {
 
 pub use crate::app::pathfmt::expand_tilde;
 
-pub use crate::app::python_helper::is_executable as is_executable_file;
+pub fn is_executable_file(path: &str) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path).is_ok_and(|m| m.is_file() && (m.permissions().mode() & 0o111) != 0)
+}
 
 #[cfg(test)]
 mod tests {

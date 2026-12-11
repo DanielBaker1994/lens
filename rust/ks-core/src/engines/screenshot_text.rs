@@ -581,7 +581,7 @@ impl ShotOCR {
     }
 
     /// Our marker beside Vision's compiled-model cache:
-    /// `~/Library/Caches/<bundle id>/bansho-ocr-accurate`, holding the macOS
+    /// `~/Library/Caches/<bundle id>/lens-ocr-accurate`, holding the macOS
     /// build it was compiled on. Kept in the same folder so a cache purge
     /// drops both. `None` outside an app bundle (tests, CLIs).
     #[cfg(target_os = "macos")]
@@ -606,7 +606,7 @@ impl ShotOCR {
     #[cfg(target_os = "macos")]
     pub fn accurate_cached() -> bool {
         let Some((dir, build)) = Self::accurate_marker() else { return false };
-        let marked = std::fs::read_to_string(dir.join("bansho-ocr-accurate")).map(|s| s.trim() == build).unwrap_or(false);
+        let marked = std::fs::read_to_string(dir.join("lens-ocr-accurate")).map(|s| s.trim() == build).unwrap_or(false);
         let entries = std::fs::read_dir(dir.join("com.apple.e5rt.e5bundlecache").join(&build))
             .map(|d| d.flatten().filter(|e| std::fs::read_dir(e.path()).map(|mut x| x.next().is_some()).unwrap_or(false)).count())
             .unwrap_or(0);
@@ -622,7 +622,7 @@ impl ShotOCR {
     fn mark_accurate_cached() {
         if let Some((dir, build)) = Self::accurate_marker() {
             let _ = std::fs::create_dir_all(&dir);
-            let _ = std::fs::write(dir.join("bansho-ocr-accurate"), format!("{build}\n"));
+            let _ = std::fs::write(dir.join("lens-ocr-accurate"), format!("{build}\n"));
         }
     }
 

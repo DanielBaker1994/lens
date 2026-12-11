@@ -94,6 +94,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "lens-shot"
+version = "0.1.0"
+dependencies = [
+ "ks-core",
+]
+
+[[package]]
 name = "libc"
 version = "0.2.190"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -585,43 +592,6 @@ name = "unicode-ident"
 version = "1.0.26"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d245f478577f809a851594d02313b640fb437e0bb33866753cff937863096954"
-
-[[package]]
-name = "ws-helpers"
-version = "0.1.0"
-dependencies = [
- "libc",
- "objc2",
- "objc2-app-kit",
- "objc2-core-foundation",
- "objc2-foundation",
- "serde_json",
-]
-
-[[package]]
-name = "ws-rs"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "block2",
- "dispatch2",
- "ks-core",
- "libc",
- "objc2",
- "objc2-app-kit",
- "objc2-core-graphics",
- "objc2-core-text",
- "objc2-foundation",
- "objc2-quartz-core",
- "objc2-quick-look-ui",
- "objc2-screen-capture-kit",
- "objc2-vision",
- "objc2-web-kit",
- "open",
- "rmpv",
- "serde",
- "serde_json",
-]
 
 [[package]]
 name = "zmij"

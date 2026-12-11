@@ -3,15 +3,12 @@
 //! `assetDir` / `userDir` / `commandsConfPath` / `popupTmpDir` and the
 //! socket + focus file names), plus the `JiraPaths` helper facade.
 
-use crate::app::python_helper::PythonHelper;
-use serde_json::{json, Value};
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 pub const COMMANDS_CONF_NAME: &str = "commands.toml";
 pub const NOTES_SOCKET_NAME: &str = "ws-notes.sock";
 /// The quick agent's socket (`bansho quick`): Hyper+S / Hyper+X.
-pub const QUICK_SOCKET_NAME: &str = "ks-quick.sock";
+pub const QUICK_SOCKET_NAME: &str = "lens-shot.sock";
 pub const SWITCHER_WINDOW_NAME: &str = "bansho";
 
 /// `popupTmpDir()` — `$TMPDIR`, else `/tmp/`, always with a trailing slash.
@@ -215,7 +212,7 @@ impl Paths {
         format!("{}{}", self.tmp_dir, self.notes_socket_name)
     }
 
-    /// The quick agent's socket (`$TMPDIR/ks-quick.sock`); its lock file is
+    /// The quick agent's socket (`$TMPDIR/lens-shot.sock`); its lock file is
     /// [`Self::quick_lock_path`].
     pub fn quick_socket_path(&self) -> String {
         format!("{}{}", self.tmp_dir, QUICK_SOCKET_NAME)
@@ -261,83 +258,6 @@ fn log_date_stamp() -> String {
         }
     }
     "unknown_date".to_string()
-}
-
-/// `JiraPaths` — resolved once through the helper (`jira.paths`, the same
-/// method the Swift reads and `jira_paths.py` owns). A failed resolution is
-/// an EXPLICIT state so Jira is disabled visibly; it never turns into
-/// relative / empty paths.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct JiraPaths {
-    pub config_json: String,
-    pub team_json: String,
-    pub legacy_config: String,
-    pub cache_dir: String,
-    pub out_dir: String,
-    pub cache: BTreeMap<String, String>,
-    pub tabs: BTreeMap<String, String>,
-    pub side_dirs: BTreeMap<String, String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum JiraPathsState {
-    Resolved(JiraPaths),
-    Failed(String),
-}
-
-impl JiraPaths {
-    pub fn from_helper_value(v: &Value) -> JiraPathsState {
-        let s = |k: &str| -> String {
-            v.get(k)
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string()
-        };
-        let map = |k: &str| -> BTreeMap<String, String> {
-            v.get(k)
-                .and_then(Value::as_object)
-                .map(|o| {
-                    o.iter()
-                        .filter_map(|(key, val)| {
-                            val.as_str().map(|s| (key.clone(), s.to_string()))
-                        })
-                        .collect()
-                })
-                .unwrap_or_default()
-        };
-        let config_json = s("configJson");
-        let cache_dir = s("cacheDir");
-        if config_json.is_empty() || cache_dir.is_empty() {
-            return JiraPathsState::Failed(
-                "jira: paths unresolved (helper returned empty paths)".into(),
-            );
-        }
-        JiraPathsState::Resolved(JiraPaths {
-            config_json,
-            team_json: s("teamJson"),
-            legacy_config: s("legacyConfig"),
-            cache_dir,
-            out_dir: s("outDir"),
-            cache: map("cache"),
-            tabs: map("tabs"),
-            side_dirs: map("sideDirs"),
-        })
-    }
-
-    pub fn resolve() -> JiraPathsState {
-        match PythonHelper::shared().call_default("jira.paths", json!({})) {
-            Ok(v) => JiraPaths::from_helper_value(&v),
-            Err(e) => JiraPathsState::Failed(format!("jira: paths unresolved ({e})")),
-        }
-    }
-
-    pub fn cache_file(&self, name: &str) -> String {
-        let file = self.cache.get(name).map(String::as_str).unwrap_or(name);
-        Path::new(&self.cache_dir)
-            .join(file)
-            .to_string_lossy()
-            .into_owned()
-    }
 }
 
 #[cfg(test)]
@@ -430,45 +350,9 @@ mod tests {
         fs::write(&bin, "").unwrap();
         let p = Paths::resolve_at(bin.to_str().unwrap(), None, Some("/var/x"), Some("/Users/x"));
         assert_eq!(p.notes_socket_path(), "/var/x/ws-notes.sock");
-        assert_eq!(p.quick_socket_path(), "/var/x/ks-quick.sock");
-        assert_eq!(p.quick_lock_path(), "/var/x/ks-quick.sock.lock");
+        assert_eq!(p.quick_socket_path(), "/var/x/lens-shot.sock");
+        assert_eq!(p.quick_lock_path(), "/var/x/lens-shot.sock.lock");
         assert_ne!(p.quick_socket_path(), p.notes_socket_path());
-    }
-
-    #[test]
-    fn jira_paths_helper_value_parses() {
-        let v = json!({
-            "configJson": "/c/config.json",
-            "teamJson": "/c/team.json",
-            "legacyConfig": "/c/legacy.json",
-            "cacheDir": "/c/cache",
-            "outDir": "/c/out",
-            "cache": {"status": "status.json"},
-            "tabs": {"liveSearch": "search.json"},
-            "sideDirs": {"boards": "jira_boards"}
-        });
-        match JiraPaths::from_helper_value(&v) {
-            JiraPathsState::Resolved(p) => {
-                assert_eq!(p.config_json, "/c/config.json");
-                assert_eq!(p.cache_file("status"), "/c/cache/status.json");
-                assert_eq!(p.cache_file("unknown"), "/c/cache/unknown");
-                assert_eq!(p.tabs.get("liveSearch").unwrap(), "search.json");
-            }
-            JiraPathsState::Failed(e) => panic!("unexpected failure: {e}"),
-        }
-    }
-
-    #[test]
-    fn jira_paths_empty_is_an_explicit_failure() {
-        let v = json!({"configJson": "", "cacheDir": ""});
-        match JiraPaths::from_helper_value(&v) {
-            JiraPathsState::Failed(_) => {}
-            JiraPathsState::Resolved(_) => panic!("empty paths must not resolve"),
-        }
-        match JiraPaths::from_helper_value(&json!({})) {
-            JiraPathsState::Failed(_) => {}
-            JiraPathsState::Resolved(_) => panic!("missing paths must not resolve"),
-        }
     }
 }
 

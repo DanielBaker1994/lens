@@ -702,60 +702,21 @@ mod appkit {
         /// the popup — no ghost preview of a gone file, and the recents rows
         /// are re-pulled by the backends themselves.
         fn show_file_menu(&self, cv: &NSView) {
+            use crate::ui::menu_kit::MenuEntry;
             let Some(path) = self.ivars().path.borrow().clone() else { return };
-            let sheet: Retained<NSWindow> =
-                Retained::into_super(Retained::into_super(self.retain()));
-            let mut actions = crate::app::hooks::popup_file_menu_actions(&path, Some(sheet));
-            // Rename… is preview-local: the same `form_sheet` prompt the
-            // Files rename flow falls back to (there is no inline row editor
-            // here) and the same `rename_into` commit — `record_rename` lands
-            // on the UndoStack and the toast/refresh run in the daemon —
-            // plus the re-target: the next menu acts on the renamed file.
-            actions.rename = Some(Box::new({
-                let me = self.retain();
-                let p = path.clone();
-                move || {
-                    let name = std::path::Path::new(&p)
-                        .file_name()
-                        .map(|s| s.to_string_lossy().into_owned())
-                        .unwrap_or_default();
-                    if name.is_empty() {
-                        return;
-                    }
-                    let home = std::env::var("HOME").unwrap_or_default();
-                    // Two handles: the panel hosts the sheet, a clone is
-                    // captured by the completion to re-target the path.
-                    let host: &NSWindow = &me;
-                    let editor = me.clone();
-                    crate::ui::sheet::form_sheet(
-                        host,
-                        "Rename",
-                        &crate::app::pathfmt::tilde_path(&p, &home),
-                        vec![crate::ui::sheet::FormRow::new("Name", &name, "")],
-                        "Rename",
-                        move |answer| {
-                            let Some(text) = answer.and_then(|v| v.into_iter().next()) else { return };
-                            if let Ok(Some(dst)) = crate::app::hooks::popup_rename_commit(&p, &text) {
-                                *editor.ivars().path.borrow_mut() = Some(dst);
-                            }
-                        },
-                    );
-                }
-            }));
-            // A trashed file gets no ghost preview: close after the backend
-            // op. Deferred — closing inside this panel's own event frame
-            // would release the panel mid-send (`windowDidResignKey`'s
-            // pattern).
-            if let Some(f) = actions.trash.take() {
-                actions.trash = Some(Box::new(move || {
-                    f();
-                    crate::platform::run_on_main(close);
-                }));
-            }
-            let entries = crate::views::files::file_context_menu(&path, actions);
-            if entries.is_empty() {
-                return; // daemon UI not up: nothing wired.
-            }
+            let (p1, p2, p3, p4) = (path.clone(), path.clone(), path.clone(), path);
+            let entries = vec![
+                MenuEntry::item("Open", move || {
+                    crate::platform::open_path(std::path::Path::new(&p1));
+                }),
+                MenuEntry::item("Reveal in Finder", move || crate::app::hooks::reveal_in_files(&[p2])),
+                MenuEntry::item("Copy File", move || {
+                    crate::app::hooks::copy_files_toast(&[p3]);
+                }),
+                MenuEntry::item("Copy Absolute Path", move || {
+                    let _ = crate::platform::set_text(&p4);
+                }),
+            ];
             crate::ui::menu_kit::popup_context(entries, cv);
         }
     }

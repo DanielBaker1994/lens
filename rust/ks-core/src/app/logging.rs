@@ -4,7 +4,7 @@
 //! (`appendToFile(debugLogPath, …)`, `debugLogPath = "/tmp/ws-debug.log"`).
 //! The Rust port kept only the in-memory `Vec` and stderr, so `controller.log`
 //! and the daemon's `eprintln!` never reached disk. This restores the file half
-//! and lands it in the date-based log dir: `logs/YYYY_MM_DD/daemon.log`
+//! and lands it in `~/Library/Logs/lens/lens-shot.log`
 //! (`WS_LOG_DIR` aware), the same place pylib/log_hub.py writes.
 //!
 //! Behaviour, matching Swift: every line goes to stderr *and* the file. stderr
@@ -14,11 +14,11 @@ use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::sync::{Mutex, OnceLock};
 
-/// (day bucket, open file — `None` when it could not be opened). Opening
-/// lazily and only on a day change keeps the hot path free of `date`
-/// subprocesses while still rolling at midnight; a failed open is not retried
-/// until the next day, so it never costs a fork per line.
+/// The open log file (`None` when it could not be opened; never retried per line).
 static SINK: OnceLock<Mutex<Option<(u64, Option<File>)>>> = OnceLock::new();
+
+/// ~/.dotfiles/CONVENTIONS.md: one file, rotated at 2 MB (one `.1` kept).
+const LOG_MAX_BYTES: u64 = 2 * 1024 * 1024;
 
 fn day_bucket() -> u64 {
     std::time::SystemTime::now()
@@ -27,8 +27,16 @@ fn day_bucket() -> u64 {
         .unwrap_or(0)
 }
 
-/// Append `line` to the date-based daemon log (best effort; a failure is
-/// silent — logging must never take the app down, same as Swift's `try?`).
+/// `~/Library/Logs/lens/lens-shot.log` (`WS_LOG_DIR` replaces the folder: tests).
+pub fn log_file_path() -> String {
+    let dir = match std::env::var("WS_LOG_DIR") {
+        Ok(d) if !d.is_empty() => d,
+        _ => format!("{}/Library/Logs/lens", std::env::var("HOME").unwrap_or_default()),
+    };
+    format!("{dir}/lens-shot.log")
+}
+
+/// Append `line` to the log (best effort; a failure is silent: logging must never take the app down).
 fn append_to_file(line: &str) {
     let cell = SINK.get_or_init(|| Mutex::new(None));
     let mut guard = match cell.lock() {
@@ -37,14 +45,12 @@ fn append_to_file(line: &str) {
     };
     let bucket = day_bucket();
     if guard.as_ref().map(|(b, _)| *b) != Some(bucket) {
-        let path = crate::app::paths::Paths::from_env().log_path("daemon");
-        // Nothing else is guaranteed to have made today's folder (the quick
-        // agent can be the first writer of the day).
+        let path = log_file_path();
         if let Some(dir) = std::path::Path::new(&path).parent() {
             let _ = std::fs::create_dir_all(dir);
-            if let Some(root) = dir.parent() {
-                prune_old_days(root);
-            }
+        }
+        if std::fs::metadata(&path).is_ok_and(|m| m.len() > LOG_MAX_BYTES) {
+            let _ = std::fs::rename(&path, format!("{path}.1"));
         }
         let file = OpenOptions::new().create(true).append(true).open(&path).ok();
         *guard = Some((bucket, file));
@@ -54,34 +60,13 @@ fn append_to_file(line: &str) {
     }
 }
 
-/// Keep 7 days of logs (~/.dotfiles/CONVENTIONS.md): remove `YYYY_MM_DD` folders under the logs
-/// root last touched before that. Runs on a day change only; skipped for a flat `WS_LOG_DIR`.
-fn prune_old_days(root: &std::path::Path) {
-    if std::env::var("WS_LOG_DIR").is_ok_and(|d| !d.is_empty()) {
-        return;
-    }
-    let Some(cutoff) = std::time::SystemTime::now().checked_sub(std::time::Duration::from_secs(7 * 86400)) else {
-        return;
-    };
-    let Ok(entries) = std::fs::read_dir(root) else { return };
-    for e in entries.flatten() {
-        let name = e.file_name();
-        let b = name.as_encoded_bytes();
-        let is_day = b.len() == 10 && b[4] == b'_' && b[7] == b'_' && b.iter().filter(|c| c.is_ascii_digit()).count() == 8;
-        let old = e.metadata().is_ok_and(|m| m.is_dir() && m.modified().is_ok_and(|t| t < cutoff));
-        if is_day && old {
-            let _ = std::fs::remove_dir_all(e.path());
-        }
-    }
-}
-
-/// `wsLog(_:)`: write to stderr (`ws: msg`) and to `logs/YYYY_MM_DD/daemon.log` as
-/// `2026-12-03T21:14:02 INFO daemon: msg` (~/.dotfiles/CONVENTIONS.md).
+/// `wsLog(_:)`: write to stderr (`ws: msg`) and to `lens-shot.log` as
+/// `2026-12-03T21:14:02 INFO lens-shot: msg` (~/.dotfiles/CONVENTIONS.md).
 pub fn ws_log(msg: &str) {
     eprintln!("ws: {msg}");
     let stamp = local_stamp();
     for line in msg.lines() {
-        append_to_file(&format!("{stamp} INFO daemon: {line}"));
+        append_to_file(&format!("{stamp} INFO lens-shot: {line}"));
     }
 }
 
@@ -277,20 +262,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn prune_old_days_removes_only_old_day_folders() {
-        let root = std::env::temp_dir().join(format!("ks-log-prune-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        for d in ["2020_01_01", "2099_12_31", "notes"] {
-            std::fs::create_dir_all(root.join(d)).unwrap();
-        }
-        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(30 * 86400);
-        for d in ["2020_01_01", "notes"] {
-            std::fs::File::open(root.join(d)).unwrap().set_modified(old).unwrap();
-        }
-        prune_old_days(&root);
-        assert!(!root.join("2020_01_01").exists(), "old day folder removed");
-        assert!(root.join("2099_12_31").exists(), "recent day folder kept");
-        assert!(root.join("notes").exists(), "non-day folder kept");
-        let _ = std::fs::remove_dir_all(&root);
+    fn log_file_is_one_file_under_lens_logs() {
+        let p = log_file_path();
+        assert!(p.ends_with("lens-shot.log"), "{p}");
+        assert!(std::env::var("WS_LOG_DIR").is_ok_and(|d| !d.is_empty()) || p.contains("Library/Logs/lens/"));
     }
 }
