@@ -302,3 +302,7 @@ Tested (VM, `Tests/vm/cases/recent.sh`, 26 PASS, screenshots in `docs/review/rec
 - Palette: opens on Recent, glob filter, ⏎ copies (file URL on the clipboard), Space marks + ⏎ takes both, ⇧Space Quick Look, ⌘K menu, ⌘R rename, ⌘⌫ forget, footer verb Copy / Reveal / Paste path, ⏎ pastes the quoted path in Terminal, `Lens doctor` line.
 
 Not verified: Attach in Outlook desktop / Outlook Web / Gmail and Attach to this chat in Webex (no Chrome / Outlook / Webex in the VM; only the code path and the footer verb by unit test), drag-out of rows into another app, `filefast` why (Create File is 3c's), Open in Screenshot Editor / Copy Text from Picture menu rows (code calls `ShotHelper` `edit` / `copy-text`; menu count logged, verbs not clicked), ⌃U SCP, Add to a Set… / Upload to Server… from the menu, Rename with a case-only change, the toast look.
+
+- 2026-12-11 merge worker: merged 3c into 3a. Decisions: `RecentService` observes `lens.recent.add` → `RecentFilesWatch.ownChange(old: nil, new:, why:)` (why `filefast`);
+  `BanshoQuick.rows` forwards nothing now (client kept); `pills.sh` step 5 / 7 (Find Recent Files, Needs Bansho) removed, Esc ×2 closes; `LensApp.panel` / `button`
+  are non-private (extensions need them). Real bug fixed: palette filter lost typing right after a tool step (focus reset in `focusField`). Run order: pills, recent, tools, screenshot, one build, no parallel runs.
