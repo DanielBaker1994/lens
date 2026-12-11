@@ -834,7 +834,12 @@ struct PaletteView: View {
         if case .sshForm = model.mode { sshFocus = model.ssh.field }
         else if case .grammarFast = model.mode { grammarFocused = true }
         else if case .scpLine = model.mode { scpFocus = model.scp.part.isText ? model.scp.part : nil }
-        else { searchFocused = true }
+        else {
+            // after a tool step the old responder (its Name field / paste box) can linger: drop it, then focus the filter afresh
+            NSApp.keyWindow?.makeFirstResponder(nil)
+            searchFocused = false
+            DispatchQueue.main.async { searchFocused = true }
+        }
     }
 
     /// Pills show in the list step only (a later step has its own breadcrumb; the drawer's list is `Review › Actions`).
