@@ -1,7 +1,7 @@
 # pills: the palette's pill strip (Here · Recent · Shots · Tools), the Hyper keys, and the rows that forward to Bansho's
 # quick agent ($TMPDIR/ks-quick.sock, here a python3 stub that logs request lines and answers ok / pong).
 # Hyper+S opens on Recent, ← → switch (⌃Tab is eaten by macOS for synthetic keys in the VM: unit-tested only), Hyper+S while open = next pill; a Tools row sends `open<TAB>filefast`;
-# Hyper+X sends `screenshot`; with the stub stopped the rows say Needs Bansho and Hyper+X warns.
+# Hyper+X goes to lens-shot now (screenshot.sh covers it); with the stub stopped the Bansho rows say Needs Bansho.
 # Screenshots of each pill: ~/lens/runs/pills-*.png.  Usage: Tests/vm/lens-vm run pills 150
 . ~/lens/bin/g.sh
 mkdir -p ~/lens/runs
@@ -46,9 +46,12 @@ rm -f $STUB_LOG
 ~/lens/bin/keytap 36; sleep 1.5
 check "Create File forwards open<TAB>filefast" 'grep -q "^open<TAB>filefast$" $STUB_LOG'
 check "the palette closed before forwarding" '[ -z "$(lens_palette)" ]'
-# 6. Hyper+X → screenshot
+# 6. Hyper+X no longer goes to Bansho's agent (Phase 2: lens-shot); the stub sees nothing
+rm -f $STUB_LOG
 hyper 7                                       # X
-check "Hyper+X sends screenshot" 'grep -q "^screenshot$" $STUB_LOG'
+check "Hyper+X does not reach Bansho's agent" '! grep -q "^screenshot" $STUB_LOG'
+check "Hyper+X goes to lens-shot" 'new | grep -qE "shot: screenshot: (ok|no answer)"'
+~/lens/bin/keytap 53; sleep 0.5
 # 7. no Bansho: rows say Needs Bansho, Hyper+X warns
 stop_stub
 hyper 1
@@ -58,8 +61,5 @@ snap 7-needs-bansho
 ~/lens/bin/keytap 36; sleep 1
 check "a Tools row is disabled without Bansho" 'new | grep -q "disabled: Needs Bansho"'
 ~/lens/bin/keytap 53; sleep 0.4; ~/lens/bin/keytap 53; sleep 0.6   # clear filter, close
-hyper 7; sleep 1
-snap 8-no-screenshot-warning
-check "Hyper+X without Bansho warns" 'new | grep -q "no answer" && new | grep -q "Bansho isn.t running: no screenshot"'
 stop_stub
 [ $fails = 0 ] && echo PASS || echo "FAIL ($fails)"

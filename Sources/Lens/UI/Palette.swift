@@ -712,6 +712,7 @@ final class PaletteModel {
 
     func disabledReason(for item: PaletteItem) -> String? {
         if BanshoQuick.commandID(ofRun: item.action.run) != nil, banshoUp == false { return BanshoQuick.needsBansho }
+        if ShotHelper.request(ofRun: item.action.run) != nil, !ShotHelperService.shared.usable { return ShotHelper.needsHelper }
         return Executor.unavailableReason(for: item.action, config: config)
     }
 

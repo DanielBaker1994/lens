@@ -123,7 +123,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             self.hide()
         }
-        reload()
+        reload()   // also starts lens-shot
         setupStatusItem()
         Executor.backgroundTransfers = true
         setupJobs()
@@ -330,6 +330,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             NSApp.activate()
             guard alert.runModal() == .alertSecondButtonReturn else { return .terminateCancel }
         }
+        ShotHelperService.shared.stop()
         guard JobCenter.shared.cancelAllForQuit() else { return .terminateNow }
         // give the cancelled process groups a moment to receive SIGTERM before Lens exits (state already saved as .interrupted)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { NSApp.reply(toApplicationShouldTerminate: true) }
@@ -355,6 +356,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 Log.error("hotkey", "\(e.slot.rawValue): \(error)")
             }
         }
+        ShotHelperService.shared.start(config: model.config)   // writes lens-shot.toml; starts the helper once
         status?.menu = menu()
     }
 
@@ -373,10 +375,34 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    /// Hyper+X: Bansho's screenshot overlay (Lens forwards; Phase 2 brings the engine in).
+    /// Hyper+X: lens-shot's screenshot overlay (a second press while recording stops the recording: same verb).
     private func screenshotKey() {
         if panel.isVisible { hide() }
-        forwardToBansho(.screenshot, what: "screenshot", after: 0)
+        sendToShotHelper(.screenshot([]), what: "screenshot", after: 0)
+    }
+
+    /// Sends `request` to lens-shot off the main thread (1 s limit); no answer → an orange toast. The helper is Lens's own
+    /// child, so "no answer" means it is restarting or gave up (`Lens doctor` says which).
+    private func sendToShotHelper(_ request: ShotHelper.Request, what: String, after delay: Double = 0.15) {
+        let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in   // the closed palette hands focus back first
+            Task.detached {
+                let reply = ShotHelperClient.send(request)
+                Log.info("shot", "\(what): \(reply.map { "\($0)" } ?? "no answer")")
+                await MainActor.run {
+                    var title: String?
+                    switch reply {
+                    case nil: title = ShotHelperService.shared.gaveUp ? ShotHelper.gaveUpMessage : ShotHelper.notRunningWarning
+                    case .failed(let m)?: title = "Screenshot: \(m)"
+                    case .ok?: break
+                    }
+                    guard let title else { return }
+                    Log.error("shot", "\(what): \(title)")
+                    self?.changeToast.show(title: title, subtitle: "", changes: [], anchorPill: nil, windowFrame: nil,
+                                           targetPID: pid, canUndo: false, warning: true)
+                }
+            }
+        }
     }
 
     /// Sends `request` to Bansho's quick agent off the main thread (1 s limit); no answer → an orange toast.
@@ -389,7 +415,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 await MainActor.run {
                     var title: String?
                     switch reply {
-                    case nil: title = request == .screenshot ? BanshoQuick.noScreenshotWarning : "Bansho isn't running: no \(what)"
+                    case nil: title = "Bansho isn't running: no \(what)"
                     case .failed(let m)?: title = "Bansho: \(m)"
                     case .ok?: break
                     }
@@ -1934,7 +1960,12 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Log.info("run", "\(item.action.id) disabled: \(reason)")
             return
         }
-        if let id = BanshoQuick.commandID(ofRun: item.action.run) {   // Recent / Shots / Tools: the palette closes, Bansho opens it
+        if let request = ShotHelper.request(ofRun: item.action.run) {   // Screenshot / Screenshot Recents / Pane Shot: lens-shot
+            hide()
+            sendToShotHelper(request, what: item.title.lowercased())
+            return
+        }
+        if let id = BanshoQuick.commandID(ofRun: item.action.run) {   // Recent / Tools: the palette closes, Bansho opens it
             hide()
             forwardToBansho(.open(id), what: item.title.lowercased())
             return

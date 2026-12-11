@@ -50,26 +50,28 @@ public enum BanshoQuick {
         public let pill: Pill
         public let id: String          // palette row id
         public let title: String
-        public let command: String     // Bansho palette command id
+        public let command: String     // Bansho palette command id (shot rows: lens-shot's, see `ShotHelper.request(ofRun:)`)
         public let icon: String
         public var needsHerdr = false
+        /// Phase 2: the screenshot rows go to lens-shot (Lens's own helper), the rest still forward to Bansho.
+        public var toShotHelper = false
     }
 
     public static let rows: [Row] = [
         Row(pill: .recent, id: "bansho-paths", title: "Find Recent Files", command: "paths", icon: "clock.arrow.circlepath"),
-        Row(pill: .shots, id: "bansho-screenshot-recents", title: "Screenshot Recents", command: "screenshot-recents", icon: "photo.on.rectangle"),
-        Row(pill: .tools, id: "bansho-screenshot", title: "Screenshot", command: "screenshot", icon: "camera.viewfinder"),
+        Row(pill: .shots, id: "shot-screenshot-recents", title: "Screenshot Recents", command: "screenshot-recents", icon: "photo.on.rectangle", toShotHelper: true),
+        Row(pill: .tools, id: "shot-screenshot", title: "Screenshot", command: "screenshot", icon: "camera.viewfinder", toShotHelper: true),
         Row(pill: .tools, id: "bansho-filefast", title: "Create File", command: "filefast", icon: "doc.badge.plus"),
         Row(pill: .tools, id: "bansho-prettyprint", title: "Pretty Print", command: "prettyprint", icon: "text.alignleft"),
         Row(pill: .tools, id: "bansho-text-table", title: "Text to Table", command: "text-table", icon: "tablecells"),
         Row(pill: .tools, id: "bansho-find-window", title: "Find Window", command: "find-window", icon: "macwindow"),
-        Row(pill: .tools, id: "bansho-pane-shot", title: "Pane Shot", command: "pane-shot", icon: "rectangle.split.2x1", needsHerdr: true),
+        Row(pill: .tools, id: "shot-pane-shot", title: "Pane Shot", command: "pane-shot", icon: "rectangle.split.2x1", needsHerdr: true, toShotHelper: true),
     ]
 
     /// The rows of one pill as palette actions (Here has none). Tools ends with Lens's own `Grammar fast…`.
     public static func actions(for pill: Pill, herdr: Bool) -> [Action] {
         var out: [Action] = rows.filter { $0.pill == pill && (herdr || !$0.needsHerdr) }.map { r in
-            var a = Action(id: r.id, title: r.title, run: runPrefix + r.command)
+            var a = Action(id: r.id, title: r.title, run: (r.toShotHelper ? ShotHelper.runPrefix : runPrefix) + r.command)
             a.icon = r.icon
             return a
         }

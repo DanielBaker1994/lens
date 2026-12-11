@@ -70,6 +70,8 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
     public var hotkeyProblems: [String] = []
     /// does Bansho's quick agent answer `ping` on `$TMPDIR/ks-quick.sock`? (nil = not checked)
     public var banshoQuick: Bool?
+    /// the Screenshot helper (lens-shot) as the CLI sees it (nil = not checked)
+    public var shotHelper: ShotHelper.Status?
     /// `claude` on PATH (Grammar fast's fallback when herdr is missing)
     public var claudePath: String?
     /// LENS_GRAMMAR_AGENT test stub in effect
@@ -94,7 +96,7 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
     /// One line per check: `ok`/`!!`/`--` marker, label, detail.
     public static func formatText(_ r: DoctorReport) -> String {
         var out: [String] = []
-        func line(_ mark: String, _ label: String, _ detail: String) { out.append("\(mark) \(label.padding(toLength: 14, withPad: " ", startingAt: 0)) \(detail)") }
+        func line(_ mark: String, _ label: String, _ detail: String) { out.append("\(mark) \(label.padding(toLength: max(14, label.count), withPad: " ", startingAt: 0)) \(detail)") }
         line(r.accessibility ? "ok" : "!!", "Accessibility", r.accessibility ? "granted" : "not granted (run: Lens permissions)")
         line(r.ai.usable ? "ok" : "--", "Apple AI", r.ai.status)
         if let b = r.ai.benchmark {
@@ -138,10 +140,14 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
         line(g.mark, "Grammar fast", g.text)
         line(r.hotkey == "none" ? "--" : "ok", "Hotkeys", r.hotkey)
         for p in r.hotkeyProblems { line("!!", "Hotkey", p) }
+        if let h = r.shotHelper {
+            let d = h.doctorLine
+            line(d.mark, "Screenshot helper", d.text)
+        }
         if let up = r.banshoQuick {
             line(up ? "ok" : "--", "Bansho quick agent", up
-                ? "answering on \(BanshoQuick.socketPath()): Recent, Shots, Tools and Hyper+X forward there (its own quick-hotkey-palette / -screenshot must be empty: Lens holds those keys)"
-                : "not answering on \(BanshoQuick.socketPath()): the Recent / Shots / Tools rows say Needs Bansho and Hyper+X shows a warning")
+                ? "answering on \(BanshoQuick.socketPath()): Recent, Create File, Pretty Print, Text to Table and Find Window forward there (its own quick-hotkey-palette / -screenshot must be empty: Lens holds those keys)"
+                : "not answering on \(BanshoQuick.socketPath()): the Recent / Create File / Pretty Print / Text to Table / Find Window rows say Needs Bansho")
         }
         return out.joined(separator: "\n")
     }

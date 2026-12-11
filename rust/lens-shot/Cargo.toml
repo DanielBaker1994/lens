@@ -1,0 +1,13 @@
+[package]
+name = "lens-shot"
+version = "0.1.0"
+edition = "2021"
+description = "Lens's screenshot helper: overlay, editor, OCR, recording, pin, merge, pane shot. Started and supervised by Lens.app."
+license = "MIT"
+
+[[bin]]
+name = "lens-shot"
+path = "src/main.rs"
+
+[dependencies]
+ks-core = { path = "../ks-core" }

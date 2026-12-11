@@ -402,7 +402,7 @@ quick agent** (`$TMPDIR/ks-quick.sock`: `paths`, `screenshot-recents`, `filefast
 - This is the strangler step: every later phase replaces one forwarded row with a native one, and you can see the
   difference.
 
-### Phase 2: the screenshot engine moves into Lens (1 week, L, VM worker)
+### Phase 2: the screenshot engine moves into Lens (1 week, L, VM worker) — **done 2026-12-11** (VM worker, `lens-jobs`; not pushed, not released)
 
 1. `git filter-repo` ks-core into `lens/rust/` (§2.3); `rust/lens-shot` binary; `Makefile` builds it with cargo and
    copies it into the bundle; `make release` likewise. The work Mac only installs the zip, so it needs no cargo.
@@ -414,6 +414,18 @@ quick agent** (`$TMPDIR/ks-quick.sock`: `paths`, `screenshot-recents`, `filefast
 5. Tests: the Rust suite (`cargo test -p lens-shot`, the screenshot parts of ~700) in `make test`; a VM case
    `screenshot.sh` (Hyper+X → select → ⌘C → clipboard holds a PNG; record start/stop; Copy Text over a known image).
 6. Bansho: quick agent off (`quick-hotkey-*` empty by default; LaunchAgent removed in Phase 6).
+- **Result:** `rust/ks-core` (history kept) + `rust/lens-shot`; ks-core 62k → 29.6k lines, 254 Rust tests; `lens-shot` 1.6 MB.
+  Lens starts it with `Process` and restarts it (1 s, 5 s, give up); Hyper+X, Tools `Screenshot`, Shots `Screenshot Recents`
+  and `Pane Shot` go to it; Find Recent Files, Create File, Pretty Print, Text to Table and Find Window still forward to Bansho.
+  `Lens doctor` `Screenshot helper`; `[screenshot]` / `[pane-shot]` in `settings.toml` → `~/Library/Application Support/Lens/lens-shot.toml`;
+  `setup.sh install` moves the history folder once. Extra verbs for Phase 3b: `edit\tPATH`, `merge\tPATH…`, `copy-text\tPATH…`.
+- **Verified (VM):** `make test` green (Swift 644, Rust 254, parity guard incl. the new `screenshotHelperStaysInStep`); VM case
+  `screenshot.sh` 22 PASS twice: the helper's parent is Lens, region capture + Return leaves a PNG on the clipboard and a file in the
+  history folder, Copy Text over a rendered "LENS SHOT 4721" returns it, `edit` opens the editor, `kill -9` → new pid, Lens's child, logged,
+  Hyper+X logs `recv->shown`, Esc closes, helper exits with Lens; `pills.sh` PASS.
+- **Not verified:** Developer-ID build (VM is ad hoc) and the Screen Recording prompt naming Lens; recording, pin, Pane Shot with real
+  herdr; `setup.sh install`'s history move (`bash -n` only); `make zip` / `make release` with the helper; first accurate-OCR compile
+  for Lens's bundle id on the owner's Mac (~45 s); Bansho's quick agent still has its own copy of these keys until Phase 6.
 
 ### Phase 3: the Swift tools (1–2 weeks, M–L, two or three VM workers in parallel)
 

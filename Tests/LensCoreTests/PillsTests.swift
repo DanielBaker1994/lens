@@ -104,7 +104,73 @@ import Foundation
     }
     @Test func runStringsCarryTheCommandID() {
         let a = BanshoQuick.actions(for: .tools, herdr: false)
-        #expect(a.compactMap { BanshoQuick.commandID(ofRun: $0.run) } == ["screenshot", "filefast", "prettyprint", "text-table", "find-window"])
-        #expect(BanshoQuick.commandID(ofRun: GrammarFast.run) == nil)
+        // Screenshot goes to lens-shot now; the others still forward to Bansho
+        #expect(a.compactMap { BanshoQuick.commandID(ofRun: $0.run) } == ["filefast", "prettyprint", "text-table", "find-window"])
+        #expect(a.compactMap { ShotHelper.request(ofRun: $0.run) } == [.screenshot([])])
+        #expect(BanshoQuick.actions(for: .shots, herdr: false).compactMap { ShotHelper.request(ofRun: $0.run) } == [.screenshot(["--recents"])])
+        #expect(BanshoQuick.actions(for: .tools, herdr: true).compactMap { ShotHelper.request(ofRun: $0.run) } == [.screenshot([]), .paneShot([])])
+        #expect(BanshoQuick.commandID(ofRun: GrammarFast.run) == nil && ShotHelper.request(ofRun: GrammarFast.run) == nil)
+    }
+}
+
+@Suite struct ShotHelperTests {
+    @Test func socketPathFollowsTMPDIR() {
+        #expect(ShotHelper.socketPath(tmpdir: "/var/folders/zz/T/") == "/var/folders/zz/T/lens-shot.sock")
+        #expect(ShotHelper.socketPath(tmpdir: "/var/folders/zz/T") == "/var/folders/zz/T/lens-shot.sock")
+        #expect(ShotHelper.socketPath(tmpdir: nil) == "/tmp/lens-shot.sock")
+    }
+    @Test func requestLines() {
+        #expect(ShotHelper.line(.ping) == "ping\n" && ShotHelper.line(.state) == "state\n" && ShotHelper.line(.quit) == "quit\n")
+        #expect(ShotHelper.line(.screenshot([])) == "screenshot\n")
+        #expect(ShotHelper.line(.screenshot(["--recents"])) == "screenshot\t--recents\n")
+        #expect(ShotHelper.line(.screenshot(["--region", "40x30+10+20", "--copy"])) == "screenshot\t--region\t40x30+10+20\t--copy\n")
+        #expect(ShotHelper.line(.paneShot([])) == "pane-shot\n")
+        #expect(ShotHelper.line(.edit("/a b.png")) == "edit\t/a b.png\n")
+        #expect(ShotHelper.line(.merge(["/a.png", "/b.png"])) == "merge\t/a.png\t/b.png\n")
+        #expect(ShotHelper.line(.copyText(["/a.png"])) == "copy-text\t/a.png\n")
+    }
+    @Test func replies() {
+        #expect(ShotHelper.parse("ok\n") == .ok && ShotHelper.parse("") == .ok)
+        #expect(ShotHelper.parse("error: no path") == .failed("no path"))
+    }
+    @Test func stateReply() {
+        let raw = #"{"agent":"lens-shot","lensVersion":"1.0.9","pid":412,"ppid":300,"screenshotBusy":true,"socket":"/x","version":"0.1.0"}"#
+        #expect(ShotHelper.parseState(raw) == .init(pid: 412, ppid: 300, version: "0.1.0", lensVersion: "1.0.9", busy: true))
+        #expect(ShotHelper.parseState(#"{"agent":"quick","pid":1}"#) == nil && ShotHelper.parseState("nope") == nil)
+    }
+    @Test func restartBackoff() {
+        #expect(ShotHelper.restartDelay(afterExit: 1) == 1)
+        #expect(ShotHelper.restartDelay(afterExit: 2) == 5)
+        #expect(ShotHelper.restartDelay(afterExit: 3) == nil)
+    }
+    @Test func configFileHoldsOnlyWhatTheUserSetPlusTheHistoryFolder() {
+        let none = ShotHelper.configToml([:])
+        #expect(none.contains("[screenshot]") && none.contains(#"history-dir = "~/Library/Application Support/Lens/screenshots""#))
+        #expect(!none.contains("\n[pane-shot]"))
+        let t = ShotHelper.configToml([
+            "screenshot": ["enabled": .bool(false), "history": .int(50), "help-opacity": .string("0.14"), "toast": .string(#"a "b""#), "list": .array([.string("x")])],
+            "pane-shot": ["lines": .int(300)],
+        ])
+        #expect(t.contains("enabled = false") && t.contains("history = 50") && t.contains(#"help-opacity = "0.14""#))
+        #expect(t.contains(#"toast = "a \"b\"""#) && !t.contains("list ="))
+        #expect(t.contains("[pane-shot]\nlines = 300"))
+        let own = ShotHelper.configToml(["screenshot": ["history-dir": .string("/tmp/h")]])
+        #expect(own.contains(#"history-dir = "/tmp/h""#) && !own.contains("Application Support"))
+    }
+    @Test func settingsTomlSectionsAreRead() throws {
+        let l = ActionConfig.load(user: "[screenshot]\nhistory = 5\nhelp-opacity = 0.14\n\n[pane-shot]\nlines = 9\n")
+        #expect(l.errors.isEmpty)
+        #expect(l.shot["screenshot"]?["history"] == .int(5) && l.shot["screenshot"]?["help-opacity"] == .string("0.14"))
+        #expect(l.shot["pane-shot"]?["lines"] == .int(9))
+    }
+    @Test func doctorLine() {
+        let st = ShotHelper.State(pid: 5, ppid: 4, version: "0.1.0", lensVersion: "1.0.9", busy: false)
+        let ok = ShotHelper.Status(binaryExists: true, state: st, ownVersion: "1.0.9").doctorLine
+        #expect(ok.mark == "ok" && ok.text.contains("pid 5") && ok.text.contains("started by pid 4") && ok.text.contains("same Lens build"))
+        #expect(ShotHelper.Status(binaryExists: true, state: st, ownVersion: "1.0.10").doctorLine.mark == "!!")
+        var old = st; old.lensVersion = ""
+        #expect(ShotHelper.Status(binaryExists: true, state: old, ownVersion: "1.0.9").doctorLine.mark == "--")
+        #expect(ShotHelper.Status(binaryExists: true, state: nil, ownVersion: "1").doctorLine.text.contains("not answering"))
+        #expect(ShotHelper.Status(binaryExists: false, state: nil, ownVersion: "1").doctorLine.text.contains("missing from the bundle"))
     }
 }

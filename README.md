@@ -2,7 +2,7 @@
 
 ```bash
 hyper+s                         # anywhere: the palette, opened on Recent (pills Here · Recent · Shots · Tools; ⌃Tab or ← → switch; hyper+s again = next pill)
-hyper+x                         # screenshot (Bansho's overlay; Bansho must run)
+hyper+x                         # screenshot overlay (lens-shot, Lens's own helper)
 hyper+space                     # the palette opened on Here: actions for the active app, field, selection, or item under the mouse
 make install                    # build, sign, install to /Applications via ~/.dotfiles/setup.sh apps
 Lens probe                      # inspect what Lens sees in the app in front (--json, --delay 2, --app ID, --at X,Y)
@@ -139,8 +139,25 @@ and `Lens doctor` names it. SCP transfers don't use `[ssh]`: they read `~/.ssh/c
 | `~/Library/Application Support/lens/activity.json` | Activity history (newest 50 jobs, 7 days) |
 | `~/Library/Caches/lens/activity/<id>.log` | each job's output (last ~1 MB) |
 | `~/Library/Logs/lens/lens.log` | log |
-| `$TMPDIR/ks-quick.sock` | Bansho's quick agent (read only for Lens): the Recent / Shots / Tools rows and Hyper+X send `open\tID`, `screenshot`, `ping` there; its absence shows `Needs Bansho`; `$LENS_BANSHO_SOCK` overrides it for tests |
+| `$TMPDIR/ks-quick.sock` | Bansho's quick agent (read only for Lens): the Recent row and Create File, Pretty Print, Text to Table, Find Window send `open\tID`, `ping` there; its absence shows `Needs Bansho`; `$LENS_BANSHO_SOCK` overrides it for tests |
+| `~/Library/Logs/lens/lens-shot.log` | the screenshot helper's log (2 MB, then `.1`) |
+| `$TMPDIR/lens-shot.sock` | the screenshot helper (`lens-shot`, started and restarted by Lens): Hyper+X, Screenshot Recents and Pane Shot send `screenshot[\tWORDS]`, `pane-shot`, `edit\tPATH`, `merge\tPATH…`, `copy-text\tPATH…`, `state`, `ping`, `quit` there (`$LENS_SHOT_SOCK` overrides it for tests) |
+| `~/Library/Application Support/Lens/lens-shot.toml` | the helper's config: Lens writes it from `settings.toml` `[screenshot]` / `[pane-shot]` at start and on Reload (do not edit) |
+| `~/Library/Application Support/Lens/screenshots/` | every capture you keep (Recents): history you browse, so not in a cache. `setup.sh install` moves Bansho's `~/Library/Caches/bansho/screenshots` here once, when this folder does not exist |
+| `~/Library/Application Support/Lens/screenshot-state.json` | the helper's last overlay state |
+| `~/Library/Caches/dev.danielbaker.lens/` | Vision's compiled accurate-OCR model for Copy Text (rebuilt once, ~45 s, in the background) |
 
 ## Settings and custom prompts: `~/external/lens/settings.toml`
 
 Open from the menu bar (**Settings & Files ▸ Open Settings…** (⌘,)). Top-level keys: `grammar_badge` (`true`), `apple_ai` (`true`: use Apple Foundation Models when available), and any `name = "value"` exposed as `$LENS_NAME` (e.g. `jira_url`). Add custom `[[action]]` entries with `prompt = "..."` (or `run = "..."`), override any built-in by `id`, or set `enabled = false` to hide it. Global keys live in a `[hotkeys]` table (keep it below the top-level keys): `palette = "hyper+s"` (opens on Recent), `screenshot = "hyper+x"`, `here = "hyper+space"` (opens on Here; an old top-level `hotkey = …` still works and means `here`), and `recent` / `shots` / `tools` (empty = off: open straight on that pill). `""` turns any key off; a key that fails to register or is used twice gets its own line in the menu bar and in `Lens doctor`. Bansho's own `quick-hotkey-palette` / `quick-hotkey-screenshot` must be empty (Lens holds those keys).
+
+## Development
+
+`make test` runs the Swift tests and `cargo test --workspace` (the screenshot helper, `rust/`). `make` / `make run` /
+`make install` / `make zip` / `make release` build the helper with `cargo build --release -p lens-shot` and put it at
+`Lens.app/Contents/MacOS/lens-shot` (plus `Contents/Resources/bin/ks-livetext`, Copy Text's Live Text stand-in), so the
+Mac that builds needs **cargo** (`https://rustup.rs`); a Mac that only installs the zip does not.
+
+`rust/ks-core` is Bansho's screenshot engine with its git history (`git log -- rust/ks-core`), cut down to what `lens-shot`
+reaches; `rust/lens-shot` is the binary (`lens-shot --config FILE`). Lens starts it with `Process`, never launchd or
+`open`, so Lens's own Screen Recording grant covers it. VM case: `Tests/vm/cases/screenshot.sh`.

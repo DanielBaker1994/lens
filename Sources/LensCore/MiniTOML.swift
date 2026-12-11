@@ -152,6 +152,7 @@ public enum MiniTOML {
             if word == "true" { return .bool(true) }
             if word == "false" { return .bool(false) }
             if let n = Int(word.replacingOccurrences(of: "_", with: "")) { return .int(n) }
+            if Double(word) != nil { return .string(word) }   // 0.14: kept as its text (lens-shot's [screenshot] has floats)
             throw TOMLError(line: line, message: "unsupported value '\(word)'")
         }
 

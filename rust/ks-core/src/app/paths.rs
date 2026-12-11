@@ -1,0 +1,382 @@
+//! Port of the path constants at the top of `bansho.swift`
+//! (`bundleParentDir` / `appBundlePath` / `isRepoBuild` / `homeDir` /
+//! `assetDir` / `userDir` / `commandsConfPath` / `popupTmpDir` and the
+//! socket + focus file names), plus the `JiraPaths` helper facade.
+
+use std::path::{Path, PathBuf};
+
+pub const COMMANDS_CONF_NAME: &str = "commands.toml";
+pub const NOTES_SOCKET_NAME: &str = "ws-notes.sock";
+/// The quick agent's socket (`bansho quick`): Hyper+S / Hyper+X.
+pub const QUICK_SOCKET_NAME: &str = "lens-shot.sock";
+pub const SWITCHER_WINDOW_NAME: &str = "bansho";
+
+/// `popupTmpDir()` — `$TMPDIR`, else `/tmp/`, always with a trailing slash.
+/// A configured file/dir path: `~` expanded; a missing `~/.config/bansho/<rest>`
+/// (no repo checkout and no setup-home links) falls back to `<asset_dir>/<rest>`,
+/// the copy inside the installed app.   e.g. rules-dir, a script path.
+pub fn resolve_app_path(p: &str) -> String {
+    resolve_app_path_in(p, &std::env::var("HOME").unwrap_or_default(), Paths::from_env().asset_dir())
+}
+
+/// `resolve_app_path` on a command line's first word (the script), arguments kept.
+///   "~/.config/bansho/bin/winwatch.sh --pids2"
+pub fn resolve_app_command(cmd: &str) -> String {
+    let cmd = cmd.trim_start();
+    let (first, rest) = cmd.split_once(char::is_whitespace).unwrap_or((cmd, ""));
+    let first = resolve_app_path(first);
+    if rest.is_empty() { first } else { format!("{first} {rest}") }
+}
+
+fn resolve_app_path_in(p: &str, home: &str, asset_dir: &str) -> String {
+    let expanded = crate::app::pathfmt::expand_tilde(p);
+    if Path::new(&expanded).exists() {
+        return expanded;
+    }
+    match expanded.strip_prefix(&format!("{home}/.config/bansho/")) {
+        Some(rest) if Path::new(asset_dir).join(rest).exists() => format!("{asset_dir}/{rest}"),
+        _ => expanded,
+    }
+}
+
+pub fn popup_tmp_dir(tmpdir: Option<&str>) -> String {
+    let t = tmpdir.unwrap_or("");
+    let d = if t.is_empty() { "/tmp/" } else { t };
+    if d.ends_with('/') {
+        d.to_string()
+    } else {
+        format!("{d}/")
+    }
+}
+
+fn parent_of(path: &str) -> String {
+    Path::new(path)
+        .parent()
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// Mirror of `URL(...).resolvingSymlinksInPath().path`: canonicalize when the
+/// path exists, else lexically absolutize (Swift still returns a path).
+fn resolve_symlinks(path: &str) -> String {
+    if let Ok(c) = std::fs::canonicalize(path) {
+        return c.to_string_lossy().into_owned();
+    }
+    if path.starts_with('/') {
+        return PathBuf::from(path).to_string_lossy().into_owned();
+    }
+    match std::env::current_dir() {
+        Ok(cwd) => cwd.join(path).to_string_lossy().into_owned(),
+        Err(_) => path.to_string(),
+    }
+}
+
+fn compute_bundle_parent_dir(resolved: &str) -> String {
+    if let Some(idx) = resolved.find("/Contents/MacOS/") {
+        let mut d = resolved[..idx].to_string();
+        if d.ends_with(".app") {
+            d = parent_of(&d);
+        }
+        d
+    } else {
+        parent_of(resolved)
+    }
+}
+
+fn compute_app_bundle_path(resolved: &str) -> Option<String> {
+    resolved
+        .find("/Contents/MacOS/")
+        .map(|idx| resolved[..idx].to_string())
+}
+
+#[derive(Debug, Clone)]
+pub struct Paths {
+    pub argv0: String,
+    pub bundle_parent_dir: String,
+    pub app_bundle_path: Option<String>,
+    pub is_repo_build: bool,
+    pub home_dir: String,
+    pub asset_dir: String,
+    pub user_dir: String,
+    /// Where the date dirs go: the checkout's `logs/` in repo mode, `$WS_HOME/logs` when WS_HOME is set
+    /// (tests, sandbox), else `~/Library/Logs/bansho` (~/.dotfiles/CONVENTIONS.md).
+    pub logs_root: String,
+    pub tmp_dir: String,
+    pub notes_socket_name: String,
+    pub switcher_window_name: String,
+}
+
+impl Paths {
+    /// Resolve with explicit inputs so tests never rely on the real env.
+    pub fn resolve_at(
+        argv0: &str,
+        ws_home: Option<&str>,
+        tmpdir: Option<&str>,
+        home: Option<&str>,
+    ) -> Paths {
+        let resolved = resolve_symlinks(argv0);
+        let bundle_parent_dir = compute_bundle_parent_dir(&resolved);
+        let app_bundle_path = compute_app_bundle_path(&resolved);
+
+        let fm_stub = |rel: &str| Path::new(&bundle_parent_dir).join(rel).exists();
+        let is_repo_build = fm_stub(COMMANDS_CONF_NAME) && fm_stub("bin/build-app.sh");
+
+        let home_dir = match ws_home {
+            Some(h) if !h.is_empty() => h.to_string(),
+            _ => {
+                let h = home.unwrap_or("");
+                format!("{h}/.config/bansho")
+            }
+        };
+
+        let asset_dir = if is_repo_build {
+            bundle_parent_dir.clone()
+        } else if let Some(dir) = std::env::var("WS_RS_ASSET_DIR")
+            .ok()
+            .filter(|d| !d.is_empty())
+        {
+            // Dev override: a non-dist bundle has no Resources payload, so the
+            // daemon can be pointed at a checkout (`pylib/`, `vim/`, `rules/`).
+            dir
+        } else if let Some(b) = &app_bundle_path {
+            format!("{b}/Contents/Resources")
+        } else {
+            bundle_parent_dir.clone()
+        };
+        let user_dir = if is_repo_build {
+            bundle_parent_dir.clone()
+        } else {
+            home_dir.clone()
+        };
+        let logs_root = if is_repo_build {
+            format!("{bundle_parent_dir}/logs")
+        } else if ws_home.is_some_and(|h| !h.is_empty()) {
+            format!("{home_dir}/logs")
+        } else {
+            format!("{}/Library/Logs/bansho", home.unwrap_or(""))
+        };
+
+        Paths {
+            argv0: argv0.to_string(),
+            bundle_parent_dir,
+            app_bundle_path,
+            is_repo_build,
+            home_dir,
+            asset_dir,
+            user_dir,
+            logs_root,
+            tmp_dir: popup_tmp_dir(tmpdir),
+            notes_socket_name: NOTES_SOCKET_NAME.to_string(),
+            switcher_window_name: SWITCHER_WINDOW_NAME.to_string(),
+        }
+    }
+
+    pub fn from_env() -> Paths {
+        let argv0 = std::env::args().next().unwrap_or_default();
+        let ws_home = std::env::var("WS_HOME").ok();
+        let tmpdir = std::env::var("TMPDIR").ok();
+        let home = std::env::var("HOME").ok();
+        Paths::resolve_at(
+            &argv0,
+            ws_home.as_deref(),
+            tmpdir.as_deref(),
+            home.as_deref(),
+        )
+    }
+
+    pub fn is_repo_build(&self) -> bool {
+        self.is_repo_build
+    }
+
+    pub fn asset_dir(&self) -> &str {
+        &self.asset_dir
+    }
+
+    pub fn user_dir(&self) -> &str {
+        &self.user_dir
+    }
+
+    pub fn home_dir(&self) -> &str {
+        &self.home_dir
+    }
+
+    pub fn commands_conf_path(&self) -> String {
+        format!("{}/{}", self.user_dir, COMMANDS_CONF_NAME)
+    }
+
+    pub fn popup_tmp_dir(&self) -> String {
+        self.tmp_dir.clone()
+    }
+
+    pub fn notes_socket_path(&self) -> String {
+        format!("{}{}", self.tmp_dir, self.notes_socket_name)
+    }
+
+    /// The quick agent's socket (`$TMPDIR/lens-shot.sock`); its lock file is
+    /// [`Self::quick_lock_path`].
+    pub fn quick_socket_path(&self) -> String {
+        format!("{}{}", self.tmp_dir, QUICK_SOCKET_NAME)
+    }
+
+    pub fn quick_lock_path(&self) -> String {
+        format!("{}.lock", self.quick_socket_path())
+    }
+
+    /// The date-based log directory: `<logs_root>/YYYY_MM_DD`.
+    /// `WS_LOG_DIR` overrides it entirely (tests / the MCP sandbox).
+    pub fn logs_dir(&self) -> String {
+        if let Ok(dir) = std::env::var("WS_LOG_DIR") {
+            if !dir.is_empty() {
+                return dir;
+            }
+        }
+        format!("{}/{}", self.logs_root, log_date_stamp())
+    }
+
+    /// A log file inside today's [`logs_dir`]: `.../logs/YYYY_MM_DD/<name>.log`.
+    pub fn log_path(&self, component: &str) -> String {
+        format!("{}/{}.log", self.logs_dir(), component)
+    }
+}
+
+/// `YYYY_MM_DD` in local time via `libc::localtime_r` (no `/bin/date` fork).
+fn log_date_stamp() -> String {
+    #[cfg(unix)]
+    {
+        let mut t: libc::time_t = 0;
+        let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+        unsafe {
+            libc::time(&mut t);
+            if !libc::localtime_r(&t, &mut tm).is_null() {
+                return format!(
+                    "{:04}_{:02}_{:02}",
+                    tm.tm_year + 1900,
+                    tm.tm_mon + 1,
+                    tm.tm_mday
+                );
+            }
+        }
+    }
+    "unknown_date".to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    fn tmp(name: &str) -> PathBuf {
+        let base = std::env::temp_dir().join(format!("ws-rs-paths-{}-{}", std::process::id(), name));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+        fs::canonicalize(&base).unwrap()
+    }
+
+    #[test]
+    fn repo_build_detects_markers() {
+        let root = tmp("repo");
+        fs::write(root.join(COMMANDS_CONF_NAME), "").unwrap();
+        fs::create_dir_all(root.join("bin")).unwrap();
+        fs::write(root.join("bin/build-app.sh"), "").unwrap();
+
+        let bin = root.join("bansho");
+        fs::write(&bin, "").unwrap();
+        let p = Paths::resolve_at(bin.to_str().unwrap(), None, None, Some("/Users/x"));
+
+        assert!(p.is_repo_build());
+        assert_eq!(p.asset_dir(), root.to_str().unwrap());
+        assert_eq!(p.user_dir(), root.to_str().unwrap());
+        assert_eq!(
+            p.commands_conf_path(),
+            root.join(COMMANDS_CONF_NAME).to_str().unwrap()
+        );
+    }
+
+    #[test]
+    fn app_build_uses_bundle_resources_and_home() {
+        let root = tmp("app");
+        let app = root.join("Bansho.app");
+        let macos = app.join("Contents/MacOS");
+        fs::create_dir_all(&macos).unwrap();
+        let bin = macos.join("bansho");
+        fs::write(&bin, "").unwrap();
+
+        let p = Paths::resolve_at(
+            bin.to_str().unwrap(),
+            None,
+            Some("/tmp/ws-tmp"),
+            Some("/Users/x"),
+        );
+
+        assert!(!p.is_repo_build());
+        assert_eq!(p.app_bundle_path.as_deref(), Some(app.to_str().unwrap()));
+        assert_eq!(
+            p.asset_dir(),
+            app.join("Contents/Resources").to_str().unwrap()
+        );
+        assert_eq!(p.user_dir(), "/Users/x/.config/bansho");
+        assert_eq!(p.commands_conf_path(), "/Users/x/.config/bansho/commands.toml");
+    }
+
+    #[test]
+    fn ws_home_overrides_home_dir() {
+        let root = tmp("home");
+        let bin = root.join("bansho");
+        fs::write(&bin, "").unwrap();
+        let p = Paths::resolve_at(bin.to_str().unwrap(), Some("/custom/home"), None, Some("/Users/x"));
+        assert_eq!(p.user_dir(), "/custom/home");
+    }
+
+    #[test]
+    fn partial_markers_are_not_repo_build() {
+        let root = tmp("partial");
+        fs::write(root.join(COMMANDS_CONF_NAME), "").unwrap();
+        let bin = root.join("bansho");
+        fs::write(&bin, "").unwrap();
+        let p = Paths::resolve_at(bin.to_str().unwrap(), None, None, Some("/Users/x"));
+        assert!(!p.is_repo_build());
+        assert_eq!(p.asset_dir(), root.to_str().unwrap());
+    }
+
+    #[test]
+    fn tmp_dir_trailing_slash_and_unix_socket_names() {
+        assert_eq!(popup_tmp_dir(None), "/tmp/");
+        assert_eq!(popup_tmp_dir(Some("")), "/tmp/");
+        assert_eq!(popup_tmp_dir(Some("/var/x")), "/var/x/");
+        assert_eq!(popup_tmp_dir(Some("/var/x/")), "/var/x/");
+
+        let root = tmp("sockets");
+        let bin = root.join("bansho");
+        fs::write(&bin, "").unwrap();
+        let p = Paths::resolve_at(bin.to_str().unwrap(), None, Some("/var/x"), Some("/Users/x"));
+        assert_eq!(p.notes_socket_path(), "/var/x/ws-notes.sock");
+        assert_eq!(p.quick_socket_path(), "/var/x/lens-shot.sock");
+        assert_eq!(p.quick_lock_path(), "/var/x/lens-shot.sock.lock");
+        assert_ne!(p.quick_socket_path(), p.notes_socket_path());
+    }
+}
+
+#[cfg(test)]
+mod resolve_tests {
+    use super::resolve_app_path_in;
+
+    #[test]
+    fn repo_path_kept_when_present_else_app_copy() {
+        let t = std::env::temp_dir().join(format!("ks-resolve-{}", std::process::id()));
+        let home = t.join("home");
+        let assets = t.join("bansho.app/Contents/Resources");
+        std::fs::create_dir_all(assets.join("bin")).unwrap();
+        std::fs::write(assets.join("bin/winwatch.sh"), "").unwrap();
+        let (h, a) = (home.to_str().unwrap(), assets.to_str().unwrap());
+        // no ~/.config/bansho: the app's copy
+        assert_eq!(resolve_app_path_in(&format!("{h}/.config/bansho/bin/winwatch.sh"), h, a), format!("{a}/bin/winwatch.sh"));
+        // repo/setup-home copy present: kept
+        std::fs::create_dir_all(home.join(".config/bansho/bin")).unwrap();
+        std::fs::write(home.join(".config/bansho/bin/winwatch.sh"), "").unwrap();
+        assert_eq!(resolve_app_path_in(&format!("{h}/.config/bansho/bin/winwatch.sh"), h, a), format!("{h}/.config/bansho/bin/winwatch.sh"));
+        // missing everywhere / other paths: unchanged
+        assert_eq!(resolve_app_path_in(&format!("{h}/.config/bansho/nope.sh"), h, a), format!("{h}/.config/bansho/nope.sh"));
+        assert_eq!(resolve_app_path_in("/usr/bin/true", h, a), "/usr/bin/true");
+        let _ = std::fs::remove_dir_all(&t);
+    }
+}
