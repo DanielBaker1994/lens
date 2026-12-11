@@ -31,8 +31,17 @@ run() {
 try() { show "$@"; dry || "$@" >/dev/null 2>&1 || true; }
 # ---- end shared helpers ----
 
+# lens-shot's screenshot history lived in Bansho's cache folder: move it once, only when the new folder is missing
+SHOTS_OLD="$HOME/Library/Caches/bansho/screenshots"
+SHOTS_NEW="$HOME/Library/Application Support/Lens/screenshots"
+move_screenshots() {
+    [ -d "$SHOTS_OLD" ] && [ ! -e "$SHOTS_NEW" ] || return 0
+    run mkdir -p "$(dirname "$SHOTS_NEW")" && run mv "$SHOTS_OLD" "$SHOTS_NEW"
+}
+
 # login item: a LaunchAgent that opens the app at login (not KeepAlive: Quit means quit)
 install() {
+    move_screenshots
     if ! dry; then
         mkdir -p "$(dirname "$AGENT")"
         cat >"$AGENT" <<PLIST
@@ -61,7 +70,7 @@ PLIST
 check() {
     local rc=0
     local check_path="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
-    if pgrep -qf "$APP/Contents/MacOS/"; then ok "running"; else bad "not running" "open -g $APP"; rc=1; fi
+    if pgrep -qf "$APP/Contents/MacOS/Lens( |\$)"; then ok "running"; else bad "not running" "open -g $APP"; rc=1; fi
     if [ -f "$AGENT" ]; then ok "starts at login"; else bad "no login item" "$ROOT/setup.sh install"; rc=1; fi
     if [ -x "$APP/Contents/MacOS/Lens" ]; then
         local ai_status
@@ -72,6 +81,7 @@ check() {
             *)          warn "Apple on-device grammar: ${ai_status:-unavailable}" ;;
         esac
     fi
+    if [ -x "$APP/Contents/MacOS/lens-shot" ]; then ok "lens-shot in the bundle (screenshots)"; else bad "lens-shot missing from the bundle" "make install"; rc=1; fi
     if PATH="$check_path" command -v mdgen >/dev/null 2>&1; then ok "mdgen found (Haiku writing actions)"; else warn "mdgen not found: Haiku writing actions (AI rewrites, Draft reply, Markdown email) are off"; fi
     if PATH="$check_path" command -v herdr >/dev/null 2>&1; then ok "herdr found (Haiku writing actions, terminal cwd/ssh)"; else warn "herdr not found: Haiku writing actions (mdgen polish) and terminal cwd/ssh inference are off"; fi
     local dir="$HOME/external/lens" f
@@ -83,14 +93,14 @@ check() {
 
 # the running app raises the macOS prompts itself (Lens listed, window in front): never navigation steps
 permissions() {
-    pgrep -qf "$APP/Contents/MacOS/" || run open -g "$APP"
+    pgrep -qf "$APP/Contents/MacOS/Lens( |\$)" || run open -g "$APP"
     dry || sleep 1
     run "$APP/Contents/MacOS/Lens" permissions
 }
 
 stop() { try pkill -f "$APP/Contents/MacOS/"; }
 
-logs() { echo "$HOME/Library/Logs/lens/lens.log"; }
+logs() { echo "$HOME/Library/Logs/lens/lens.log"; echo "$HOME/Library/Logs/lens/lens-shot.log"; }
 
 uninstall() {
     stop
