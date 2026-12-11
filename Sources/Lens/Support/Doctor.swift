@@ -38,7 +38,9 @@ enum Doctor {
                        rcMissing: ini.rules.rc.map(\.file).filter { f in
                            !fm.fileExists(atPath: f.hasPrefix("/") || f.hasPrefix("~") ? (f as NSString).expandingTildeInPath : SSHSpaces.rcFolder.appendingPathComponent(f).path)
                        },
-                       pamRules: ini.rules.pam.count, sshpassPath: Executor.findExecutable("sshpass")),
+                       pamRules: ini.rules.pam.count, sshpassPath: Executor.findExecutable("sshpass"),
+                       copiedPaths: History.shared.store.remoteTransfers.count,
+                       copiedServers: Set(History.shared.store.remoteTransfers.map { $0.host.lowercased() }).count),
             hotkey: HotkeyFormat.display(config.hotkey)
         )
     }

@@ -17,9 +17,9 @@ Every action belongs to the app in front. Nothing generic. See **[docs/SHOWCASE.
 |---|---|
 | **Outlook desktop, Outlook Web, Gmail** | **Review N issues** (row 1 when the orb found issues: opens the Review Drawer; also in the menu bar), **Attach a file set…** (first once a set exists), **Fix grammar & spelling · Apple FM** or **Fix & polish writing · Haiku** (you pick it explicitly: **Apple FM**, on-device in ~0.7 s offline with zero Markdown, greyed out when unavailable, or **Haiku** via `mdgen polish`; there is no automatic fallback; protects signatures and quoted threads; a diff preview before anything is applied, `⏎` alone polishes; remembers recent instructions), **Draft reply from notes** (replies only), **Paste Markdown as formatted email** (Outlook desktop & Outlook Web when clipboard holds Markdown; ranked above the writing rows), **Strip formatting** (instantly clears bold, underlines, shadows, and foreign fonts/sizes back to the email's default body font) |
 | **Webex** *(token-free)* | **Review N issues** (row 1 when the orb found issues), **Fix grammar & spelling · Apple FM**, **Fix & polish writing · Haiku** (keeps valid Webex Markdown), **Attach recent file to this chat…** (pastes into the open chat box; never sends) |
-| **Ghostty / Terminal / iTerm2** | **Upload files to server…** (local panes: the Mark-files picker, ⏎ uploads what you marked, or the row) and **Download files from server…** (in an `ssh` pane, or once Lens knows server folders): server → folder → that folder's files in the same Mark-files picker, ⏎ downloads what you marked to `~/Downloads` (in an `ssh` pane it opens the current folder straight away). Relative names on screen resolve against `herdr`'s cwd or the shell prompt's folder. Hosts: active `ssh` host, `ssh.ini`, recent, `~/.ssh/config`; folders: recent + `ssh.ini`. `⌃C` (or `⌘C` with an empty search) copies a path row's full path (`/Users/…`, or the server path as written). Menu bar **Folders & Paths ▸** pins folders (⌥); clicking a server folder opens its files in the same picker. **Mark files on screen…** (row 1 when the screen shows files): every file and folder the terminal shows (`ls`, `git status`, `grep -n`, `ls -l`…), each kept as its full path (prompt folder or `herdr` cwd + the name; in an `ssh` pane `host:path`, from the prompt, nothing checked). Filter with words, globs (`*.png`, `**.png`, `docs/**/*.pdf`) and rejects (`!draft`); `Space`/`Tab` mark, `⌃A` marks every row shown (only those), `⏎` opens **Save…** (new set first, its name filled in; or an existing set, each showing how many of the marks are new to it; a file is never added twice), then **Saved** (⏎ closes; Open here, Upload, Mark more), `⌃U` uploads the marks (host, then folder: a recent one or any path you type). Marks are kept per folder until Lens quits: Esc never loses them, reopening in the same folder brings them back (`⌃A` clears them), saving them to a set clears them |
+| **Ghostty / Terminal / iTerm2** | **SCP remote → local** (in an `ssh` pane, or once Lens knows server folders) and **SCP local → remote** (local panes: the Mark-files picker first, ⏎ puts what you marked in Send): one line in scp's order, `[Server] : [Remote path] → [Save to]` or `[Send] → [Server] : [Remote path]` (920 pt wide). `⌃Y` completes: the rest of the first match shows greyed after the caret and `⌃Y` (or `→` at the end) takes it; on an empty part `⌃Y` opens the list and each further `⌃Y` (or `↑↓`) fills the next row. `Tab` / `⇧Tab` move between parts (never complete), `⏎` copies (in Server: on to Remote path), `⌃R` swaps the direction, `⌫` on a highlighted path forgets it, `Esc` closes the list. Remote path completes from what you copied with that server before (Lens never lists the server here): newest first, `↓ downloaded · 2 h ago`, `↑ uploaded · last week`, `↑↓ both`, then its `ssh.ini` folders; Save to completes folders on this Mac (default `~/Downloads/`, made when missing, nothing overwritten). In an `ssh` pane the line starts on that server at the prompt's folder. Relative names on screen resolve against `herdr`'s cwd or the shell prompt's folder. Servers: active `ssh` host, `ssh.ini`, recent, `~/.ssh/config` (each row says which; `password` for `[pam]`). Menu bar group C has the same two rows (**SCP Remote → Local…**, **SCP Local → Remote…**). `⌃C` (or `⌘C` with an empty search) copies a path row's full path (`/Users/…`, or the server path as written). Menu bar **Folders & Paths ▸** pins folders (⌥); clicking a server folder opens **SCP remote → local** at that folder. **Mark files on screen…** (row 1 when the screen shows files): every file and folder the terminal shows (`ls`, `git status`, `grep -n`, `ls -l`…), each kept as its full path (prompt folder or `herdr` cwd + the name; in an `ssh` pane `host:path`, from the prompt, nothing checked). Filter with words, globs (`*.png`, `**.png`, `docs/**/*.pdf`) and rejects (`!draft`); `Space`/`Tab` mark, `⌃A` marks every row shown (only those), `⏎` opens **Save…** (new set first, its name filled in; or an existing set, each showing how many of the marks are new to it; a file is never added twice), then **Saved** (⏎ closes; Open here, Upload, Mark more), `⌃U` sends the marks with **SCP local → remote**. Marks are kept per folder until Lens quits: Esc never loses them, reopening in the same folder brings them back (`⌃A` clears them), saving them to a set clears them |
 | **Ghostty / Terminal / iTerm2** *(always)* | **SSH to server…** (typing `ssh` or a server's name finds it): Server (completions from `~/.ssh/config` + `Include`s and `ssh.ini`, recent first; any name works) · `Tab` · Panes (1–8, empty = 2) · `Tab` · Password (only for a `[pam]` server; hidden, `⌘V` pastes) · `⏎`. Lens closes the herdr space named after the server if there is one, makes a new one with the panes stacked top to bottom in equal rows, each running `Lens ssh SERVER` (the server's `[rc]` file as its bash rc), and brings the terminal back in front (AeroSpace when it runs). Needs `herdr` (the row says **Needs herdr** otherwise). From a terminal: `Lens ssh-space SERVER [PANES]` |
-| **Finder** *(files selected)* | **Upload selected files to server…**, **Open Markdown as Outlook draft** (when `.md`/`.markdown` files are selected), **Add selected files to a set…** (straight to **Save to…**: a new set named after the folder, or an existing set showing how many are new to it; then **Saved**: Done, Open here, Upload) |
+| **Finder** *(files selected)* | **SCP local → remote** (the selection is Send; menu bar **SCP Local → Remote…**), **Open Markdown as Outlook draft** (when `.md`/`.markdown` files are selected), **Add selected files to a set…** (straight to **Save to…**: a new set named after the folder, or an existing set showing how many are new to it; then **Saved**: Done, Open here, Upload) |
 | **Outlook / Outlook Web / Gmail** *(once a set exists)* | **Attach a file set…**: drag a set straight from the list (all its files), or open it to see its files in the palette and drag one, some (`Space` / `⌘-click` marks, `⌃A` marks every row shown) or all of them into the mail; right-click for copy, Finder, zip, remove, delete |
 | **Anywhere** | **Open Jira `{entity}`** when `jira_url` is set in settings |
 
@@ -40,12 +40,13 @@ or press ⏎ in the sidebar (in the palette, Rename… opens the name field). Se
 through with a ✕ (animated when it happens while you look), and is left out of drags and zips; it comes back if the
 file does. Server files (`host:path`) are listed but can't be dragged.
 
-Uploading sets: in a terminal, **Upload files to server…** lists your sets under the screen's files (**FILE SETS**, each
+Uploading sets: in a terminal, **SCP local → remote** lists your sets under the screen's files (**FILE SETS**, each
 with its file count). `Space` marks a whole set, `→` opens it (all its files marked, missing ones ✕ and left out; unmark
 what you don't want), and `→` on a folder on screen opens it one level. `←` goes back with your marks kept, so marks from
-the screen, sets and folders go up as one upload. A whole set on its own offers a subfolder named after the set in the
-folder box (made on the server first). The same steps run from the File Sets window (right-click **Upload…**), the menu
-bar (**File Sets ▸ NAME ▸ Upload to Server…**), and from a terminal: `Lens sets upload NAME --to HOST:/path`.
+the screen, sets and folders go up as one upload (⏎ puts them in the SCP line's Send). A whole set on its own offers a
+subfolder named after the set in Remote path (made on the server first). The set menus open the same line: the File
+Sets window (right-click **Upload…**), the menu bar (**File Sets ▸ NAME ▸ Upload to Server…**); from a terminal:
+`Lens sets upload NAME --to HOST:/path`.
 
 ## Activity: nothing blocks you
 
@@ -67,8 +68,8 @@ Email text is never written to the history; recent-output path suggestions skip 
 ## Common servers and folders: `~/external/lens/ssh.ini`
 
 Written as a commented template the first time a server is picked (menu bar **Settings & Files ▸ Edit SSH Config…** or the picker's **Edit servers & folders** row open it with `~/.ssh/config`).
-`[hosts]` lists hosts first in the picker; a `[host]` section lists the folders offered as that host's upload
-destination (you can still type any path).
+`[hosts]` lists servers first in the SCP line's Server list; a `[host]` section lists folders offered in its Remote
+path list after the paths you copied (you can still type any path).
 
 ```ini
 [hosts]
@@ -93,8 +94,8 @@ prompt = assword            # what sshpass waits for (sshpass -P), default "assw
 (`exec bash --rcfile <(echo … | base64 -d) -i`): nothing is written there, no quoting problems; no match or no file =
 plain `ssh`. A `[pam]` server's password stays in Lens's memory and reaches each pane's `Lens ssh` over a unix socket
 (one fetch per pane, 60 s, then zeroed), which hands it to `sshpass -e` in its own environment only; a wrong password
-says so in the pane, an extra prompt (a one-time code) falls back to plain ssh. Upload / Download to a `[pam]` server
-asks the password once per transfer (the same box) and opens the shared connection with it.
+says so in the pane, an extra prompt (a one-time code) falls back to plain ssh. SCP to or from a `[pam]` server
+asks the password once per copy, after ⏎ on the line (the same box) and opens the shared connection with it.
 
 ## Paths
 
@@ -107,11 +108,11 @@ asks the password once per transfer (the same box) and opens the shared connecti
 | `~/.ssh/config` (+ `Include`s) | every SSH host alias (read only; created empty if you open it via Edit and it is missing) |
 | `~/Library/Caches/lens/` | `cm/%C` ssh ControlMaster sockets and transient temp files |
 | `~/Library/Caches/lens/handoff/` (0700) | `<pid>.sock` (0600): the password handoff sockets of the app and of `Lens ssh-space` runs; passwords live only in memory |
-| `~/Downloads/` | where `scp` downloads land (existing names are never overwritten: `name (2).ext`) |
+| `~/Downloads/` | where **SCP remote → local** saves by default (its Save to part picks another folder; existing names are never overwritten: `name (2).ext`) |
 | `~/Library/LaunchAgents/dev.danielbaker.lens.plist` | login item |
 | `~/Library/Preferences/dev.danielbaker.lens.plist` | app preferences |
 | `~/Library/Application Support/lens/sets.json` | file sets: names and full paths (`$LENS_SETS` overrides it for tests) |
-| `~/Library/Application Support/lens/history.json` | recent rewrite instructions, hosts, remote folders, pinned / frequent folders and recently moved files |
+| `~/Library/Application Support/lens/history.json` | recent rewrite instructions, hosts, remote folders, pinned / frequent folders, recently moved files, and `remoteTransfers`: every path copied to or from a server with direction and time (the SCP lines' Remote path list; older files without it still load) |
 | `~/Library/Application Support/lens/activity.json` | Activity history (newest 50 jobs, 7 days) |
 | `~/Library/Caches/lens/activity/<id>.log` | each job's output (last ~1 MB) |
 | `~/Library/Logs/lens/lens.log` | log |

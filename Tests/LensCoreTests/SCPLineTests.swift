@@ -52,7 +52,8 @@ import Testing
         #expect(SCPMatch.ghost(servers, typed: "") == nil)
         #expect(SCPMatch.ghost(servers, typed: "build-utm2") == nil)          // already complete
         #expect(SCPMatch.ghost(servers, typed: "ubuntu") == nil)              // contains only: no inline ghost
-        #expect(SCPMatch.ghost(servers, typed: "utm") == "-ubuntu")
+        #expect(SCPMatch.ghost(servers, typed: "utm") == nil)                 // an exact name wins over longer ones
+        #expect(SCPMatch.ghost(servers, typed: "utm-") == "ubuntu")
     }
 
     // MARK: ⌃Y: ghost, list, step

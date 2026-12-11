@@ -98,10 +98,12 @@ public enum SCPMatch {
         return String(full.dropFirst(typed.count))
     }
 
-    /// The whole value ⌃Y / → writes when a ghost shows.
+    /// The whole value ⌃Y / → writes when a ghost shows. None when what is typed already names a choice: `selftest`
+    /// stays `selftest` (⏎ in Server would otherwise take the longer `selftest-pam`); ⌃Y then lists both.
     public static func ghostValue(_ choices: [SCPChoice], typed: String) -> String? {
         guard !typed.isEmpty else { return nil }
         let t = typed.lowercased()
+        if choices.contains(where: { $0.value.lowercased() == t }) { return nil }
         guard let c = choices.first(where: { $0.value.lowercased().hasPrefix(t) && $0.value.count > typed.count }) else { return nil }
         return c.value
     }

@@ -61,7 +61,8 @@ public struct JobProgress: Sendable, Codable, Equatable {
 /// What "Retry" runs again for a job from an earlier session (in-session jobs keep their own closure).
 public enum RetrySpec: Sendable, Codable, Equatable {
     case scpUp(host: String, sources: [String], dest: String)
-    case scpDown(host: String, remote: String)
+    /// `to`: the folder it was saved in (nil = ~/Downloads, records from before SCP lines)
+    case scpDown(host: String, remote: String, to: String? = nil)
 }
 
 public struct JobRecord: Sendable, Codable, Equatable, Identifiable {

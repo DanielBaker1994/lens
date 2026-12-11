@@ -22,8 +22,8 @@
 | **Email** *(Replies)* | Typing above a quoted thread | **Draft reply from notes** (reads thread as read-only context) | Word-level diff preview before applying; never auto-sends |
 | **Email** *(Outlook + Markdown clipboard)* | Clipboard contains Markdown | **Paste Markdown as formatted email** *(ranked above the writing rows)* | Local `mdgen email` HTML conversion (no AI) |
 | **Webex** *(100% token-free)* | Typing in chat / any chat | **Review N issues** *(#1 when the orb found issues)* · **Fix grammar & spelling · Apple FM** · **Fix & polish writing · Haiku** · **Attach recent file to this chat…** | Keeps valid Webex Markdown; 14-day recent file picker; never auto-sends |
-| **Terminal** *(Ghostty, Terminal, iTerm2)* | Local or remote path selected, hovered, or cwd-resolved | **Mark files on screen…** *(#1 when files are on screen)* · **Upload files to server…** · **Download files from server…** *(ssh pane, or once server folders are known)* | Hosts from active `ssh` + `~/external/lens/ssh.ini` + MRU + `~/.ssh/config`; per-host folders from `ssh.ini` + pinned/recent transfers; `ControlMaster` passphrase reuse; never overwrites downloads; `⌃C` copies the full path; in an `ssh` pane the header names the server; after the first step the header is the task's breadcrumb (**Download files › mediaserver › /srv › Pick files**); header `⚙` menu: **Edit Servers & Folders…** (`ssh.ini`), **Edit SSH Config…**, **Open File Sets…** (recent and pinned folders live in the menu bar's Folders & Paths) |
-| **Finder** | One or more files selected | **Upload selected files to server…** · **Open Markdown as Outlook draft** *(for `.md`)* · **Add selected files to a set…** | Background `scp` upload; local `mdgen email --open` `.eml` draft |
+| **Terminal** *(Ghostty, Terminal, iTerm2)* | Local or remote path selected, hovered, or cwd-resolved | **Mark files on screen…** *(#1 when files are on screen)* · **SCP local → remote** · **SCP remote → local** *(ssh pane, or once server folders are known)* | One line in scp's order (`[Server] : [Remote path] → [Save to]`, `[Send] → [Server] : [Remote path]`), `⌃Y` completes (ghost text, then the list); servers from active `ssh` + `~/external/lens/ssh.ini` + MRU + `~/.ssh/config`; Remote path from the paths you copied with that server (direction + age), then `ssh.ini` folders; `ControlMaster` passphrase reuse; never overwrites downloads; `⌃C` copies the full path; in an `ssh` pane the header names the server; after the first step the header is the task's breadcrumb (**SCP local → remote › Pick files**); header `⚙` menu: **Edit Servers & Folders…** (`ssh.ini`), **Edit SSH Config…**, **Open File Sets…** (recent and pinned folders live in the menu bar's Folders & Paths) |
+| **Finder** | One or more files selected | **SCP local → remote** · **Open Markdown as Outlook draft** *(for `.md`)* · **Add selected files to a set…** | Background `scp` upload; local `mdgen email --open` `.eml` draft |
 | **Anywhere** | Jira key (`PROJ-123`) selected or hovered | **Open Jira `{key}`** *(when `jira_url` is configured)* | Opens directly in default browser |
 
 ---
@@ -40,7 +40,7 @@ Clicking the **Lens iris icon** in the top macOS menu bar opens a short native m
 - **Six one-level submenus:**
   - **Writing & AI:** Live Grammar Checking, Pause for 1 Hour / Resume, Use Apple Intelligence (On-Device), Apple FM and Haiku readouts, Personal Dictionary…, Add Word to Dictionary…, Reset Dismissed Suggestions (only when something was dismissed).
   - **Floating Orb:** show or hide the orb per app (Outlook, Outlook Web / Gmail, Webex, Ghostty, Finder).
-  - **Folders & Paths:** pinned and frequent folders from uploads and downloads (click: reveal a local folder in Finder, or list a server folder and download a file from it; hold ⌥ to pin or unpin), server folders from ssh.ini, recent file paths (click copies the full path); empty sections are left out (one `No saved folders yet` line when all are). Always: Pin Local Folder… (folder picker), Pin Server Folder… (host + path), Edit Servers & Folders…; Clear Recent Folders & Paths (pinned stay) and Clear Pinned Folders only when there is something to clear.
+  - **Folders & Paths:** pinned and frequent folders from uploads and downloads (click: reveal a local folder in Finder, or open **SCP remote → local** at a server folder; hold ⌥ to pin or unpin), server folders from ssh.ini, recent file paths (click copies the full path); empty sections are left out (one `No saved folders yet` line when all are). Always: Pin Local Folder… (folder picker), Pin Server Folder… (host + path), Edit Servers & Folders…; Clear Recent Folders & Paths (pinned stay) and Clear Pinned Folders only when there is something to clear.
   - **File Sets:** every set, most recently used first (click opens it in the File Sets window; count and missing files as a subtitle), **Open File Sets…**, and **Undo Delete “x”** for 30 s after a delete.
   - **Recent History:** Copy Last Pre-Edit Text (when there is one), recent rewrite instructions (click copies) and servers (click lists files), Clear Recent History; `No recent history yet` when empty.
   - **Settings & Files:** Open Settings… (`⌘,`), Reload Settings (`⌘R`), Edit Servers & Folders…, Edit SSH Config…, Accessibility status, Open Log, `Version 1.0.N (sha)` (click copies; also `Lens version`).
@@ -186,7 +186,7 @@ Lens supports **Cisco Webex** without requiring any API tokens or bots:
 
 Select one or more files in Finder and press `⌃⌥⇧⌘Space` (or click the right-edge Lens orb):
 
-- **Upload selected files to server…** — Pick an SSH host (`ssh.ini` + MRU + `~/.ssh/config`) and a remote folder (that host's `ssh.ini` folders + recent ones, or type any path) to upload in the background via `scp`. Works whichever Finder pane has focus (sidebar included) and on macOS 26's file-reference URLs.
+- **SCP local → remote** — The selection is Send; type or `⌃Y` the server and the remote folder on one line (§5) and ⏎ uploads in the background via `scp`. Works whichever Finder pane has focus (sidebar included) and on macOS 26's file-reference URLs.
 - **Add selected files to a set…** — The selection goes straight to **Save to…**, the same step marking in a terminal ends in: a new set named after the folder (type to rename it), or an existing set with `n new · m already in it`; a file is never added twice. Then **Saved**: Done, Open here, Upload.
 - **Open Markdown as Outlook draft** *(appears automatically when only `.md` / `.markdown` files are selected)* — Renders Markdown via `mdgen email --open` straight into a formatted Outlook `.eml` draft ready to review and send.
 
@@ -206,17 +206,35 @@ Select a path, hover it, or just have it on screen in the focused pane. Lens loo
 Relative names (`CLAUDE.md`, `docs/a.md`) resolve against the folder of the prompt above them (`me@host:~/src$`,
 `~/src ❯`, starship's `~/src  main` line), else `herdr`'s cwd: `~/src/lens` + `CLAUDE.md` →
 `/Users/you/src/lens/CLAUDE.md`, offered only when it exists on this Mac. In a pane running `ssh` (herdr reports the
-foreground process), paths are on the server: they resolve against the remote prompt's folder and only **Download** is offered.
+foreground process), paths are on the server: they resolve against the remote prompt's folder and only **SCP remote → local** is offered.
 
-- **Upload files to server…** → the Mark-files picker over the terminal: mark what's on screen (Space, ⌃A, `*.png`, `!rejects`), ⏎ → server → folder, one scp in the background.
-- **Download files from server…** → server → folder (recent first, or type any path; `Tab` completes it from the server, in the upload folder step too) → the folder's files in the same Mark-files picker (Space, ⌃A, globs) → ⏎ downloads what you marked to `~/Downloads` (the footer says so; auto-numbering, nothing is ever overwritten). In an `ssh` pane it opens that server's current folder straight away. Server files kept in a set: right-click → **Download Server Files…**.
+- **SCP local → remote** → the Mark-files picker over the terminal: mark what's on screen (Space, ⌃A, `*.png`, `!rejects`), ⏎ puts them in the line's **Send**: `[Send (this Mac)] → [Server] : [Remote path]`, ⏎ copies, one scp in the background.
+- **SCP remote → local** → `[Server] : [Remote path] → [Save to (this Mac)]` (Save to starts at `~/Downloads/`, completes folders on this Mac, made when missing; auto-numbering, nothing is ever overwritten). In an `ssh` pane the line starts on that server at the prompt's folder. Server files kept in a set: right-click → **Download Server Files…**.
 
-![Upload files to server: the Mark-files picker in upload mode](images/08-terminal-scp.png)
+![Upload files: the Mark-files picker in upload mode](images/08-terminal-scp.png)
 
-Pressing **`⏎`** opens the **SSH Host Picker**: the pane's active `ssh` host, then the hosts in `~/external/lens/ssh.ini`, then recently used ones, then every host in `~/.ssh/config` (including `Include` globs), each once. Uploads then ask for the destination folder with that host's `ssh.ini` folders and recent folders as choices (type any other path):
+The line is 920 pt wide (the only step wider than the palette), in scp's own order, each part with a small label; the
+active part has the accent border, and the command it will run shows under it (`scp -r utm:/srv/a.png ~/Downloads/`).
+
+- **`⌃Y` completes.** Type and the rest of the first match shows greyed after the caret: `⌃Y` (or `→` at the end) takes
+  it. On an empty part (or with no ghost) `⌃Y` opens the list; each further `⌃Y` steps down and fills the part with that
+  row, `↑↓` step too. Typing filters, never reorders: names starting with the text first, then names containing it.
+- **`Tab` / `⇧Tab`** move to the next / previous part (a highlighted row is taken); Tab never completes. **`⏎`** copies
+  (in Server it takes the ghost / row and goes on to Remote path). **`⌃R`** swaps the direction, keeping server and path.
+  **`Esc`** closes an open list (the typed text comes back), then goes back.
+- **Server** rows: the pane's active `ssh` host, `~/external/lens/ssh.ini`, recently used, `~/.ssh/config` (with
+  `Include`s), each once and saying where it comes from (`ssh.ini · recent`); `password` marks a `[pam]` server, whose
+  Password box shows after ⏎.
+- **Remote path** rows come only from Lens's own history (it never lists the server here): every path copied to or from
+  that server, newest first, `↓ downloaded · 2 h ago`, `↑ uploaded · last week`, `↑↓ both`, with a count when copied more
+  than once; then that server's `ssh.ini` folders. `⌫` on a highlighted path forgets it.
+
+![SCP remote → local: ⌃Y on an empty Remote path lists what you copied with that server](images/20-scp-line-download.png)
+
+![SCP local → remote: the marked files in Send](images/21-scp-line-upload.png)
 
 ```ini
-# ~/external/lens/ssh.ini (template written on first use; opened with ~/.ssh/config from the menu bar or the picker)
+# ~/external/lens/ssh.ini (template written on first use; opened with ~/.ssh/config from the menu bar or the pick rows)
 [hosts]
 mediaserver
 pve-226
@@ -226,19 +244,11 @@ pve-226
 /root/scripts
 ```
 
-
 - **Shared `ControlMaster` connections:** Passphrase-protected SSH keys prompt once via Lens's native panel and reuse the open control socket for subsequent transfers.
 - **Non-blocking background transfers:** the popup closes at once (no "Started…" panel; the activity segment and the menu
   bar icon pulse once); the segment shows `↑ 43%` and Activity has scp's live meter (size, rate, time left), output and
   Cancel (see §6). Jobs are named by what they carry: *Upload proj (2 files) → selftest:/tmp/x*; a long path loses its
-  middle, never the server's name.
-
-![SSH Host Picker in Terminal](images/08b-ssh-picker.png)
-
-The folder step offers recent folders (folders only, never a file path), the first one highlighted so ⏎ takes it; type any
-other path and ⏎ uses that instead. A marked folder goes up whole (`scp -r`).
-
-![Upload folder step: recent folders, or type any path](images/19-upload-folder.png)
+  middle, never the server's name. A marked folder goes up whole (`scp -r`).
 
 ### File sets: mark once, use anywhere
 
@@ -328,8 +338,8 @@ panel. Text-editing keys in the search field stay native (`⌃A` `⌃E` `⌃B` `
 | Palette (list · pick) | `⌥↑` / `⌥↓` · `PageUp` / `PageDown` | Page up / down (5 rows) |
 | Palette (list · pick) | `⌘↑` / `⌘↓` · `Home` / `End` | First / last row |
 | Palette (list · pick) | `⌘1` – `⌘9` | Run / choose row 1–9 |
-| Palette (list · pick · ask) | `⏎` · `⌤` · `⌃M` · `⌃J` | What the footer names: `⏎ Upload here`, `⏎ Use this server`, `⏎ Add to set`, `⏎ Open this set`… (never a bare "Run") |
-| Palette (every step after the list) | — | The header is a › breadcrumb of the task (`Upload 2 files › selftest › Folder`, `Attach › proj 2`, `Add 9 Finder items › Save to…`); the list step shows the app and context |
+| Palette (list · pick · ask) | `⏎` · `⌤` · `⌃M` · `⌃J` | What the footer names: `⏎ Copy to this Mac`, `⏎ Use this server`, `⏎ Add to set`, `⏎ Open this set`… (never a bare "Run") |
+| Palette (every step after the list) | — | The header is a › breadcrumb of the task (`SCP local → remote › Pick files`, `Attach › proj 2`, `Add 9 Finder items › Save to…`); the list step shows the app and context |
 | Palette (every step) | `Esc` · `⌃[` | Clear the filter; when empty, go back one step; close only when there is no step behind. The footer says which (`Esc Back` / `Esc Close`). Opened from the Review Drawer (`Tab`), the list's Esc goes back to the drawer |
 | Palette (pick · ask) | `⌫` on an empty field | Go back one step |
 | Palette (list · pick · ask · preview) | `⌘K` | Open the header `⚙` settings menu for the app in front |
@@ -349,7 +359,10 @@ panel. Text-editing keys in the search field stay native (`⌃A` `⌃E` `⌃B` `
 | Mark files on screen | `↑` / `↓` · `⌃P` / `⌃N` · `⏎` (typing) | Move (and stop typing: `Space` marks again) · Done filtering |
 | Mark files on screen | `⏎` | Save…: type a name for a new set (filled in with the folder) or ↑↓ to an existing one (each shows `n new · m already in it`), ⏎ saves, Esc back |
 | Saved | `⏎` · `↑↓` · `Esc` | Done (closes) · Open the set here / Upload it / Mark more · Close |
-| Mark files on screen | `⌃U` | Upload the marks (or the row): host, then folder (⏎ takes the highlighted recent one; type any path to use it instead); one scp |
+| Mark files on screen | `⌃U` | Send the marks (or the row) with SCP local → remote: they fill the line's Send |
+| SCP line (SCP remote → local · SCP local → remote) | `⌃Y` · `→` (at the end) | Take the greyed rest of the first match; on an empty part (or no ghost) open the list, then each `⌃Y` fills the next row |
+| SCP line | `Tab` / `⇧Tab` · `↑↓` · `⏎` | Next / previous part (never completes) · Step the list · Copy (in Server: on to Remote path) |
+| SCP line | `⌃R` · `⌫` (list) · `Esc` | Swap the direction (server and path kept) · Forget the highlighted path · Close the list (typed text back), then back |
 | Mark files on screen | `Esc` · `⌫` on an empty filter | Clear the filter, then back to the action list · Back to the list |
 | Mark files on screen (again, same folder) | `⌃A` | Marks made earlier in this folder come back (`2 marked · kept from before · ⌃A clears`): Esc never loses them, saving them to a set clears them; ⌃A clears the kept marks. Kept until Lens quits |
 | File set in the palette (Attach a file set…) | drag a row · `Space` / `⌘-click` · `⌃A` | Drag files into the mail (dragging a marked row takes every marked file; a set row in the pick list drags the whole set) · Mark (square checkbox, as in marking) · Mark every row shown |

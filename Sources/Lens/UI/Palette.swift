@@ -130,6 +130,11 @@ final class LensPanel: LensMovablePanel {
         case .sshForm:
             let rows = CGFloat(model.ssh.field == .host && !model.ssh.transfer ? min(model.sshSuggestions.count, 6) : 0) * 28
             return NSSize(width: w, height: chrome + 40 + (model.ssh.transfer ? 46 : 2 * 46) + (model.sshNeedsPassword ? 46 : 0) + rows + (model.ssh.note == nil ? 0 : 30))
+        case .scpLine:
+            // the one step wider than the palette: the whole scp line in one row (approved design A)
+            let rows = CGFloat(min(model.scpShown.count, PaletteView.scpListRows))
+            let list = model.scp.completion.listOpen ? max(1, rows) * PaletteView.scpRowHeight + 12 : 0
+            return NSSize(width: PaletteView.scpLineWidth, height: chrome + 58 + list + (model.scp.note == nil ? 0 : 26))
         case .running: return NSSize(width: w, height: 170)
         case .message: return NSSize(width: w, height: 220)
         case .result:
@@ -162,6 +167,8 @@ final class PaletteModel {
         case saved(set: String, title: String, detail: String)
         /// SSH to server…: the Server · Panes · Password boxes (`ssh`), Tab moves between them, ⏎ connects
         case sshForm
+        /// SCP remote → local / SCP local → remote: one line in scp's order (`scp`), ⌃Y completes, Tab moves, ⏎ copies
+        case scpLine
     }
 
     /// The boxes of SSH to server… (`.sshForm`).
@@ -195,6 +202,116 @@ final class PaletteModel {
     }
     /// The Password box shows only for a `[pam]` server.
     var sshNeedsPassword: Bool { ssh.transfer || ssh.rules.isPAM(sshTarget) }
+
+    /// The SCP line (`.scpLine`): `[Server] : [Remote path] → [Save to]` or `[Send] → [Server] : [Remote path]`.
+    struct SCPLineState {
+        var direction: SCPDirection = .download
+        var part: SCPPart = .server
+        var server = ""
+        var remotePath = ""
+        var saveTo = LocalFolders.defaultSaveTo
+        /// local → remote: the files to send (absolute paths: the marks, a set's files, Finder's selection)
+        var send: [String] = []
+        /// what the files are, in a few words ("3 marked files", "set proj · 4 files")
+        var sendLabel = ""
+        var completion = SCPCompletion()
+        var serverChoices: [SCPChoice] = []
+        /// the Remote path rows of `pathHost` (history, then ssh.ini), refreshed when Server changes
+        var pathChoices: [SCPChoice] = []
+        var pathHost = ""
+        /// the Save to rows for `folderDir`'s subfolders + recent folders, refreshed when the typed folder changes
+        var folderChoices: [SCPChoice] = []
+        var folderDir: String?
+        var rules = SSHRules()
+        /// what is missing or wrong, under the line
+        var note: String?
+    }
+    var scp = SCPLineState()
+
+    /// The text of a part (Send shows its label).
+    func scpText(_ p: SCPPart) -> String {
+        switch p {
+        case .send: scp.sendLabel
+        case .server: scp.server
+        case .remotePath: scp.remotePath
+        case .saveTo: scp.saveTo
+        }
+    }
+
+    /// Writes a part's text (a row, the ghost, the typed text put back): the field's echo is not typing.
+    func scpSetText(_ p: SCPPart, _ text: String) {
+        switch p {
+        case .send: return
+        case .server: scp.server = text
+        case .remotePath: scp.remotePath = text
+        case .saveTo: scp.saveTo = text
+        }
+        scpRefreshChoices()
+    }
+
+    /// The rows of the part the cursor is in (unfiltered; the list filters them by what was typed).
+    var scpChoices: [SCPChoice] {
+        switch scp.part {
+        case .send: []
+        case .server: scp.serverChoices
+        case .remotePath: scp.pathChoices
+        case .saveTo: scp.folderChoices
+        }
+    }
+
+    /// The list under the active part (open after ⌃Y on an empty part, or ↑↓).
+    var scpShown: [SCPChoice] { scp.completion.listOpen ? scp.completion.shown(scpChoices) : [] }
+
+    /// The greyed rest after the caret: the first row starting with what is typed (none while a row is highlighted).
+    var scpGhost: String? {
+        guard scp.part.isText, scp.completion.highlighted == nil else { return nil }
+        return SCPMatch.ghost(scpChoices, typed: scpText(scp.part))
+    }
+
+    /// The command ⏎ runs, as you would type it (under the line).
+    var scpPreview: String {
+        let local = scp.direction == .download ? [scp.saveTo.isEmpty ? LocalFolders.defaultSaveTo : scp.saveTo] : scp.send
+        return SCPCommand.preview(direction: scp.direction, host: scp.server.trimmingCharacters(in: .whitespaces),
+                                  remotePath: scp.remotePath, local: local, home: NSHomeDirectory())
+    }
+
+    /// Typing in a part: the list re-filters, the note goes, the rows that depend on it follow.
+    func scpTyped(_ p: SCPPart) {
+        guard p == scp.part else { return scpRefreshChoices() }
+        scp.completion.typed(scpText(p))
+        scp.note = nil
+        scpRefreshChoices()
+        onLayout?()
+    }
+
+    /// Remote path rows follow the server; Save to rows follow the folder typed (its subfolders, read from disk).
+    func scpRefreshChoices() {
+        let host = scp.server.trimmingCharacters(in: .whitespaces)
+        if host.lowercased() != scp.pathHost.lowercased() {
+            scp.pathHost = host
+            scp.pathChoices = host.isEmpty ? [] : History.shared.remotePathChoices(host: host)
+        }
+        let dir = LocalFolders.split(scp.saveTo).dir
+        if dir != scp.folderDir {
+            scp.folderDir = dir
+            let home = NSHomeDirectory()
+            let abs = dir.isEmpty ? nil : TransferPaths.absoluteLocal(dir, home: home)
+            let names = abs.map { base in
+                ((try? FileManager.default.contentsOfDirectory(atPath: base)) ?? []).filter { n in
+                    var d: ObjCBool = false
+                    return FileManager.default.fileExists(atPath: (base as NSString).appendingPathComponent(n), isDirectory: &d) && d.boolValue
+                }
+            } ?? []
+            scp.folderChoices = LocalFolders.choices(typed: scp.saveTo, listing: names, recent: History.shared.recentLocalFolders(), home: home)
+        }
+    }
+
+    /// Re-reads the Remote path rows (after a copy was recorded or a row forgotten).
+    func scpReloadPaths() {
+        scp.pathHost = ""
+        scp.pathChoices = []
+        scpRefreshChoices()
+    }
 
     /// One row of the Save to… step.
     struct SaveRow: Equatable {
@@ -243,7 +360,7 @@ final class PaletteModel {
     var markKey: String?
     /// The marks put back on opening ("2 marked · kept from before · ⌃A clears"); nil once they change.
     var marksRestored: [String]?
-    /// Mark files on screen opened as "Upload files to server…": ⏎ uploads the marks instead of saving them to a set.
+    /// Mark files on screen opened as "SCP local → remote": ⏎ puts the marks in the line's Send instead of a set.
     var markUpload = false
     /// Upload › Pick files: the marks of every source (screen, whole sets, inside a set or folder), one upload.
     var basket = UploadBasket()
@@ -281,8 +398,6 @@ final class PaletteModel {
         basket.sync(marks)
     }
 
-    /// Mark files opened on a server folder's listing (Download files from server…, UI audit F14): ⏎ downloads the marks.
-    var markDownload: (host: String, dir: String)?
     /// The marks are Finder's selection (Add selected files to a set…), not a terminal screen: Save to… and Saved say so.
     var marksFromFinder = false
     /// True while typing in the filter: Space types a space. Any move, Tab, ⏎ or Esc goes back to marking (Space marks).
@@ -365,9 +480,8 @@ final class PaletteModel {
             let picked = item.action.run == "lens:file-set-rename" ? [] : [p1?.title, p2?.title].compactMap { $0 }
             return ([taskName(item)] + picked, Self.askName(item))
         case .mark:
-            if let d = markDownload { return (["Download files", d.host, d.dir], "Pick files") }
-            if markUpload, let level = markLevelName { return (["Upload files", "Pick files"], level) }
-            return (markUpload ? ["Upload files"] : ["Mark files"], markUpload ? "Pick files" : nil)
+            if markUpload, let level = markLevelName { return ([SCPDirection.upload.title, "Pick files"], level) }
+            return (markUpload ? [SCPDirection.upload.title] : ["Mark files"], markUpload ? "Pick files" : nil)
         case .saveTo: return marksFromFinder ? (["Add \(Self.count(marks.files.count, "Finder item"))"], "Save to…") : (["Mark files"], "Save \(Self.count(saveCount, "file")) to…")
         case .saved: return (marksFromFinder ? ["Add \(Self.count(marks.files.count, "Finder item"))"] : ["Mark files"], "Saved")
         case .fileSet(let name):
@@ -376,6 +490,8 @@ final class PaletteModel {
         case .sshForm:
             if ssh.transfer { return (behind.last.map { self.crumbParts($0, behind: behind.dropLast()).task } ?? [], "Password") }
             return (["SSH to server"], nil)
+        case .scpLine:
+            return ([scp.direction.title], nil)   // the line itself shows the server and paths
         case .result: return (back(), "Preview")
         case .running, .message: return (back(), nil)
         }
@@ -389,7 +505,6 @@ final class PaletteModel {
         case "email-file-set": return "Attach"
         case "browser-file-set": return "Drag files"
         case "finder-scp": return "Upload \(Self.count(ctx.selectedFiles.count, "file"))"
-        case "terminal-scp-down-pick": return "Download files"
         default:
             var t = item.title
             for cut in ["…", " to server", " from server"] { t = t.replacingOccurrences(of: cut, with: "") }
@@ -410,7 +525,7 @@ final class PaletteModel {
 
     /// The ask step's name in the breadcrumb.
     static func askName(_ item: PaletteItem) -> String? {
-        if item.action.run.hasPrefix("lens:scp-up") || item.action.run == "lens:list-download" { return "Folder" }
+        if item.action.run.hasPrefix("lens:scp-up") { return "Folder" }
         if item.action.askOptional { return "Note" }
         return nil
     }
@@ -434,13 +549,15 @@ final class PaletteModel {
             }
         case .ask(let item, _, _, _, _):
             if item.action.run.hasPrefix("lens:scp-up") { return "Upload here" }
-            if item.action.run == "lens:list-download" { return "List this folder" }
             if item.action.run == "lens:file-set-rename" { return "Rename" }
             if item.action.askOptional { return "Polish (or run instruction)" }
             return item.title.split(separator: " ").first.map { String($0).replacingOccurrences(of: "…", with: "") } ?? "Go"
         case .saveTo:
             let rows = saveRows
             return rows.indices.contains(selected) && rows[selected].isNew ? "Create set" : "Add to set"
+        case .scpLine:
+            if scp.part == .server { return "Use this server" }
+            return scp.direction == .download ? "Copy to this Mac" : "Copy to \(scp.server.isEmpty ? "server" : scp.server)"
         case .sshForm:
             if ssh.transfer { return "Connect to \(ssh.host)" }
             return ssh.field == .host && ssh.highlighted != nil ? "Connect to \(sshTarget)" : "Connect"
@@ -622,6 +739,7 @@ struct PaletteView: View {
 
     @FocusState private var searchFocused: Bool
     @FocusState private var sshFocus: PaletteModel.SSHField?
+    @FocusState private var scpFocus: SCPPart?
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -640,11 +758,14 @@ struct PaletteView: View {
         .onChange(of: model.focusTick) { focusField() }
         .onChange(of: model.ssh.field) { _, f in if case .sshForm = model.mode { sshFocus = f } }
         .onChange(of: sshFocus) { _, f in if let f, case .sshForm = model.mode, model.ssh.field != f { model.ssh.field = f } }
+        .onChange(of: model.scp.part) { _, p in if case .scpLine = model.mode { scpFocus = p.isText ? p : nil } }
     }
 
     /// The search field, or in SSH to server… the box the form is on.
     private func focusField() {
-        if case .sshForm = model.mode { sshFocus = model.ssh.field } else { searchFocused = true }
+        if case .sshForm = model.mode { sshFocus = model.ssh.field }
+        else if case .scpLine = model.mode { scpFocus = model.scp.part.isText ? model.scp.part : nil }
+        else { searchFocused = true }
     }
 
     private var header: some View {
@@ -814,6 +935,8 @@ struct PaletteView: View {
             savedContent(set: set, title: title, detail: detail)
         case .sshForm:
             sshFormContent
+        case .scpLine:
+            scpLineContent
         case .running(let title):
             VStack(spacing: 12) {
                 ProgressView()
@@ -1218,8 +1341,7 @@ struct PaletteView: View {
                 : "⏎ \(model.acceptVerb)   ↑↓ Select   ⌘Y Activity   \(esc)"
         case .pick: return "⏎ \(model.acceptVerb)   Type to filter   \(esc)"
         case .ask(let item, _, _, _, let suggestions):
-            let folder = item.action.run.hasPrefix("lens:scp-up") || item.action.run == "lens:list-download"   // a server folder: Tab completes it
-            return "⏎ \(model.acceptVerb)\(item.action.askOptional || !suggestions.isEmpty ? "   ↑↓ Recent" : "")\(folder ? "   Tab Complete" : "")   \(esc)"
+            return "⏎ \(model.acceptVerb)\(item.action.askOptional || !suggestions.isEmpty ? "   ↑↓ Recent" : "")   \(esc)"
         case .running: return "Esc Background   ⌘. Cancel"
         case .result(_, _, _, let original, _, let replace):
             let keep = replace != nil ? " (stays in Activity)" : ""
@@ -1231,16 +1353,17 @@ struct PaletteView: View {
             return "⏎ \(model.acceptVerb)   Type a name   ↑↓ Select   Esc Back\(model.marksFromFinder ? "" : " to marks")"
         case .saved:
             return "⏎ Done   ↑↓ Select   Esc Close"
+        case .scpLine:
+            let list = model.scp.completion.listOpen
+            return "⏎ \(model.acceptVerb)   ⌃Y \(list ? "Next" : "Complete")   Tab Next part   ⌃R Swap\(list && model.scpShown.contains(where: \.forgettable) ? "   ⌫ Forget" : "")   \(list ? "Esc Close list" : esc)"
         case .sshForm:
             if model.ssh.transfer { return "⏎ \(model.acceptVerb)   ⌘V Paste   \(esc)" }
             return "⏎ \(model.acceptVerb)   Tab Next box\(model.ssh.field == .host && !model.sshSuggestions.isEmpty ? "   ↑↓ Server" : "")   ⌘V Paste   \(esc)"
         case .mark:
             return model.markTyping
                 ? "Space Types a space   ⏎ Done   ⌃N/⌃P Move   Tab Mark   Esc Clear"
-                : model.markDownload != nil
-                    ? "Space Mark   ⌃A All shown   ⏎ Download to ~/Downloads   ⌘L Filter   \(esc)"
                 : model.markUpload
-                    ? "Space Mark   → Open   ⏎ Upload marked (or this row)   ⌘L Filter   \(esc)"
+                    ? "Space Mark   → Open   ⏎ Send marked (or this row)   ⌘L Filter   \(esc)"
                     : "Space Mark   ⌃A All shown   ⏎ Save…   ⌃U Upload   \(esc)"
         }
     }
@@ -1333,6 +1456,165 @@ struct PaletteView: View {
             Spacer(minLength: 0)
         }
         .frame(minHeight: 38)
+    }
+
+    // MARK: SCP remote → local / SCP local → remote (one line, scp's order)
+
+    static let scpLineWidth: CGFloat = 920
+    static let scpRowHeight: CGFloat = 28
+    static let scpListRows = 8
+    /// fixed part widths (Remote path takes the rest), so the list can sit under its part
+    static let scpPartWidth: [SCPPart: CGFloat] = [.send: 250, .server: 190, .saveTo: 230]
+    static let scpJoinWidth: CGFloat = 22
+
+    @ViewBuilder private var scpLineContent: some View {
+        let dir = model.scp.direction
+        let parts = dir.parts
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .bottom, spacing: 0) {
+                ForEach(parts.indices, id: \.self) { i in
+                    if i > 0 {
+                        // scp's own punctuation: host:path, source → destination
+                        let colon = parts[i] == .remotePath
+                        Text(colon ? ":" : "→").font(.system(size: colon ? 18 : 15, weight: .semibold)).foregroundStyle(.secondary)
+                            .frame(width: Self.scpJoinWidth, height: 34)
+                    }
+                    scpPartBox(parts[i])
+                }
+            }
+            if model.scp.completion.listOpen { scpList }
+            HStack(spacing: 6) {
+                Image(systemName: "terminal").font(.system(size: 10))
+                Text(model.scpPreview).font(.system(size: 11, design: .monospaced)).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(.tertiary)
+            if let note = model.scp.note {
+                Label(note, systemImage: "info.circle").font(.system(size: 12)).foregroundStyle(.orange)
+            }
+        }
+        .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    /// One part: its small uppercase label, the box (accent border when active), the ghost greyed after the text.
+    @ViewBuilder private func scpPartBox(_ p: SCPPart) -> some View {
+        let active = model.scp.part == p
+        let width = Self.scpPartWidth[p]
+        VStack(alignment: .leading, spacing: 4) {
+            Text(p.label).font(.system(size: 9.5, weight: .semibold)).tracking(0.6)
+                .foregroundStyle(active ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.tertiary))
+            ZStack(alignment: .leading) {
+                if p == .send {
+                    HStack(spacing: 6) {
+                        Image(systemName: "doc.on.doc").font(.system(size: 11))
+                        Text(model.scp.sendLabel.isEmpty ? "⌃Y marks files" : model.scp.sendLabel)
+                            .lineLimit(1).truncationMode(.tail)
+                    }
+                    .foregroundStyle(model.scp.send.isEmpty ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.primary))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .onTapGesture { model.scp.part = .send }
+                } else {
+                    if active, let ghost = model.scpGhost {
+                        // the typed text, invisible, pushes the ghost to just after the caret
+                        Text("\(Text(model.scpText(p)).foregroundColor(.clear))\(Text(ghost).foregroundColor(.secondary.opacity(0.55)))")
+                            .lineLimit(1).allowsHitTesting(false)
+                    }
+                    TextField(Self.scpPlaceholder(p), text: scpBinding(p))
+                        .focused($scpFocus, equals: p)
+                        .onChange(of: model.scpText(p)) { model.scpTyped(p) }
+                }
+            }
+            .textFieldStyle(.plain)
+            .font(.system(size: 14, design: p == .server ? .default : .monospaced))
+            .padding(.horizontal, 9).frame(height: 34)
+            .background(Color.primary.opacity(active ? 0.08 : 0.05), in: RoundedRectangle(cornerRadius: 7))
+            .overlay(RoundedRectangle(cornerRadius: 7).stroke(active ? Color.accentColor : Color.primary.opacity(0.10), lineWidth: active ? 2 : 1))
+        }
+        .frame(width: width)
+        .frame(maxWidth: width == nil ? .infinity : width)
+    }
+
+    private static func scpPlaceholder(_ p: SCPPart) -> String {
+        switch p {
+        case .send: ""
+        case .server: "utm, prod-web1…"
+        case .remotePath: "/srv/file.png or ~/folder/"
+        case .saveTo: LocalFolders.defaultSaveTo
+        }
+    }
+
+    private func scpBinding(_ p: SCPPart) -> Binding<String> {
+        Binding(get: { model.scpText(p) }, set: { v in
+            switch p {
+            case .send: break
+            case .server: model.scp.server = v
+            case .remotePath: model.scp.remotePath = v
+            case .saveTo: model.scp.saveTo = v
+            }
+        })
+    }
+
+    /// The ⌃Y list under the active part: value, a tag ([pam] "password"), where it comes from / when it was copied.
+    @ViewBuilder private var scpList: some View {
+        let rows = model.scpShown
+        let h = model.scp.completion.highlighted
+        let width = Self.scpPartWidth[model.scp.part] ?? 0
+        VStack(alignment: .leading, spacing: 1) {
+            if rows.isEmpty {
+                Text(model.scp.part == .remotePath ? "Nothing copied with \(model.scp.server.isEmpty ? "this server" : model.scp.server) yet · type a path" : "No matches")
+                    .font(.system(size: 12)).foregroundStyle(.tertiary).padding(.horizontal, 8).frame(height: Self.scpRowHeight)
+            }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 1) {
+                        ForEach(rows.indices, id: \.self) { i in
+                            let on = h == i, r = rows[i]
+                            HStack(spacing: 8) {
+                                Image(systemName: Self.scpRowSymbol(model.scp.part, r)).font(.system(size: 11)).frame(width: 14)
+                                Text(r.value).font(.system(size: 13, design: model.scp.part == .server ? .default : .monospaced)).lineLimit(1).truncationMode(.middle)
+                                if let b = r.badge { Text(b).font(.system(size: 10, weight: .medium)).opacity(0.75) }
+                                Spacer(minLength: 12)
+                                Text(r.meta).font(.system(size: 11)).lineLimit(1)
+                                    .foregroundStyle(on ? AnyShapeStyle(.white.opacity(0.85)) : AnyShapeStyle(.tertiary))
+                            }
+                            .foregroundStyle(on ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+                            .padding(.horizontal, 8).frame(height: Self.scpRowHeight)
+                            .background(on ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 6))
+                            .contentShape(Rectangle())
+                            .id(i)
+                        }
+                    }
+                }
+                .frame(height: CGFloat(min(max(rows.count, 0), Self.scpListRows)) * (Self.scpRowHeight + 1))
+                .onChange(of: h) { _, n in if let n { proxy.scrollTo(n) } }
+            }
+        }
+        .padding(4)
+        .frame(width: max(width, 440))
+        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+        .padding(.leading, scpListOffset)
+    }
+
+    /// The x of the active part, so its list opens under it (Remote path / Save to: from the right when needed).
+    private var scpListOffset: CGFloat {
+        let parts = model.scp.direction.parts
+        let inner = Self.scpLineWidth - 32
+        var widths = parts.map { Self.scpPartWidth[$0] ?? 0 }
+        let fixed = widths.reduce(0, +) + Self.scpJoinWidth * CGFloat(parts.count - 1)
+        if let flex = parts.firstIndex(of: .remotePath) { widths[flex] = inner - fixed }
+        guard let i = parts.firstIndex(of: model.scp.part) else { return 0 }
+        let x = widths.prefix(i).reduce(0, +) + Self.scpJoinWidth * CGFloat(i)
+        return max(0, min(x, inner - max(widths[i], 440)))
+    }
+
+    private static func scpRowSymbol(_ p: SCPPart, _ r: SCPChoice) -> String {
+        switch p {
+        case .server: "server.rack"
+        case .saveTo: "folder"
+        default: r.meta.hasPrefix("ssh.ini") || r.value.hasSuffix("/") ? "folder" : r.meta.hasPrefix("↑ ") ? "arrow.up.doc" : "doc"
+        }
     }
 
     // MARK: mark files on screen

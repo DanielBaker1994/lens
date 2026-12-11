@@ -69,14 +69,14 @@ public struct SSHServersINI: Sendable, Equatable {
 
     /// The file Lens writes when there is none yet.
     public static let template = """
-    # ~/external/lens/ssh.ini: servers Lens offers for "Upload/Download … to server" (this Mac only, never in a repo).
+    # ~/external/lens/ssh.ini: servers Lens offers in "SCP remote → local" / "SCP local → remote" (this Mac only, never in a repo).
     # Hosts are ssh names (aliases from ~/.ssh/config work). ~/.ssh/config and recently used hosts are listed too.
 
     # [hosts]
     # mediaserver
     # pve-226
 
-    # One section per host: the folders offered as the upload destination (you can still type any path).
+    # One section per host: folders offered in its Remote path list, after the paths you copied (you can still type any path).
     # [mediaserver]
     # /srv/media
     # /root/scripts

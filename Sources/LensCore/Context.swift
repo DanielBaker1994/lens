@@ -67,7 +67,7 @@ public struct AppContext: Sendable, Codable, Equatable {
         }
     }
 
-    /// Set in an ssh pane or once Lens knows server folders: gates "Download files from server…" (UI audit F14).
+    /// Set in an ssh pane or once Lens knows server folders: gates "SCP remote → local".
     public static let downloadCapability = "download-ready"
     public mutating func updateDownloadCapability() {
         capabilities.removeAll { $0 == Self.downloadCapability }
@@ -76,7 +76,7 @@ public struct AppContext: Sendable, Codable, Equatable {
 
     /// `capabilities` entry set when the terminal screen shows files or folders (gates "Mark files on screen…").
     public static let screenFilesCapability = "screen-files"
-    /// Set when a local (not ssh) terminal screen shows files: gates "Upload files to server…".
+    /// Set when a local (not ssh) terminal screen shows files: gates "SCP local → remote".
     public static let localScreenFilesCapability = "local-screen-files"
     /// `capabilities` entry set when at least one file set exists (gates "Attach a file set…").
     public static let fileSetsCapability = "file-sets"

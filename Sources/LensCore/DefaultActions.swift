@@ -220,9 +220,9 @@ public enum DefaultActions {
 
     [[action]]
     id = "terminal-scp-up"
-    title = "Upload files to server…"
+    title = "SCP local → remote"
     icon = "arrow.up.doc"
-    keywords = ["scp", "ssh", "upload", "send", "server", "files", "put", "copy"]
+    keywords = ["scp", "ssh", "upload", "send", "server", "files", "put", "copy", "local", "remote"]
     apps = \(terminals)
     needs = "local-screen-files"
     priority = 9
@@ -230,9 +230,9 @@ public enum DefaultActions {
 
     [[action]]
     id = "terminal-scp-down"
-    title = "Download files from server…"
+    title = "SCP remote → local"
     icon = "arrow.down.doc"
-    keywords = ["scp", "ssh", "fetch", "download", "server", "files", "get", "pull"]
+    keywords = ["scp", "ssh", "fetch", "download", "server", "files", "get", "pull", "copy", "remote", "local"]
     apps = \(terminals)
     needs = "download-ready"
     priority = 8
@@ -250,16 +250,12 @@ public enum DefaultActions {
 
     [[action]]
     id = "finder-scp"
-    title = "Upload selected files to server…"
+    title = "SCP local → remote"
     icon = "arrow.up.doc"
-    keywords = ["scp", "ssh", "upload", "send", "server"]
+    keywords = ["scp", "ssh", "upload", "send", "server", "copy", "local", "remote"]
     apps = ["com.apple.finder"]
     input = "files"
-    pick = "lens:ssh-hosts"
-    ask = "Destination folder on the server"
-    ask_default = "~"
-    run = "lens:scp-up"
-    output = "show"
+    run = "lens:mark-upload"
 
     [[action]]
     id = "finder-eml"

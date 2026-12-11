@@ -56,6 +56,22 @@ final class History {
     func recordRemoteTransfer(host: String, remotePath: String, isDirectory: Bool) {
         mutate { $0.recordRemoteTransfer(host: host, remotePath: remotePath, isDirectory: isDirectory) }
     }
+    /// A successful copy (SCP lines): the path on `host` goes to the top of its Remote path list, with direction and time.
+    func recordTransfer(host: String, path: String, direction: SCPDirection) {
+        mutate { $0.recordTransfer(host: host, path: path, direction: direction) }
+    }
+    /// ⌫ on a Remote path row.
+    func forgetTransfer(host: String, path: String) { mutate { $0.forgetTransfer(host: host, path: path) } }
+    /// The Remote path rows for `host`: copied paths (most recent first), then its ssh.ini folders.
+    func remotePathChoices(host: String) -> [SCPChoice] {
+        let ini = Self.servers().paths
+        let configured = ini.first { $0.key.lowercased() == host.lowercased() }?.value ?? []
+        return store.remotePathChoices(host: host, configured: configured)
+    }
+    /// Local folders Lens copied into or from (pinned, then frequent), for the Save to part.
+    func recentLocalFolders() -> [String] {
+        (store.pinnedDirectories + store.frequentDirectories(limit: 12)).filter { $0.kind == .local }.map(\.path)
+    }
     func togglePin(id: String) { mutate { $0.togglePin(id: id) } }
     /// Directories & Paths ▸ Pin Local Folder… / Pin Server Folder…
     func pinLocalDirectory(_ path: String) { mutate { $0.pinDirectory(kind: .local, path: path) } }
@@ -85,6 +101,14 @@ final class History {
         let raw = SSHHosts.list(configText: cfg, read: { try? String(contentsOfFile: $0, encoding: .utf8) })
             .filter { $0 != "github.com" }
         return SSHChoices.hosts(active: preferred, configured: Self.servers().hosts, recent: store.sshHosts, sshConfig: raw)
+    }
+
+    /// The SCP line's Server rows: the same order as `sshHosts`, each saying where it comes from (and `password` for [pam]).
+    func scpServers(preferred: String?, isPAM: (String) -> Bool) -> [SCPChoice] {
+        let cfg = (try? String(contentsOf: Self.sshConfig, encoding: .utf8)) ?? ""
+        let raw = SSHHosts.list(configText: cfg, read: { try? String(contentsOfFile: $0, encoding: .utf8) })
+            .filter { $0 != "github.com" }
+        return SCPServers.choices(active: preferred, configured: Self.servers().hosts, recent: store.sshHosts, sshConfig: raw, isPAM: isPAM)
     }
 
     /// SSH to server…'s Server box: recently used first, then ssh.ini's servers, then ~/.ssh/config (+ Includes).

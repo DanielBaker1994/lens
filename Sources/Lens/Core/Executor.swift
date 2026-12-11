@@ -641,40 +641,43 @@ enum Executor {
         Task { @MainActor in
             switch spec {
             case .scpUp(let host, let sources, let dest): _ = await scpUpload(host: host, sources: sources, remoteDest: dest, env: config.environment, ctx: ctx)
-            case .scpDown(let host, let remote): _ = await scpDownload(host: host, remotePath: remote, env: config.environment, ctx: ctx)
+            case .scpDown(let host, let remote, let to): _ = await scpDownload(host: host, remotePath: remote, env: config.environment, ctx: ctx, toFolder: to)
             }
         }
     }
 
-    /// Downloads each server path into ~/Downloads as its own background job (shared connection, no overwrite).
-    /// Usage: `Executor.download(host: "media", paths: ["/srv/a.png"], config: c, ctx: ctx)` (UI audit F14)
-    static func download(host: String, paths: [String], config: Config, ctx: AppContext) {
+    /// Downloads each server path into `to` (absolute; nil = ~/Downloads) as its own background job (shared
+    /// connection, no overwrite). Usage: `Executor.download(host: "media", paths: ["/srv/a.png"], config: c, ctx: ctx)`
+    static func download(host: String, paths: [String], to folder: String? = nil, config: Config, ctx: AppContext) {
         Task { @MainActor in
-            for p in paths { _ = await scpDownload(host: host, remotePath: p, env: config.environment, ctx: ctx) }
+            for p in paths { _ = await scpDownload(host: host, remotePath: p, env: config.environment, ctx: ctx, toFolder: folder) }
         }
     }
 
-    /// Downloads a remote file/folder via scp into ~/Downloads without ever overwriting an existing path.
-    private static func scpDownload(host: String, remotePath: String, env: [String: String], ctx: AppContext) async -> Outcome {
-        let downloads = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads").path
+    /// Downloads a remote file/folder via scp into `toFolder` (made when missing; nil = ~/Downloads) without ever
+    /// overwriting an existing path.
+    private static func scpDownload(host: String, remotePath: String, env: [String: String], ctx: AppContext, toFolder: String? = nil) async -> Outcome {
+        let downloads = toFolder ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads").path
+        try? FileManager.default.createDirectory(atPath: downloads, withIntermediateDirectories: true)
         let baseName = UniquePath.scpDownloadName(for: remotePath)
         let dest = UniquePath.next(in: downloads, name: baseName, exists: FileManager.default.fileExists(atPath:))
         let e = sshEnv(env)
         let display = dest.replacingOccurrences(of: NSHomeDirectory(), with: "~")
-        let spec = scpRemoteSpec(host: host, path: remotePath)
+        let spec = SCPCommand.remoteSpec(host: host, path: remotePath)
         let folder = (dest as NSString).deletingLastPathComponent.replacingOccurrences(of: NSHomeDirectory(), with: "~")
         var rec = JobRecord(actionID: "path-scp-down", title: JobTitles.download(remotePath: remotePath, host: host, to: folder),
                             kind: .transfer, appName: ctx.displayAppName,
                             bundleID: ctx.bundleID, key: "scp-down:\(host):\(remotePath)", host: host,
-                            retry: .scpDown(host: host, remote: remotePath), reveal: dest)
+                            retry: .scpDown(host: host, remote: remotePath, to: toFolder), reveal: dest)
         rec.subject = remotePath
         return await transfer(rec) {
             let c = await prepareConnection(host: host, env: e)
             if let err = c.error { return err == "cancelled" ? .done(nil) : .failed(err) }
-            let res = await runSCP("scp \(c.options) -- \(spec) \(Template.quote(dest))", env: e, what: "download", ok: "Saved to \(display)")
+            let res = await runSCP(SCPCommand.shell(options: c.options, sources: [spec], dest: Template.quote(dest)), env: e, what: "download", ok: "Saved to \(display)")
             if case .result = res {
                 History.shared.recordSSH(host: host)
                 History.shared.recordRemoteTransfer(host: host, remotePath: remotePath, isDirectory: false)
+                History.shared.recordTransfer(host: host, path: remotePath, direction: .download)
             }
             return res
         }
@@ -694,7 +697,7 @@ enum Executor {
         let quotedSources = sources.map(Template.quote).joined(separator: " ")
         let e = sshEnv(env)
         let names = JobTitles.payload(sources, isFolder: isDirectory)
-        let spec = scpRemoteSpec(host: host, path: remoteDest)
+        let spec = SCPCommand.remoteSpec(host: host, path: remoteDest)
         var rec = JobRecord(actionID: ctx.bundleID == "com.apple.finder" ? "finder-scp" : "terminal-scp-up",
                             title: JobTitles.upload(sources, host: host, dest: remoteDest, isFolder: isDirectory),
                             kind: .transfer, appName: ctx.displayAppName, bundleID: ctx.bundleID,
@@ -713,11 +716,12 @@ enum Executor {
                 }
                 Log.info("scp", "made the folder \(host):\(remoteDest)")
             }
-            let res = await runSCP("scp \(c.options) -- \(quotedSources) \(spec)", env: e, what: "upload", ok: "Sent \(names) to \(host):\(remoteDest)")
+            let res = await runSCP(SCPCommand.shell(options: c.options, sources: [quotedSources], dest: spec), env: e, what: "upload", ok: "Sent \(names) to \(host):\(remoteDest)")
             if case .result = res {
                 History.shared.recordSSH(host: host, remoteDir: remoteDest)
                 for source in sources { History.shared.recordLocalTransfer(filePath: source) }
                 History.shared.recordRemoteTransfer(host: host, remotePath: remoteDest, isDirectory: true)
+                History.shared.recordTransfer(host: host, path: remoteDest, direction: .upload)
             }
             return res
         }
@@ -726,12 +730,6 @@ enum Executor {
     private static func isDirectory(_ path: String) -> Bool {
         var d: ObjCBool = false
         return FileManager.default.fileExists(atPath: path, isDirectory: &d) && d.boolValue
-    }
-
-    private static func scpRemoteSpec(host: String, path: String) -> String {
-        if path == "~" { return "\(Template.quote(host)):~" }
-        if path.hasPrefix("~/") { return "\(Template.quote(host)):~\(Template.quote(String(path.dropFirst())))" }
-        return Template.quote("\(host):\(path)")
     }
 
     private static func scpErrorHint(msg: String, timedOut: Bool) -> String {

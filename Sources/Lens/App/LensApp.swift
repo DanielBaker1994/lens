@@ -431,6 +431,17 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             model.ssh.host = parts.first ?? ""
             if parts.count > 1 { model.ssh.panes = parts[1] }
             Log.info("dev", "dev-choose ssh: \(model.ssh.host) \(model.ssh.panes)")
+        case .scpLine:   // fills the part the cursor is in, then ⏎ (Server → Remote path; elsewhere: copy)
+            Log.info("dev", "dev-choose scp \(model.scp.part.rawValue): \(text)")
+            model.scpSetText(model.scp.part, text)
+            if model.scp.part == .server {
+                model.scp.part = .remotePath
+                model.scpRefreshChoices()
+                suggestSetSubfolder()
+                model.focusTick += 1
+            } else {
+                runSCPLine()
+            }
         case .ask(let item, let p1, let p2, _, _):
             Log.info("dev", "dev-choose ask: \(text.count) chars")
             model.query = text
@@ -454,6 +465,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         runTask = nil
         readyJobID = nil   // a ready result not applied stays ready in Activity
         navStack.removeAll()
+        markingForSCPLine = false
         let wasVisible = panel.isVisible
         let targetPID = model.ctx.pid
         panel.orderOut(nil)
@@ -646,12 +658,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         case .ask(let item, let pick, let pick2, _, _):
             if k.cmdOnly && NavigationKey.key(k, "a", 0) { selectAllInField(); return true }   // ⌘A: the whole field (no Edit menu)
-            // Tab in a server folder step with something typed: complete it from the server, like a shell
-            if k.keyCode == NavigationKey.Code.tab, !k.cmd, !k.ctrl, !k.opt, !k.shift, !queryEmpty,
-               item.action.id == Self.uploadAction.id || item.action.id == Self.downloadAction.id, let host = pick?.value {
-                completeRemoteFolder(host: host)
-                return true
-            }
             let intent = NavigationKey.classify(k, allowTabCycle: !model.askSuggestions.isEmpty, isQueryEmpty: queryEmpty)
             switch intent {
             case .escape:
@@ -694,6 +700,241 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return handleSaved(k)
         case .sshForm:
             return handleSSHForm(k)
+        case .scpLine:
+            return handleSCPLine(k)
+        }
+    }
+
+    // MARK: SCP remote → local / SCP local → remote
+
+    /// Opens the SCP line (approved design A): `[Server] : [Remote path] → [Save to]` or `[Send] → [Server] : [Remote
+    /// path]`. `send`: the files local → remote copies (marks, a set, Finder's selection); the cursor starts in `part`.
+    private func openSCPLine(_ direction: SCPDirection, server: String? = nil, path: String = "", part: SCPPart? = nil,
+                             send: [String] = [], sendLabel: String = "") {
+        navStack.append((model.mode, model.query))
+        markingForSCPLine = false
+        let rules = SSHSpaces.rules
+        var l = PaletteModel.SCPLineState()
+        l.direction = direction
+        l.rules = rules
+        l.serverChoices = History.shared.scpServers(preferred: model.ctx.terminalSSHHost, isPAM: { rules.isPAM($0) })
+        l.server = server ?? ""
+        l.remotePath = path
+        l.send = send
+        l.sendLabel = sendLabel
+        l.part = part ?? (direction == .upload && send.isEmpty ? .send : (server ?? "").isEmpty ? .server : .remotePath)
+        model.scp = l
+        model.scpRefreshChoices()
+        model.query = ""
+        model.mode = .scpLine
+        model.focusTick += 1
+        Log.info("scp", "\(direction.title): \(l.serverChoices.count) servers\(server.map { ", server \($0)" } ?? "")\(path.isEmpty ? "" : ", path \(path)")\(send.isEmpty ? "" : ", \(send.count) to send")")
+    }
+
+    /// What Send says: "a.png", "3 marked files", "set proj · 4 files" (`from` names where they came from).
+    private static func sendLabel(_ paths: [String], set: String?) -> String {
+        if let set { return "set \(set) · \(PaletteModel.count(paths.count, "file"))" }
+        if paths.count == 1 { return (paths[0] as NSString).lastPathComponent }
+        return "\(paths.count) files · " + paths.prefix(3).map { ($0 as NSString).lastPathComponent }.joined(separator: ", ") + (paths.count > 3 ? ", …" : "")
+    }
+
+    /// ⌃Y completes (ghost, else the list; again = next row), Tab / ⇧Tab next / previous part, ↑↓ step the list,
+    /// → at the end takes the ghost, ⏎ copies (in Server: on to Remote path), ⌃R swaps, ⌫ on a highlighted history
+    /// row forgets it, Esc closes the list, then the one Esc rule. ⌘V pastes, ⌘A selects the part (no Edit menu).
+    private func handleSCPLine(_ k: KeyStroke) -> Bool {
+        if k.cmdOnly && NavigationKey.key(k, "v", 9) { NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: nil); return true }
+        if k.cmdOnly && NavigationKey.key(k, "a", 0) { selectAllInField(); return true }
+        let part = model.scp.part
+        if k.ctrlOnly && NavigationKey.key(k, "y", 16, control: "\u{19}") {   // ⌃Y: complete
+            if part == .send { return markFilesToSend() }
+            let text = model.scpText(part)
+            if let fill = model.scp.completion.controlY(text: text, choices: model.scpChoices) { scpFill(fill) }
+            Log.info("scp", "⌃Y in \(part.rawValue): \(model.scp.completion.listOpen ? "list, row \(model.scp.completion.highlighted.map(String.init) ?? "-") of \(model.scpShown.count)" : "ghost taken → \(model.scpText(part))")")
+            model.onLayout?()
+            return true
+        }
+        if k.ctrlOnly && NavigationKey.key(k, "r", 15, control: "\u{12}") {   // ⌃R: swap direction, keep server and path
+            swapSCPDirection()
+            return true
+        }
+        if k.keyCode == NavigationKey.Code.delete, k.noModifiers, let row = model.scp.completion.forgetHighlighted(model.scpChoices) {
+            let host = model.scp.server.trimmingCharacters(in: .whitespaces)
+            if part == .remotePath, !host.isEmpty {
+                History.shared.forgetTransfer(host: host, path: row.value)
+                Log.info("scp", "forgot \(host):\(row.value)")
+                model.scpReloadPaths()
+            }
+            if let fill = model.scp.completion.afterForget(model.scpChoices) { scpFill(fill) }
+            model.onLayout?()
+            return true
+        }
+        let ghost = model.scpGhost
+        let intent = NavigationKey.classify(k, allowTabCycle: true, isQueryEmpty: false, allowHorizontal: ghost != nil)
+        switch intent {
+        case .openRow:   // → with a ghost: take it when the caret is at the end, else move the caret
+            guard caretAtEnd(), let full = SCPMatch.ghostValue(model.scpChoices, typed: model.scpText(part)) else { return false }
+            _ = model.scp.completion.controlY(text: model.scpText(part), choices: model.scpChoices)
+            scpFill(full)
+            return true
+        case .closeRow:
+            return false
+        case .wrapDown, .wrapUp:   // Tab / ⇧Tab: the highlighted row stays in the part; Tab never completes
+            model.scp.completion.leave()
+            let next = intent == .wrapDown ? model.scp.direction.part(after: part) : model.scp.direction.part(before: part)
+            if let next { model.scp.part = next }
+            model.scpRefreshChoices()
+            if part == .server { suggestSetSubfolder() }
+            model.focusTick += 1
+            model.onLayout?()
+            return true
+        case .moveDown, .moveUp:
+            guard part.isText else { return true }
+            if let fill = model.scp.completion.step(intent == .moveDown ? 1 : -1, text: model.scpText(part), choices: model.scpChoices) { scpFill(fill) }
+            model.onLayout?()
+            return true
+        case .pageDown, .pageUp, .jumpFirst, .jumpLast:
+            return true
+        case .accept:
+            if part == .server {   // takes the ghost / row, then Remote path
+                if model.scp.completion.highlighted == nil, let full = SCPMatch.ghostValue(model.scpChoices, typed: model.scp.server) {
+                    model.scp.server = full
+                }
+                model.scp.completion.leave()
+                model.scp.part = .remotePath
+                model.scpRefreshChoices()
+                suggestSetSubfolder()
+                model.focusTick += 1
+                model.onLayout?()
+                return true
+            }
+            model.scp.completion.leave()
+            runSCPLine()
+            return true
+        case .escape:
+            if model.scp.completion.listOpen {
+                if let back = model.scp.completion.close() { scpFill(back) }
+                model.onLayout?()
+            } else {
+                escapeBack()
+            }
+            return true
+        case let i?:
+            return handleCommon(i)
+        case nil:
+            return false   // typing goes into the part
+        }
+    }
+
+    /// Writes a row / the ghost into the active part and puts the caret at its end.
+    private func scpFill(_ text: String) {
+        model.scpSetText(model.scp.part, text)
+        DispatchQueue.main.async { [weak self] in
+            (self?.panel.firstResponder as? NSTextView)?.moveToEndOfDocument(nil)
+        }
+    }
+
+    /// The caret is at the end of the active part's text (→ takes the ghost only there).
+    private func caretAtEnd() -> Bool {
+        guard let tv = panel.firstResponder as? NSTextView else { return true }
+        let r = tv.selectedRange()
+        return r.length == 0 && r.location >= (tv.string as NSString).length
+    }
+
+    /// ⌃R: the other direction, same server and Remote path; local → remote with nothing to send asks for files at Send.
+    private func swapSCPDirection() {
+        let from = model.scp.part
+        model.scp.completion.leave()
+        model.scp.direction = model.scp.direction.swapped
+        model.scp.part = model.scp.direction.landing(from: from)
+        model.scp.note = nil   // an empty Send says so itself ("⌃Y marks files")
+        Log.info("scp", "⌃R: \(model.scp.direction.title)")
+        model.scpRefreshChoices()
+        model.focusTick += 1
+        model.onLayout?()
+    }
+
+    /// ⌃Y in Send: back to marking (terminals: Mark files on screen in upload mode; ⏎ there comes back here).
+    private func markFilesToSend() -> Bool {
+        guard DefaultActions.terminalIDs.contains(model.ctx.bundleID), model.ctx.capabilities.contains(AppContext.localScreenFilesCapability) else {
+            model.scp.note = model.ctx.bundleID == "com.apple.finder" ? "Select the files in Finder, then open SCP local → remote again"
+                : "Lens marks files in a terminal, or sends a file set (File Sets ▸ a set ▸ SCP Local → Remote…)"
+            return true
+        }
+        markingForSCPLine = true
+        openMarking(upload: true)
+        return true
+    }
+
+    /// Marking opened from the line's Send (⌃Y): ⏎ there puts the marks back into the line instead of a new one.
+    private var markingForSCPLine = false
+    /// A copy waiting for its `[pam]` server's password.
+    private var pendingSCPCopy: SCPLineCheck?
+
+    /// ⏎: checks the line, then the copy (a `[pam]` server without an open connection asks its password first).
+    private func runSCPLine() {
+        let l = model.scp
+        let check = SCPLineCheck.check(direction: l.direction, server: l.server, remotePath: l.remotePath, saveTo: l.saveTo,
+                                       send: l.send, home: NSHomeDirectory())
+        if case .fix(let part, let why) = check {
+            model.scp.note = why
+            model.scp.part = part
+            model.focusTick += 1
+            model.onLayout?()
+            return
+        }
+        let host: String
+        switch check {
+        case .download(let h, _, _), .upload(let h, _, _): host = h
+        case .fix: return
+        }
+        model.scp.server = host
+        guard l.rules.isPAM(host) else { return startSCPCopy(check) }
+        let env = model.config.environment
+        runTask?.cancel()
+        runID &+= 1
+        let myRunID = runID
+        navStack.append((model.mode, ""))
+        model.mode = .running("Checking the connection to \(host)…")
+        runTask = Task {
+            let open = await Executor.connectionOpen(host: host, env: env)
+            guard self.runID == myRunID else { return }
+            if open { Log.info("scp", "\(host): connection open, no password asked"); return self.startSCPCopy(check) }
+            self.pendingSCPCopy = check
+            Log.info("scp", "\(host): a [pam] server, asking its password for the copy")
+            var f = PaletteModel.SSHForm()
+            f.host = host
+            f.transfer = true
+            f.field = .password
+            f.rules = SSHSpaces.rules
+            self.model.ssh = f
+            self.model.mode = .sshForm
+            self.model.focusTick += 1
+        }
+    }
+
+    /// Starts the copy as a background job (shared connection, Activity, no overwrite) and closes the palette (F11);
+    /// already running → a step that stays.
+    private func startSCPCopy(_ check: SCPLineCheck) {
+        let ctx = model.ctx, config = model.config
+        switch check {
+        case .download(let host, let remote, let saveTo):
+            Log.info("scp", "copy \(host):\(remote) → \(saveTo)")
+            Executor.download(host: host, paths: [remote], to: saveTo, config: config, ctx: ctx)
+            Log.info("run", "SCP remote → local: sent to the background, palette closed")
+            hide()
+        case .upload(let host, let sources, let remote):
+            // one whole set into a folder named after it: made on the server first (mkdir -p)
+            let mkdir = model.uploadSubfolder.map { TransferPaths.cleanRemote(remote).hasSuffix("/" + $0) } ?? false
+            Log.info("scp", "copy \(sources.count) file(s) → \(host):\(remote)\(mkdir ? " (mkdir -p first)" : "")")
+            model.keptMarks.clear(folder: model.markLevels.first?.key ?? model.markKey)   // the task is done: nothing kept
+            Task {
+                let out = await Executor.upload(host: host, sources: sources, dest: remote, mkdir: mkdir, config: config, ctx: ctx)
+                if case .done(let msg?, _) = out, !msg.isEmpty { return self.flash(msg) }   // already running: a step that stays
+                Log.info("run", "SCP local → remote: sent to the background, palette closed")
+                self.hide()
+            }
+        case .fix:
+            break
         }
     }
 
@@ -701,8 +942,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// ⏎ in a transfer's Password box: the shared connection opens with it (handoff, one fetch), then the folder step.
     private func connectTransfer() {
-        guard let pending = pendingTransfer else { return escapeBack() }
-        let host = pending.server.value
+        guard pendingTransfer != nil || pendingSCPCopy != nil else { return escapeBack() }
+        let host = model.ssh.host
         guard !model.ssh.password.isEmpty else { model.ssh.note = "Type the password for \(host) (⌘V pastes)"; return }
         var secret = Array(model.ssh.password.utf8)
         model.ssh.password = ""
@@ -719,9 +960,12 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         runTask = Task {
             let err = await Executor.openPAMConnection(host: host, handoff: handoff, env: env)
             guard self.runID == myRunID else { return }
+            let pending = self.pendingTransfer, copy = self.pendingSCPCopy
             self.pendingTransfer = nil
+            self.pendingSCPCopy = nil
             if let err { self.model.mode = .message(err, error: true); return }
-            self.continueAfterServer(pending.item, p1: pending.server, p2: nil, push: false)
+            if let copy { return self.startSCPCopy(copy) }   // the SCP line's copy
+            if let pending { self.continueAfterServer(pending.item, p1: pending.server, p2: nil, push: false) }
         }
     }
 
@@ -1084,7 +1328,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return true
         }
         if k.ctrlOnly && NavigationKey.key(k, "u", 32, control: "\u{15}") {   // ⌃U: upload the marks (local files only)
-            if model.markDownload == nil { uploadMarks() }
+            uploadMarks()
             return true
         }   // ⌃U: upload the marks
         let intent = NavigationKey.classify(k, isQueryEmpty: queryEmpty, allowHorizontal: model.markUpload && !model.markTyping)
@@ -1102,7 +1346,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return true
         case .accept:
             if model.markTyping { model.markTyping = false }
-            else if model.markDownload != nil { downloadMarks() }
             else if model.markUpload { uploadMarks() }
             else { openSaveTo() }
             return true
@@ -1141,53 +1384,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         startUpload(files.map { FileSetItem($0) }, from: "marked files")
     }
 
-    /// A server folder's files in the marking picker (UI audit F14): Space / ⌃A / globs as on screen, ⏎ downloads.
-    /// Marks are kept per server folder for the session, like marks on screen (F2).
-    private func listForDownload(host: String, dir rawDir: String) {
-        let dir = TransferPaths.cleanRemote(rawDir)
-        runTask?.cancel()
-        runID &+= 1
-        let myRunID = runID
-        model.mode = .running("Listing \(host):\(dir)…")
-        let env = model.config.environment
-        runTask = Task {
-            let names = await Executor.listRemoteFiles(host: host, directory: dir, env: env)
-            guard !Task.isCancelled, self.runID == myRunID else { return }
-            guard !names.isEmpty else {
-                return self.flash("No files to download in \(host):\(dir) (empty, only folders, or it can't be listed: see the log)")
-            }
-            let source = "\(host):\(dir)"
-            let files = names.map { ScreenFile(display: $0, path: TransferPaths.remoteJoin(dir, $0), host: host, source: source) }
-            var marks = FileMarks(files)
-            let kept = self.model.keptMarks.restore(into: &marks, folder: source)
-            self.model.markKey = source
-            self.model.marks = marks
-            self.model.marksRestored = kept > 0 ? marks.marked : nil
-            self.model.markTyping = false
-            self.model.markUpload = false
-            self.model.marksFromFinder = false
-            self.model.markDownload = (host, dir)
-            self.model.markFolder = (source, "on the server")
-            self.model.mode = .mark
-            self.model.query = ""
-            self.model.focusTick += 1
-            Log.info("ssh", "download: \(files.count) files in \(source)\(kept > 0 ? ", \(kept) marked · kept from before" : "")")
-        }
-    }
-
-    /// ⏎ in a server listing: the marks (or the row under the cursor) download to ~/Downloads, each a background job;
-    /// the palette closes at once (F11: background work never leaves a panel behind).
-    private func downloadMarks() {
-        guard let d = model.markDownload else { return }
-        var files = model.marks.markedFiles
-        if files.isEmpty, let cur = model.marks.current { files = [cur] }
-        guard !files.isEmpty else { return }
-        model.keptMarks.clear(folder: model.markKey)   // the task is done: nothing to keep for this folder
-        Log.info("ssh", "download \(files.count) file(s) from \(d.host):\(d.dir) → ~/Downloads")
-        Executor.download(host: d.host, paths: files.map(\.path), config: model.config, ctx: model.ctx)
-        hide()
-    }
-
     /// Download Server Files… on a set (palette or window): its host:path items to ~/Downloads, one background job each.
     func downloadServerItems(_ items: [FileSetItem]) {
         let remote = items.filter { $0.host != nil }
@@ -1222,7 +1418,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.marksRestored = kept > 0 ? marks.marked : nil
         model.markTyping = false
         model.markUpload = upload
-        model.markDownload = nil
         model.marksFromFinder = false
         model.markFolder = folder.map { ($0, ctx.terminalCwd != nil && !ctx.inRemoteShell ? "from herdr" : "from the prompt") }
         model.mode = .mark
@@ -1304,7 +1499,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.marks = FileMarks(files)
         model.marks.toggleAllShown()
         model.markUpload = false
-        model.markDownload = nil
         model.markFolder = nil
         model.marksFromFinder = true
         Log.info("sets", "Finder: \(files.count) selected → Save to…")
@@ -1395,58 +1589,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    /// The row behind ⌃U (marking), "Upload to Server…" (file set menus): pick a server, type / pick the folder, then
-    /// one scp of every file (the same transfer as Finder's upload: background job, shared connection, Retry).
-    private static let uploadAction: Action = {
-        var a = Action(id: "terminal-scp-marked", title: "Upload to server", run: "lens:scp-up")
-        a.input = .files
-        a.pick = "lens:ssh-hosts"
-        a.ask = "Folder on the server: pick a recent one, or type any path (empty = home)"
-        a.askPlaceholder = "Type a folder, e.g. /srv/media/incoming or ~/drop"
-        a.askDefault = "~"
-        a.output = .show
-        return a
-    }()
-
-    /// The row behind "Download files from server…" (UI audit F14): pick a server, pick / type the folder, then its
-    /// listing in the marking picker; ⏎ downloads the marks to ~/Downloads (the mirror of upload).
-    private static let downloadAction: Action = {
-        var a = Action(id: "terminal-scp-down-pick", title: "Download files from server", run: "lens:list-download")
-        a.pick = "lens:ssh-hosts"
-        a.ask = "Folder on the server: pick a recent one, or type any path (empty = home)"
-        a.askPlaceholder = "Type a folder, e.g. /srv/media/outgoing or ~/builds"
-        a.askDefault = "~"
-        return a
-    }()
-
-    /// Tab in the folder step: lists the typed folder on the server and extends the text to the longest common
-    /// folder name; several matches become the suggestions (↑↓ / ⏎ pick one). Nothing matches: the text stays.
-    private func completeRemoteFolder(host: String) {
-        let typed = model.query
-        let (dir, _) = RemoteDirs.split(typed)
-        let env = model.config.environment
-        Task {
-            let listing = await Executor.listRemoteEntries(host: host, dir: dir, env: env)
-            guard case .ask(let item, let p1, let p2, let prompt, _) = self.model.mode, self.model.query == typed else { return }
-            let (text, candidates) = RemoteDirs.complete(typed: typed, listing: listing, dirsOnly: true)
-            Log.info("ssh", "Tab \(host):\(typed) → \(text) (\(candidates.count) match\(candidates.count == 1 ? "" : "es"))")
-            self.model.query = text
-            if candidates.count > 1 {
-                self.model.mode = .ask(item, p1, p2, prompt, suggestions: candidates)
-                self.model.query = text
-                self.model.askSelectedSuggestion = nil
-            }
-            self.model.focusTick += 1
-        }
-    }
-
-    /// Destination suggestions for many files: folders only    /// Destination suggestions for many files: folders only (a single-file upload may have recorded a file path such
-    /// as `/srv/x/notes.txt`, and several files sent to one file name would fail or overwrite it).
-    private static func folderSuggestions(for host: String) -> [String] {
-        let dirs = History.shared.dirSuggestions(for: host).filter { !TerminalText.looksLikeFile($0) && !$0.hasPrefix("/dev/") }
-        return dirs.isEmpty ? ["~"] : dirs
-    }
-
     /// Local files that still exist (uploadable), and how many were left out (missing, or already on a server).
     private static func uploadable(_ items: [FileSetItem]) -> (paths: [String], skipped: Int) {
         let paths = FileSetActions.urls(items).map(\.path)
@@ -1463,13 +1605,35 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !panel.isVisible { toggle() }
         if case .fileSet = model.mode {} else if case .mark = model.mode {} else { navStack.removeAll() }
         model.uploadFiles = paths
-        // exactly one whole set (its files still there, nothing else): the folder box offers a subfolder named after it
+        // exactly one whole set (its files still there, nothing else): Remote path offers a subfolder named after it
         model.uploadSubfolder = Self.wholeSet(paths)
         Log.info("scp", "upload \(paths.count) \(what)\(skipped > 0 ? " (\(skipped) missing or on a server, left out)" : "")\(model.uploadSubfolder.map { ", the whole set \($0)" } ?? "")")
-        var a = Self.uploadAction
-        if model.uploadSubfolder != nil { a.run = "lens:scp-up-mkdir" }   // the subfolder is made on the server first
-        a.title = paths.count == 1 ? "Upload \((paths[0] as NSString).lastPathComponent) to server" : "Upload \(paths.count) files to server"
-        run(PaletteItem(action: a, entity: nil, score: 0))
+        let label = Self.sendLabel(paths, set: model.uploadSubfolder)
+        if markingForSCPLine, case .mark = model.mode, let back = navStack.last, case .scpLine = back.mode {
+            // ⌃Y in Send: the marks go back into the line it came from
+            markingForSCPLine = false
+            _ = navStack.popLast()
+            model.scp.send = paths
+            model.scp.sendLabel = label
+            model.scp.note = nil
+            model.scp.part = model.scp.server.isEmpty ? .server : .remotePath
+            model.query = ""
+            model.mode = .scpLine
+            suggestSetSubfolder()
+            model.focusTick += 1
+            return
+        }
+        openSCPLine(.upload, send: paths, sendLabel: label)
+    }
+
+    /// Entering Remote path with one whole set to send and nothing typed: `<recent folder>/NAME`, made on the
+    /// server first (mkdir -p), the folder the set's files land in together.
+    private func suggestSetSubfolder() {
+        guard model.scp.direction == .upload, model.scp.part == .remotePath, let sub = model.uploadSubfolder,
+              model.scp.remotePath.trimmingCharacters(in: .whitespaces).isEmpty, !model.scp.server.isEmpty else { return }
+        let folder = model.scp.pathChoices.map(\.value).first { !TerminalText.looksLikeFile($0) && !$0.hasPrefix("/dev/") } ?? "~"
+        model.scpSetText(.remotePath, TransferPaths.remoteJoin(folder, sub))
+        model.scp.note = "A folder “\(sub)” is made for the set (mkdir -p): edit the path, or ⌃Y for another"
     }
 
     /// The set whose present local files are exactly `paths` (a whole set), if any.
@@ -1523,7 +1687,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func askSuggestions(for item: PaletteItem, pick: PickOption?, pick2: PickOption? = nil) -> [String] {
         if item.action.askOptional { return History.shared.rewriteSuggestions() }
-        if item.action.id == Self.uploadAction.id || item.action.id == Self.downloadAction.id, let host = pick?.value { return Self.folderSuggestions(for: host) }
         if item.action.run.hasPrefix("lens:scp-up"), let host = pick?.value { return History.shared.dirSuggestions(for: host) }
         return []
     }
@@ -1531,18 +1694,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func openAsk(_ item: PaletteItem, pick: PickOption?, pick2: PickOption?, prompt: String) {
         let suggestions = askSuggestions(for: item, pick: pick, pick2: pick2)
         model.mode = .ask(item, pick, pick2, prompt, suggestions: suggestions)
-        if item.action.id == Self.uploadAction.id, let sub = model.uploadSubfolder {
-            // a whole set: its own subfolder of the most recent folder, typed in the box (made on the server first)
-            let inSub = suggestions.map { TransferPaths.remoteJoin($0, sub) }
-            model.mode = .ask(item, pick, pick2, "Folder on the server: a subfolder “\(sub)” is made for the set (edit it, or pick another)", suggestions: inSub)
-            model.query = inSub.first ?? "~/\(sub)"
-            model.askSelectedSuggestion = nil
-        } else if item.action.id == Self.uploadAction.id || item.action.id == Self.downloadAction.id {
-            // marks / sets: nothing pre-typed; the first recent folder is highlighted (⏎ takes it), typing any path
-            // drops the highlight and ⏎ takes what you typed
-            model.query = ""
-            model.askSelectedSuggestion = suggestions.isEmpty ? nil : 0
-        } else if item.action.run.hasPrefix("lens:scp-up"), let firstDir = suggestions.first {
+        if item.action.run.hasPrefix("lens:scp-up"), let firstDir = suggestions.first {
             model.query = firstDir
         } else {
             model.query = item.action.askDefault
@@ -1564,15 +1716,20 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         if item.action.run == "lens:mark-files" { openMarking(); return }
-        if item.action.run == "lens:mark-upload" { openMarking(upload: true); return }
-        if item.action.run == "lens:mark-download" {
-            // in an ssh pane: that server and the folder at its prompt, straight to the listing (the mirror of upload)
-            if model.ctx.inRemoteShell, let host = model.ctx.terminalSSHHost,
-               let dir = model.ctx.terminalRecent.flatMap(TerminalText.lastPromptFolder) {
-                navStack.append((model.mode, model.query))
-                return listForDownload(host: host, dir: dir)
+        if item.action.run == "lens:mark-upload" {   // SCP local → remote: terminals mark the files first (Send)
+            if DefaultActions.terminalIDs.contains(model.ctx.bundleID) { openMarking(upload: true); return }
+            let files = model.ctx.selectedFiles   // Finder: the selection is what Send copies
+            model.uploadFiles = files
+            model.uploadSubfolder = nil
+            return openSCPLine(.upload, send: files, sendLabel: files.isEmpty ? "" : Self.sendLabel(files, set: nil))
+        }
+        if item.action.run == "lens:mark-download" {   // SCP remote → local
+            // in an ssh pane: that server, Remote path starting at the folder of its prompt
+            if model.ctx.inRemoteShell, let host = model.ctx.terminalSSHHost {
+                let dir = model.ctx.terminalRecent.flatMap(TerminalText.lastPromptFolder).map(TransferPaths.cleanRemote)
+                return openSCPLine(.download, server: host, path: dir.map { $0 == "/" ? "/" : $0 + "/" } ?? "")
             }
-            return run(PaletteItem(action: Self.downloadAction, entity: nil, score: 0))
+            return openSCPLine(.download)
         }
         if item.action.run == "lens:file-set-add" { openFinderSaveTo(); return }
         if item.action.run == DefaultActions.sshSpaceRun { openSSHForm(); return }
@@ -1642,7 +1799,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// Transfers whose server pick asks a `[pam]` server's password first (once per transfer).
-    private static let transferRuns: Set<String> = ["lens:scp-up", "lens:scp-up-mkdir", "lens:list-download", "lens:scp-down"]
+    private static let transferRuns: Set<String> = ["lens:scp-up", "lens:scp-up-mkdir", "lens:scp-down"]
     /// The transfer waiting for its `[pam]` password.
     private var pendingTransfer: (item: PaletteItem, server: PickOption)?
 
@@ -1694,30 +1851,33 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         flash("Copied \(path)")
     }
 
-    /// Opens the popup on the files in `directory` on `host` (menu bar Folders & Paths ▸ a server folder): the same
-    /// marking picker as Download files from server… (UI audit F14); ⏎ downloads the marks to ~/Downloads.
+    /// Opens SCP remote → local on `host` with Remote path at `directory`/ (menu bar Folders & Paths ▸ a server
+    /// folder): type or ⌃Y the file, ⏎ copies it to Save to (~/Downloads/).
     func openRemoteDownload(host: String, directory: String) {
         changeToast.hide()
         reviewDrawer.hide(restoreFocus: false)
         button.hidePopover()
         if panel.isVisible { hide(restoreFocus: false) }
         model.ctx = ContextCapture.capture(mouse: false, config: model.config)
-        Log.info("ssh", "download from \(host):\(directory): listing")
+        Log.info("scp", "SCP remote → local from \(host):\(directory) (menu bar)")
         navStack.removeAll()
         model.query = ""
         model.selected = 0
-        model.mode = .running("Listing \(host):\(directory)…")
+        model.mode = .list
+        let dir = TransferPaths.cleanRemote(directory)
+        openSCPLine(.download, server: host, path: dir == "/" ? "/" : dir + "/")
         panel.place(window: model.ctx.windowFrame, size: LensPanel.size(for: model, window: model.ctx.windowFrame))
         ignoreResignUntil = Date().addingTimeInterval(0.45)
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
         installKeyMonitor()
-        listForDownload(host: host, dir: directory)
     }
+
 
     /// Menu / context menu shortcut: open popup and run a matching action directly (or show a helpful notice if it doesn't fit here).
     /// `input` answers the action's ask step (skipping it); `anchor` places the popup there instead of at the pill.
-    private func runActionDirectly(ids: [String], fallbackTitle: String, input: String? = nil, anchor: NSRect? = nil) {
+    private func runActionDirectly(ids: [String], fallbackTitle: String, input: String? = nil, anchor: NSRect? = nil,
+                                   hint: String = "Click into an email or message body first.") {
         changeToast.hide()
         if panel.isVisible { hide(restoreFocus: false) }
         model.ctx = ContextCapture.capture(mouse: false, config: model.config)
@@ -1726,7 +1886,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             navStack.removeAll()
             model.query = ""
             model.selected = 0
-            model.mode = .message("\"\(fallbackTitle)\" isn't available in \(model.ctx.appName.isEmpty ? "this app" : model.ctx.appName) right now.\nClick into an email or message body first.", error: false)
+            model.mode = .message("\"\(fallbackTitle)\" isn't available in \(model.ctx.appName.isEmpty ? "this app" : model.ctx.appName) right now.\n\(hint)", error: false)
             panel.place(window: model.ctx.windowFrame, pill: anchor ?? button.currentFrame, size: LensPanel.size(for: model, window: model.ctx.windowFrame))
             NSApp.activate()
             panel.makeKeyAndOrderFront(nil)
@@ -1758,16 +1918,11 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func proceed(_ item: PaletteItem, pick: PickOption?, pick2: PickOption?, input: String?) {
         if item.action.run.hasPrefix("lens:file-set-") { return fileSetRun(item, pick: pick, pick2: pick2, input: input) }
-        if item.action.run == "lens:list-download", let host = pick?.value {
-            let typed = (input ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            return listForDownload(host: host, dir: typed.isEmpty ? "~" : typed)
-        }
         runTask?.cancel()
         runID &+= 1
         let myRunID = runID
-        var ctx = model.ctx
+        let ctx = model.ctx
         let a = item.action
-        if a.id == Self.uploadAction.id { ctx.selectedFiles = model.uploadFiles }   // marks / set files, not Finder's
         let config = model.config
         let redact = a.output == .replace
         if a.background {
@@ -2459,9 +2614,10 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // `Show All Activity (n More)…` always stays.
         let fixedRows = healthRowCount + 1 + (hasLastEdit ? 2 : 0) + 8
         let reviewCount = kind == .email || kind == .webex ? reviewableIssueCount(pid: front?.processIdentifier) : 0
-        var actionCount = (kind == .email ? 5 : kind == .webex ? 2 : 0) + (reviewCount > 0 ? 1 : 0)
-        // when even a 1-row activity group would not fit, the Apple FM row goes first
-        let showAppleFM = actionCount == 0 || fixedRows + actionCount + 1 <= 20
+        var actionCount = kind.actionRows + (reviewCount > 0 ? 1 : 0)
+        // when even a 1-row activity group would not fit, the Apple FM row goes first (email / Webex only)
+        let writing = kind == .email || kind == .webex
+        let showAppleFM = !writing || actionCount == 0 || fixedRows + actionCount + 1 <= 20
         if !showAppleFM { actionCount -= 1 }
         var frontHeader = actionCount > 0
         var room = 20 - fixedRows - actionCount - (frontHeader ? 1 : 0)
@@ -2487,12 +2643,23 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Which front-app actions group C shows (Lens itself in front counts as `.other`).
     private enum FrontKind {
-        case email, webex, other
+        case email, webex, terminal, finder, other
         init(bundleID: String?) {
             guard let id = bundleID else { self = .other; return }
             if (DefaultActions.mailAppIDs + DefaultActions.browserIDs).contains(id) { self = .email }
             else if id == "Cisco-Systems.Spark" { self = .webex }
+            else if DefaultActions.terminalIDs.contains(id) { self = .terminal }
+            else if id == "com.apple.finder" { self = .finder }
             else { self = .other }
+        }
+        /// group C rows: email 5, Webex 2, terminal 2 (the SCP lines), Finder 1 (SCP Local → Remote…)
+        var actionRows: Int {
+            switch self {
+            case .email: 5
+            case .webex, .terminal: 2
+            case .finder: 1
+            case .other: 0
+            }
         }
     }
 
@@ -2568,10 +2735,15 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         i.keyEquivalentModifierMask = NSEvent.ModifierFlags(rawValue: ke.mods)
     }
 
-    /// Group C: actions for the email app / Webex in front; nothing for other apps.
+    /// Group C: actions for the email app / Webex in front, the SCP lines in a terminal / Finder; nothing for other apps.
     private func addFrontApp(to m: NSMenu, kind: FrontKind, name: String, header: Bool, appleFM: Bool = true, review: Int = 0) {
         guard kind != .other else { return }
         if header { m.addItem(.sectionHeader(title: name)) }
+        if kind == .terminal || kind == .finder {   // the palette's rows, in the menu's Title Case
+            if kind == .terminal { addItem(SCPDirection.download.menuTitle, #selector(menuSCPDownload), to: m, symbol: "arrow.down.doc") }
+            addItem(SCPDirection.upload.menuTitle, #selector(menuSCPUpload), to: m, symbol: "arrow.up.doc")
+            return
+        }
         if review > 0 {   // the palette's row 1, in the menu's Title Case
             addItem("Review \(review) Issue\(review == 1 ? "" : "s")…", #selector(menuOpenReview), to: m, symbol: "text.badge.checkmark")
         }
@@ -2751,7 +2923,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Clear rows only when there is something to clear (preceded by a separator then).
     private func addClearDirectories(to m: NSMenu) {
         let history = History.shared
-        let hasRecent = !history.frequentDirectories(limit: 1).isEmpty || !history.recentFiles.isEmpty
+        let hasRecent = !history.frequentDirectories(limit: 1).isEmpty || !history.recentFiles.isEmpty || !history.store.remoteTransfers.isEmpty
         let hasPinned = !history.pinnedDirectories.isEmpty
         guard hasRecent || hasPinned else { return }
         m.addItem(.separator())
@@ -3075,6 +3247,14 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func menuQuickDraftReply() { runActionDirectly(ids: ["draft-reply"], fallbackTitle: "Draft reply from notes") }
     @objc private func menuQuickStripFormatting() { runActionDirectly(ids: ["strip-formatting"], fallbackTitle: "Strip formatting") }
     @objc private func menuQuickPasteMarkdown() { runActionDirectly(ids: ["paste-md-outlook"], fallbackTitle: "Paste Markdown as formatted email") }
+    @objc private func menuSCPDownload() {
+        runActionDirectly(ids: ["terminal-scp-down"], fallbackTitle: SCPDirection.download.title,
+                          hint: "It needs an ssh pane, or server folders Lens knows (ssh.ini or an earlier copy).")
+    }
+    @objc private func menuSCPUpload() {
+        runActionDirectly(ids: ["terminal-scp-up", "finder-scp"], fallbackTitle: SCPDirection.upload.title,
+                          hint: "It needs files on screen in a local terminal pane, or files selected in Finder.")
+    }
 
     @objc private func menuToggleLiveChecking() {
         Config.setLiveChecking(!model.config.grammarBadge)

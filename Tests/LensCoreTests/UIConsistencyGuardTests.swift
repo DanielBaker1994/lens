@@ -333,6 +333,32 @@ struct UIConsistencyGuardTests {
         #expect(Self.doc.contains("`.sshForm`") && Self.doc.contains("Lens ssh-space"), "docs/UI-SURFACES.md lost SSH to server…")
     }
 
+    // MARK: 4f. SCP lines: the terminal / Finder rows, one name on every surface, keys through NavigationKey
+
+    @Test func scpLinesStayInStepOnEverySurface() {
+        let actions = ActionConfig.load(user: nil).actions
+        for (id, dir) in [("terminal-scp-up", SCPDirection.upload), ("terminal-scp-down", .download), ("finder-scp", .upload)] {
+            guard let a = actions.first(where: { $0.id == id }) else { Issue.record("\(id) is gone: docs/UI-SURFACES.md §2.2"); continue }
+            #expect(a.title == dir.title, "\(id) must be called “\(dir.title)” (docs/UI-SURFACES.md §2.2)")
+            #expect(a.keywords.contains("scp") && a.keywords.contains(dir == .upload ? "upload" : "download"), "\(id) keeps its old keywords plus scp")
+        }
+        #expect(Set(actions.first { $0.id == "terminal-scp-down" }?.apps ?? []) == Set(DefaultActions.terminalIDs), "SCP remote → local belongs to terminals")
+        let keys = Self.body(of: "handleSCPLine", in: Self.lensApp) ?? ""
+        #expect(keys.contains("NavigationKey.classify(") && keys.contains("escapeBack()"),
+                "LensApp.handleSCPLine must classify keys with NavigationKey and go back through escapeBack (docs/UI-SURFACES.md §2.3)")
+        #expect(keys.firstMatch(of: /keyCode\s*==\s*12[3-6]\b/) == nil, "handleSCPLine matches raw arrow key codes")
+        let groupC = Self.body(of: "addFrontApp", in: Self.lensApp) ?? ""
+        #expect(groupC.contains("SCPDirection.download.menuTitle") && groupC.contains("SCPDirection.upload.menuTitle"),
+                "menu bar group C must name the SCP lines with SCPDirection.menuTitle (docs/UI-SURFACES.md §1)")
+        #expect(Self.read("Sources/LensCore/DoctorReport.swift").contains("\"SCP lines\""), "Lens doctor lost its SCP lines line")
+        for old in ["Upload files to server…", "Download files from server…", "Upload selected files to server…"] {
+            for doc in ["README.md", "docs/SHOWCASE.md", "docs/UI-SURFACES.md"] {
+                #expect(!Self.read(doc).contains(old), "\(doc) still names `\(old)`: the row is “SCP local → remote” / “SCP remote → local”")
+            }
+        }
+        #expect(Self.doc.contains("`.scpLine`") && Self.doc.contains("handleSCPLine"), "docs/UI-SURFACES.md lost the SCP line")
+    }
+
     // MARK: 5. movable panels drag from their header on macOS 27 and by background
 
     @Test func movablePanelsDrag() {
@@ -432,7 +458,7 @@ struct UIConsistencyGuardTests {
     @Test func registryNamesEveryGuardedAnchor() {
         for anchor in ["addFrontApp", "buildWritingAI", "buildWritingSettings", "buildContextMenu",
                        "formatText", "addFolderManagement", "buildDirectories", "buildFolderSettings", "NavigationKey",
-                       "windowDragArea", "UIConsistencyGuardTests"] {
+                       "windowDragArea", "UIConsistencyGuardTests", "handleSCPLine", "addFrontApp"] {
             #expect(Self.doc.contains(anchor), "docs/UI-SURFACES.md no longer mentions `\(anchor)`, which UIConsistencyGuardTests checks")
         }
     }

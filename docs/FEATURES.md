@@ -236,16 +236,36 @@ tested. "Copy" = the Outlook Web copy in `Tests/fixtures/` (real Outlook Web mar
 - **Servers offered:** your Lens servers (menu bar → Servers…, stored in `~/external/lens/ssh_config`) first, then
   the hosts in `~/.ssh/config` and its Includes.
 
-#### Upload files to server… (file sets and folders, added 2026-12-09)
-- **Offered:** local terminal panes with files on screen (one row; the Mark-files picker in upload mode).
-- **You:** mark files on screen. When a file set exists, a **FILE SETS** section lists each set with its file count:
-  `Space` marks a whole set; `→` opens it (`Upload files › Pick files › NAME`, all its files marked, a missing file ✕
-  and left out). `→` on a folder on screen opens it one level. `←` / `Esc` go back with the marks kept. Marks from the
-  screen, sets and folders combine; `⏎` goes on to Server → Folder (the marks, or the row under the cursor).
-- **A whole set on its own:** the folder box is filled with `<recent folder>/NAME`; Lens runs `mkdir -p` on the server first.
-- **Also:** File Sets window right-click **Upload…** (same steps), menu bar **File Sets ▸ NAME ▸ Upload to Server…**,
-  `Lens sets upload NAME --to HOST:/path` (makes the folder; a `[pam]` server's password is read from stdin).
-- **Tested:** `Tests/vm/cases/upload-sets.sh` uploads a set and a set opened with → to utm-ubuntu.
+#### SCP remote → local / SCP local → remote (one scp line, approved 2026-12-11; replaced Upload files to server… / Download files from server…)
+- **Offered:** SCP remote → local in an `ssh` pane or once Lens knows server folders (`download-ready`); SCP local →
+  remote in local panes with files on screen (`local-screen-files`) and in Finder with files selected. Old words still
+  find them (`upload`, `download`, `send`, `fetch`, `scp`). Menu bar group C has both (**SCP Remote → Local…**, **SCP
+  Local → Remote…**; Finder only the second).
+- **The line** (920 pt, the one step wider than the palette), in scp's order, small labels above each part:
+  `[Server] : [Remote path] → [Save to (this Mac)]` and `[Send (this Mac)] → [Server] : [Remote path]`; the command it
+  runs shows underneath. Send = the marks from the Mark-files picker (opened first in a terminal), a set, or Finder's
+  selection.
+- **Keys:** `⌃Y` completes: the rest of the first match is greyed after the caret, `⌃Y` (or `→` at the end) takes it;
+  on an empty part (or no ghost; also when the typed text already names a choice) `⌃Y` opens the list and each further
+  `⌃Y` steps down and fills the part, `↑↓` too. `Tab` / `⇧Tab` next / previous part (never completes). `⏎` copies (in
+  Server: takes the ghost / row and goes to Remote path). `⌃R` swaps direction (server and path kept). `Esc` closes an
+  open list (the typed text comes back), then goes back. `⌫` on a highlighted path forgets it. `⌃Y` in Send goes back
+  to marking. Typing filters only: starts first, then contains.
+- **Server rows:** this pane's server, ssh.ini, recent, `~/.ssh/config`, each saying where it comes from;
+  `password` for a `[pam]` server (its Password box shows after ⏎, skipped while a shared connection is open).
+- **Remote path rows:** only Lens's history, never a server listing: every path copied to or from that server (files
+  and folders), newest first, `↓ downloaded · 2 h ago` / `↑ uploaded · last week` / `↑↓ both` and `· N×`; then what
+  older Lens versions remembered (`used · …`), then the server's ssh.ini folders. Stored as `remoteTransfers` in
+  `history.json`; every successful copy, both directions, is recorded.
+- **Save to:** completes folders on this Mac (the typed folder's subfolders, recent local folders, Downloads / Desktop
+  / Documents); default `~/Downloads/`; made when missing; nothing is overwritten (`name (2).ext`).
+- **A whole set on its own:** entering Remote path fills `<recent folder>/NAME`; Lens runs `mkdir -p` on the server first.
+- **Also:** File Sets window right-click **Upload…**, menu bar **File Sets ▸ NAME ▸ Upload to Server…**, palette set
+  menus: the same line with the set in Send. Menu bar **Folders & Paths ▸** a server folder: SCP remote → local at
+  that folder. `Lens sets upload NAME --to HOST:/path` (makes the folder; a `[pam]` password from stdin).
+- **Engine:** unchanged underneath (shared connection, askpass panel, background jobs, Activity, Retry).
+- **Tested:** in the lens-test VM against `selftest` (utm's port forward was down): a download and a two-file upload,
+  screenshots in `docs/review/scp-line/`.
 
 #### Drag a file set into this page… (Chrome, Edge, Safari, Brave; added 2026-12-09)
 - **Offered:** any web page except webmail (Outlook Web and Gmail keep **Attach a file set…**), once a file set exists.
@@ -278,8 +298,8 @@ tested. "Copy" = the Outlook Web copy in `Tests/fixtures/` (real Outlook Web mar
   PreferredAuthentications=keyboard-interactive,password …` with SSHPASS in that process only. Wrong password: "Wrong
   password for SERVER: run SSH to server again". A further prompt after the password (OTP) or a new host key: plain
   interactive ssh takes over.
-- **Upload / Download to a `[pam]` server:** after the server step, the same Password box once (skipped while a
-  shared connection is open); the connection opens with it through `Lens pam-run` (sshpass), the transfer reuses it.
+- **SCP to or from a `[pam]` server:** after ⏎ on the SCP line, the same Password box once (skipped while a
+  shared connection is open); the connection opens with it through `Lens pam-run` (sshpass), the copy reuses it.
 - **CLI:** `Lens ssh-space SERVER [PANES]` (password from stdin, no echo).
 - **Tested:** `Tests/vm/cases/ssh-space.sh` against utm-ubuntu (CLI and palette, rc file, a password-only user with a
   random password full of shell characters, wrong password).
@@ -292,8 +312,8 @@ tested. "Copy" = the Outlook Web copy in `Tests/fixtures/` (real Outlook Web mar
 #### Attach selected files to Webex…
 - Pick the chat; files wait in the message box; you press Enter.
 
-#### Send selected files via scp…
-- Pick the server, type the folder; same scp behaviour as above.
+#### SCP local → remote
+- The selection is Send on the SCP line (§4.3): type or `⌃Y` the server and remote folder, ⏎ copies.
 
 #### Make Outlook draft from Markdown
 - **Offered:** one or more `.md` / `.markdown` files selected (also when Finder's selection can't be read; the

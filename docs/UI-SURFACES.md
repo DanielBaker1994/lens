@@ -21,7 +21,7 @@ bar and the orb menu kept showing only Apple FM. One change, six surfaces; this 
 | app display name | how every surface names the app in front: `AppContext.displayAppName` (`Outlook Web`, `Gmail`, `Webex`, else the app's name), in the palette header, Activity, the orb menu | the browser's name for a webmail tab (`Google Chrome`) |
 <!-- guard:glossary:end -->
 
-Menus keep macOS Title Case with the palette's words (`Download Files from Server…` = `Download files from server…`).
+Menus keep macOS Title Case with the palette's words (`SCP Remote → Local…` = `SCP remote → local`).
 The marking list's path strip reads `Full path: …`; a drafted reply's toast reads `Reply drafted` (with Undo).
 
 ---
@@ -34,7 +34,7 @@ Machine-checked: every `.swift` file in `Sources/Lens/UI/` must have a row here 
 | File | Surfaces | Window class | Drag | Glass | Keys / events | ⚙ menu |
 |---|---|---|---|---|---|---|
 | `Sources/Lens/App/LensApp.swift` | Top menu bar (`NSStatusItem` + 6 submenus), header ⚙ menus (`showActionSettingsMenu`), palette key handler (`handle(_:)`), global hotkey | `NSStatusItem`, `NSMenu` | — | native menu | `hyper+space` (`hotkey`), menu `⌘Y` `⌘,` `⌘R` `⌘Z` `⌘Q` | builds them |
-| `Sources/Lens/UI/Palette.swift` | Actions Palette: `.list`, `.pick`, `.ask`, `.result` (diff / final), `.running`, `.message`, `.mark` (Mark files on screen), `.saveTo`, `.saved`, `.fileSet` (a set's files: drag out, right-click `fileSetMenu`), `.sshForm` (SSH to server…: Server · Panes · Password boxes) | `LensPanel: LensMovablePanel` (key) | `.windowDragArea()` + `isMovableByWindowBackground` (off while draggable file rows show: `FileDragNSView`) | regular (`lensGlass`) | `NavigationKey` (see §2.3) via `LensApp.handle` | yes, header ⚙ / `⌘K` |
+| `Sources/Lens/UI/Palette.swift` | Actions Palette: `.list`, `.pick`, `.ask`, `.result` (diff / final), `.running`, `.message`, `.mark` (Mark files on screen), `.saveTo`, `.saved`, `.fileSet` (a set's files: drag out, right-click `fileSetMenu`), `.sshForm` (SSH to server…: Server · Panes · Password boxes), `.scpLine` (SCP remote → local / SCP local → remote: one line in scp's order, 920 pt, the only step wider than 600) | `LensPanel: LensMovablePanel` (key) | `.windowDragArea()` + `isMovableByWindowBackground` (off while draggable file rows show: `FileDragNSView`) | regular (`lensGlass`) | `NavigationKey` (see §2.3) via `LensApp.handle` | yes, header ⚙ / `⌘K` |
 | `Sources/Lens/UI/ReviewDrawer.swift` | Review Drawer: issue list, batch CTA, engine bar (Apple FM · Haiku · Strip) | `ReviewDrawerPanel: LensMovablePanel` (key), 392 pt wide | `.windowDragArea()` + `isMovableByWindowBackground` | regular | `NavigationKey` + `⏎` fix, `⇧⏎` fix all safe, `d`/`⌫` dismiss, `a` add word, `Tab` → palette | yes, `.writing` / `⌘K` |
 | `Sources/Lens/UI/ActivityPanel.swift` | Activity Panel: jobs list + detail | private `Panel: NSPanel` (key) | `.windowDragArea()` + `isMovableByWindowBackground` | regular | `NavigationKey` (bare `j`/`k`), `⌘.` cancel, `c` copy, `r` retry, `z` undo, `⌘,` settings | — |
 | `Sources/Lens/UI/ChangeToast.swift` | Post-apply diff toast with Undo, 316 pt wide | private `ToastPanel: NSPanel` (key) | — (auto-hides; hover pauses) | regular (`lensGlass`) | `NavigationKey` Esc, `⌘Z` undo | — |
@@ -49,7 +49,9 @@ Machine-checked: every `.swift` file in `Sources/Lens/UI/` must have a row here 
 <!-- guard:surface-files:end -->
 
 Top menu bar groups (fixed order, empty groups drop out, ≤ 20 rows): A health · B Open Lens · C front-app actions
-(`addFrontApp`; first `Review N Issues…` when the orb found issues in the app in front, counted in the 20 rows) · D last edit · E activity · F submenus `Writing & AI ▸` (`buildWritingAI`), `Floating Orb ▸`,
+(`addFrontApp`; first `Review N Issues…` when the orb found issues in the app in front, counted in the 20 rows; in a
+terminal `SCP Remote → Local…` + `SCP Local → Remote…`, in Finder `SCP Local → Remote…`: `menuSCPDownload` /
+`menuSCPUpload` → `runActionDirectly`) · D last edit · E activity · F submenus `Writing & AI ▸` (`buildWritingAI`), `Floating Orb ▸`,
 `Folders & Paths ▸` (`buildDirectories`), `File Sets ▸` (`buildFileSets`), `Recent History ▸`,
 `Settings & Files ▸` (`buildSettingsFiles`) · G Quit.
 
@@ -91,9 +93,9 @@ Adding an engine: add its action(s) to `DefaultActions.swift`, then every row ab
 
 | Feature | Palette | Menu bar | Header ⚙ `.scp` | Other |
 |---|---|---|---|---|
-| Upload (`terminal-scp-up`, `finder-scp`) | Terminal: one row `Upload files to server…` (local panes with files on screen) → `.mark` in upload mode (Space / ⌃A / filter, ⏎ = marks or the row) → host pick (`lens:ssh-hosts`) → folder (`folderSuggestions`: folders only). Finder: selected files → host → folder | — | — | `PickSources`, `ssh.ini`, `~/.ssh/config`; one scp via `scpUpload` |
-| Upload marks / sets | `.mark` `⌃U` (same as ⏎ in upload mode); in Upload › Pick files a **FILE SETS** section under the screen's files (only when a set exists, only in Upload; each set with `N files · m missing`): Space marks a whole set, → opens it (`Upload files › Pick files › NAME`, all its files marked, missing ✕ left out), a folder on screen opens the same way (one level), ← / Esc back with the marks kept; marks from every source make one upload (`UploadBasket`); a whole set alone → the folder box offers `<folder>/NAME` (`lens:scp-up-mkdir`: `mkdir -p` first); `.fileSet` / set-row right-click `Upload … to Server…` → host → folder (same steps) | `File Sets ▸ NAME ▸ Upload to Server…` (`menuUploadFileSet` → `startUpload`) | — | File Sets window right-click (`onUpload` → `startUpload`); files in `model.uploadFiles`; missing / server files left out |
-| Download (`terminal-scp-down`, UI audit F14) | one row `Download files from server…` (`download-ready`: an ssh pane, or server folders known) → server → folder (recent folders first, typed path wins, `Tab` completes it from the server: `completeRemoteFolder`, `RemoteDirs`) → the listing in `.mark` download mode (`listForDownload`: Space, ⌃A, globs; marks kept per server folder) → ⏎ downloads the marks (or the row) to `~/Downloads`, footer `⏎ Download to ~/Downloads`; in an ssh pane it goes straight to that server and prompt folder | `Folders & Paths ▸` server rows click → the same listing (`openRemoteDownload`) | — | `syncSavedRemoteDirs()` after every ⚙ menu; set menus: `Download Server Files…` for `host:path` items (`downloadServerItems`) |
+| SCP line (`terminal-scp-up`, `terminal-scp-down`, `finder-scp`; approved design A 2026-12-11) | `.scpLine` (`LensApp.openSCPLine`, keys `handleSCPLine`, logic `SCPLine.swift`): remote → local `[Server] : [Remote path] → [Save to (this Mac)]`, local → remote `[Send (this Mac)] → [Server] : [Remote path]`; labels above each part, accent border on the active one, the command under it (`SCPCommand.preview`). Server rows `SCPServers.choices` (this pane, ssh.ini, recent, ~/.ssh/config, each saying which; `password` for `[pam]`); Remote path rows `HistoryStore.remotePathChoices` (copied paths only, never a server listing; direction + age + count, then older history, then ssh.ini folders); Save to rows `LocalFolders.choices` (default `~/Downloads/`). ⏎ → `runSCPLine` → `SCPLineCheck` → `[pam]` Password box (`.sshForm` transfer) when no shared connection → `startSCPCopy` (`Executor.download(to:)` / `Executor.upload`) | group C `SCP Remote → Local…` (terminal) · `SCP Local → Remote…` (terminal, Finder) | — (settings only, F13) | `Lens doctor` `SCP lines` (copied paths, sshpass for `[pam]`); every success recorded both ways (`History.recordTransfer`); Clear Recent Folders & Paths also clears them |
+| Local → remote: Send | Terminal: the row → `.mark` in upload mode (Space / ⌃A / filter, ⏎ or ⌃U = marks or the row) → the line with the marks in Send (`startUpload`); `⌃Y` in Send goes back to marking (`markFilesToSend`) and ⏎ there refills it. Finder: the selection is Send. FILE SETS section in Pick files (only when a set exists; each set with `N files · m missing`): Space marks a whole set, → opens it (`SCP local → remote › Pick files › NAME`), a folder on screen opens the same way (one level), ← / Esc back with the marks kept; marks from every source make one Send (`UploadBasket`); a whole set alone → Remote path offers `<folder>/NAME` (`suggestSetSubfolder`, `mkdir -p` first); `.fileSet` / set-row right-click `Upload … to Server…` → the line | `File Sets ▸ NAME ▸ Upload to Server…` (`menuUploadFileSet` → `startUpload`) | — | File Sets window right-click (`onUpload` → `startUpload`); set menus keep `Upload … to Server…` (the verb on the set); missing / server files left out |
+| Remote → local | the row (`download-ready`: an ssh pane, or server folders known) → the line; in an ssh pane Server = that server, Remote path = the prompt's folder + `/` | `Folders & Paths ▸` server rows click → the line at that folder (`openRemoteDownload`) | — | set menus: `Download Server Files…` for `host:path` items (`downloadServerItems`, to ~/Downloads) |
 | SSH to server (`terminal-ssh-space`, terminals only, approved 2026-12-09) | one row `SSH to server…` in every terminal (typing `ssh` or a server's name finds it: `PaletteModel.sshHostKeywords`; no herdr → badge `Needs herdr`, does nothing) → `.sshForm`: Server (completions recent first: `History.sshTargets`, free text) · Panes (1–8, empty = 2) · Password (only for a `[pam]` server, `SecureField`, ⌘V pastes) → ⏎ `connectSSH` → `SSHSpaces.open`: closes the herdr space labelled the server, makes a new one, panes stacked (`SSHSpace.splitRatios`), each runs `Lens ssh HOST [--handoff ID]`; then the terminal window back in front (`SSHSpaces.bringToFront`: AeroSpace `focus --window-id`, else activate) | — (group C is email / Webex only) | `Edit Servers & Folders…` (ssh.ini holds `[rc]` / `[pam]`) | CLI `Lens ssh-space HOST [PANES]` (password from stdin, no echo), `Lens ssh HOST [--handoff ID]`; `Lens doctor` line `SSH spaces` (herdr, missing rc files, sshpass); password: memory only, `HandoffServer` socket in `~/Library/Caches/lens/handoff/` (0700), PANES fetches, 60 s, zeroed; logs say `password: (given)` |
 | Folder sections | — | `Folders & Paths ▸` → `addDirectorySections(8, 8)` | — (no history copies, F13) | `DirectoryHistory` |
 | Pin / edit (`addFolderManagement`) | pick rows `Edit servers & folders…` | `Pin Local Folder…`, `Pin Server Folder…`, `Edit Servers & Folders…` | `Edit Servers & Folders…`, `Edit SSH Config…`, `Open File Sets…` (`buildFolderSettings`) | `Settings & Files ▸` `Edit Servers & Folders…`, `Edit SSH Config…` |
@@ -124,16 +126,16 @@ click does). Saved ends the task, so its stack is empty and Esc closes. The foot
 | `⌘,` openSettings | `settings.toml` | `settings.toml` | `settings.toml` | — |
 | `⌘L` focusSearch | yes (`.mark`: starts typing mode) | — (no field) | — (no field) | — |
 | `⌘Z` | — | — | `z` undo edit | Undo |
-| header / footer | list: app icon + context summary (`ctx.headerSummary`; `Review › Actions` from the drawer); every later step: a › breadcrumb of the task (`PaletteModel.breadcrumb` from `backModes` = navStack: `Upload 2 files › selftest › Folder`, `Attach › proj 2`, `Add 9 Finder items › Save to…`), no breadcrumb in the body; footer `⏎ <verb>` (`PaletteModel.acceptVerb`: `Upload here`, `Use this server`, `Add to set`, `Create set`, `Open this set`, `Rename`; never `Run` / `Choose`) | title + issue count | `Activity` | — |
+| header / footer | list: app icon + context summary (`ctx.headerSummary`; `Review › Actions` from the drawer); every later step: a › breadcrumb of the task (`PaletteModel.breadcrumb` from `backModes` = navStack: `SCP local → remote › Pick files`, `Attach › proj 2`, `Add 9 Finder items › Save to…`), no breadcrumb in the body; footer `⏎ <verb>` (`PaletteModel.acceptVerb`: `Copy to this Mac`, `Use this server`, `Add to set`, `Create set`, `Open this set`, `Rename`; never `Run` / `Choose`) | title + issue count | `Activity` | — |
 
 Mark files on screen (`.mark`, `LensApp.handleMark`) claims `Space` (unless typing in the filter), `Tab`/`⇧Tab` (mark and
-step), `⌃A` (mark every row shown) and `⌃U` (upload the marks to a server): the text-editing keys Lens claims (`⌃A` also in
+step), `⌃A` (mark every row shown) and `⌃U` (send the marks with SCP local → remote): the text-editing keys Lens claims (`⌃A` also in
 `.fileSet`). `⏎` opens Save to… (`.saveTo`, `LensApp.handleSaveTo`: typing names the new set, ↑↓ choose, ⏎ save, Esc back to the
 marks); Saved (`.saved`, `handleSaved`): ⏎ Done (closes), ↑↓ Open here / Upload / Mark more, Esc closes.
 Esc in `.mark` goes back to the action list (footer `Esc Back`), or closes when marking was opened with nothing behind it.
 Marks are kept per folder for the session (UI audit F2, `KeptMarks` in `PaletteModel.keptMarks`, key `markKey` = the
 terminal folder, or `host:/folder` in an ssh pane): leaving `.mark` any way (Esc, a click away, an upload) keeps them;
-reopening `Mark files on screen…` or `Upload files to server…` in the same folder marks them again with the line
+reopening `Mark files on screen…` or `SCP local → remote` in the same folder marks them again with the line
 `N marked · kept from before · ⌃A clears` (⌃A then clears them; once they change, ⌃A is mark-all-shown again). Saving
 them to a set (Saved) clears that folder. Memory only: never written to disk, gone after an app restart.
 SSH to server… (`.sshForm`, `LensApp.handleSSHForm`, keys via `NavigationKey.classify`): `Tab` / `⇧Tab` move between
@@ -141,12 +143,20 @@ the boxes (a highlighted completion fills Server first), `↑↓` / `⌃N` / `�
 one is highlighted on open: ⏎ takes it), `⏎` connects (a missing box says so under the boxes and takes the cursor),
 `⌘V` pastes into the box (the password too: Lens has no Edit menu), `⌘A` selects the box; Esc drops the highlight,
 then clears Server, then goes back (the one Esc rule). Footer `⏎ Connect   Tab Next box   ↑↓ Server   ⌘V Paste   Esc Back`.
-Upload › Pick files (`.mark` with `markUpload`) adds `→` / `←` (`NavigationKey.classify(…, allowHorizontal:)`, bare
+SCP local → remote › Pick files (`.mark` with `markUpload`) adds `→` / `←` (`NavigationKey.classify(…, allowHorizontal:)`, bare
 arrows only and never while typing in the filter): → opens the FILE SETS row or folder row under the cursor
 (`openMarkRow`, one `MarkLevel` deep for folders), ← and Esc go back a level (`closeMarkLevel`) before the one Esc rule.
 `Space` on a set row marks or unmarks all its present files; `⌃A` marks only the file rows shown, never a set row or a
-missing file. Footer `Space Mark   → Open   ⏎ Upload marked (or this row)   ⌘L Filter   Esc Back`; the header counts
+missing file. Footer `Space Mark   → Open   ⏎ Send marked (or this row)   ⌘L Filter   Esc Back`; the header counts
 every mark (`markedCount`, `N marked in all` inside a level).
+SCP line (`.scpLine`, `LensApp.handleSCPLine`, keys via `NavigationKey.classify`; state `SCPCompletion`): `⌃Y` takes the ghost
+(the greyed rest of the first match starting with the text; none when the text already names a choice), else opens the
+list, and each further `⌃Y` steps down and fills the part; `↑↓` step too; `→` at the end of the text takes the ghost;
+`Tab` / `⇧Tab` next / previous part (the highlighted row stays; never completes; order `SCPDirection.parts`); `⏎` copies
+(in Server: on to Remote path); `⌃R` swaps the direction (server and path kept); `⌫` on a highlighted history path forgets
+it; `Esc` closes an open list and puts the typed text back, then the one Esc rule; `⌘V` / `⌘A` as in `.sshForm`. Typing
+filters (`SCPMatch.filter`: starts, then contains), never reorders. Footer `⏎ Copy to this Mac   ⌃Y Complete   Tab Next part
+⌃R Swap   Esc Back` (with the list: `⌃Y Next … ⌫ Forget   Esc Close list`).
 File set in the palette (`.fileSet`, `LensApp.handleFileSet`): `Space` marks a row (square checkbox), `⌃A` marks every row shown (`⌘A` too, empty filter), `⏎` copies the files (terminal: types the quoted paths),
 `⌘C` copies paths, `⌫` / `⌦` (empty filter) removes the marked rows or the cursor row from the set (`removeFromSetInPalette`,
 files stay on disk), `⌘Z` puts them back (UI audit F5), typing filters (globs, `!rejects`), moves via `NavigationKey.classify`;
@@ -192,7 +202,7 @@ Status rows (`Apple FM: Ready`) and unusable engines (`— Unavailable` with a t
 
 | Feature | Palette | Menu bar | Header ⚙ `.scp` | Other |
 |---|---|---|---|---|
-| Upload (`terminal-scp-up`, `⌃U`) | `Upload files to server…` = this picker in upload mode (⏎ uploads), with FILE SETS rows (Space marks a set, → opens it; §2.2 Upload marks / sets); `⌃U` in `.mark`; `.fileSet` right-click | `File Sets ▸ NAME ▸ Upload to Server…` | — | window right-click `Upload … to Server…`; `Lens sets upload NAME --to HOST:/path` (mkdir -p; a [pam] password from stdin); `Lens doctor`: no row; same transfer as §2.2 Upload |
+| Upload (`terminal-scp-up`, `⌃U`) | `SCP local → remote` = this picker in upload mode (⏎ fills the SCP line's Send), with FILE SETS rows (Space marks a set, → opens it; §2.2 Upload marks / sets); `⌃U` in `.mark`; `.fileSet` right-click | `File Sets ▸ NAME ▸ Upload to Server…` | — | window right-click `Upload … to Server…`; `Lens sets upload NAME --to HOST:/path` (mkdir -p; a [pam] password from stdin); `Lens doctor`: no row; same transfer as §2.2 Upload |
 | Mark files on screen (`terminal-mark-files`) | row 1 in terminals when the screen shows files (`screen-files` capability, `priority = 10`) → `.mark` |  | — | `AppContext.screenFiles` (`ScreenFiles.find`), keys `LensApp.handleMark` |
 | Save marks to a set | `⏎` → `.saveTo`: row 1 = new set named by the field (the folder to start; an existing name turns it into “Add to existing”), then every set with `n new · m already in it` (`FileSetStore.preview`); a set that has them all says so and saves nothing → `.saved` (⏎ Done · Open here · Upload · Mark more) | — | — | `FileSetLibrary.add` (each file once, by full path) |
 | Add Finder files (`finder-add-to-set`) | yes (files selected) → `.saveTo` with the selection as the marks (`openFinderSaveTo`, header `Add N Finder items › Save to…`, counts as above) → `.saved` (Done · Open here · Upload; no Mark more) |  | — | File Sets window: drop files in; **New Set…** makes `Untitled set` (`FileSetStore.untitledName`) with its name in edit mode in the sidebar (`beginRename`: ⏎ keeps, Esc reverts) |
@@ -230,10 +240,10 @@ app it isn't for. User actions without `icon` fall back to their kind (`Action.s
 | `webex-fix-grammar` | `checkmark.circle` | Webex | #1 | group C #1 | #1 | drawer Apple FM chip |
 | `webex-rewrite` | `sparkles` | Webex | #2 | group C `· Haiku` | — | drawer Haiku chip |
 | `webex-attach` | `paperclip` | Webex | yes (`lens:recent-files`) | — | — | — |
-| `terminal-scp-up` | `arrow.up.doc` | Terminals (local panes, `local-screen-files`) | `Upload files to server…` (row 2, after Mark files) → `.mark` upload mode → host → folder | — | — | ⚙ `.scp`, `PickSources`, `.mark` `⌃U` |
-| `terminal-scp-down` | `arrow.down.doc` | Terminals (`download-ready`) | `Download files from server…` → server → folder → `.mark` download → ⏎ to `~/Downloads` | `Folders & Paths ▸` | — | ⚙ `.scp`, set menus `Download Server Files…` |
+| `terminal-scp-up` | `arrow.up.doc` | Terminals (local panes, `local-screen-files`) | `SCP local → remote` (row 2, after Mark files) → `.mark` upload mode → `.scpLine` (Send filled) | group C `SCP Local → Remote…` | — | ⚙ `.scp`, `.mark` `⌃U`, `Lens doctor` `SCP lines` |
+| `terminal-scp-down` | `arrow.down.doc` | Terminals (`download-ready`) | `SCP remote → local` → `.scpLine` (`[Server] : [Remote path] → [Save to]`) | group C `SCP Remote → Local…`, `Folders & Paths ▸` server folders | — | ⚙ `.scp`, set menus `Download Server Files…`, `Lens doctor` `SCP lines` |
 | `terminal-ssh-space` | `rectangle.split.1x2` | Terminals (always: the terminal itself) | `SSH to server…` → `.sshForm` → herdr space of stacked ssh panes | — | — | CLI `Lens ssh-space`, `Lens doctor` `SSH spaces`, ⚙ `.scp` `Edit Servers & Folders…` |
-| `finder-scp` | `arrow.up.doc` | Finder | yes | — | — | ⚙ `.scp` |
+| `finder-scp` | `arrow.up.doc` | Finder (files selected) | `SCP local → remote` → `.scpLine` (the selection in Send) | group C `SCP Local → Remote…` | — | ⚙ `.scp` |
 | `finder-eml` | `envelope.badge` | Finder (`.md`) | yes | — | — | — |
 | `jira-open` | `ticket` | Anywhere (Jira key) | yes (`jira_url`) | — | — | — |
 | `terminal-mark-files` | `checklist` | Terminals | row 1 when files are on screen (`screen-files`) | — | — | `.mark`, File Sets window (§2.6) |

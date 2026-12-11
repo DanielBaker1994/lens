@@ -38,10 +38,15 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
         /// ssh.ini `[pam]` pattern lines (servers that log in with a typed password: need sshpass)
         public var pamRules: Int
         public var sshpassPath: String?
+        /// SCP lines: paths Lens remembers copying (Remote path history) and on how many servers
+        public var copiedPaths: Int
+        public var copiedServers: Int
         public init(iniExists: Bool, iniHosts: Int, iniFolders: Int, sshConfigHosts: Int,
-                    rcRules: Int = 0, rcMissing: [String] = [], pamRules: Int = 0, sshpassPath: String? = nil) {
+                    rcRules: Int = 0, rcMissing: [String] = [], pamRules: Int = 0, sshpassPath: String? = nil,
+                    copiedPaths: Int = 0, copiedServers: Int = 0) {
             self.iniExists = iniExists; self.iniHosts = iniHosts; self.iniFolders = iniFolders; self.sshConfigHosts = sshConfigHosts
             self.rcRules = rcRules; self.rcMissing = rcMissing; self.pamRules = pamRules; self.sshpassPath = sshpassPath
+            self.copiedPaths = copiedPaths; self.copiedServers = copiedServers
         }
     }
 
@@ -96,6 +101,11 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
         let pamText = x.pamRules == 0 ? "" : ", \(x.pamRules) [pam] line(s)" + (x.sshpassPath == nil ? " but sshpass is not on PATH" : " (sshpass \(x.sshpassPath!))")
         let spaceOK = r.herdrPath != nil && x.rcMissing.isEmpty && (x.pamRules == 0 || x.sshpassPath != nil)
         line(spaceOK ? "ok" : "--", "SSH spaces", (r.herdrPath == nil ? "needs herdr on PATH; " : "") + rcText + pamText)
+        // SCP remote → local / SCP local → remote (terminals, Finder): Remote path completes from this history only
+        let scpPam = x.pamRules > 0 && x.sshpassPath == nil
+        line(scpPam ? "--" : "ok", "SCP lines", (x.copiedPaths == 0 ? "no copied paths yet (Remote path ⌃Y lists them once you copy)"
+            : "\(x.copiedPaths) copied path\(x.copiedPaths == 1 ? "" : "s") on \(x.copiedServers) server\(x.copiedServers == 1 ? "" : "s")")
+            + (scpPam ? "; [pam] servers need sshpass on PATH" : ""))
         line("ok", "Hotkey", r.hotkey)
         return out.joined(separator: "\n")
     }
