@@ -138,6 +138,9 @@ final class LensPanel: LensMovablePanel {
             return NSSize(width: PaletteView.scpLineWidth, height: chrome + 58 + list + (model.scp.note == nil ? 0 : 26))
         case .grammarFast:
             return NSSize(width: CGFloat(GrammarFast.boxWidth) + 40, height: chrome + 40 + CGFloat(GrammarFast.boxLines) * 20 + 30)
+        case .tool(let session):
+            let c = PasteToolsView.size(for: session)
+            return NSSize(width: c.width, height: chrome + c.height)
         case .running: return NSSize(width: w, height: 170)
         case .message: return NSSize(width: w, height: 220)
         case .result:
@@ -174,6 +177,8 @@ final class PaletteModel {
         case scpLine
         /// Grammar fast…: one large multi-line box (`grammarText`), ⌘⏎ polishes it headless and the result lands on the clipboard
         case grammarFast
+        /// Create File / Pretty Print / Text to Table / Find Window (Tools pill; `PasteToolsView`, keys `LensApp.handleTool`)
+        case tool(ToolSession)
     }
 
     /// The boxes of SSH to server… (`.sshForm`).
@@ -515,6 +520,8 @@ final class PaletteModel {
             return (["SSH to server"], nil)
         case .grammarFast:
             return ([GrammarFast.title.replacingOccurrences(of: "…", with: "")], nil)
+        case .tool(let session):
+            return ([session.tool.title], nil)
         case .scpLine:
             return ([scp.direction.title], nil)   // the line itself shows the server and paths
         case .result: return (back(), "Preview")
@@ -581,6 +588,7 @@ final class PaletteModel {
             let rows = saveRows
             return rows.indices.contains(selected) && rows[selected].isNew ? "Create set" : "Add to set"
         case .grammarFast: return "Polish → clipboard"
+        case .tool(let session): return session.tool.taskName
         case .scpLine:
             if scp.part == .server { return "Use this server" }
             return scp.direction == .download ? "Copy to this Mac" : "Copy to \(scp.server.isEmpty ? "server" : scp.server)"
@@ -1024,6 +1032,8 @@ struct PaletteView: View {
             scpLineContent
         case .grammarFast:
             grammarFastContent
+        case .tool(let session):
+            PasteToolsView(session: session)
         case .running(let title):
             VStack(spacing: 12) {
                 ProgressView()
@@ -1442,6 +1452,8 @@ struct PaletteView: View {
             return "⏎ Done   ↑↓ Select   Esc Close"
         case .grammarFast:
             return GrammarFast.footer
+        case .tool(let session):
+            return session.footer
         case .scpLine:
             let list = model.scp.completion.listOpen
             return "⏎ \(model.acceptVerb)   ⌃Y \(list ? "Next" : "Complete")   Tab Next part   ⌃R Swap\(list && model.scpShown.contains(where: \.forgettable) ? "   ⌫ Forget" : "")   \(list ? "Esc Close list" : esc)"

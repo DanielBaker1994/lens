@@ -104,4 +104,13 @@ import Foundation
     @Test func savePath() {
         #expect(TextTable.savePath(dir: "/tmp/x/", stamp: "1") == "/tmp/x/table-1.md")
     }
+    @Test func looksLikeTable() {
+        #expect(TextTable.looksLikeTable("Name\tPoints\nA\t5\nB\t12\n"))
+        #expect(TextTable.looksLikeTable("| a | b |\n|---|---|\n| 1 | 2 |"))
+        #expect(TextTable.looksLikeTable("a,b\n1,2\n3,4"))
+        #expect(!TextTable.looksLikeTable("Just one line\twith a tab"), "one line is not a table")
+        #expect(!TextTable.looksLikeTable("Hi Dan,\n\nThanks for the quick reply. See you Monday."), "prose")
+        #expect(!TextTable.looksLikeTable("one two\nthree four"), "a lone space never counts")
+        #expect(!TextTable.looksLikeTable(""))
+    }
 }

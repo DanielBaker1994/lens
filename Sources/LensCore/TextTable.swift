@@ -189,6 +189,15 @@ public enum TextTable {
         return best
     }
 
+    /// Does this look like a table worth offering a row for (Outlook "Paste clipboard as table")? At least two lines, two
+    /// columns, every line split the same way (`consistency` 1), a clear delimiter (never a lone space).
+    public static func looksLikeTable(_ text: String) -> Bool {
+        guard text.count < 200_000 else { return false }
+        let lines = cleanLines(text).filter { !isRuleRow($0) }
+        guard lines.count >= 2, let s = detectDelimiter(lines), s.columns >= 2, s.consistency >= 1.0, s.delimiter.name != "space" else { return false }
+        return true
+    }
+
     // MARK: parse
 
     static let spaceRun = try! NSRegularExpression(pattern: " {2,}")
