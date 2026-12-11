@@ -34,7 +34,8 @@ public enum SSHHostPattern {
     }
 }
 
-/// The `[rc]` and `[pam]` sections of ssh.ini. Usage: `let r = SSHRules.parse(text); r.rcFile(for: "prod-1"); r.isPAM("legacy")`
+/// The `[rc]`, `[pam]`, `[run]` and `[ssh]` sections of ssh.ini.
+/// Usage: `let r = SSHRules.parse(text); r.rcFile(for: "prod-1"); r.isPAM("legacy"); r.runLine(for: "uat"); r.sshFlags(for: "prod-1")`
 ///
 ///     [rc]
 ///     prod*    = prod.bashrc      # files in ~/external/lens/rc/
@@ -43,6 +44,12 @@ public enum SSHHostPattern {
 ///     [pam]
 ///     legacy-* bastion
 ///     prompt = assword
+///     [run]
+///     prod*  = sudo -iu appsvc | tail -f /var/log/app.log
+///     prompt = [$#%>] ?$
+///     [ssh]
+///     prod*  = -A -J bastion
+///     *      = -o ServerAliveInterval=30
 public struct SSHRules: Sendable, Equatable {
     public struct RC: Sendable, Equatable {
         public var patterns: String
@@ -57,8 +64,47 @@ public struct SSHRules: Sendable, Equatable {
     /// `[pam] prompt = TEXT`: what sshpass waits for (`sshpass -P`); nil = sshpass's default, "assword".
     public var pamPrompt: String?
 
-    public init(rc: [RC] = [], pam: [String] = [], pamPrompt: String? = nil) {
+    /// A `[run]` or `[ssh]` line: server patterns = value.
+    public struct Line: Sendable, Equatable {
+        public var patterns: String
+        public var value: String
+        public init(patterns: String, value: String) { self.patterns = patterns; self.value = value }
+    }
+
+    /// `[run]` lines in file order (first match wins): typed into each pane after login (`SSHRun`).
+    public var run: [Line] = []
+    /// `[run] prompt = REGEX`: the cursor line that means "logged in"; nil = `SSHRun.defaultPrompt`.
+    public var runPrompt: String?
+    /// `[ssh]` lines in file order (first match wins): extra ssh options for SSH to server… (`SSHFlags`).
+    public var ssh: [Line] = []
+
+    public init(rc: [RC] = [], pam: [String] = [], pamPrompt: String? = nil, run: [Line] = [], runPrompt: String? = nil, ssh: [Line] = []) {
         self.rc = rc; self.pam = pam; self.pamPrompt = pamPrompt
+        self.run = run; self.runPrompt = runPrompt; self.ssh = ssh
+    }
+
+    /// The `[run]` line for `host` (first match), or nil.
+    public func runLine(for host: String) -> String? {
+        run.first { SSHHostPattern.matches($0.patterns, host: host) }?.value
+    }
+
+    /// The regex herdr waits for before typing (`[run] prompt =`, else the default).
+    public var promptRegex: String { runPrompt.flatMap { $0.isEmpty ? nil : $0 } ?? SSHRun.defaultPrompt }
+
+    /// The `[ssh]` line for `host` (first match): its patterns, words, and problems. A line with a problem is used
+    /// not at all (`words` is what ssh gets: empty then), so no word can become a second host or a remote command.
+    public func sshFlags(for host: String) -> (patterns: String, words: [String], problems: [String])? {
+        guard let line = ssh.first(where: { SSHHostPattern.matches($0.patterns, host: host) }) else { return nil }
+        let c = SSHFlags.check(line.value)
+        return (line.patterns, c.problems.isEmpty ? c.words : [], c.problems)
+    }
+
+    /// Every `[ssh]` line that is refused, as `patterns: problem; problem` (Lens doctor).
+    public var badSSHLines: [String] {
+        ssh.compactMap { line in
+            let p = SSHFlags.check(line.value).problems
+            return p.isEmpty ? nil : "\(line.patterns): \(p.joined(separator: "; "))"
+        }
     }
 
     /// The rc file name for `host` (first matching `[rc]` line), or nil: plain ssh.
@@ -74,14 +120,19 @@ public struct SSHRules: Sendable, Equatable {
     /// The prompt sshpass looks for.
     public var prompt: String { pamPrompt.flatMap { $0.isEmpty ? nil : $0 } ?? "assword" }
 
-    /// Reads only `[rc]` and `[pam]` (comments: `#` / `;` at the start or after whitespace; CRLF is fine).
+    /// Sections whose values are shell words: there only `#` after whitespace starts a comment (`;` separates commands).
+    static let shellSections: Set<String> = ["run", "ssh"]
+
+    /// Reads only `[rc]`, `[pam]`, `[run]` and `[ssh]` (comments: `#` / `;` at the start or after whitespace, only `#`
+    /// in `[run]` / `[ssh]`; CRLF is fine). `[run]` / `[ssh]` split at the first `=`, so values may hold `=`.
     public static func parse(_ text: String) -> SSHRules {
         var r = SSHRules()
         var section = ""
         for raw in text.components(separatedBy: .newlines) {
             var line = raw.trimmingCharacters(in: .whitespaces)
             if line.isEmpty || line.hasPrefix("#") || line.hasPrefix(";") { continue }
-            if let c = line.range(of: #"[ \t][#;]"#, options: .regularExpression) { line = line[..<c.lowerBound].trimmingCharacters(in: .whitespaces) }
+            let comment = line.hasPrefix("[") || !shellSections.contains(section) ? #"[ \t][#;]"# : #"[ \t]#"#
+            if let c = line.range(of: comment, options: .regularExpression) { line = line[..<c.lowerBound].trimmingCharacters(in: .whitespaces) }
             if line.hasPrefix("[") {
                 section = line.hasSuffix("]") ? line.dropFirst().dropLast().trimmingCharacters(in: .whitespaces).lowercased() : ""
                 continue
@@ -98,15 +149,27 @@ public struct SSHRules: Sendable, Equatable {
                 } else {
                     r.pam.append(line)
                 }
+            case "run", "ssh":
+                guard let eq = line.firstIndex(of: "=") else { continue }
+                let key = line[..<eq].trimmingCharacters(in: .whitespaces)
+                let rawValue = line[line.index(after: eq)...].trimmingCharacters(in: .whitespaces)
+                if section == "run", key.lowercased() == "prompt" { r.runPrompt = unquote(rawValue); continue }
+                // [ssh] keeps its quotes: SSHFlags.split reads them
+                let value = section == "run" ? unquote(rawValue) : rawValue
+                guard !key.isEmpty else { continue }
+                if section == "run" { r.run.append(Line(patterns: key, value: value)) }
+                else if !value.isEmpty { r.ssh.append(Line(patterns: key, value: value)) }
             default: continue
             }
         }
         return r
     }
 
+    /// `"x"` / `'x'` → `x`, only when the quote does not appear inside (`'a' | 'b'` stays as written).
     static func unquote(_ s: String) -> String {
         guard s.count >= 2, let f = s.first, f == s.last, f == "\"" || f == "'" else { return s }
-        return String(s.dropFirst().dropLast())
+        let inner = s.dropFirst().dropLast()
+        return inner.contains(f) ? s : String(inner)
     }
 }
 
@@ -154,15 +217,16 @@ public enum SSHSpace {
     /// Options that make ssh log in with the typed password only (sshpass answers the prompt).
     public static let passwordOptions = ["-o", "PubkeyAuthentication=no", "-o", "PreferredAuthentications=keyboard-interactive,password"]
 
-    /// ssh's arguments (after `ssh`): with an rc file, `-t HOST 'exec bash --rcfile <(…) -i'`; else just `HOST`.
-    public static func sshArguments(host: String, rc: String?, pam: Bool) -> [String] {
-        (pam ? passwordOptions : []) + (rc.map { ["-t", host, remoteCommand(rc: $0)] } ?? [host])
+    /// ssh's arguments (after `ssh`): the `[pam]` options, then the `[ssh]` flags (checked words, `SSHFlags`), then
+    /// with an rc file `-t HOST 'exec bash --rcfile <(…) -i'`, else just `HOST`.
+    public static func sshArguments(host: String, rc: String?, pam: Bool, flags: [String] = []) -> [String] {
+        (pam ? passwordOptions : []) + flags + (rc.map { ["-t", host, remoteCommand(rc: $0)] } ?? [host])
     }
 
     /// sshpass's arguments (after `sshpass`), the password in $SSHPASS of that process only; `-v` lets Lens see the
     /// prompts it reads (SSHPassMonitor), never shown.
-    public static func sshpassArguments(ssh: String, host: String, rc: String?, prompt: String) -> [String] {
-        ["-v", "-e", "-P", prompt, ssh] + sshArguments(host: host, rc: rc, pam: true)
+    public static func sshpassArguments(ssh: String, host: String, rc: String?, prompt: String, flags: [String] = []) -> [String] {
+        ["-v", "-e", "-P", prompt, ssh] + sshArguments(host: host, rc: rc, pam: true, flags: flags)
     }
 
     /// The line typed into each pane (its shell runs it): `'…/Lens' ssh 'HOST' [--handoff 'ID']`.

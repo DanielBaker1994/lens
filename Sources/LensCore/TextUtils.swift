@@ -561,6 +561,9 @@ public struct HistoryStore: Sendable, Codable, Equatable {
     public var recentFiles: [RecentFileEntry] = []
     /// every path copied to or from a server, with direction and time (SCP lines' Remote path; absent in older files)
     public var remoteTransfers: [RemoteTransferEntry] = []
+    /// SSH to server…'s "Then run" box per server (`SSHRun.key`), only when it differs from the server's `[run]` line
+    /// (absent in older files)
+    public var sshRun: [String: String] = [:]
 
     public init(rewriteInstructions: [String] = [], sshHosts: [String] = [], remoteDirs: [String: [String]] = [:],
                 directories: [DirectoryEntry] = [], recentFiles: [RecentFileEntry] = []) {
@@ -572,7 +575,7 @@ public struct HistoryStore: Sendable, Codable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case rewriteInstructions, sshHosts, remoteDirs, directories, recentFiles, remoteTransfers
+        case rewriteInstructions, sshHosts, remoteDirs, directories, recentFiles, remoteTransfers, sshRun
     }
 
     public init(from decoder: Decoder) throws {
@@ -583,6 +586,7 @@ public struct HistoryStore: Sendable, Codable, Equatable {
         directories = (try? c.decodeIfPresent([DirectoryEntry].self, forKey: .directories)) ?? []
         recentFiles = (try? c.decodeIfPresent([RecentFileEntry].self, forKey: .recentFiles)) ?? []
         remoteTransfers = (try? c.decodeIfPresent([RemoteTransferEntry].self, forKey: .remoteTransfers)) ?? []
+        sshRun = (try? c.decodeIfPresent([String: String].self, forKey: .sshRun)) ?? [:]
     }
 
     /// Forgets rewrite instructions and servers (menu: Recent History ▸ Clear Recent History); folders and files
@@ -591,6 +595,16 @@ public struct HistoryStore: Sendable, Codable, Equatable {
         rewriteInstructions = []
         sshHosts = []
         remoteDirs = [:]
+        sshRun = [:]
+    }
+
+    /// "Then run" after ⏎ in SSH to server…: remembered for `host` when it differs from its `[run]` line (an empty box
+    /// too: next time it opens empty); the same as `[run]` forgets it, so later ssh.ini edits show.
+    public mutating func recordSSHRun(host: String, typed: String, configured: String?) {
+        let key = SSHRun.key(host)
+        guard !key.isEmpty else { return }
+        let t = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t == (configured ?? "").trimmingCharacters(in: .whitespacesAndNewlines) { sshRun[key] = nil } else { sshRun[key] = t }
     }
 
     public mutating func recordRewrite(_ instruction: String, limit: Int = 6) {

@@ -41,12 +41,20 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
         /// SCP lines: paths Lens remembers copying (Remote path history) and on how many servers
         public var copiedPaths: Int
         public var copiedServers: Int
+        /// ssh.ini `[run]` lines (typed after login) and a `prompt =` regex other than the default (nil = default)
+        public var runRules: Int
+        public var runPrompt: String?
+        /// ssh.ini `[ssh]` lines (extra ssh options), and the refused ones (`patterns: problem`): such a line is not used
+        public var sshRules: Int
+        public var sshBad: [String]
         public init(iniExists: Bool, iniHosts: Int, iniFolders: Int, sshConfigHosts: Int,
                     rcRules: Int = 0, rcMissing: [String] = [], pamRules: Int = 0, sshpassPath: String? = nil,
-                    copiedPaths: Int = 0, copiedServers: Int = 0) {
+                    copiedPaths: Int = 0, copiedServers: Int = 0,
+                    runRules: Int = 0, runPrompt: String? = nil, sshRules: Int = 0, sshBad: [String] = []) {
             self.iniExists = iniExists; self.iniHosts = iniHosts; self.iniFolders = iniFolders; self.sshConfigHosts = sshConfigHosts
             self.rcRules = rcRules; self.rcMissing = rcMissing; self.pamRules = pamRules; self.sshpassPath = sshpassPath
             self.copiedPaths = copiedPaths; self.copiedServers = copiedServers
+            self.runRules = runRules; self.runPrompt = runPrompt; self.sshRules = sshRules; self.sshBad = sshBad
         }
     }
 
@@ -99,8 +107,12 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
         let x = r.ssh
         let rcText = x.rcRules == 0 ? "no [rc] rules (plain ssh)" : "\(x.rcRules) [rc] rule(s)" + (x.rcMissing.isEmpty ? "" : ", missing in rc/: \(x.rcMissing.joined(separator: ", "))")
         let pamText = x.pamRules == 0 ? "" : ", \(x.pamRules) [pam] line(s)" + (x.sshpassPath == nil ? " but sshpass is not on PATH" : " (sshpass \(x.sshpassPath!))")
-        let spaceOK = r.herdrPath != nil && x.rcMissing.isEmpty && (x.pamRules == 0 || x.sshpassPath != nil)
-        line(spaceOK ? "ok" : "--", "SSH spaces", (r.herdrPath == nil ? "needs herdr on PATH; " : "") + rcText + pamText)
+        // [run]: typed into each pane after the prompt; [ssh]: extra options, a line with a bare word is refused
+        let runText = x.runRules == 0 ? "" : ", \(x.runRules) [run] rule(s)" + (x.runPrompt.map { " (prompt \($0))" } ?? "")
+        let sshText = x.sshRules == 0 ? "" : ", \(x.sshRules) [ssh] rule(s)" + (x.sshBad.isEmpty ? "" : ", \(x.sshBad.count) refused")
+        let spaceOK = r.herdrPath != nil && x.rcMissing.isEmpty && (x.pamRules == 0 || x.sshpassPath != nil) && x.sshBad.isEmpty
+        line(spaceOK ? "ok" : "--", "SSH spaces", (r.herdrPath == nil ? "needs herdr on PATH; " : "") + rcText + pamText + runText + sshText)
+        for bad in x.sshBad { out.append("     [ssh] \(bad) (this line is not used)") }
         // SCP remote → local / SCP local → remote (terminals, Finder): Remote path completes from this history only
         let scpPam = x.pamRules > 0 && x.sshpassPath == nil
         line(scpPam ? "--" : "ok", "SCP lines", (x.copiedPaths == 0 ? "no copied paths yet (Remote path ⌃Y lists them once you copy)"

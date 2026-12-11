@@ -7,11 +7,11 @@ public struct SSHServersINI: Sendable, Equatable {
     public var hosts: [String] = []
     /// Remote folders per host (`[mediaserver]` lines), in file order.
     public var paths: [String: [String]] = [:]
-    /// `[rc]` and `[pam]`: which rc file a host's shell loads, and which hosts log in with a typed password.
+    /// `[rc]`, `[pam]`, `[run]`, `[ssh]`: a host's rc file, password logins, commands typed after login, ssh options.
     public var rules = SSHRules()
 
     /// Section names that are settings, never hosts.
-    public static let reservedSections: Set<String> = ["hosts", "rc", "pam"]
+    public static let reservedSections: Set<String> = ["hosts", "rc", "pam", "run", "ssh"]
 
     public init(hosts: [String] = [], paths: [String: [String]] = [:], rules: SSHRules = SSHRules()) {
         self.hosts = hosts
@@ -38,7 +38,7 @@ public struct SSHServersINI: Sendable, Equatable {
                 if let s = section, !reservedSections.contains(s.lowercased()), !sections.contains(where: { same($0, s) }) { sections.append(s) }
                 continue
             }
-            if let s = section, ["rc", "pam"].contains(s.lowercased()) { continue }   // SSHRules reads these
+            if let s = section, s.lowercased() != "hosts", reservedSections.contains(s.lowercased()) { continue }   // SSHRules reads these
             if let eq = line.firstIndex(of: "=") {
                 let key = line[..<eq].trimmingCharacters(in: .whitespaces)
                 if !key.isEmpty, !key.contains(where: { $0 == "/" || $0 == "~" || $0 == " " || $0 == "\t" }) {
@@ -96,6 +96,21 @@ public struct SSHServersINI: Sendable, Equatable {
     # [pam]
     # legacy-* bastion
     # prompt = assword
+
+    # SSH to server…: typed into each pane once the server's prompt shows (first match wins; the form's "Then run"
+    # box starts with it). " | " (spaces around) = per pane: pane 1 | pane 2 …; one command = every pane; a|b stays a
+    # pipe. Only " #" starts a comment here. prompt = the regex for "logged in" (the cursor line), this is the default.
+    # [run]
+    # prod*  = sudo -iu appsvc | tail -f /var/log/app.log
+    # uat    = cd /srv/app
+    # prompt = [$#%>] ?$
+
+    # Extra ssh options for SSH to server… (first match wins; quotes work as in a shell). Options and their values
+    # only: a bare word would become the server or a command, so that line is refused (Lens doctor says which).
+    # Transfers (SCP lines) don't use these: put such options in ~/.ssh/config.
+    # [ssh]
+    # prod*  = -A -J bastion
+    # *      = -o ServerAliveInterval=30
 
     """
 }
@@ -180,6 +195,42 @@ public enum Herdr {
               let id = (p["pane_id"] ?? p["id"]).map({ "\($0)" }), !id.isEmpty else { return nil }
         let cwd = [p["foreground_cwd"], p["cwd"]].compactMap { $0 as? String }.first { !$0.isEmpty }
         return Pane(id: id, cwd: cwd)
+    }
+
+    /// True when the pane's foreground is a login in progress: `ssh`, `sshpass`, or `Lens ssh` before it execs ssh.
+    /// False at the local shell (before the login starts, or after ssh ended), so its `%` prompt is never typed into.
+    public static func foregroundIsSSH(_ processInfoJSON: String) -> Bool {
+        let root = json(processInfoJSON) as? [String: Any]
+        let info = (root?["result"] as? [String: Any])?["process_info"] as? [String: Any] ?? root
+        let procs = info?["foreground_processes"] as? [[String: Any]] ?? []
+        return procs.contains { p in
+            let argv = p["argv"] as? [String] ?? []
+            let names = [p["name"] as? String, p["argv0"] as? String, argv.first.map { ($0 as NSString).lastPathComponent }].compactMap { $0 }
+            if names.contains(where: { $0 == "ssh" || $0 == "sshpass" }) { return true }
+            return argv.count > 1 && argv[1] == "ssh" && (argv[0] as NSString).lastPathComponent == "Lens"
+        }
+    }
+
+    /// `herdr pane wait-output`'s answer (JSON on stdout or stderr).
+    public enum WaitResult: Sendable, Equatable {
+        /// the line that matched
+        case matched(String)
+        case timeout
+        /// anything else herdr said (a bad regex, a closed pane): its message
+        case failed(String)
+    }
+
+    public static func waitResult(status: Int32, stdout: String, stderr: String) -> WaitResult {
+        for text in [stdout, stderr] {
+            guard let root = json(text) as? [String: Any] else { continue }
+            if let r = root["result"] as? [String: Any] { return .matched(r["matched_line"] as? String ?? "") }
+            if let e = root["error"] as? [String: Any] {
+                return (e["code"] as? String) == "timeout" ? .timeout : .failed(e["message"] as? String ?? "herdr error")
+            }
+        }
+        if status == 0 { return .matched("") }
+        let said = (stderr.isEmpty ? stdout : stderr).trimmingCharacters(in: .whitespacesAndNewlines)
+        return .failed(said.isEmpty ? "herdr exited \(status)" : String(said.prefix(200)))
     }
 
     /// The host of an `ssh` running in the pane's foreground, if any.
