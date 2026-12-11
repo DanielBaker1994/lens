@@ -150,6 +150,19 @@ cat docs/review/WORK-PLAN.md      # this file: what I do, what is done, what I n
     group C rows (built, not clicked), ⌫ forget in the GUI (unit-tested),
     Ghostty / iTerm (Terminal only).
 
+- **[run] / Then run / [ssh] (2026-12-11, VM worker)** Decisions: `|` splits only on ` | `; one command = every pane, extra panes get
+  nothing; an empty Then run box types nothing even when `[run]` matches; Then run is remembered per server only when it differs
+  from `[run]`; a refused `[ssh]` line is dropped whole (ssh gets none of it) and `Lens doctor` lists it; scp keeps ~/.ssh/config.
+  Typing waits for ssh to be the pane's foreground, then the prompt regex on the cursor line, then re-checks ssh is still in front.
+  - Tested against `selftest` (the VM's own sshd) because utm refused port 2222 again: `Lens ssh-space selftest 2` with `[rc]`,
+    `[run] cd /tmp | echo lens-run-ok`, `[ssh] -o ServerAliveInterval=30`: PASS pane 1 ran `cd /tmp`, pane 2 printed
+    `lens-run-ok`, `herdr pane process-info` argv `ssh -o ServerAliveInterval=30 -t selftest exec bash --rcfile …`.
+  - PASS timeout path (CLI): my rc prompt `lensrc admin ❯` does not match the default regex, so after 60 s: "Didn't see a
+    prompt on selftest: nothing typed (pane 2: no prompt in 60 s)", exit 3, nothing typed. Adding `prompt = [$#%>❯] ?$` fixed it.
+  - PASS form: Then run box shows after Panes with the remembered value (`docs/review/ssh-run/1-form-prefilled.png`).
+  - NOT tested: ⏎ from the form with the toast on screen (the toast is built, not seen), [pam] + [run], utm itself, Ghostty/iTerm.
+  - Seen: pane 1 matched the pre-rc `bash-3.2$` prompt before the rc's PS1 applied; the command still ran.
+
 ## 5. Report: SSH to server…, Upload file sets, Haiku label (2026-12-09, VM worker, resumed run)
 
 Commits (on main, not pushed; the WIP `7c5b565` was finished and split into one commit per feature):
