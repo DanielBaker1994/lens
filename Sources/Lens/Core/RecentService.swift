@@ -1,0 +1,47 @@
+import Foundation
+import LensCore
+
+/// Owns the file watcher behind the Recent pill: starts it at launch (idempotent: Reload only re-reads `[recent]`),
+/// saves `~/Library/Application Support/lens/recent.json`, and tells the palette when the list changed.
+/// Usage: `RecentService.shared.start(config:)`; `.entries` = the list, newest first; `.onChange` runs on the main queue.
+@MainActor
+final class RecentService {
+    static let shared = RecentService()
+
+    /// `$LENS_RECENT` points tests at another file (never `~/Library/Application Support/lens/recent.json`).
+    static var storeURL: URL {
+        ProcessInfo.processInfo.environment["LENS_RECENT"].map { URL(fileURLWithPath: $0) } ?? RecentFilesWatch.defaultStore
+    }
+
+    private(set) var watch: RecentFilesWatch?
+    var onChange: (() -> Void)?
+
+    var entries: [RecentEntry] { watch?.entries() ?? [] }
+    var running: Bool { watch?.isRunning ?? false }
+
+    /// The folders whose new files are screenshots: Lens's history folder (`[screenshot] history-dir`) and macOS's own.
+    private static func screenshotDirs(_ config: Config) -> [String] {
+        let hist = config.shotSections["screenshot"]?["history-dir"]?.string ?? ShotHelper.defaultHistoryDir
+        var dirs = [(hist as NSString).expandingTildeInPath]
+        if let loc = UserDefaults(suiteName: "com.apple.screencapture")?.string(forKey: "location") {
+            dirs.append((loc as NSString).expandingTildeInPath)
+        }
+        return dirs
+    }
+
+    func start(config: Config) {
+        let s = config.recent
+        let dirs = Self.screenshotDirs(config)
+        if let w = watch {
+            w.configure(ignore: s.ignoreRules, screenshotDirs: dirs, days: s.days, limit: s.limit)
+            return
+        }
+        let w = RecentFilesWatch(store: Self.storeURL, ignore: s.ignoreRules, screenshotDirs: dirs, days: s.days, limit: s.limit)
+        w.onChange = { [weak self] in MainActor.assumeIsolated { self?.onChange?() } }
+        w.start()
+        watch = w
+        Log.info("recent", "watching ~ and /private/tmp (\(Self.storeURL.path)), \(s.ignore.count) own ignore rule(s), \(s.days) days")
+    }
+
+    func stop() { watch?.stop() }
+}

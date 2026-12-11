@@ -96,11 +96,12 @@ import Foundation
     @Test func rowsPerPill() {
         func ids(_ p: Pill, herdr: Bool = true) -> [String] { BanshoQuick.actions(for: p, herdr: herdr).map(\.title) }
         #expect(ids(.here).isEmpty)
-        #expect(ids(.recent) == ["Find Recent Files"] && ids(.shots) == ["Screenshot Recents"])
+        #expect(ids(.recent).isEmpty, "Recent is the native list, no forwarded row")
+        #expect(ids(.shots) == ["Screenshot Recents"])
         #expect(ids(.tools) == ["Screenshot", "Create File", "Pretty Print", "Text to Table", "Find Window", "Pane Shot", "Grammar fast…"])
         #expect(!ids(.tools, herdr: false).contains("Pane Shot"))
         let all = BanshoQuick.rows.map(\.command)
-        #expect(Set(all) == ["paths", "screenshot-recents", "filefast", "text-table", "prettyprint", "find-window", "pane-shot", "screenshot"])
+        #expect(Set(all) == ["screenshot-recents", "filefast", "text-table", "prettyprint", "find-window", "pane-shot", "screenshot"])
     }
     @Test func runStringsCarryTheCommandID() {
         let a = BanshoQuick.actions(for: .tools, herdr: false)

@@ -58,7 +58,6 @@ public enum BanshoQuick {
     }
 
     public static let rows: [Row] = [
-        Row(pill: .recent, id: "bansho-paths", title: "Find Recent Files", command: "paths", icon: "clock.arrow.circlepath"),
         Row(pill: .shots, id: "shot-screenshot-recents", title: "Screenshot Recents", command: "screenshot-recents", icon: "photo.on.rectangle", toShotHelper: true),
         Row(pill: .tools, id: "shot-screenshot", title: "Screenshot", command: "screenshot", icon: "camera.viewfinder", toShotHelper: true),
         Row(pill: .tools, id: "bansho-filefast", title: "Create File", command: "filefast", icon: "doc.badge.plus"),
@@ -68,7 +67,7 @@ public enum BanshoQuick {
         Row(pill: .tools, id: "shot-pane-shot", title: "Pane Shot", command: "pane-shot", icon: "rectangle.split.2x1", needsHerdr: true, toShotHelper: true),
     ]
 
-    /// The rows of one pill as palette actions (Here has none). Tools ends with Lens's own `Grammar fast…`.
+    /// The rows of one pill as palette actions (Here has none; Recent is the native file list, `RecentPillView`). Tools ends with Lens's own `Grammar fast…`.
     public static func actions(for pill: Pill, herdr: Bool) -> [Action] {
         var out: [Action] = rows.filter { $0.pill == pill && (herdr || !$0.needsHerdr) }.map { r in
             var a = Action(id: r.id, title: r.title, run: (r.toShotHelper ? ShotHelper.runPrefix : runPrefix) + r.command)
