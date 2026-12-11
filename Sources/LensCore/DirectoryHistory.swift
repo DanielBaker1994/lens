@@ -233,10 +233,11 @@ extension HistoryStore {
         return merged
     }
 
-    /// Forgets unpinned folders and recent files; pinned folders stay.
+    /// Forgets unpinned folders, recent files and copied paths (SCP lines' Remote path history); pinned folders stay.
     public mutating func clearRecentDirectoriesAndPaths() {
         directories.removeAll { !$0.pinned }
         recentFiles.removeAll()
+        remoteTransfers.removeAll()
     }
 
     public mutating func clearPinnedDirectories() {

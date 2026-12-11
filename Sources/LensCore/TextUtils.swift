@@ -559,6 +559,8 @@ public struct HistoryStore: Sendable, Codable, Equatable {
     public var remoteDirs: [String: [String]] = [:]
     public var directories: [DirectoryEntry] = []
     public var recentFiles: [RecentFileEntry] = []
+    /// every path copied to or from a server, with direction and time (SCP lines' Remote path; absent in older files)
+    public var remoteTransfers: [RemoteTransferEntry] = []
 
     public init(rewriteInstructions: [String] = [], sshHosts: [String] = [], remoteDirs: [String: [String]] = [:],
                 directories: [DirectoryEntry] = [], recentFiles: [RecentFileEntry] = []) {
@@ -570,7 +572,7 @@ public struct HistoryStore: Sendable, Codable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case rewriteInstructions, sshHosts, remoteDirs, directories, recentFiles
+        case rewriteInstructions, sshHosts, remoteDirs, directories, recentFiles, remoteTransfers
     }
 
     public init(from decoder: Decoder) throws {
@@ -580,6 +582,7 @@ public struct HistoryStore: Sendable, Codable, Equatable {
         remoteDirs = try c.decodeIfPresent([String: [String]].self, forKey: .remoteDirs) ?? [:]
         directories = (try? c.decodeIfPresent([DirectoryEntry].self, forKey: .directories)) ?? []
         recentFiles = (try? c.decodeIfPresent([RecentFileEntry].self, forKey: .recentFiles)) ?? []
+        remoteTransfers = (try? c.decodeIfPresent([RemoteTransferEntry].self, forKey: .remoteTransfers)) ?? []
     }
 
     /// Forgets rewrite instructions and servers (menu: Recent History ▸ Clear Recent History); folders and files
