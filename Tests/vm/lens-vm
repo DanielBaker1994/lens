@@ -45,7 +45,7 @@ grsync() { local a x args=(); a=$(ip) || die "VM not running"; for x in "$@"; do
 
 up() {
     mkdir -p "$STATE"
-    running || { say "booting $VM (headless) …"; nohup "$TART" run --no-graphics "$VM" >"$STATE/run.log" 2>&1 & }
+    running || { say "booting $VM (headless) …"; nohup "$TART" run --no-graphics --no-audio "$VM" >"$STATE/run.log" 2>&1 & }
     local a i; a=$(ip 180) || die "no IP within 180 s (see $STATE/run.log)"
     [ -f "$KEY" ] || ssh-keygen -q -t ed25519 -N "" -C lens-vm -f "$KEY"
     for i in $(seq 1 60); do
