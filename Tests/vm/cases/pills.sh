@@ -1,7 +1,7 @@
 # pills: the palette's pill strip (Here · Recent · Shots · Tools), the Hyper keys, and the rows that forward to Bansho's
 # quick agent ($TMPDIR/ks-quick.sock, here a python3 stub that logs request lines and answers ok / pong).
-# Hyper+S opens on Recent, ← → switch (⌃Tab is eaten by macOS for synthetic keys in the VM: unit-tested only), Hyper+S while open = next pill; Find Recent Files sends `open<TAB>paths` (the Tools steps are native: tools.sh);
-# Hyper+X goes to lens-shot now (screenshot.sh covers it); with the stub stopped the Bansho rows say Needs Bansho.
+# Hyper+S opens on Recent, ← → switch (⌃Tab is eaten by macOS for synthetic keys in the VM: unit-tested only), Hyper+S while open = next pill; nothing forwards to Bansho any more (Recent: recent.sh; Tools: tools.sh);
+# Hyper+X goes to lens-shot now (screenshot.sh covers it).
 # Screenshots of each pill: ~/lens/runs/pills-*.png.  Usage: Tests/vm/lens-vm run pills 150
 . ~/lens/bin/g.sh
 mkdir -p ~/lens/runs
@@ -41,24 +41,16 @@ check "Hyper+S while open moves to the next pill" 'new | grep "pill: →" | tail
 snap 5-tools-filtered
 hyper 1; hyper 1; hyper 1; hyper 1                    # Hyper+S ×4 with a filter typed: Tools → Here → Recent → Shots → Tools
 snap 6-tools-kept
-# 5. ⏎ on Find Recent Files (the one row left that forwards; Create File & co are native since Phase 3c): the palette closes, the stub gets open<TAB>paths
-hyper 1; hyper 1                              # Tools → Here → Recent
+# 5. Recent is native since Phase 3a: Esc closes, and nothing is forwarded to Bansho's agent (the stub's log stays empty)
 rm -f $STUB_LOG
-~/lens/bin/keytap 36; sleep 1.5
-check "Find Recent Files forwards open<TAB>paths" 'grep -q "^open<TAB>paths$" $STUB_LOG'
-check "the palette closed before forwarding" '[ -z "$(lens_palette)" ]'
+~/lens/bin/keytap 53; sleep 0.6; ~/lens/bin/keytap 53; sleep 1   # Esc clears the typed filter first, then closes
+check "no palette row forwards to Bansho's agent" '[ ! -s $STUB_LOG ]'
+check "the palette closed" '[ -z "$(lens_palette)" ]'
 # 6. Hyper+X no longer goes to Bansho's agent (Phase 2: lens-shot); the stub sees nothing
 rm -f $STUB_LOG
 hyper 7                                       # X
 check "Hyper+X does not reach Bansho's agent" '! grep -q "^screenshot" $STUB_LOG'
 check "Hyper+X goes to lens-shot" 'new | grep -qE "shot: screenshot: (ok|no answer)"'
 ~/lens/bin/keytap 53; sleep 0.5
-# 7. no Bansho: rows say Needs Bansho, Hyper+X warns
-stop_stub
-hyper 1                                       # opens on Recent
-snap 7-needs-bansho
-~/lens/bin/keytap 36; sleep 1
-check "Find Recent Files is disabled without Bansho" 'new | grep -q "disabled: Needs Bansho"'
-~/lens/bin/keytap 53; sleep 0.6               # close
 stop_stub
 [ $fails = 0 ] && echo PASS || echo "FAIL ($fails)"
