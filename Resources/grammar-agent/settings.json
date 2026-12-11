@@ -4,6 +4,6 @@
   "claudeMdExcludes": ["/CLAUDE.md", "/Users/CLAUDE.md", "/Users/*/CLAUDE.md", "/Users/*/CLAUDE.local.md", "/Users/*/.claude/CLAUDE.md", "/Users/*/.claude/rules/**", "/Users/*/Library/CLAUDE.md"],
   "permissions": {
     "allow": ["Read(__FOLDER__/**)", "Edit(__FOLDER__/**)"],
-    "deny": ["Bash", "WebFetch", "WebSearch", "Write(/**)"]
+    "deny": ["Bash", "WebFetch", "WebSearch"]
   }
 }

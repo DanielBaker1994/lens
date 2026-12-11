@@ -194,3 +194,21 @@ Not tested:
 - One palette round of ~15 dropped typed keys right as Terminal restored a window (logged `SSH to server: self`).
   Instrumented reruns (12+ rounds, also with forced context updates every 50 ms) never dropped a key, so I
   couldn't pin it down. The cases fail loudly if it happens (exact space label, old space must be replaced).
+
+## 6. Grammar fast… (2026-12-11, Sonnet 5.5 worker, own clone)
+
+Decisions (logged, nobody asked):
+- The row sits last in the palette in every app; browsers show it on every page (the brief's "browser rows' apps"; same reach as `browser-file-set`). Tests that expected empty lists now expect `grammar-fast`.
+- Orb: three new `WidgetVisualState`s (working spinner / green ✓ / red ✕) override the field state through `AppButton.grammarOrb`; the pip and menu bar icon come from the job (done = green ✓, failed = red ✕). Where the orb is hidden (Slack, Notes, …) the pip and toast still show. `GrammarFast.State` (LensCore, tested) expires the orb after 120 s or when Lens is next opened.
+- settings.json carries `__FOLDER__`, filled in when copied to Application Support, so Read/Edit are allowed only on that folder; Bash/WebFetch/WebSearch denied; `claudeMdExcludes` covers the user-level CLAUDE.md paths.
+- Failure of herdr (not installed, server not running) falls through to `claude -p` in the same folder with the same file contract. First use needs the folder trusted once (`claude` asks in an interactive session, or `hasTrustDialogAccepted` in ~/.claude.json); I set it by hand for the test.
+- Undo puts the user's original text on the clipboard (toast: "Original copied to clipboard").
+
+Tested here (stub agent, TextEdit in front, screenshots in docs/review/grammar-fast/):
+- PASS `make test` (unit tests for guard, fences/quotes, length rules, apps, phases, parity docs).
+- PASS paste box (`paste-box.png`): prefilled with the clipboard, all selected, 720 pt box, footer `⌘⏎ Polish → clipboard   ⌘V Paste   Esc`.
+- PASS polish: palette closed at once, job in Activity, `pbpaste` gives "the quick / brown fox / (blank) / receive the mail" with line breaks intact; menu bar icon green ✓, toast "Polished text copied" with Undo + diff (`green-toast.png`).
+- PASS guard: `stub-preface` refused ("starts with a preface"), clipboard keeps the original, job failed with the agent's file path in Activity.
+- PASS failure path with the real `claude -p` (no login in this VM): job failed, original kept, reason shown.
+- Time ⌘⏎ → clipboard: stub 0.3 s agent + ~0.7 s for the hook round-trip = about 1 s. Warm real Haiku and cold real Haiku NOT measured (no Claude login, herdr server not running here); expectation only: warm a few seconds, cold adds herdr workspace + agent start.
+- NOT tested: real Haiku polish, herdr warm agent (`agent start`/`agent prompt --wait` syntax written from the brief, never run), the Undo click, orb ✓/✕ drawn on the orb itself (Accessibility is off in this VM, so no orb), Slack/Teams/Messages, red orb visual, `/clear` between requests.
