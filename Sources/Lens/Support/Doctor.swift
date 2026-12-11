@@ -40,7 +40,10 @@ enum Doctor {
                        },
                        pamRules: ini.rules.pam.count, sshpassPath: Executor.findExecutable("sshpass"),
                        copiedPaths: History.shared.store.remoteTransfers.count,
-                       copiedServers: Set(History.shared.store.remoteTransfers.map { $0.host.lowercased() }).count),
+                       copiedServers: Set(History.shared.store.remoteTransfers.map { $0.host.lowercased() }).count,
+                       runRules: ini.rules.run.count,
+                       runPrompt: ini.rules.promptRegex == SSHRun.defaultPrompt ? nil : ini.rules.promptRegex,
+                       sshRules: ini.rules.ssh.count, sshBad: ini.rules.badSSHLines),
             hotkey: HotkeyFormat.display(config.hotkey)
         )
     }

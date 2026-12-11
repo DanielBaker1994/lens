@@ -3,7 +3,8 @@ import Darwin
 import LensCore
 
 /// "SSH to server…": a fresh herdr space labelled HOST, PANES panes stacked top to bottom, each running
-/// `Lens ssh HOST` (+ `--handoff ID` for `[pam]` servers). The CLI twin is `Lens ssh-space HOST [PANES]`.
+/// `Lens ssh HOST` (+ `--handoff ID` for `[pam]` servers), then the `[run]` / Then run commands typed once each
+/// pane shows its prompt (`typeRun`). The CLI twin is `Lens ssh-space HOST [PANES] [--run "CMD | CMD"]`.
 /// Usage: `await SSHSpaces.open(host: "utm", panes: 3, handoff: nil, env: config.environment)`
 @MainActor
 enum SSHSpaces {
@@ -85,6 +86,91 @@ enum SSHSpaces {
 
     enum SpaceError: Error { case message(String) }
 
+    // MARK: [run] / "Then run": type into each pane once its prompt shows
+
+    /// What happened in one pane: typed, or why nothing was (no prompt in time, ssh ended, herdr failed).
+    struct RunOutcome: Sendable {
+        var index: Int
+        var pane: String
+        var command: String
+        var typed: Bool
+        var reason: String?
+    }
+
+    /// For each pane with a command, in parallel and off the main thread: wait until ssh is the pane's foreground,
+    /// then for `prompt` on the cursor line (`herdr pane wait-output --regex … --source visible --lines 1`, past a
+    /// [pam] password or a one-time code), check ssh is still in front (never the local shell's `%`), then
+    /// `send-text` + `send-keys Enter` (visible, in the shell's history). Nothing in `timeout` → nothing typed.
+    nonisolated static func typeRun(host: String, panes: [String], commands: [String?], prompt: String,
+                                    herdr: String, env: [String: String], timeout: TimeInterval = SSHRun.timeout) async -> [RunOutcome] {
+        let jobs = panes.indices.compactMap { i -> (Int, String, String)? in
+            guard i < commands.count, let c = commands[i] else { return nil }
+            return (i, panes[i], c)
+        }
+        guard !jobs.isEmpty else { return [] }
+        let e = env.merging(["HERDR_ENV": "1"]) { _, new in new }
+        let h = Template.quote(herdr)
+        Log.info("ssh", "\(host): typing after login in \(jobs.count) pane(s), prompt \(prompt), up to \(Int(timeout)) s")
+        return await withTaskGroup(of: RunOutcome.self) { group in
+            for (i, pane, command) in jobs {
+                group.addTask {
+                    await typeOne(host: host, index: i, pane: pane, command: command, prompt: prompt, h: h, env: e, timeout: timeout)
+                }
+            }
+            var out: [RunOutcome] = []
+            for await o in group { out.append(o) }
+            return out.sorted { $0.index < $1.index }
+        }
+    }
+
+    private nonisolated static func typeOne(host: String, index: Int, pane: String, command: String, prompt: String,
+                                            h: String, env: [String: String], timeout: TimeInterval) async -> RunOutcome {
+        let quiet: @Sendable (String) -> Void = { _ in }
+        let p = Template.quote(pane)
+        let deadline = Date().addingTimeInterval(timeout)
+        func outcome(_ typed: Bool, _ reason: String?) -> RunOutcome {
+            Log.info("ssh", "\(host) pane \(index + 1) (\(pane)): " + (typed ? "typed its command" : "nothing typed: \(reason ?? "")"))
+            return RunOutcome(index: index, pane: pane, command: command, typed: typed, reason: reason)
+        }
+        func sshInFront() async -> Bool {
+            let r = await Runner.run("\(h) pane process-info --pane \(p)", env: env, timeout: 5, onOutput: quiet)
+            return Herdr.foregroundIsSSH(r.stdout)
+        }
+        // 1. the login has started (before that, the screen shows the local shell's prompt)
+        var started = false
+        while Date() < deadline {
+            if await sshInFront() { started = true; break }
+            try? await Task.sleep(for: .milliseconds(300))
+        }
+        guard started else { return outcome(false, "ssh never started in \(Int(timeout)) s") }
+        // 2. the server's prompt on the cursor line
+        let ms = max(1000, Int(deadline.timeIntervalSinceNow * 1000))
+        let w = await Runner.run("\(h) pane wait-output \(p) --regex \(Template.quote(prompt)) --source visible --lines 1 --timeout \(ms)",
+                                 env: env, timeout: Double(ms) / 1000 + 5, onOutput: quiet)
+        switch Herdr.waitResult(status: w.status, stdout: w.stdout, stderr: w.stderr) {
+        case .timeout: return outcome(false, "no prompt in \(Int(timeout)) s")
+        case .failed(let m): return outcome(false, "herdr wait-output: \(m)")
+        case .matched: break
+        }
+        // 3. still the server, not the local shell back after ssh ended (its `%` matches the default too)
+        guard await sshInFront() else { return outcome(false, "ssh ended before a prompt showed") }
+        // 4. typed like a person: visible, in the shell's history
+        let t = await Runner.run("\(h) pane send-text \(p) \(Template.quote(command))", env: env, timeout: 10, onOutput: quiet)
+        guard t.status == 0 else { return outcome(false, "herdr send-text: exit \(t.status)") }
+        let k = await Runner.run("\(h) pane send-keys \(p) Enter", env: env, timeout: 10, onOutput: quiet)
+        guard k.status == 0 else { return outcome(false, "herdr send-keys: exit \(k.status)") }
+        return outcome(true, nil)
+    }
+
+    /// The toast / CLI line for panes where nothing was typed; nil when every pane typed.
+    nonisolated static func runFailure(host: String, _ outcomes: [RunOutcome], panes: Int) -> (title: String, detail: String)? {
+        let failed = outcomes.filter { !$0.typed }
+        guard !failed.isEmpty else { return nil }
+        let which = failed.count == panes ? (panes == 1 ? "the pane" : "all \(panes) panes")
+            : "pane" + (failed.count == 1 ? " " : "s ") + failed.map { "\($0.index + 1)" }.joined(separator: ", ")
+        return ("Didn't see a prompt on \(host): nothing typed", "\(which): \(failed[0].reason ?? "")")
+    }
+
     /// The terminal window back in front: AeroSpace's `focus --window-id` when it runs (its window of that app with
     /// the title Lens saw, else the app's first), otherwise macOS activation of the app.
     static func bringToFront(pid: pid_t, windowTitle: String?, env: [String: String]) async {
@@ -105,11 +191,19 @@ enum SSHSpaces {
 
     // MARK: CLI
 
-    /// `Lens ssh-space HOST [PANES]`: the palette row from a terminal; a `[pam]` server's password is read from stdin
-    /// (no echo), served to the panes from this process until they took it or it expired (60 s).
-    static func cliSpace(_ args: [String]) async -> Int32 {
+    /// `Lens ssh-space HOST [PANES] [--run "CMD | CMD"]`: the palette row from a terminal; a `[pam]` server's password
+    /// is read from stdin (no echo), served to the panes from this process until they took it or it expired (60 s).
+    /// `--run` = the form's Then run box (empty: nothing typed); without it the server's `[run]` line.
+    static func cliSpace(_ rawArgs: [String]) async -> Int32 {
+        var args = rawArgs
+        var runArg: String?
+        if let i = args.firstIndex(of: "--run") {
+            guard i + 1 < args.count else { print("--run needs the commands: --run \"cd /srv | tail -f log\" (\"\" types nothing)"); return 2 }
+            runArg = args[i + 1]
+            args.removeSubrange(i...(i + 1))
+        }
         guard let host = args.first, SSHSpace.isValidHost(host) else {
-            print("Lens ssh-space HOST [PANES]: HOST is an ssh name (no spaces, not starting with -)"); return 2
+            print("Lens ssh-space HOST [PANES] [--run \"CMD | CMD\"]: HOST is an ssh name (no spaces, not starting with -)"); return 2
         }
         guard let panes = SSHSpace.panes(args.count > 1 ? args[1] : "") else { print("PANES is 1–\(SSHSpace.maxPanes) (empty = 2)"); return 2 }
         guard Executor.findExecutable("herdr") != nil else { print("Needs herdr (not found on PATH)"); return 1 }
@@ -128,13 +222,22 @@ enum SSHSpaces {
                 print("password handoff: \(error)"); return 1
             }
         }
-        let result = await open(host: host, panes: panes, handoff: handoff, env: Config.load().environment)
+        let env = Config.load().environment
+        let result = await open(host: host, panes: panes, handoff: handoff, env: env)
         History.shared.recordSSH(host: host)
+        var typing: Task<[RunOutcome], Never>?
         switch result {
         case .failure(.message(let m)):
             print(m); server?.stop(); return 1
         case .success(let o):
             print("\(host): \(o.panes.count) pane\(o.panes.count == 1 ? "" : "s") stacked in herdr space “\(host)” (\(o.workspace))\(o.replaced > 0 ? ", the old one closed" : "")\(handoff != nil ? ", password: (given)" : "")")
+            let line = runArg ?? r.runLine(for: host) ?? ""
+            let commands = SSHRun.commands(line, panes: o.panes.count)
+            if let herdr = Executor.findExecutable("herdr"), commands.contains(where: { $0 != nil }) {
+                print("then run: \(line) (once the prompt shows, up to \(Int(SSHRun.timeout)) s)")
+                let prompt = r.promptRegex, ids = o.panes
+                typing = Task.detached { await typeRun(host: host, panes: ids, commands: commands, prompt: prompt, herdr: herdr, env: env) }
+            }
         }
         if let s = server, let id = handoff {
             let until = Date().addingTimeInterval(HandoffStore.ttl + 1)
@@ -142,6 +245,11 @@ enum SSHSpaces {
             let left = s.store.remaining(id)
             s.stop()
             if left > 0 { print("\(left) pane\(left == 1 ? "" : "s") did not take the password in \(Int(HandoffStore.ttl)) s") }
+        }
+        if let typing {
+            let outcomes = await typing.value
+            if let f = runFailure(host: host, outcomes, panes: outcomes.count) { print("\(f.title) (\(f.detail))"); return 3 }
+            print("typed in \(outcomes.count) pane\(outcomes.count == 1 ? "" : "s")")
         }
         return 0
     }
@@ -176,18 +284,30 @@ enum SSHSpaces {
         let rc = rcText(for: host, rules: r)
         let ssh = Executor.findExecutable("ssh") ?? "/usr/bin/ssh"
         if rc != nil { Log.info("ssh", "\(host): rc file \(rc!.name)") }
-        guard let handoff else { return execvp(ssh, ["ssh"] + SSHSpace.sshArguments(host: host, rc: rc?.text, pam: false)) }
+        // [ssh]: extra options; a line with a word that is no option is refused whole (never a second host or a command)
+        var flags: [String] = []
+        if let f = r.sshFlags(for: host) {
+            if f.problems.isEmpty {
+                flags = f.words
+                Log.info("ssh", "\(host): [ssh] \(f.patterns) → \(f.words.joined(separator: " "))")
+            } else {
+                let why = f.problems.joined(separator: "; ")
+                print("ssh.ini [ssh] \(f.patterns): \(why). Connecting without that line (Lens doctor lists it).")
+                Log.error("ssh", "\(host): [ssh] \(f.patterns) refused: \(why)")
+            }
+        }
+        guard let handoff else { return execvp(ssh, ["ssh"] + SSHSpace.sshArguments(host: host, rc: rc?.text, pam: false, flags: flags)) }
         guard var secret = HandoffServer.fetch(handoff, folder: handoffFolder) else {
             print("The password for \(host) was already used or is older than \(Int(HandoffStore.ttl)) s: run SSH to server again.")
             return 1
         }
-        let interactive = ["ssh"] + SSHSpace.sshArguments(host: host, rc: rc?.text, pam: true)
+        let interactive = ["ssh"] + SSHSpace.sshArguments(host: host, rc: rc?.text, pam: true, flags: flags)
         guard let sshpass = Executor.findExecutable("sshpass") else {
             HandoffStore.zero(&secret)
             print("sshpass is not installed: type the password for \(host) yourself.")
             return execvp(ssh, interactive)
         }
-        let code = runSSHPass(sshpass, args: SSHSpace.sshpassArguments(ssh: ssh, host: host, rc: rc?.text, prompt: r.prompt), secret: &secret)
+        let code = runSSHPass(sshpass, args: SSHSpace.sshpassArguments(ssh: ssh, host: host, rc: rc?.text, prompt: r.prompt, flags: flags), secret: &secret)
         switch code {
         case .exit(5):
             print("Wrong password for \(host): run SSH to server again")

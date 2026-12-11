@@ -12,7 +12,7 @@ import LensCore
 //   Lens check-ai [--bench]                                    is Apple FM usable (exit 0/1); --bench adds warm latency
 //   Lens servers                                               hosts from ~/.ssh/config (MRU first)
 //   Lens sets [open NAME | attach NAME | zip NAME [--folders] [--to FILE] | upload NAME --to HOST:/path]  file sets: list, window, palette, zip, upload
-//   Lens ssh-space HOST [PANES]                                SSH to server…: a herdr space, PANES panes stacked
+//   Lens ssh-space HOST [PANES] [--run "CMD | CMD"]           SSH to server…: a herdr space, PANES panes stacked, then run
 //   Lens ssh HOST [--handoff ID]                               what each pane runs (rc file, [pam] password via the app)
 //   Lens permissions                                           the running app asks for Accessibility
 //   Lens version                                               version and commit (also --version, -v)
@@ -29,9 +29,11 @@ Lens: app-aware popup (~/external/lens/settings.toml). No arguments = the menu b
   Lens servers                                           (hosts from ~/.ssh/config, MRU first)
   Lens sets [open NAME | attach NAME | zip NAME [--folders] [--to FILE] | upload NAME --to HOST:/path]  (file sets: list, window, palette over the front app, zip, upload; a [pam] password from stdin)
   Lens check-ai [--bench]                                (report Apple on-device Foundation Models status)
-  Lens ssh-space HOST [PANES]                            (SSH to server…: herdr space HOST, PANES panes stacked, 1–8, default 2;
-                                                          a [pam] server's password is read from stdin, no echo)
-  Lens ssh HOST [--handoff ID]                           (ssh with the server's [rc] file; --handoff: the [pam] password from Lens)
+  Lens ssh-space HOST [PANES] [--run "CMD | CMD"]        (SSH to server…: herdr space HOST, PANES panes stacked, 1–8, default 2;
+                                                          a [pam] server's password is read from stdin, no echo; --run is typed
+                                                          into the panes once the prompt shows, ` | ` = per pane, "" = nothing;
+                                                          default: the server's [run] line in ssh.ini)
+  Lens ssh HOST [--handoff ID]                           (ssh with the server's [ssh] options and [rc] file; --handoff: the [pam] password from Lens)
   Lens permissions                                       (the running app asks for Accessibility)
   Lens version                                           (also --version, -v: "Lens 1.0.N (sha)")
 """

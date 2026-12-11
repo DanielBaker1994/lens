@@ -17,15 +17,18 @@ final class ChangeToast {
     private var targetPID: pid_t = 0
     private var hovering = false
 
+    /// `warning`: nothing was done (SSH to server…'s "Didn't see a prompt on HOST: nothing typed"): the orange
+    /// triangle instead of the green check, never an Undo.
     func show(title: String, subtitle: String? = nil, changes: [ChangeDiff.Pair],
-              anchorPill: NSRect?, windowFrame: CGRect?, targetPID: pid_t, canUndo: Bool) {
+              anchorPill: NSRect?, windowFrame: CGRect?, targetPID: pid_t, canUndo: Bool, warning: Bool = false) {
         hide()
         self.targetPID = targetPID
         let view = ChangeToastView(
             title: title,
             subtitle: subtitle,
             changes: changes,
-            canUndo: canUndo,
+            canUndo: canUndo && !warning,
+            warning: warning,
             onUndo: { [weak self] in
                 self?.onUndo?()
                 self?.hide()
@@ -34,7 +37,8 @@ final class ChangeToast {
         )
         let width: CGFloat = 316
         let listHeight: CGFloat = changes.isEmpty ? (subtitle != nil ? 26 : 0) : min(CGFloat(changes.count) * 26 + 8, 168)
-        let height: CGFloat = 66 + listHeight + (changes.isEmpty ? 6 : 10)
+        // a warning's title may take two lines (the width stays 316: VM hit-test coordinates)
+        let height: CGFloat = 66 + listHeight + (changes.isEmpty ? 6 : 10) + (warning ? 16 : 0)
 
         let p = ToastPanel(contentRect: NSRect(x: 0, y: 0, width: width, height: height))
         p.onEscape = { [weak self] in self?.hide(restoreFocus: true) }
@@ -184,19 +188,21 @@ private struct ChangeToastView: View {
     let subtitle: String?
     let changes: [ChangeDiff.Pair]
     let canUndo: Bool
+    var warning = false
     let onUndo: () -> Void
     let onClose: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                Image(systemName: "checkmark.circle.fill")
+                Image(systemName: warning ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
                     .font(.system(size: 13))
-                    .foregroundStyle(DiffInk.confirm(colorScheme))
+                    .foregroundStyle(warning ? AnyShapeStyle(Color.orange) : AnyShapeStyle(DiffInk.confirm(colorScheme)))
                 Text(title)
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.primary)
-                    .lineLimit(1)
+                    .lineLimit(warning ? 2 : 1)
+                    .fixedSize(horizontal: false, vertical: warning)
                 Spacer()
                 if canUndo {
                     Button(action: onUndo) {
@@ -222,6 +228,7 @@ private struct ChangeToastView: View {
                 Text(subtitle)
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)   // the panel gives it one 26 pt row
             }
 
             if !changes.isEmpty {

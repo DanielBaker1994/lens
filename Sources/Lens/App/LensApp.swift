@@ -426,11 +426,14 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             Log.info("dev", "dev-choose \(o.title)")
             choose(o)
-        case .sshForm:   // "host" or "host panes": fills the boxes (never a password: type it like a person)
-            let parts = text.split(separator: " ").map(String.init)
+        case .sshForm:   // "host", "host panes" or "host panes :: then run": fills the boxes (never a password: type it like a person)
+            let halves = text.components(separatedBy: " :: ")
+            let parts = halves[0].split(separator: " ").map(String.init)
             model.ssh.host = parts.first ?? ""
             if parts.count > 1 { model.ssh.panes = parts[1] }
-            Log.info("dev", "dev-choose ssh: \(model.ssh.host) \(model.ssh.panes)")
+            model.sshRefreshRun()
+            if halves.count > 1 { model.ssh.run = halves[1]; model.ssh.runEdited = true }
+            Log.info("dev", "dev-choose ssh: \(model.ssh.host) \(model.ssh.panes) then run: \(model.ssh.run)")
         case .scpLine:   // fills the part the cursor is in, then ⏎ (Server → Remote path; elsewhere: copy)
             Log.info("dev", "dev-choose scp \(model.scp.part.rawValue): \(text)")
             model.scpSetText(model.scp.part, text)
@@ -976,11 +979,13 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var f = PaletteModel.SSHForm()
         f.choices = History.shared.sshTargets()
         f.rules = SSHSpaces.rules
+        f.runMemory = History.shared.store.sshRun
         if !typed.isEmpty, f.choices.contains(where: { $0.lowercased().hasPrefix(typed.lowercased()) }) { f.host = typed }
         model.ssh = f
         model.query = ""
         model.mode = .sshForm
         model.ssh.highlighted = model.sshSuggestions.isEmpty ? nil : 0   // recent first: ⏎ takes it
+        model.sshRefreshRun()   // Then run: the last value typed for that server, else its [run] line
         model.focusTick += 1
         Log.info("ssh", "SSH to server…: \(f.choices.count) servers known\(f.host.isEmpty ? "" : ", typed \(f.host)")")
     }
@@ -990,11 +995,13 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func handleSSHForm(_ k: KeyStroke) -> Bool {
         if k.cmdOnly && NavigationKey.key(k, "v", 9) { NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: nil); return true }
         if k.cmdOnly && NavigationKey.key(k, "a", 0) { selectAllInField(); return true }
-        let boxes: [PaletteModel.SSHField] = model.sshNeedsPassword ? [.host, .panes, .password] : [.host, .panes]
+        let boxes: [PaletteModel.SSHField] = model.ssh.transfer ? [.password]
+            : model.sshNeedsPassword ? [.host, .panes, .run, .password] : [.host, .panes, .run]
         let intent = NavigationKey.classify(k, allowTabCycle: true, isQueryEmpty: false)
         switch intent {
         case .wrapDown, .wrapUp:
             if model.ssh.field == .host, model.ssh.highlighted != nil { model.ssh.host = model.sshTarget; model.ssh.highlighted = nil }
+            model.sshRefreshRun()
             let i = boxes.firstIndex(of: model.ssh.field) ?? 0
             model.ssh.field = boxes[(i + (intent == .wrapDown ? 1 : boxes.count - 1)) % boxes.count]
             model.focusTick += 1
@@ -1005,6 +1012,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard n > 0 else { return true }
             if let cur = model.ssh.highlighted { model.ssh.highlighted = ListCursor.index(for: intent!, from: cur, count: n) }
             else { model.ssh.highlighted = (intent == .moveUp || intent == .jumpLast || intent == .pageUp) ? n - 1 : 0 }
+            model.sshRefreshRun()   // Then run follows the highlighted server until edited
             return true
         case .accept:
             connectSSH()
@@ -1045,8 +1053,13 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             do { handoff = try SSHSpaces.appHandoff().store.issue(secret, uses: panes) }
             catch { model.mode = .message("Password handoff failed: \(error)", error: true); return }
         }
-        Log.info("ssh", "SSH to server: \(host), \(panes) pane\(panes == 1 ? "" : "s")\(pam ? ", password: (given)" : "")")
+        // Then run: this connection only; an empty box types nothing, even when [run] matches
+        let runLine = model.ssh.run.trimmingCharacters(in: .whitespacesAndNewlines)
+        let commands = SSHRun.commands(runLine, panes: panes)
+        let prompt = model.ssh.rules.promptRegex
+        Log.info("ssh", "SSH to server: \(host), \(panes) pane\(panes == 1 ? "" : "s")\(pam ? ", password: (given)" : "")\(runLine.isEmpty ? "" : ", then run: \(runLine)")")
         History.shared.recordSSH(host: host)
+        History.shared.recordSSHRun(host: host, typed: runLine, configured: model.ssh.rules.runLine(for: host))
         let ctx = model.ctx
         let env = model.config.environment
         navStack.append((model.mode, ""))
@@ -1058,11 +1071,27 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let result = await SSHSpaces.open(host: host, panes: panes, handoff: handoff, env: env)
             guard self.runID == myRunID else { return }
             switch result {
-            case .success:
+            case .success(let opened):
                 self.hide()
                 await SSHSpaces.bringToFront(pid: ctx.pid, windowTitle: ctx.windowTitle, env: env)
+                self.typeAfterLogin(host: host, panes: opened.panes, commands: commands, prompt: prompt, ctx: ctx, env: env)
             case .failure(.message(let m)):
                 self.model.mode = .message(m, error: true)
+            }
+        }
+    }
+
+    /// Then run / `[run]`: each pane's command typed once its prompt shows (off the main thread, panes in parallel,
+    /// up to 60 s); a pane that never showed one gets nothing and a toast says so over the terminal.
+    private func typeAfterLogin(host: String, panes: [String], commands: [String?], prompt: String, ctx: AppContext, env: [String: String]) {
+        guard commands.contains(where: { $0 != nil }), let herdr = Executor.findExecutable("herdr") else { return }
+        Task.detached {
+            let outcomes = await SSHSpaces.typeRun(host: host, panes: panes, commands: commands, prompt: prompt, herdr: herdr, env: env)
+            guard let f = SSHSpaces.runFailure(host: host, outcomes, panes: outcomes.count) else { return }
+            await MainActor.run {
+                Log.error("ssh", "\(f.title) (\(f.detail))")
+                self.changeToast.show(title: f.title, subtitle: f.detail, changes: [], anchorPill: nil,
+                                      windowFrame: ctx.windowFrame, targetPID: ctx.pid, canUndo: false, warning: true)
             }
         }
     }

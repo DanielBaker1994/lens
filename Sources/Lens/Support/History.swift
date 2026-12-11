@@ -38,6 +38,9 @@ final class History {
         if store != before { save() }
     }
 
+    /// SSH to server…'s Then run after ⏎ (kept only when it differs from the server's `[run]` line).
+    func recordSSHRun(host: String, typed: String, configured: String?) { mutate { $0.recordSSHRun(host: host, typed: typed, configured: configured) } }
+
     func rewriteSuggestions() -> [String] { store.rewriteInstructions }
     /// Upload destinations for `host`: recently used, then its ssh.ini folders, then `~`.
     func dirSuggestions(for host: String) -> [String] {

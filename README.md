@@ -18,7 +18,7 @@ Every action belongs to the app in front. Nothing generic. See **[docs/SHOWCASE.
 | **Outlook desktop, Outlook Web, Gmail** | **Review N issues** (row 1 when the orb found issues: opens the Review Drawer; also in the menu bar), **Attach a file set…** (first once a set exists), **Fix grammar & spelling · Apple FM** or **Fix & polish writing · Haiku** (you pick it explicitly: **Apple FM**, on-device in ~0.7 s offline with zero Markdown, greyed out when unavailable, or **Haiku** via `mdgen polish`; there is no automatic fallback; protects signatures and quoted threads; a diff preview before anything is applied, `⏎` alone polishes; remembers recent instructions), **Draft reply from notes** (replies only), **Paste Markdown as formatted email** (Outlook desktop & Outlook Web when clipboard holds Markdown; ranked above the writing rows), **Strip formatting** (instantly clears bold, underlines, shadows, and foreign fonts/sizes back to the email's default body font) |
 | **Webex** *(token-free)* | **Review N issues** (row 1 when the orb found issues), **Fix grammar & spelling · Apple FM**, **Fix & polish writing · Haiku** (keeps valid Webex Markdown), **Attach recent file to this chat…** (pastes into the open chat box; never sends) |
 | **Ghostty / Terminal / iTerm2** | **SCP remote → local** (in an `ssh` pane, or once Lens knows server folders) and **SCP local → remote** (local panes: the Mark-files picker first, ⏎ puts what you marked in Send): one line in scp's order, `[Server] : [Remote path] → [Save to]` or `[Send] → [Server] : [Remote path]` (920 pt wide). `⌃Y` completes: the rest of the first match shows greyed after the caret and `⌃Y` (or `→` at the end) takes it; on an empty part `⌃Y` opens the list and each further `⌃Y` (or `↑↓`) fills the next row. `Tab` / `⇧Tab` move between parts (never complete), `⏎` copies (in Server: on to Remote path), `⌃R` swaps the direction, `⌫` on a highlighted path forgets it, `Esc` closes the list. Remote path completes from what you copied with that server before (Lens never lists the server here): newest first, `↓ downloaded · 2 h ago`, `↑ uploaded · last week`, `↑↓ both`, then its `ssh.ini` folders; Save to completes folders on this Mac (default `~/Downloads/`, made when missing, nothing overwritten). In an `ssh` pane the line starts on that server at the prompt's folder. Relative names on screen resolve against `herdr`'s cwd or the shell prompt's folder. Servers: active `ssh` host, `ssh.ini`, recent, `~/.ssh/config` (each row says which; `password` for `[pam]`). Menu bar group C has the same two rows (**SCP Remote → Local…**, **SCP Local → Remote…**). `⌃C` (or `⌘C` with an empty search) copies a path row's full path (`/Users/…`, or the server path as written). Menu bar **Folders & Paths ▸** pins folders (⌥); clicking a server folder opens **SCP remote → local** at that folder. **Mark files on screen…** (row 1 when the screen shows files): every file and folder the terminal shows (`ls`, `git status`, `grep -n`, `ls -l`…), each kept as its full path (prompt folder or `herdr` cwd + the name; in an `ssh` pane `host:path`, from the prompt, nothing checked). Filter with words, globs (`*.png`, `**.png`, `docs/**/*.pdf`) and rejects (`!draft`); `Space`/`Tab` mark, `⌃A` marks every row shown (only those), `⏎` opens **Save…** (new set first, its name filled in; or an existing set, each showing how many of the marks are new to it; a file is never added twice), then **Saved** (⏎ closes; Open here, Upload, Mark more), `⌃U` sends the marks with **SCP local → remote**. Marks are kept per folder until Lens quits: Esc never loses them, reopening in the same folder brings them back (`⌃A` clears them), saving them to a set clears them |
-| **Ghostty / Terminal / iTerm2** *(always)* | **SSH to server…** (typing `ssh` or a server's name finds it): Server (completions from `~/.ssh/config` + `Include`s and `ssh.ini`, recent first; any name works) · `Tab` · Panes (1–8, empty = 2) · `Tab` · Password (only for a `[pam]` server; hidden, `⌘V` pastes) · `⏎`. Lens closes the herdr space named after the server if there is one, makes a new one with the panes stacked top to bottom in equal rows, each running `Lens ssh SERVER` (the server's `[rc]` file as its bash rc), and brings the terminal back in front (AeroSpace when it runs). Needs `herdr` (the row says **Needs herdr** otherwise). From a terminal: `Lens ssh-space SERVER [PANES]` |
+| **Ghostty / Terminal / iTerm2** *(always)* | **SSH to server…** (typing `ssh` or a server's name finds it): Server (completions from `~/.ssh/config` + `Include`s and `ssh.ini`, recent first; any name works) · `Tab` · Panes (1–8, empty = 2) · `Tab` · Then run (typed into each pane after login, `cd /srv/app \| tail -f app.log` = one command per pane; starts with what you typed for that server last time, else its `[run]` line; empty = nothing typed) · `Tab` · Password (only for a `[pam]` server; hidden, `⌘V` pastes) · `⏎`. Lens closes the herdr space named after the server if there is one, makes a new one with the panes stacked top to bottom in equal rows, each running `Lens ssh SERVER` (the server's `[ssh]` options and `[rc]` file as its bash rc), and brings the terminal back in front (AeroSpace when it runs). Once a pane shows the server's prompt (past a password or one-time code, up to 60 s) Lens types its Then run command there, visible and in the shell's history; a pane that shows none gets nothing and a toast says **Didn't see a prompt on SERVER: nothing typed**. Needs `herdr` (the row says **Needs herdr** otherwise). From a terminal: `Lens ssh-space SERVER [PANES] [--run "CMD \| CMD"]` (without `--run`: the `[run]` line) |
 | **Finder** *(files selected)* | **SCP local → remote** (the selection is Send; menu bar **SCP Local → Remote…**), **Open Markdown as Outlook draft** (when `.md`/`.markdown` files are selected), **Add selected files to a set…** (straight to **Save to…**: a new set named after the folder, or an existing set showing how many are new to it; then **Saved**: Done, Open here, Upload) |
 | **Outlook / Outlook Web / Gmail** *(once a set exists)* | **Attach a file set…**: drag a set straight from the list (all its files), or open it to see its files in the palette and drag one, some (`Space` / `⌘-click` marks, `⌃A` marks every row shown) or all of them into the mail; right-click for copy, Finder, zip, remove, delete |
 | **Anywhere** | **Open Jira `{entity}`** when `jira_url` is set in settings |
@@ -88,6 +88,15 @@ uat dev  = work.bashrc
 [pam]                       # servers that log in with a password (typed every time, never stored)
 legacy-* bastion
 prompt = assword            # what sshpass waits for (sshpass -P), default "assword"
+
+[run]                       # SSH to server…: typed into each pane once the server's prompt shows (first match wins)
+prod*  = sudo -iu appsvc | tail -f /var/log/app.log   # ` | ` = per pane: pane 1 | pane 2 …
+uat    = cd /srv/app        # one command = every pane
+prompt = [$#%>] ?$          # optional: regex for "logged in" (the cursor line); this is the default
+
+[ssh]                       # extra ssh options for SSH to server… (first match wins)
+prod*  = -A -J bastion
+*      = -o ServerAliveInterval=30
 ```
 
 `[rc]` and `[pam]` are settings, never servers. The rc file goes to the server base64-encoded inside the ssh command
@@ -97,12 +106,22 @@ plain `ssh`. A `[pam]` server's password stays in Lens's memory and reaches each
 says so in the pane, an extra prompt (a one-time code) falls back to plain ssh. SCP to or from a `[pam]` server
 asks the password once per copy, after ⏎ on the line (the same box) and opens the shared connection with it.
 
+`[run]`, `[ssh]` are settings too. `[run]` fills SSH to server…'s **Then run** box (what you type there wins, for that
+connection, and is remembered per server in Lens's `history.json`; an empty box types nothing even when `[run]`
+matches). The line splits per pane only on a `|` with spaces around it, so `ps aux|grep x` stays a pipe; more panes than
+commands: the extra panes get nothing. Lens waits until ssh runs in the pane and the cursor line matches `prompt`
+(`herdr pane wait-output --source visible --lines 1`, 60 s), checks ssh is still in front (never the local shell's `%`),
+then types the command with Enter. Only ` #` starts a comment in `[run]` / `[ssh]` (`;` is the shell's). `[ssh]` words
+are split like a shell (quotes work) and go before the server in `Lens ssh`'s ssh command; every word must be an option
+or an option's value, so a line with a bare word (`-A bastion`: a second server or a remote command) is not used at all
+and `Lens doctor` names it. SCP transfers don't use `[ssh]`: they read `~/.ssh/config`, so put options they need there.
+
 ## Paths
 
 | Path | What |
 |---|---|
 | `~/external/lens/settings.toml` | settings and your own actions |
-| `~/external/lens/ssh.ini` | common SSH hosts and their folders; `[rc]` (rc file per server) and `[pam]` (password servers) for SSH to server… (`$LENS_SSH_INI` overrides it for tests; the panes inherit it) |
+| `~/external/lens/ssh.ini` | common SSH hosts and their folders; `[rc]` (rc file per server), `[pam]` (password servers), `[run]` (typed after login) and `[ssh]` (extra ssh options) for SSH to server… (`$LENS_SSH_INI` overrides it for tests; the panes inherit it) |
 | `~/external/lens/rc/` | the rc files `[rc]` names (`prod.bashrc` …), next to ssh.ini |
 | `~/external/lens/dictionary.txt` | your personal spelling dictionary |
 | `~/.ssh/config` (+ `Include`s) | every SSH host alias (read only; created empty if you open it via Edit and it is missing) |
@@ -112,7 +131,7 @@ asks the password once per copy, after ⏎ on the line (the same box) and opens 
 | `~/Library/LaunchAgents/dev.danielbaker.lens.plist` | login item |
 | `~/Library/Preferences/dev.danielbaker.lens.plist` | app preferences |
 | `~/Library/Application Support/lens/sets.json` | file sets: names and full paths (`$LENS_SETS` overrides it for tests) |
-| `~/Library/Application Support/lens/history.json` | recent rewrite instructions, hosts, remote folders, pinned / frequent folders, recently moved files, and `remoteTransfers`: every path copied to or from a server with direction and time (the SCP lines' Remote path list; older files without it still load) |
+| `~/Library/Application Support/lens/history.json` | recent rewrite instructions, hosts, remote folders, pinned / frequent folders, recently moved files, `remoteTransfers`: every path copied to or from a server with direction and time (the SCP lines' Remote path list), and `sshRun`: SSH to server…'s Then run per server when it differs from `[run]` (older files without them still load) |
 | `~/Library/Application Support/lens/activity.json` | Activity history (newest 50 jobs, 7 days) |
 | `~/Library/Caches/lens/activity/<id>.log` | each job's output (last ~1 MB) |
 | `~/Library/Logs/lens/lens.log` | log |

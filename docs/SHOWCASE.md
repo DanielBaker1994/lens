@@ -244,6 +244,24 @@ pve-226
 /root/scripts
 ```
 
+### SSH to server…: panes that start where you work
+
+**SSH to server…** (every terminal; needs herdr) asks Server · Panes · **Then run** · (Password for a `[pam]` server),
+then makes a herdr space with the panes stacked, each logged in with the server's `[ssh]` options and `[rc]` file. Then
+run is typed into each pane once the server's prompt shows (`cd /srv/app | tail -f app.log`: ` | ` = one command per
+pane), visible and in the shell's history. It starts with what you typed for that server last time, else ssh.ini's
+`[run]` line; an empty box types nothing. A pane that shows no prompt in 60 s gets nothing, and a toast says so.
+
+![SSH to server…: Then run prefilled from ssh.ini [run]](images/22-ssh-then-run.png)
+
+```ini
+[run]                       # typed into each pane once the prompt shows (first match wins)
+prod*  = sudo -iu appsvc | tail -f /var/log/app.log
+prompt = [$#%>] ?$          # optional: the cursor line that means "logged in"
+[ssh]                       # extra ssh options (options and their values only; transfers use ~/.ssh/config)
+prod*  = -A -J bastion
+```
+
 - **Shared `ControlMaster` connections:** Passphrase-protected SSH keys prompt once via Lens's native panel and reuse the open control socket for subsequent transfers.
 - **Non-blocking background transfers:** the popup closes at once (no "Started…" panel; the activity segment and the menu
   bar icon pulse once); the segment shows `↑ 43%` and Activity has scp's live meter (size, rate, time left), output and

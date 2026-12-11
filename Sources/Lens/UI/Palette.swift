@@ -129,7 +129,8 @@ final class LensPanel: LensMovablePanel {
             return NSSize(width: WindowFrameMath.dragOutWidth, height: chrome + 16 + 62 + CGFloat(n) * PaletteView.fileRowHeight)
         case .sshForm:
             let rows = CGFloat(model.ssh.field == .host && !model.ssh.transfer ? min(model.sshSuggestions.count, 6) : 0) * 28
-            return NSSize(width: w, height: chrome + 40 + (model.ssh.transfer ? 46 : 2 * 46) + (model.sshNeedsPassword ? 46 : 0) + rows + (model.ssh.note == nil ? 0 : 30))
+            // Server · Panes · Then run (+ Password for a [pam] server); a transfer shows Server + Password only
+            return NSSize(width: w, height: chrome + 40 + (model.ssh.transfer ? 46 : 3 * 46) + (model.sshNeedsPassword ? 46 : 0) + rows + (model.ssh.note == nil ? 0 : 30))
         case .scpLine:
             // the one step wider than the palette: the whole scp line in one row (approved design A)
             let rows = CGFloat(min(model.scpShown.count, PaletteView.scpListRows))
@@ -165,17 +166,23 @@ final class PaletteModel {
         case saveTo
         /// After saving: what happened, then Done (⏎) · Open here · Upload · Mark more
         case saved(set: String, title: String, detail: String)
-        /// SSH to server…: the Server · Panes · Password boxes (`ssh`), Tab moves between them, ⏎ connects
+        /// SSH to server…: the Server · Panes · Then run · Password boxes (`ssh`), Tab moves between them, ⏎ connects
         case sshForm
         /// SCP remote → local / SCP local → remote: one line in scp's order (`scp`), ⌃Y completes, Tab moves, ⏎ copies
         case scpLine
     }
 
     /// The boxes of SSH to server… (`.sshForm`).
-    enum SSHField: Hashable { case host, panes, password }
+    enum SSHField: Hashable { case host, panes, run, password }
     struct SSHForm {
         var host = ""
         var panes = ""
+        /// "Then run": typed into each pane after login (` | ` = per pane); empty = nothing, even with a `[run]` line
+        var run = ""
+        /// true once the box was edited on this form: then a new Server no longer refills it
+        var runEdited = false
+        /// the remembered "Then run" per server (`HistoryStore.sshRun`), read when the form opens
+        var runMemory: [String: String] = [:]
         /// held only until ⏎: then copied to the handoff (bytes, zeroed after) and cleared here
         var password = ""
         var field: SSHField = .host
@@ -202,6 +209,16 @@ final class PaletteModel {
     }
     /// The Password box shows only for a `[pam]` server.
     var sshNeedsPassword: Bool { ssh.transfer || ssh.rules.isPAM(sshTarget) }
+    /// The Then run box for `host` before any edit: the last value typed for it, else its `[run]` line.
+    func sshRunPrefill(_ host: String) -> String {
+        SSHRun.prefill(host: host, remembered: ssh.runMemory, configured: ssh.rules.runLine(for: host))
+    }
+    /// A new Server refills Then run, until the box is edited.
+    func sshRefreshRun() {
+        guard !ssh.transfer, !ssh.runEdited else { return }
+        let v = sshRunPrefill(sshTarget)
+        if ssh.run != v { ssh.run = v }
+    }
 
     /// The SCP line (`.scpLine`): `[Server] : [Remote path] → [Save to]` or `[Send] → [Server] : [Remote path]`.
     struct SCPLineState {
@@ -1389,7 +1406,8 @@ struct PaletteView: View {
 
     // MARK: SSH to server…
 
-    /// Server (completions under it, recent first) · Panes · Password (only for a `[pam]` server, hidden, ⌘V pastes).
+    /// Server (completions under it, recent first) · Panes · Then run (typed after login, prefilled per server) ·
+    /// Password (only for a `[pam]` server, hidden, ⌘V pastes).
     @ViewBuilder private var sshFormContent: some View {
         let suggestions = model.sshSuggestions
         VStack(alignment: .leading, spacing: 8) {
@@ -1401,7 +1419,7 @@ struct PaletteView: View {
             sshBox("Server", hint: "an ssh name from ~/.ssh/config, or any host") {
                 TextField("utm, prod-web1, me@host…", text: $model.ssh.host)
                     .focused($sshFocus, equals: .host)
-                    .onChange(of: model.ssh.host) { model.ssh.highlighted = nil; model.ssh.note = nil }
+                    .onChange(of: model.ssh.host) { model.ssh.highlighted = nil; model.ssh.note = nil; model.sshRefreshRun() }
             }
             if model.ssh.field == .host, !suggestions.isEmpty {
                 VStack(alignment: .leading, spacing: 2) {
@@ -1428,6 +1446,16 @@ struct PaletteView: View {
                     .frame(width: 60)
                     .onChange(of: model.ssh.panes) { model.ssh.note = nil }
             }
+            sshBox("Then run", hint: "typed after login · | = per pane") {
+                // only a person's edit (the binding's setter) stops a new Server from refilling it
+                TextField("nothing", text: Binding(get: { model.ssh.run }, set: { v in
+                    guard v != model.ssh.run else { return }
+                    model.ssh.run = v
+                    model.ssh.runEdited = true
+                }))
+                    .focused($sshFocus, equals: .run)
+                    .frame(width: 260)
+            }
           }
             if model.sshNeedsPassword {
                 sshBox("Password", hint: "typed every time, never stored") {
@@ -1442,6 +1470,7 @@ struct PaletteView: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onChange(of: model.sshTarget) { model.sshRefreshRun() }
     }
 
     private func sshBox<Field: View>(_ label: String, hint: String, @ViewBuilder field: () -> Field) -> some View {

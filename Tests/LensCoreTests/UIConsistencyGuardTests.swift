@@ -333,6 +333,35 @@ struct UIConsistencyGuardTests {
         #expect(Self.doc.contains("`.sshForm`") && Self.doc.contains("Lens ssh-space"), "docs/UI-SURFACES.md lost SSH to server…")
     }
 
+    // MARK: 4e2. SSH to server…'s Then run / [run] / [ssh]: the form box, the CLI, doctor, README, template, registry
+
+    @Test func sshRunAndFlagsStayInStepOnEverySurface() {
+        let palette = Self.read("Sources/Lens/UI/Palette.swift")
+        let spaces = Self.read("Sources/Lens/Core/SSHSpaces.swift")
+        #expect(palette.contains("sshBox(\"Then run\", hint: \"typed after login · | = per pane\")"),
+                "the form lost its Then run box (docs/UI-SURFACES.md §2.2 SSH to server)")
+        #expect(palette.contains("case host, panes, run, password"), "Then run sits after Panes, before Password")
+        #expect((Self.body(of: "handleSSHForm", in: Self.lensApp) ?? "").contains("[.host, .panes, .run]"), "Tab must reach Then run")
+        let connect = Self.body(of: "connectSSH", in: Self.lensApp) ?? ""
+        #expect(connect.contains("SSHRun.commands(") && connect.contains("recordSSHRun("), "connectSSH must split Then run per pane and remember it")
+        #expect((Self.body(of: "openSSHForm", in: Self.lensApp) ?? "").contains("sshRefreshRun()"), "the form opens with Then run prefilled")
+        let wait = Self.body(of: "typeOne", in: spaces) ?? ""
+        for piece in ["wait-output", "--source visible", "--lines 1", "foregroundIsSSH", "send-text", "send-keys"] {
+            #expect(wait.contains(piece), "SSHSpaces.typeOne lost `\(piece)` (docs/UI-SURFACES.md §2.2)")
+        }
+        #expect((Self.body(of: "cliSpace", in: spaces) ?? "").contains("--run"), "Lens ssh-space lost --run (the form's twin)")
+        let cliSSH = Self.body(of: "cliSSH", in: spaces) ?? ""
+        #expect(cliSSH.contains("sshFlags(for:") && cliSSH.contains("flags: flags"), "Lens ssh must pass the [ssh] flags")
+        #expect(!(Self.body(of: "cliPamRun", in: spaces) ?? "").contains("sshFlags"), "transfers keep ~/.ssh/config: no [ssh] flags there")
+        let doctor = Self.read("Sources/LensCore/DoctorReport.swift")
+        #expect(doctor.contains("[run] rule(s)") && doctor.contains("[ssh] rule(s)") && doctor.contains("(this line is not used)"),
+                "Lens doctor must count [run] / [ssh] and list refused [ssh] lines")
+        for (name, text) in [("README.md", Self.read("README.md")), ("SSHServersINI.template", SSHServersINI.template), ("docs/UI-SURFACES.md", Self.doc)] {
+            #expect(text.contains("[run]") && text.contains("[ssh]"), "\(name) must document ssh.ini [run] and [ssh]")
+        }
+        #expect(Self.doc.contains("Then run") && Self.doc.contains("Didn't see a prompt on HOST: nothing typed"), "docs/UI-SURFACES.md lost Then run")
+    }
+
     // MARK: 4f. SCP lines: the terminal / Finder rows, one name on every surface, keys through NavigationKey
 
     @Test func scpLinesStayInStepOnEverySurface() {
