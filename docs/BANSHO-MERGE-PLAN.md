@@ -1,7 +1,7 @@
 # Plan: Bansho's quick tools move into Lens (one floating service)
 
 ```bash
-cat ~/src/lens/docs/BANSHO-MERGE-PLAN.md     # this plan; decisions in §9 wait for the owner
+cat ~/src/lens/docs/BANSHO-MERGE-PLAN.md     # this plan; decisions in §9 are settled
 ```
 
 Written 2026-12-11 from a read of both repos (`~/src/lens` at `cbfb526`, `~/src/bansho` at `2502047`). Nothing in it is
@@ -10,7 +10,8 @@ built yet. Delete this file once the phases land; fold anything still open into 
 ## 0. The short version
 
 - **Lens becomes the one resident service.** Nothing you open and nothing in the Dock: hotkeys, the palette, the orb and
-  the menu bar icon. It takes over **Hyper+S** (palette), **Hyper+X** (screenshot) and **Hyper+/** (every shortcut).
+  the menu bar icon. It takes over **Hyper+S** (palette, opens on Recent), **Hyper+X** (screenshot) and **Hyper+/** (Lens's key
+  sheet). Hyper+Space stays for now and opens on Here; it retires later.
 - **Bansho keeps only Jira and Confluence** (its window, the Jira poller, Confluence search, health checks). It loses its
   quick agent, its global hotkeys, the palette, screenshots, Find Recent Files, the small tools, the AI view, the Files
   view, `ws-settings` and notifications.
@@ -68,11 +69,11 @@ Two readings of your message, in case they are wrong:
 | Pretty Print (jq / xmllint + highlighting) | `views/tools.rs`, `ui/syntax_text.rs` | Tools pill → paste box with a formatted preview | Swift (shells out to `jq` / `xmllint` as today) | S–M |
 | Text to Table (OCR text → Outlook table / Markdown) | `pylib/text_table` (~650 lines Python) + `bin/text-table` | Tools pill, and a **Here** row in Outlook / Outlook Web: "Paste clipboard as table" | Swift port into `LensCore` (pure, unit-tested; Lens must not need Python on the work Mac) | M |
 | Find Window PID (point at a stray window, kill it) | `app/find_window.rs` + `bin/winwatch.swift` (156 lines, already Swift) | Tools pill | Swift (move winwatch in) | S |
-| Unread counts row (Outlook / Messages dock badges) | `notify/notify_poll.py`, `ws-helpers/dock_badges.rs` | §9 D6: a chip in the palette header, or drop | Swift AX read of the Dock badges | S |
-| `ws-settings` (Hyper+/: every shortcut across app, aerospace, herdr, ghostty, vim; clash check) | `settings_hub/` (Python TUI) | dotfiles (§9 D5); Lens registers Hyper+/ and exports its own keys | move the Python; Lens adds `Lens keys --json` | M |
+| Unread counts row (Outlook / Messages dock badges) | `notify/notify_poll.py`, `ws-helpers/dock_badges.rs` | **dropped** (D6) | none | none |
+| `ws-settings` (Hyper+/: every shortcut across app, aerospace, herdr, ghostty, vim; clash check) | `settings_hub/` (Python TUI) | **retired** (D5). Hyper+/ opens Lens's own key sheet (K7); the clash check against macOS shortcuts moves into `Lens doctor` (`system_shortcuts.toml` becomes data in `LensCore`) | Swift, small | S |
 | Permissions panel | `ToolKind::Permissions` | dropped: `Lens permissions` / `Lens doctor` already cover it | none | none |
-| AI view (Polish, Open in Outlook) | `ws-rs/src/views/ai*.rs` | **retire** (§9 D4): Lens has Fix & polish · Haiku, Grammar fast…, Paste Markdown as formatted email, Open Markdown as Outlook draft | delete after a parity check | S |
-| Files view (full browser in the shared window) | `views/files.rs` (3.9k) + friends | **retire** (§9 D3), or keep in Bansho | delete | S |
+| AI view (Polish, Open in Outlook) | `ws-rs/src/views/ai*.rs` | **retire** (D4): Lens has Fix & polish · Haiku, Grammar fast…, Paste Markdown as formatted email, Open Markdown as Outlook draft | delete after a parity check (Phase 6) | S |
+| Files view (full browser in the shared window) | `views/files.rs` (3.9k) + friends | **retire** (D3) | delete | S |
 | Jira, Jira Config, Jira poller, Confluence, Health Checks | `ws-rs/src/views/jira*.rs`, `confluence*.rs`, `jira/`, `pylib/` | **stay in Bansho** | none | none |
 
 ### 1.3 Why the screenshot code stays Rust
@@ -167,12 +168,12 @@ Every new path goes in the Lens README "Paths" table in the same commit (CONVENT
 
 ```
 ┌───────────────────────────────────────────────────────────────┐
-│ [Outlook Web icon] Here · Recent · Shots · Tools     MAIL 3 ⚙  │  header: pills, optional unread chip
+│ [Outlook Web icon] Here · Recent · Shots · Tools            ⚙  │  header: app, pills
 │ ▸ filter…                                                      │
-│   Review 2 issues                                           ⌘1 │
-│   Fix grammar & spelling · Apple FM                         ⌘2 │
+│   report.pdf      ~/Downloads · downloaded · 5 min ago      ⌘1 │
+│   shot 14-02.png  Screenshots · screenshot · 1 h ago        ⌘2 │
 │   …                                                            │
-│ ⏎ Run   ⌃Tab Next pill   ⌘K Actions   Esc Close                │
+│ ⏎ Attach   Space Mark   ⌃Tab Next pill   ⌘K Actions   Esc Close │
 └───────────────────────────────────────────────────────────────┘
 ```
 
@@ -181,15 +182,15 @@ Every new path goes in the Lens README "Paths" table in the same commit (CONVENT
 | **Here** | today's Lens rows for the app in front (unchanged; the rule "every row tied to the app in front" stays here) | run the row |
 | **Recent** | Find Recent Files: newest first, with why each one is here (`created`, `downloaded`, `copied`, `screenshot`, `filefast`: Bansho's `path_shelf::Why`) and its folder; filter accepts Lens globs (`*.png`, `**.pdf`, `!draft`) | depends on the app in front (§4.3) |
 | **Shots** | Hyper+X history: thumbnail, time, size; Shift-click or marks + `⌘M` merge | depends on the app in front (§4.3); `⌘E` opens it in the screenshot editor |
-| **Tools** | Screenshot · Create File · Pretty Print · Text to Table · Find Window · Pane Shot (only with herdr) · Grammar fast… · Keys (Hyper+/) | open the tool step |
+| **Tools** | Screenshot · Create File · Pretty Print · Text to Table · Find Window · Pane Shot (only with herdr) · Grammar fast… · Keys | open the tool step |
 
-- **Which pill Hyper+S opens on** (§9 D1, recommended): **Here** when the app in front has at least one row, else
-  **Recent**. Pressing Hyper+S again while the palette is open goes to the next pill (Hyper+S, Hyper+S = Recent),
-  instead of closing it. Esc closes, as today.
+- **Hyper+S opens on Recent** (D1). Here sits one step left of it (`⌃⇧Tab` or `←`). Pressing Hyper+S again while
+  the palette is open goes to the next pill (Recent → Shots → Tools → Here) instead of closing it. Esc closes, as today.
+- **Hyper+Space opens on Here** while it lasts (D2: kept for now, retired later; then Here is `←` from Recent).
 - **Switching pills:** `⌃Tab` / `⌃⇧Tab`, or bare `←` / `→` while the filter is empty and the step has no row that opens
   with `→`. Click a pill. Typing never switches pills on its own, but an empty Here search also shows matching Tools
   rows under a `TOOLS` heading, so `pretty` ⏎ works from any pill.
-- **Optional direct keys** (`[hotkeys]`, §6.4): for example `hyper+r` opens straight on Recent. All off by default.
+- **Optional direct keys** (`[hotkeys]`, §6.4): for example `shots = "hyper+r"` opens straight on Shots. Off by default.
 - Each pill keeps its own filter and selection until the palette closes; reopening starts fresh (Bansho PRD: "palette
   query is not restored").
 - The breadcrumb, `Esc Back` / `Esc Close` and the navStack work as they do now. A tool opened from the Tools pill
@@ -266,8 +267,7 @@ Grammar fast… already built the step these need: one big box, prefilled from t
 **Bansho = the Jira and Confluence window.** It is opened from its menu bar icon (or a Lens row, below). It has no
 global hotkeys and no login-time quick agent.
 
-Removed from Bansho (each needs your yes: Bansho's teardown rule 1, "never remove a working feature unless the owner
-names it and says yes". §9 lists them for a tick):
+Removed from Bansho (owner said yes to every row on 2026-12-11, D11; Bansho's teardown rule 1 needs that yes):
 
 | Remove | Main code | Note |
 |---|---|---|
@@ -275,10 +275,10 @@ names it and says yes". §9 lists them for a tick):
 | Hyper+S palette, view switcher palette mode | `views/switcher.rs` (palette half) | Ctrl+B W view switcher stays (Jira ⇄ Confluence) |
 | screenshot, pane-shot, OCR | `views/screenshot.rs`, `engines/screenshot_*`, `engines/pane_shot.rs`, `bin/ks-livetext*` | moved to Lens |
 | tools (filefast, prettyprint, text-table, find-window, permissions) | `views/tools.rs`, `pylib/text_table`, `bin/text-table`, `bin/winwatch*` | moved to Lens |
-| Files view + Find Recent Files | `views/files*.rs`, `views/file_popup.rs`, `views/paths.rs`, `engines/recent_files.rs`, `engines/path_shelf.rs`, `pylib/shelf.py` | §9 D3 |
-| AI view | `ws-rs/src/views/ai*.rs`, `engines/polish.rs`, `[ai]` | §9 D4 |
-| ws-settings | `settings_hub/`, `bin/ws-settings` | to dotfiles, §9 D5 |
-| notifications | `notify/`, `ws-helpers` | §9 D6 |
+| Files view + Find Recent Files | `views/files*.rs`, `views/file_popup.rs`, `views/paths.rs`, `engines/recent_files.rs`, `engines/path_shelf.rs`, `pylib/shelf.py` | retired (D3) |
+| AI view | `ws-rs/src/views/ai*.rs`, `engines/polish.rs`, `[ai]` | retired after the parity check (D4) |
+| ws-settings | `settings_hub/`, `bin/ws-settings` | retired (D5) |
+| notifications | `notify/`, `ws-helpers` | dropped (D6) |
 | Screen Recording, mic, speech TCC rows | `bin/lib.sh`, `bin/grant-permissions.sh`, `Info.plist` | nothing left needs them; also closes a BACKLOG item |
 
 What stays: `ws-rs` host + shared window (Jira, Jira Config, Confluence, Health Checks, Setup), `jira/`, the Jira /
@@ -311,11 +311,11 @@ Sources: `commands.toml [shortcuts]` (Bansho's catalog, ~150 rows), `rule.md`, `
 |---|---|---|---|
 | K1 | **Edit keys in every field** (rule 1: ⌘C/V/X/A/Z, ⇧⌘Z, routed to the field editor) | no Edit menu; ⌘V / ⌘A patched per box (`selectAllInField`, "Lens has no Edit menu" ×4 in `LensApp.swift`) | add a hidden main menu with a standard Edit menu (Undo, Redo, Cut, Copy, Paste, Select All). Key equivalents then work in every key Lens panel; delete the per-box patches |
 | K2 | **bare `1`–`9`** run the row when the filter is empty | only `⌘1`–`⌘9` | add to `NavigationKey.classify` with `isQueryEmpty` (digits typed into a non-empty filter still filter) |
-| K3 | **Quick Look**: `Space` / `⌘Y` on a file row | none | `Space` in Recent / Shots (§9 D7); `⌘Y` stays Activity |
+| K3 | **Quick Look**: `Space` / `⌘Y` on a file row | none | `⇧Space` (Space stays mark, D7; same "not while typing in the filter" rule) and a Quick Look row in the ⌘K menu; `⌘Y` stays Activity |
 | K4 | **⌘⇧C copy the file** (⌘C / ⌘K copy the path) | `⌃C`, or `⌘C` with an empty search, copies the path | keep Lens's path copy; add `⌘⇧C` = the file itself on every file / set / shot row |
 | K5 | `⌘O` open · `⌘⇧R` reveal in Finder · `⌘R` rename · `⌘⌫` forget | right-click only | add to Recent / Shots / set rows (same menu, now with key hints) |
 | K6 | `⌘S` save the box to a file | none | the paste-box tools (§4.4) |
-| K7 | **`⌘/` = this view's shortcuts**; Hyper+/ = every shortcut on the Mac | footers only | `⌘/` shows a key sheet for the current step, from one table in `LensCore` (`LensKeys`), which also feeds `Lens keys --json` (for ws-settings) and the guard |
+| K7 | **`⌘/` = this view's shortcuts**; Hyper+/ = every shortcut on the Mac | footers only | `⌘/` shows the key sheet for the current step, **Hyper+/** the whole sheet (every Lens step, the global keys and the screenshot overlay's keys), from one table in `LensCore` (`LensKeys`) that also feeds `Lens keys --json` and the guard. `Lens doctor` checks Lens's global keys against macOS's own (Bansho's `system_shortcuts.toml`) |
 | K8 | `⌃W` delete the word before the cursor in any field | "never claimed", so nothing happens in most SwiftUI fields | route `⌃W` → `deleteWordBackward:` in Lens fields (the terminal is unaffected) |
 | K9 | `⌘W` close | none | `⌘W` closes the palette at once, whatever is on the stack (Esc stays one step back) |
 | K10 | per-press latency in the log (`hotkey: … recv->shown`) | none | log Hyper+S and Hyper+X press → shown; budget = Bansho's measured warm time (spike S3) |
@@ -325,12 +325,12 @@ Sources: `commands.toml [shortcuts]` (Bansho's catalog, ~150 rows), `rule.md`, `
 
 | Key | Bansho | Lens | Proposal |
 |---|---|---|---|
-| `⌘K` | actions for the selected row (Raycast / VS Code) | header ⚙ settings menu | **⌘K = actions for the selected row** wherever a row has a menu (Recent, Shots, sets); ⌘K stays ⚙ on Here rows, which have no row menu. §9 D8 |
-| `Space` | Quick Look (file lists) | mark (`.mark`, `.fileSet`) | Space = Quick Look in Recent / Shots; `Tab` marks and steps there (already Lens's `.mark` key), `⌃A` marks all shown. Marking steps keep Space. §9 D7 |
+| `⌘K` | actions for the selected row (Raycast / VS Code) | header ⚙ settings menu | **⌘K = actions for the selected row** wherever a row has a menu (Recent, Shots, sets); ⌘K stays ⚙ on Here rows, which have no row menu (D8) |
+| `Space` | Quick Look (file lists) | mark (`.mark`, `.fileSet`) | **Space marks everywhere, Recent and Shots too** (D7); Quick Look is `⇧Space` |
 | `⌘Y` | Quick Look | Activity | Lens keeps Activity |
 | `⌘R` | rename (paths) · recents (screenshot) | menu bar item | the palette uses `⌘R` = rename on file rows; the overlay keeps ⌘R = recents (separate process, no clash) |
 | `⌃U` | delete to line start in fields | send marks (`.mark`) | keep Lens; `.mark`'s filter is the only field affected and it says so in its footer |
-| Hyper+Space | — | Lens | freed once Hyper+S is Lens's (kept as an alias during phases 1–2, §9 D2) |
+| Hyper+Space | — | Lens | kept for now, opens on Here; retired later (D2) |
 
 ### 6.4 Global keys after the merge
 
@@ -339,7 +339,8 @@ Sources: `commands.toml [shortcuts]` (Bansho's catalog, ~150 rows), `rule.md`, `
 [hotkeys]
 palette    = "hyper+s"      # was hotkey = "hyper+space" (still read: it means palette)
 screenshot = "hyper+x"
-keys       = "hyper+/"      # ws-settings
+keys       = "hyper+/"      # the Lens key sheet
+here       = "hyper+space"  # Here pill; empty it to retire the key
 recent     = ""             # optional: open straight on a pill
 shots      = ""
 ```
@@ -353,7 +354,7 @@ app) show in the menu bar health group and `Lens doctor`, one line per key.
   belong to the Jira / Confluence window and stay in Bansho.
 - the Files view's file-manager keys (new folder, duplicate, cut/paste files, eject, tabs, hidden files, sorting): see §4.1.
 - the screenshot overlay keys: unchanged, because they live in the Rust helper. Bansho's `[shortcuts] "screenshot: …"`
-  rows move into `LensKeys` so ⌘/ and Hyper+/ still list them.
+  rows move into `LensKeys` so Hyper+/ still lists them.
 
 ---
 
@@ -370,7 +371,7 @@ clone per job, and are reviewed on the host before landing.
 | S1 | Does a helper that Lens spawns capture the screen under Lens's grant? | copy today's `bansho` binary into a test `Lens.app/Contents/MacOS/lens-shot`, spawn `lens-shot quick` from Lens, send `screenshot --raw` | a capture lands; no new prompt; `tccutil`-reset Lens and the one prompt names Lens |
 | S2 | Can Lens hold Hyper+S / X / / while Bansho runs? | set Bansho's `quick-hotkey-*` empty, register the three in Lens | all three fire; nothing logs `-9878` |
 | S3 | Latency budget | press Hyper+X 20× via Bansho today and via Lens → socket; read `recv->shown` | Lens path ≤ today + 5 ms |
-| S4 | The look | render the palette in Bansho colours next to today's glass, with light and dark pages behind it | screenshots for you to pick from (§9 D9) |
+| S4 | The look | render the palette in both Bansho colour sets (live `[theme]` and DESIGN.md's) over light and dark pages, measure text contrast | the orchestrator picks (D9); screenshots go in the phase report |
 
 ### Phase 1: one key, one place (forwarding; 2–3 days, S–M)
 
@@ -403,7 +404,7 @@ quick agent** (`$TMPDIR/ks-quick.sock`: `paths`, `screenshot-recents`, `filefast
 - 3b Shots pill: thumbnails, editor / merge / OCR verbs (§4.2). M.
 - 3c Paste-box tools: Create File, Pretty Print, Text to Table (Swift port of `pylib/text_table` with its tests),
   Outlook table paste (§4.4). M.
-- 3d Find Window (winwatch into Lens), Pane Shot row in terminals, unread chip (if D6 = keep). S.
+- 3d Find Window (winwatch into Lens), Pane Shot row in terminals. S.
 - Each lands with its UI-SURFACES rows; each one switches its Phase 1 row from forwarding to native.
 
 ### Phase 4: the look (3–4 days, M; can run alongside Phase 3)
@@ -425,16 +426,15 @@ K1–K11 and the clash decisions in §6.3; `LensKeys` table + `⌘/` sheet + `Le
 
 ### Phase 6: Bansho shrinks (3–5 days, M, in the bansho repo)
 
-Remove the §5 list, item by item, each with your yes in §9. Update Bansho's `README.md`, `PRODUCT.md` (Hyper+S / Hyper+X
+Remove the §5 list, item by item (all approved, D11). Update Bansho's `README.md`, `PRODUCT.md` (Hyper+S / Hyper+X
 are no longer "the product"), `AGENTS.md`, `rule.md` (rule 6's quick agent half goes), `setup.sh` (boot out
 `dev.danielbaker.bansho.quick` once, drop the Screen Recording request), `commands.toml`, `BACKLOG.md` (close palette /
 screenshot items or move them to Lens's WORK-PLAN). `make release`.
 
 ### Phase 7: settings hub and docs (2 days, S–M)
 
-- `settings_hub/` → `~/.dotfiles/settings_hub` (installed to `~/.local/bin/ws-settings` by dotfiles), with a Lens layer
-  that reads `Lens keys --json` and a Bansho layer that reads its `[shortcuts]`. Lens's Hyper+/ opens it in a terminal,
-  as Bansho does today.
+- ws-settings is retired (D5); Bansho deletes `settings_hub/` and `bin/ws-settings` in Phase 6. Lens's Hyper+/ sheet
+  and `Lens doctor` clash check (K7) take over the parts that matter.
 - `CONVENTIONS.md`: Lens builds need cargo; the Known gaps line for bansho's `permissions` hook changes, since Bansho
   no longer needs Screen Recording.
 - Lens `PRODUCT.md`: the Raycast table's "File search: cut (bansho filefast)" and "Clipboard history: cut (bansho)"
@@ -475,18 +475,18 @@ Lens after Phase 2 (week 2).
 
 ---
 
-## 9. Decisions for you (my recommendation first)
+## 9. Decisions (owner, 2026-12-11)
 
-| # | Decision | Recommended | Other option |
-|---|---|---|---|
-| D1 | Which pill Hyper+S opens on | **Here when it has rows, else Recent**; Hyper+S again = next pill | always Recent (Bansho's muscle memory) · always the last pill used |
-| D2 | Hyper+Space after the move | **alias for Here during phases 1–2, then freed** | keep for good as "Here" |
-| D3 | Bansho's full Files view | **retire** (Finder + the Recent pill + File Sets cover it) | keep it in the Bansho window |
-| D4 | Bansho's AI view (Polish, Open in Outlook) | **retire** once Lens's rows are checked against it | keep in Bansho |
-| D5 | ws-settings (Hyper+/) | **move to dotfiles** (it reads aerospace, herdr, ghostty, vim: not a Bansho or Lens thing) | into Lens · stay in Bansho |
-| D6 | Unread counts (MAIL / MESSAGES) | **a chip in the palette header**, small (Phase 3d) | drop |
-| D7 | `Space` on Recent / Shots rows | **Quick Look** (Finder, Bansho); `Tab` marks there | mark, as everywhere else in Lens |
-| D8 | `⌘K` | **actions for the selected row** where rows have menus; ⚙ elsewhere | ⚙ everywhere (today) |
-| D9 | Panel look | **Bansho's live `[theme]` colours, opaque**; glass on orb + pip | S4 screenshots first |
-| D10 | Pill names | `Here · Recent · Shots · Tools` | e.g. `App · Files · Screenshots · Tools` |
-| D11 | Removing from Bansho (§5) | **yes to every row** | name the ones to keep |
+| # | Decision | Decided |
+|---|---|---|
+| D1 | Which pill Hyper+S opens on | **Recent**. Hyper+S again = next pill; Here is one step left (`⌃⇧Tab` / `←`) |
+| D2 | Hyper+Space | **kept for now**, opens on Here; retired later (empty `[hotkeys] here`) |
+| D3 | Bansho's full Files view | **retired** (owner's "yes" to every §5 row, D11) |
+| D4 | Bansho's AI view | **retired** after Lens's writing rows are checked against it (Phase 6) |
+| D5 | ws-settings (Hyper+/) | **retired** (owner: "move or retire, you decide"). Why: what it adds over Lens is a search across aerospace / herdr / ghostty / vim configs that live in dotfiles and are read there, and moving a Python TUI costs a phase. Hyper+/ becomes Lens's key sheet; the clash check moves into `Lens doctor` (K7) |
+| D6 | Unread counts (MAIL / MESSAGES) | **dropped** |
+| D7 | `Space` on file rows | **mark**, everywhere; Quick Look = `⇧Space` + the ⌘K menu |
+| D8 | `⌘K` | **actions for the selected row** where rows have a menu; ⚙ on Here (the recommendation; the answer was left blank, so say if you want ⚙ everywhere) |
+| D9 | Panel colours | **Bansho's live `commands.toml [theme]`** (the one you see daily), opaque card; Liquid Glass on the orb + pip. S4 checks contrast; any colour that fails 4.5:1 is nudged, not replaced |
+| D10 | Pill names | **`Here · Recent · Shots · Tools`** (short, one word each, fit the header beside the app icon) |
+| D11 | Removing from Bansho (§5) | **yes to every row** |
