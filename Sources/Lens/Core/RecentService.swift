@@ -15,6 +15,7 @@ final class RecentService {
 
     private(set) var watch: RecentFilesWatch?
     var onChange: (() -> Void)?
+    private var addObserver: NSObjectProtocol?
 
     var entries: [RecentEntry] { watch?.entries() ?? [] }
     var running: Bool { watch?.isRunning ?? false }
@@ -40,6 +41,12 @@ final class RecentService {
         w.onChange = { [weak self] in MainActor.assumeIsolated { self?.onChange?() } }
         w.start()
         watch = w
+        // Create File / Pretty Print / Text to Table ⌘S post `lens.recent.add` (path, why): the file shows in Recent at once
+        addObserver = NotificationCenter.default.addObserver(forName: .lensRecentAdd, object: nil, queue: .main) { [weak self] n in
+            guard let path = n.userInfo?["path"] as? String else { return }
+            let why = (n.userInfo?["why"] as? String).flatMap(RecentWhy.init(rawValue:)) ?? .created
+            MainActor.assumeIsolated { self?.watch?.ownChange(old: nil, new: path, why: why) }
+        }
         Log.info("recent", "watching ~ and /private/tmp (\(Self.storeURL.path)), \(s.ignore.count) own ignore rule(s), \(s.days) days")
     }
 

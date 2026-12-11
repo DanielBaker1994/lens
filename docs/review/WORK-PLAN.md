@@ -202,6 +202,32 @@ cat docs/review/WORK-PLAN.md      # this file: what I do, what is done, what I n
   - Seen: pane 1 matched the pre-rc `bash-3.2$` prompt before the rc's PS1 applied; the command still ran.
 
 - 2026-12-11 Phase 3a (native Recent pill): decisions and test report are in §7 below (own list view, Attach = paste into the verified compose, Quick Look via qlmanage, `[recent]` settings).
+- **Phase 3c / 3d: Create File, Pretty Print, Text to Table, Find Window (2026-12-11, VM worker `3c`)**
+  - **One new mode, not four:** `PaletteModel.Mode.tool(ToolSession)`. State and processes are in `Core/ToolSession.swift`, the look in
+    `UI/PasteToolsView.swift`, the keys in `App/LensApp+Tools.swift` (an extension: `model`, `navStack`, `hide`, `escapeBack`, `button`,
+    `changeToast`, `selectAllInField` lost their `private`). Pure rules and tests: `LensCore/PasteTools.swift`, `TextTable.swift`.
+    Grammar fast… keeps its own `.grammarFast` step (its ⌘⏎ is a headless job, not a copy); the box idea is the same, the code is shared only in look.
+  - **Rows:** `BanshoQuick.Row.tool` marks the four rows; their runs are `lens:tool:*` (ids `tool-*`), so `commandID(ofRun:)` is nil and
+    they never say `Needs Bansho`. Only `Find Recent Files` still forwards (Phase 3a replaces it).
+  - **Create File:** "dated name" = Bansho's dated folder `<save-dir>/yyyy_MM_dd/NAME`; empty name → `note-HHmmss.txt`; `/` and `:` in a name
+    become `-`; never overwrites a different file (`NAME-2`, as Bansho). The old `[filefast] script` (a bash line) is not run: Lens writes the file.
+    The step opens on the Name field. "Adds it to Recent": no Recent store exists in this branch (3a is parallel), so the tool posts
+    `Notification.Name.lensRecentAdd` (`path`, `why = filefast`); 3a observes it. Pretty Print ⌘S and Text to Table ⌘S post it too.
+  - **Pretty Print:** JSON via `jq .` when found (`/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin`), else Foundation's printer (keys sorted: said
+    in the doctor line); XML via `xmllint --format -`; highlighting is `PrettyPrint.highlight` (UTF-16 spans, tested) in light-mode colours, not
+    Bansho's theme (Phase 4 owns the theme). ⌘S keeps the step open and shows the path in the status line.
+  - **Text to Table:** `TextTable.swift` is a line-by-line port (parse, delimiter scoring, the seven formats); the Python CLI (`--meta`, files) is
+    not ported, only the engine. The Python tests became `TextTableTests` (same inputs, same expectations). ⌘⏎ puts HTML (`outlook`) and Markdown
+    (plain twin) on the pasteboard; ⌘S / ⌘⇧⏎ write `table-STAMP.md` and copy the Markdown *text* (plan §4.4 wording; the brief said "copy").
+  - **Here row `Paste clipboard as table`** (`paste-table-outlook`, Outlook desktop + Outlook Web): shown only when the clipboard splits into
+    a table (`TextTable.looksLikeTable`: ≥ 2 lines, ≥ 2 columns, every line splits the same way, never a lone space). It reuses Paste Markdown's
+    `Replace(html:, insertAtCursor:)` path; no mdgen needed. Gmail is not offered (same as Paste Markdown).
+  - **Find Window:** `FindWindow.candidates` is Bansho's `winwatch --pids2` as pure code (pointer ≤ 3 windows, focused, front app, small
+    windows; one row per pid, most specific kind first; Lens itself and pids ≤ 1 never). "Front app" is the app that was in front when the palette
+    opened (Lens is key while the countdown runs). ⏎ → `Kill X (pid N)?` → ⏎ SIGTERM, SIGKILL after 1.5 s. `--once` / `--pids` / the
+    sampling loop of winwatch are not ported (nothing used them but Bansho's old dialog). ⌘R restarts the countdown.
+  - **Build:** two workers share `~/Library/Caches/LensBuild` (SwiftPM locks the scratch dir and the bundle gets overwritten); this branch built
+    with `make STAGE=~/Library/Caches/LensBuild-3c SHOT_DIR=~/Library/Caches/LensBuild/cargo SHOT=…/release/lens-shot`.
 
 ## 5. Report: SSH to server…, Upload file sets, Haiku label (2026-12-09, VM worker, resumed run)
 

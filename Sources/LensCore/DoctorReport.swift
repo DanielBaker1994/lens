@@ -91,6 +91,9 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
     public var hotkeyProblems: [String] = []
     /// does Bansho's quick agent answer `ping` on `$TMPDIR/ks-quick.sock`? (nil = not checked)
     public var banshoQuick: Bool?
+    /// Create File / Pretty Print / Text to Table / Find Window: which helpers are on this Mac (`jq`, `xmllint`)
+    public var toolJQ: Bool?
+    public var toolXmllint: Bool?
     /// the Screenshot helper (lens-shot) as the CLI sees it (nil = not checked)
     public var shotHelper: ShotHelper.Status?
     /// The Recent pill's file list (nil = not checked)
@@ -168,10 +171,13 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
             let d = h.doctorLine
             line(d.mark, "Screenshot helper", d.text)
         }
+        if let jq = r.toolJQ, let xmllint = r.toolXmllint {
+            line(xmllint ? "ok" : "--", "Tools", "Create File, Pretty Print, Text to Table, Find Window are built in; Pretty Print uses \(jq ? "jq" : "Foundation (jq not found)") for JSON and \(xmllint ? "xmllint" : "nothing (xmllint not found)") for XML")
+        }
         if let up = r.banshoQuick {
             line(up ? "ok" : "--", "Bansho quick agent", up
-                ? "answering on \(BanshoQuick.socketPath()): Create File, Pretty Print, Text to Table and Find Window forward there (its own quick-hotkey-palette / -screenshot must be empty: Lens holds those keys)"
-                : "not answering on \(BanshoQuick.socketPath()): the Create File / Pretty Print / Text to Table / Find Window rows say Needs Bansho")
+                ? "answering on \(BanshoQuick.socketPath()): no palette row forwards there any more (its own quick-hotkey-palette / -screenshot must be empty: Lens holds those keys)"
+                : "not answering on \(BanshoQuick.socketPath()): nothing in Lens needs it")
         }
         return out.joined(separator: "\n")
     }

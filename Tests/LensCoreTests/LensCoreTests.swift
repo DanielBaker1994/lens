@@ -288,7 +288,7 @@ struct MatcherTests {
                      "fix-grammar-email-desktop", "rewrite-email-desktop", "draft-reply-desktop", "paste-md-outlook-desktop"] {
             #expect(!ids.contains(gone), "Pruned action still present: \(gone)")
         }
-        #expect(ids == Set(["fix-grammar-email", "rewrite-email", "draft-reply", "paste-md-outlook", "strip-formatting",
+        #expect(ids == Set(["fix-grammar-email", "rewrite-email", "draft-reply", "paste-md-outlook", "paste-table-outlook", "strip-formatting",
                             "webex-fix-grammar", "webex-rewrite", "webex-attach",
                             "terminal-scp-down", "finder-scp", "finder-eml", "jira-open",
                             "terminal-mark-files", "finder-add-to-set", "email-file-set", "terminal-scp-up", "review-issues",
@@ -452,6 +452,19 @@ struct MatcherTests {
         let ghosttyIDs = ActionMatcher.items(actions, for: ghostty).map(\.action.id)
         #expect(!ghosttyIDs.contains("rewrite-email"))
         #expect(!ghosttyIDs.contains("webex-rewrite"))
+    }
+
+    @Test func pasteTableOutlookGatedToOutlookComposeAndTableClipboard() {
+        func c(_ bundle: String, url: String?, table: Bool, editable: Bool = true) -> AppContext {
+            ctx { $0.bundleID = bundle; $0.url = url; $0.focusedEditable = editable; $0.focusedRole = "AXTextArea"; $0.selectionReliable = true; $0.clipboardHasTable = table }
+        }
+        func offered(_ x: AppContext) -> Bool { ActionMatcher.items(actions, for: x).map(\.action.id).contains("paste-table-outlook") }
+        #expect(offered(c("com.google.Chrome", url: "https://outlook.office.com/mail/0/", table: true)))
+        #expect(offered(c("com.microsoft.Outlook", url: nil, table: true)), "Outlook desktop")
+        #expect(!offered(c("com.google.Chrome", url: "https://outlook.office.com/mail/0/", table: false)))
+        #expect(!offered(c("com.google.Chrome", url: "https://example.com/", table: true)))
+        #expect(!offered(c("com.google.Chrome", url: "https://mail.google.com/mail/u/0/", table: true)), "Outlook only, like Paste Markdown")
+        #expect(!offered(c("com.apple.finder", url: nil, table: true)))
     }
 
     @Test func pasteMarkdownOutlookGatedToOutlookComposeAndMarkdownClipboard() {

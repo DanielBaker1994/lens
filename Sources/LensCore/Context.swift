@@ -20,6 +20,8 @@ public struct AppContext: Sendable, Codable, Equatable {
     public var hasQuotedThread = false
     /// True when the clipboard holds plain text detected as Markdown (headings, **bold**, lists, links, code fences).
     public var clipboardHasMarkdown = false
+    /// the clipboard's text splits into a table (`TextTable.looksLikeTable`): offers `Paste clipboard as table`
+    public var clipboardHasTable = false
     public var selection: String?
     /// UTF-16 range of `selection` in the focused field (restored before pasting over it).
     public var selectionRange: NSRange?
@@ -173,6 +175,7 @@ public struct AppContext: Sendable, Codable, Equatable {
             }
             if hasSelection { parts.append("Selection") }
             if clipboardHasMarkdown { parts.append("Markdown on clipboard") }
+            else if clipboardHasTable { parts.append("Table on clipboard") }
             return parts.joined(separator: " · ")
         }
         if bundleID == "Cisco-Systems.Spark" {

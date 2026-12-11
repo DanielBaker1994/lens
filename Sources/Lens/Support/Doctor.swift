@@ -48,6 +48,8 @@ enum Doctor {
         )
         report.hotkeyProblems = config.hotkeys.problems
         report.banshoQuick = await BanshoQuickClient.ping()
+        report.toolJQ = PrettyFormatter.find(["jq"]) != nil
+        report.toolXmllint = PrettyFormatter.find(["xmllint"]) != nil
         let state = await Task.detached { ShotHelperClient.state() }.value
         let own = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
         report.shotHelper = .init(binaryExists: FileManager.default.isExecutableFile(atPath: ShotHelperService.binaryURL.path),

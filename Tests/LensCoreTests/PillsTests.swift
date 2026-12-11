@@ -105,8 +105,9 @@ import Foundation
     }
     @Test func runStringsCarryTheCommandID() {
         let a = BanshoQuick.actions(for: .tools, herdr: false)
-        // Screenshot goes to lens-shot now; the others still forward to Bansho
-        #expect(a.compactMap { BanshoQuick.commandID(ofRun: $0.run) } == ["filefast", "prettyprint", "text-table", "find-window"])
+        // Screenshot goes to lens-shot, Create File / Pretty Print / Text to Table / Find Window are Lens's own steps: nothing forwards
+        #expect(a.compactMap { BanshoQuick.commandID(ofRun: $0.run) }.isEmpty)
+        #expect(a.compactMap { PasteTool.tool(ofRun: $0.run) } == [.createFile, .prettyPrint, .textTable, .findWindow])
         #expect(a.compactMap { ShotHelper.request(ofRun: $0.run) } == [.screenshot([])])
         #expect(BanshoQuick.actions(for: .shots, herdr: false).compactMap { ShotHelper.request(ofRun: $0.run) } == [.screenshot(["--recents"])])
         #expect(BanshoQuick.actions(for: .tools, herdr: true).compactMap { ShotHelper.request(ofRun: $0.run) } == [.screenshot([]), .paneShot([])])

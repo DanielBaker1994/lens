@@ -132,6 +132,20 @@ public enum DefaultActions {
     html_run = "\(emailHTMLRun)"
 
     [[action]]
+    id = "paste-table-outlook"
+    title = "Paste clipboard as table"
+    icon = "tablecells"
+    keywords = ["paste", "table", "tsv", "csv", "html", "format", "outlook", "grid", "columns"]
+    apps = \(emailApps)
+    url = "\(outlookWebURLTOML)"
+    input = "clipboard"
+    role = "AXTextArea"
+    clipboard_table = true
+    run = "lens:paste-table-outlook"
+    output = "replace"
+    preview = false
+
+    [[action]]
     id = "strip-formatting"
     title = "Strip formatting"
     icon = "eraser"

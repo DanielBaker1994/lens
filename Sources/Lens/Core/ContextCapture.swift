@@ -36,6 +36,7 @@ enum ContextCapture {
         }
         if let clip = NSPasteboard.general.string(forType: .string) {
             ctx.clipboardHasMarkdown = MarkdownDetect.isMarkdown(clip)
+            ctx.clipboardHasTable = !ctx.clipboardHasMarkdown && TextTable.looksLikeTable(clip)
         }
         let app = AX.app(front.processIdentifier)
         ctx.webAX = AX.enableWeb(app, bundleID: ctx.bundleID)
