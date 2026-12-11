@@ -212,3 +212,8 @@ Tested here (stub agent, TextEdit in front, screenshots in docs/review/grammar-f
 - PASS failure path with the real `claude -p` (no login in this VM): job failed, original kept, reason shown.
 - Time ⌘⏎ → clipboard: stub 0.3 s agent + ~0.7 s for the hook round-trip = about 1 s. Warm real Haiku and cold real Haiku NOT measured (no Claude login, herdr server not running here); expectation only: warm a few seconds, cold adds herdr workspace + agent start.
 - NOT tested: real Haiku polish, herdr warm agent (`agent start`/`agent prompt --wait` syntax written from the brief, never run), the Undo click, orb ✓/✕ drawn on the orb itself (Accessibility is off in this VM, so no orb), Slack/Teams/Messages, red orb visual, `/clear` between requests.
+- 2026-12-11 host review of Grammar fast (Opus, on the Mac, headless `claude -p` only, no GUI): real Haiku with the
+  rules polished well in 6.8 s cold, but in 2 of 3 runs dropped a line ("new line here") and moved blank lines; the
+  length guard passed it (72 %). Fixed: rules "Never remove anything", guard on line shape (count + blank lines) and
+  one retry naming the shape (4/4 right). Also fixed the warm path: folder trust, workspace --cwd, 1.5 s settle,
+  start --timeout/--model. Still untested: the warm herdr agent end to end, the orb drawn green/red, Slack/Teams.
