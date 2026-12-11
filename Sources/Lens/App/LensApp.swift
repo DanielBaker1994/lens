@@ -3192,7 +3192,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .scp: buildFolderSettings(m)
         case .writing: buildWritingSettings(m, email: panel.isVisible ? DefaultActions.isEmailContext(bundleID: model.ctx.bundleID, url: model.ctx.url)
                                                                        : reviewDrawer.isVisible ? (reviewTarget?.isEmail ?? false) : false)
-        case .general: addSettingsFile(to: m)
+        case .general: addSettingsFile(to: m); addServersINI(to: m)   // ssh.ini in every app's ⚙ (owner, 2026-12-11)
         }
         whilePresenting { _ = m.popUp(positioning: nil, at: point ?? NSEvent.mouseLocation, in: nil) }
         // a pin, a clear or an ssh.ini edit can add or remove "Download from saved folder…"
@@ -3278,6 +3278,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         m.addItem(.separator())
         if email || DefaultActions.browserIDs.contains(model.ctx.bundleID) { addFileSetsShortcut(to: m) }
         addItem("Open Settings…", #selector(menuEdit), to: m, tip: "~/external/lens/settings.toml")
+        addServersINI(to: m)   // ssh.ini in every app's ⚙ (owner, 2026-12-11)
     }
 
     /// Runs a menu or alert of Lens's own over the palette / drawer: losing key doesn't close them, their keys pause.

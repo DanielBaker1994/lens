@@ -421,6 +421,11 @@ struct UIConsistencyGuardTests {
         }
         #expect((Self.body(of: "buildWritingSettings", in: Self.lensApp) ?? "").contains("addFileSetsShortcut("),
                 "Header ⚙ .writing in email offers File Sets (UI audit F13)")
+        // ssh.ini (Edit Servers & Folders…) is in every app's header ⚙ (owner, 2026-12-11)
+        #expect((Self.body(of: "buildWritingSettings", in: Self.lensApp) ?? "").contains("addServersINI("),
+                "Header ⚙ .writing lost Edit Servers & Folders…: docs/UI-SURFACES.md")
+        #expect((Self.body(of: "showActionSettingsMenu", in: Self.lensApp) ?? "").contains("case .general: addSettingsFile(to: m); addServersINI(to: m)"),
+                "Header ⚙ .general lost Edit Servers & Folders…: docs/UI-SURFACES.md")
         // one name for ssh.ini everywhere
         #expect((Self.body(of: "addServersINI", in: Self.lensApp) ?? "").contains("\"Edit Servers & Folders…\""))
         for old in ["Edit Servers & Common Paths", "(ssh.ini, ~/.ssh/config)…"] {

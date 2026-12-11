@@ -56,9 +56,9 @@ terminal `SCP Remote → Local…` + `SCP Local → Remote…`, in Finder `SCP L
 `Settings & Files ▸` (`buildSettingsFiles`) · G Quit.
 
 Header ⚙ menus (`showActionSettingsMenu`, scope from `ActionSettingsScope`) = settings for this app's rows only, no
-history copies (UI audit F13): `.scp` Terminal / Finder → `buildFolderSettings` (Edit Servers & Folders… · Edit SSH
+history copies (UI audit F13), plus `Edit Servers & Folders…` (ssh.ini) in every scope (owner, 2026-12-11): `.scp` Terminal / Finder → `buildFolderSettings` (Edit Servers & Folders… · Edit SSH
 Config… · Open File Sets…); `.writing` Email / Webex / Review Drawer → `buildWritingSettings` (+ Open File Sets… in
-email); `.general` → `addSettingsFile`. ssh.ini has one name everywhere: `Edit Servers & Folders…` (`addServersINI`;
+email, + Edit Servers & Folders…); `.general` → `addSettingsFile` + `addServersINI`. ssh.ini has one name everywhere: `Edit Servers & Folders…` (`addServersINI`;
 the pick row: `Edit servers & folders…`).
 
 ---
