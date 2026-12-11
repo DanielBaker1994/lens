@@ -95,7 +95,7 @@ job_start() {
         [ -n "$first" ] || first=$rn
     done
     grsync "$brief" ":$name-BRIEF.md"
-    gssh "set -a; [ -f ~/.config/lens-agent/env ] && . ~/.config/lens-agent/env; set +a; cd ~/$name-$first && : >~/$name.log && nohup sh -c 'claude -p \"\$(cat ~/$name-BRIEF.md)\" --dangerously-skip-permissions' >>~/$name.log 2>&1 </dev/null &
+    gssh "set -a; [ -f ~/.config/lens-agent/env ] && . ~/.config/lens-agent/env; set +a; export PATH=\"\$HOME/.local/bin:\$HOME/.cargo/bin:\$PATH\"; cd ~/$name-$first && : >~/$name.log && nohup sh -c 'claude -p \"\$(cat ~/$name-BRIEF.md)\" --dangerously-skip-permissions' >>~/$name.log 2>&1 </dev/null &
 sleep 1; echo started"
     rm -rf "$tmp"
     say "job $name started in ~/$name-$first (log ~/$name.log): lens-vm job-log $name"
