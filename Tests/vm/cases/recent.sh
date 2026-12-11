@@ -1,0 +1,130 @@
+# recent: the native Recent pill (Bansho merge Phase 3a). Files created / downloaded (quarantine + rename) / renamed / moved in /
+# screenshot / ignored show up in recent.json with the right why; the palette lists them (Hyper+S opens on Recent), the Lens glob
+# filter narrows the list, Space marks, ⏎ in TextEdit copies the file(s), ⇧Space opens Quick Look, ⌘K shows the row menu,
+# ⌘R renames (the entry keeps its why), ⌘⌫ forgets, ⏎ in Finder reveals, in Terminal pastes the quoted path.
+# Screenshots: ~/lens/runs/recent-*.png.  Usage: Tests/vm/lens-vm run recent 240
+. ~/lens/bin/g.sh; . ~/lens/bin/term.sh
+mkdir -p ~/lens/runs
+fails=0
+check() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; fails=$((fails+1)); fi; }
+snap() { screencapture -x ~/lens/runs/recent-$1.png; }
+D=~/lens-recent-case; STORE=~/lens/recent-test.json
+export LENS_RECENT=$STORE
+pkill -x qlmanage; rm -rf $D $STORE; mkdir -p $D
+sed 's/^hotkey = .*/hotkey = "hyper+space"/' ~/lens/test.toml > ~/lens/recent.toml
+printf '\n[recent]\nignore = ["*.skipme"]\n' >> ~/lens/recent.toml
+relaunch ~/lens/recent.toml
+START=$(wc -l < $LOG); new() { tail -n +$((START+1)) $LOG; }
+hyper() { ~/lens/bin/keytap "$1" hyper; sleep 1; }
+lens_palette() { ~/lens/bin/wins Lens | awk -F'\t' '$6>=560 {print $4,$5,$6,$7; exit}'; }
+palette_h() { lens_palette | awk '{print $4}'; }
+# what recent.json holds for a name: "why" (empty when absent). The file is written ~2 s after the last change.
+why() { python3 -I - "$STORE" "$1" <<'PY'
+import json,sys
+try: es=json.load(open(sys.argv[1]))["entries"]
+except Exception: es=[]
+print(next((e["why"] for e in es if e["path"].endswith("/"+sys.argv[2])), ""))
+PY
+}
+waitwhy() { for i in $(seq 1 ${3:-20}); do [ "$(why "$1")" = "$2" ] && return 0; sleep 1; done; return 1; }
+# the file URLs on the clipboard, one path per line
+clipfiles() { osascript -l JavaScript -e 'ObjC.import("AppKit"); var a=$.NSPasteboard.generalPasteboard.readObjectsForClassesOptions($([$.NSURL]),$()); var o=[]; if (a.count) for (var i=0;i<a.count;i++) o.push(ObjC.unwrap(a.objectAtIndex(i).path)); o.join("\n")' 2>/dev/null; }
+
+check "the watcher started" 'waitlog "recent: watching" 10'
+sleep 2
+
+# 1. the why of each kind of change
+echo hi > $D/created.txt; sleep 1.2
+echo x > $D/a.crdownload; xattr -w com.apple.quarantine "0083;5f3c;Safari;ABCD-1234" $D/a.crdownload; sleep 1.2
+mv $D/a.crdownload $D/report.pdf; sleep 1.2                      # a browser finishing a download: rename + quarantine
+mkdir -p $D/.stash; echo m > $D/.stash/m.txt; sleep 1.2
+mv $D/.stash/m.txt $D/moved.txt; sleep 1.2                       # moved in from a place the list never shows
+echo n > $D/old-name.txt; sleep 1.2; mv $D/old-name.txt $D/new-name.txt; sleep 1.2   # a rename keeps the entry
+echo s > $D/x.skipme; echo p > $D/a.pyc; echo h > $D/.hidden; sleep 1.2
+screencapture -x "$D/Screenshot 2026-12-11 at 10.00.00.png"; sleep 1
+check "created file → created"                 'waitwhy created.txt created'
+check "download (quarantine, renamed in) → downloaded" 'waitwhy report.pdf downloaded'
+check "…with Safari and no host in its source"  'grep -q "Safari" $STORE'
+check "moved in from a hidden folder → copied"  'waitwhy moved.txt copied'
+check "renamed file keeps its entry and why"    'waitwhy new-name.txt created && [ -z "$(why old-name.txt)" ]'
+check "Screenshot… name → screenshot"           'waitwhy "Screenshot 2026-12-11 at 10.00.00.png" screenshot'
+check "[recent] ignore, *.pyc and dotfiles are not listed" '[ -z "$(why x.skipme)$(why a.pyc)$(why .hidden)" ]'
+check "recent.json is the test store, not the real one" '[ ! -s ~/Library/Application\ Support/lens/recent.json ] || ! grep -q lens-recent-case ~/Library/Application\ Support/lens/recent.json'
+check "Lens doctor has the Recent files line"   'LENS_CONFIG=~/lens/recent.toml lrun 20 doctor | grep -E "^ok +Recent files .*[0-9]+ files? in .*recent-test.json.*1 own ignore rule"'
+
+# 2. TextEdit in front: Hyper+S opens on Recent, newest first (the screenshot), ⏎ = Copy
+osascript -e 'tell application "TextEdit" to activate' -e 'tell application "TextEdit" to make new document'; sleep 1.5
+hyper 1
+check "Hyper+S opens on Recent with the footer verb Copy" 'new | grep "recent: palette:" | tail -1 | grep -q "first Screenshot 2026-12-11 at 10.00.00.png.*⏎ Copy"'
+H_ALL=$(palette_h); snap 1-list
+check "the palette is up" '[ -n "$(lens_palette)" ]'
+~/lens/bin/typekeys "*.pdf"; sleep 0.8; snap 2-filter
+H_PDF=$(palette_h)
+check "a Lens glob (*.pdf) narrows the list (palette gets shorter)" '[ -n "$H_ALL" ] && [ -n "$H_PDF" ] && [ "$H_PDF" -lt "$H_ALL" ]'
+~/lens/bin/keytap 36; sleep 1.5
+check "⏎ on report.pdf copies the file (file URL on the clipboard)" '[ "$(clipfiles)" = "$HOME/lens-recent-case/report.pdf" ]'
+check "⏎ logged Copy" 'new | grep -q "recent: ⏎ Copy: 1 file"'
+check "the palette closed" '[ -z "$(lens_palette)" ]'
+sleep 3; snap 3-toast
+
+# 3. Space marks, ⏎ acts on all marked rows; marks survive a filter change
+osascript -e 'tell application "TextEdit" to activate'; sleep 0.8
+hyper 1
+~/lens/bin/keytap 49; sleep 0.3; ~/lens/bin/keytap 125; sleep 0.3; ~/lens/bin/keytap 49; sleep 0.3   # mark row 0, down, mark row 1
+snap 4-marked
+~/lens/bin/keytap 36; sleep 1.5
+check "two marked rows → two files copied together" '[ "$(clipfiles | wc -l | tr -d " ")" = 2 ]'
+
+# 4. Quick Look (⇧Space), the row menu (⌘K), 1–9
+osascript -e 'tell application "TextEdit" to activate'; sleep 0.8
+hyper 1
+~/lens/bin/keytap 49 shift; sleep 2
+snap 5-quicklook
+check "⇧Space opens Quick Look" 'pgrep -x qlmanage >/dev/null && new | grep -q "recent: quick look: 1 file"'
+pkill -x qlmanage; sleep 0.8
+# Quick Look takes the keyboard from the palette, which closes (it never closes on a menu): open it again
+[ -z "$(lens_palette)" ] && hyper 1
+~/lens/bin/keytap 40 cmd; sleep 1
+snap 6-menu
+check "⌘K shows the row menu (10 commands for a picture-less file, 12 for a picture)" 'new | grep -q "recent: row menu: 1[0-2] commands"'
+~/lens/bin/keytap 53; sleep 0.6
+~/lens/bin/keytap 53; sleep 0.8; ~/lens/bin/keytap 53; sleep 0.6
+
+# 5. Rename (⌘R) keeps the entry; Forget (⌘⌫) removes it, the file stays
+osascript -e 'tell application "TextEdit" to activate'; sleep 0.8
+hyper 1
+~/lens/bin/typekeys "new-name"; sleep 0.6
+~/lens/bin/keytap 15 cmd; sleep 1.5; snap 7-rename
+~/lens/bin/typekeys "renamed-by-lens.txt"; sleep 0.4; ~/lens/bin/keytap 36; sleep 1.5
+check "⌘R renamed the file on disk" '[ -f $D/renamed-by-lens.txt ] && [ ! -f $D/new-name.txt ]'
+check "…and the entry kept its why" 'waitwhy renamed-by-lens.txt created && [ -z "$(why new-name.txt)" ]'
+snap 8-renamed
+~/lens/bin/keytap 53; sleep 0.4; ~/lens/bin/typekeys "renamed-by"; sleep 0.6   # the old filter matches nothing now: filter the new name
+~/lens/bin/keytap 51 cmd; sleep 1.2
+check "⌘⌫ forgets: gone from recent.json, file still on disk" 'waitwhy renamed-by-lens.txt "" && [ -f $D/renamed-by-lens.txt ]'
+~/lens/bin/keytap 53; sleep 0.4; ~/lens/bin/keytap 53; sleep 0.6
+
+# 6. the app in front decides ⏎: Finder = Reveal, a terminal = Paste path
+osascript -e 'tell application "Finder" to activate'; sleep 1
+hyper 1
+check "Finder: the verb is Reveal" 'new | grep "recent: palette:" | tail -1 | grep -q "⏎ Reveal"'
+snap 9-finder
+~/lens/bin/keytap 53; sleep 0.8
+term_setup
+hyper 1
+check "Terminal: the verb is Paste path" 'new | grep "recent: palette:" | tail -1 | grep -q "⏎ Paste path"'
+snap 10-terminal
+~/lens/bin/keytap 36; sleep 3
+snap 10b-terminal-pasted   # the path is on the prompt line (read it in the screenshot: no Automation prompt for Terminal)
+check "⏎ in Terminal pasted the path at the prompt (logged)" 'new | grep -q "recent: pasted 1 path(s) at the prompt: done"'
+pkill -x Terminal
+
+# 7. Outlook Web: the verb is Attach (needs Chrome; the case says SKIP without it)
+if [ ! -d "/Applications/Google Chrome.app" ]; then echo "SKIP Outlook Web (no Chrome in this VM)"; [ $fails = 0 ] && echo PASS || echo "FAIL ($fails)"; exit; fi
+serve; owa reply; focusbody; sleep 2
+hyper 1
+check "Outlook Web: the verb is Attach" 'new | grep "recent: palette:" | tail -1 | grep -q "⏎ Attach"'
+snap 11-outlook-web
+~/lens/bin/keytap 53; sleep 0.5
+pkill -x qlmanage
+[ $fails = 0 ] && echo PASS || echo "FAIL ($fails)"

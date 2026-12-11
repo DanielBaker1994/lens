@@ -429,7 +429,7 @@ quick agent** (`$TMPDIR/ks-quick.sock`: `paths`, `screenshot-recents`, `filefast
 
 ### Phase 3: the Swift tools (1–2 weeks, M–L, two or three VM workers in parallel)
 
-- 3a Recent pill: engine + list + row menu + context ⏎ (§4.1, §4.3). L.
+- 3a Recent pill: engine + list + row menu + context ⏎ (§4.1, §4.3). L. — **done 2026-12-11** (VM worker; not pushed). Verified: engine rules, list, filter, marks, ⏎ copy / reveal / paste path, Quick Look, row menu, rename, forget, doctor (`recent.sh`, 26 checks). Unverified: Attach in Outlook / Outlook Web / Gmail / Webex, drag-out, screenshot-editor / OCR menu rows, ⌃U SCP. See WORK-PLAN §7.
 - 3b Shots pill: thumbnails, editor / merge / OCR verbs (§4.2). M.
 - 3c Paste-box tools: Create File, Pretty Print, Text to Table (Swift port of `pylib/text_table` with its tests),
   Outlook table paste (§4.4). M.

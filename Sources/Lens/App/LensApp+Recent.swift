@@ -2,7 +2,7 @@ import AppKit
 import LensCore
 
 /// Quick Look for the Recent pill: `qlmanage -p` in its own window (the palette is not in the responder chain Quick Look
-/// wants), closed with the palette.
+/// wants). It takes the keyboard, so the palette closes; the preview stays until you close it (Esc), like Finder's.
 @MainActor
 enum RecentQuickLook {
     private static var process: Process?
@@ -113,7 +113,8 @@ extension LensApp {
             let line = RecentEnter.promptLine(t)
             hide()
             Task {
-                for _ in 0..<20 where NSWorkspace.shared.frontmostApplication?.processIdentifier != ctx.pid { try? await Task.sleep(for: .milliseconds(30)) }
+                NSRunningApplication(processIdentifier: ctx.pid)?.activate()
+                for _ in 0..<66 where NSWorkspace.shared.frontmostApplication?.processIdentifier != ctx.pid { try? await Task.sleep(for: .milliseconds(30)) }
                 try? await Task.sleep(for: .milliseconds(80))
                 let ok = await TextIO.type(line, expectedPID: ctx.pid)
                 Log.info("recent", "pasted \(t.count) path(s) at the prompt: \(ok ? "done" : "focus moved, nothing typed")")
@@ -159,6 +160,7 @@ extension LensApp {
         guard !t.isEmpty else { return nil }
         let images = t.allSatisfy { Self.isImageFile($0.path) }
         let cmds = RecentCommand.menu(count: t.count, allImages: images, helper: ShotHelperService.shared.usable)
+        Log.info("recent", "row menu: \(cmds.count) commands for \(t.count) file(s)\(images ? ", pictures" : "")")
         let m = NSMenu()
         for c in cmds {
             if c == .editScreenshot || c == .rename || c == .forget { m.addItem(.separator()) }

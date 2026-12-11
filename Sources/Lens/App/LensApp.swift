@@ -459,6 +459,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.fromDrawer = false
         dropTarget = nil
         panel.dragOutContent = nil
+        model.recent.reset()
+        if model.showsRecentList { Log.info("recent", "palette: \(model.recentRows.count) rows, first \(model.recentRows.prefix(3).map(\.name).joined(separator: ", ")); ⏎ \(model.recentEnter.verb)") }
         Log.info("show", "\(model.ctx.summary)\(model.ctx.capabilities.isEmpty ? "" : " [\(model.ctx.capabilities.joined(separator: ","))]") → \(model.items.map(\.action.id).joined(separator: " "))")
         model.focusTick += 1
         panel.place(window: model.ctx.windowFrame, pill: anchorOverride ?? button.currentFrame, size: LensPanel.size(for: model, window: model.ctx.windowFrame))
@@ -557,7 +559,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func hide(restoreFocus: Bool = true) {
-        RecentQuickLook.close()
         if case .result = model.mode { parkPreview() }
         model.fromDrawer = false
         // closing the popup on a running action never throws its work away: it goes on in the background

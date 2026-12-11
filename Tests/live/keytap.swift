@@ -1,11 +1,20 @@
-// keytap CODE [cmd|ctrl|hyper]: posts one key press (36 Enter, 53 Esc, 125 Down, 49 Space) to the frontmost app
+// keytap CODE [cmd|ctrl|shift|hyper, joined with +: cmd+shift]: posts one key press (36 Enter, 53 Esc, 125 Down, 49 Space) to the frontmost app
 import CoreGraphics
 import Foundation
 let a = CommandLine.arguments
 let code = CGKeyCode(Int(a[1])!)
 let src = CGEventSource(stateID: .hidSystemState)
 var f: CGEventFlags = []
-if a.count > 2 { f = a[2] == "hyper" ? [.maskCommand, .maskControl, .maskAlternate, .maskShift] : a[2] == "ctrl" ? .maskControl : .maskCommand }
+if a.count > 2 {
+    for m in a[2].split(separator: "+") {
+        switch m {
+        case "hyper": f.formUnion([.maskCommand, .maskControl, .maskAlternate, .maskShift])
+        case "ctrl": f.insert(.maskControl)
+        case "shift": f.insert(.maskShift)
+        default: f.insert(.maskCommand)
+        }
+    }
+}
 for down in [true, false] {
     let e = CGEvent(keyboardEventSource: src, virtualKey: code, keyDown: down)!
     e.flags = f
