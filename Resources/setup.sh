@@ -33,10 +33,11 @@ try() { show "$@"; dry || "$@" >/dev/null 2>&1 || true; }
 
 # lens-shot's screenshot history lived in Bansho's cache folder: move it once, only when the new folder is missing
 SHOTS_OLD="$HOME/Library/Caches/bansho/screenshots"
-SHOTS_NEW="$HOME/Library/Application Support/Lens/screenshots"
+SHOTS_PARENT="$HOME/Library/Application Support/Lens"
+SHOTS_NEW="$SHOTS_PARENT/screenshots"
 move_screenshots() {
     [ -d "$SHOTS_OLD" ] && [ ! -e "$SHOTS_NEW" ] || return 0
-    run mkdir -p "$(dirname "$SHOTS_NEW")" && run mv "$SHOTS_OLD" "$SHOTS_NEW"
+    run mkdir -p "$SHOTS_PARENT" && run mv "$SHOTS_OLD" "$SHOTS_NEW"
 }
 
 # login item: a LaunchAgent that opens the app at login (not KeepAlive: Quit means quit)
