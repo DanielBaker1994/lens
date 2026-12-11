@@ -373,6 +373,15 @@ clone per job, and are reviewed on the host before landing.
 | S3 | Latency budget | press Hyper+X 20× via Bansho today and via Lens → socket; read `recv->shown` | Lens path ≤ today + 5 ms |
 | S4 | The look | render the palette in both Bansho colour sets (live `[theme]` and DESIGN.md's) over light and dark pages, measure text contrast | the orchestrator picks (D9); screenshots go in the phase report |
 
+#### Phase 0 results (2026-12-11, VM `lens-test`, macOS 26.6.2; probe: `Tests/vm/spikes/helper-tcc/`)
+
+| Spike | Result |
+|---|---|
+| S1 | **Pass.** The same ad-hoc-signed helper binary is **granted** when started from ssh (sshd's session holds Screen Recording: `preflight=true`, `SCShareableContent` 98 windows) and **refused** when an app opened with `open` spawns it (the app has no grant: `preflight=false`, "user declined"). So macOS judges a spawned helper by the app that launched it. A `lens-shot` spawned by Lens with `Process` runs under Lens's grant. It must not be started by launchd or `open`, which would make it its own responsible process. |
+| S2 | **Pass, with a catch.** Two processes both register Hyper+S with status 0: Carbon does **not** refuse a combo another process holds, so Lens's `-9878 taken by another app` check never sees Bansho's quick agent. Phase 1 must empty Bansho's `quick-hotkey-*` **before** Lens takes the keys, and `Lens doctor` should flag a running Bansho quick agent (`$TMPDIR/ks-quick.sock` answers `ping`) while Lens holds Hyper+S / X. |
+| S3 | **Pass.** Unix-socket round trip, app → helper: connect + ping + close median **32 µs** (p95 57 µs); kept-open median 17 µs. Next to a ~10–50 ms overlay show, the hop costs nothing; no need to keep the connection open. |
+| S4 | **Done by measurement, not screenshots** (owner: "you choose"). WCAG contrast on Bansho's live `[theme]`: text 10.1:1 on the background (7.2 on the selected row), dim 7.2 (5.2), accent 5.6 (4.0), success 6.6, warning 8.9, info 8.4. Lens's dark `DiffInk` holds up: removed 8.6, added 11.8, clarity 7.6, confirm 9.5. Fixes for Phase 4: **danger `C94F6D` is 3.6:1**, so icons / borders only, and text uses `DiffInk.removed(.dark)`; **accent / accent2 text on the selected row** (4.0 / 3.3), so the selected row uses `text`; white on `fixGreen` is 3.4:1 (already true in Lens today), so darken the pill to ≥ 4.5. |
+
 ### Phase 1: one key, one place (forwarding; 2–3 days, S–M)
 
 Lens owns Hyper+S, Hyper+X and Hyper+/; the pills exist; the Tools / Recent / Shots rows **forward to Bansho's running
