@@ -118,12 +118,12 @@ struct RecentListView: View {
     }
 
     private func rowView(_ row: RecentList.Row, index: Int, cursor: Bool, marked: Bool) -> some View {
-        let ink: AnyShapeStyle = cursor ? AnyShapeStyle(.white) : AnyShapeStyle(.primary)
-        let dim: AnyShapeStyle = cursor ? AnyShapeStyle(.white.opacity(0.78)) : AnyShapeStyle(.secondary)
+        let ink: AnyShapeStyle = cursor ? AnyShapeStyle(LensInk.text) : AnyShapeStyle(.primary)
+        let dim: AnyShapeStyle = cursor ? AnyShapeStyle(LensInk.dim) : AnyShapeStyle(.secondary)
         return HStack(spacing: 10) {
             Image(systemName: marked ? "checkmark.square.fill" : "square")   // the marking list's square checkbox
                 .font(.system(size: 14))
-                .foregroundStyle(marked ? AnyShapeStyle(Color.orange) : cursor ? AnyShapeStyle(.white.opacity(0.6)) : AnyShapeStyle(.quaternary))
+                .foregroundStyle(marked ? AnyShapeStyle(Color.orange) : cursor ? AnyShapeStyle(LensInk.dim) : AnyShapeStyle(.quaternary))
                 .frame(width: 16)
             Image(nsImage: NSWorkspace.shared.icon(forFile: row.path)).resizable().frame(width: 26, height: 26)
             VStack(alignment: .leading, spacing: 1) {
@@ -144,7 +144,7 @@ struct RecentListView: View {
         }
         .padding(.horizontal, 10)
         .frame(height: RecentPillState.rowHeight - 2)
-        .background(cursor ? Color.accentColor : marked ? Color.orange.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 7))
+        .background(cursor ? LensInk.highlight : marked ? Color.orange.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 7))
         .contentShape(Rectangle())
         .help(row.entry.path)
         .accessibilityElement(children: .combine)

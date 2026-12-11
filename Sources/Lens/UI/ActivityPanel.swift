@@ -195,7 +195,7 @@ final class ActivityViewState {
 }
 
 struct ActivityView: View {
-    @Environment(\.colorScheme) private var colorScheme
+    private let colorScheme = ColorScheme.dark   // cards are always dark (lensCard)
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let center: JobCenter
     @Bindable var state: ActivityViewState
@@ -214,9 +214,9 @@ struct ActivityView: View {
                     Text("\(n) running")
                         .font(.system(size: 10.5, weight: .medium))
                         .monospacedDigit()
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(LensInk.accent)
                         .padding(.horizontal, 7).padding(.vertical, 2)
-                        .background(Color.accentColor.opacity(colorScheme == .dark ? 0.20 : 0.12), in: Capsule())
+                        .background(LensInk.accent.opacity(colorScheme == .dark ? 0.20 : 0.12), in: Capsule())
                 }
                 Spacer()
                 if records.contains(where: { $0.state.isFinished }) {
@@ -233,6 +233,7 @@ struct ActivityView: View {
                     .buttonStyle(.plain).focusable(false).focusEffectDisabled().help("Close (Esc)")
             }
             .padding(.horizontal, 14).padding(.vertical, 10)
+            .lensHeaderStrip()
             .windowDragArea()
             Divider().opacity(0.4)
             if records.isEmpty {
@@ -278,7 +279,7 @@ struct ActivityView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipShape(RoundedRectangle(cornerRadius: LensRadius.panel, style: .continuous))
-        .lensGlass(cornerRadius: LensRadius.panel)
+        .lensCard(cornerRadius: LensRadius.panel)
     }
 }
 
@@ -333,12 +334,12 @@ struct JobRow: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 8).padding(.vertical, 7)
-            .background(selected ? Color.accentColor.opacity(0.14) : (!record.seen && record.state.isFinished ? Color.primary.opacity(0.05) : .clear),
+            .background(selected ? LensInk.accent.opacity(0.14) : (!record.seen && record.state.isFinished ? Color.primary.opacity(0.05) : .clear),
                         in: RoundedRectangle(cornerRadius: LensRadius.row, style: .continuous))
             .overlay {
                 if selected {
                     RoundedRectangle(cornerRadius: LensRadius.row, style: .continuous)
-                        .strokeBorder(Color.accentColor.opacity(0.50), lineWidth: 0.8)
+                        .strokeBorder(LensInk.accent.opacity(0.50), lineWidth: 0.8)
                 }
             }
             .contentShape(Rectangle())
@@ -371,7 +372,7 @@ struct JobRow: View {
 }
 
 struct JobDetail: View {
-    @Environment(\.colorScheme) private var colorScheme
+    private let colorScheme = ColorScheme.dark   // cards are always dark (lensCard)
     let center: JobCenter
     let record: JobRecord
     @State private var savedOutput = ""

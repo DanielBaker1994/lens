@@ -59,6 +59,7 @@ struct Config: Sendable {
         let text = try? String(contentsOf: url, encoding: .utf8)
         let l = ActionConfig.load(user: text)
         for e in l.errors { Log.error("config", e) }
+        ThemeStore.current = LensTheme.parse(l.theme)
         return Config(actions: l.actions, settings: l.settings, errors: l.errors, hotkeyTable: l.hotkeys, shotSections: l.shot, recentTable: l.recent, themeTable: l.theme)
     }
 
