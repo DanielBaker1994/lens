@@ -139,7 +139,7 @@ and `Lens doctor` names it. SCP transfers don't use `[ssh]`: they read `~/.ssh/c
 | `~/Library/Application Support/lens/activity.json` | Activity history (newest 50 jobs, 7 days) |
 | `~/Library/Caches/lens/activity/<id>.log` | each job's output (last ~1 MB) |
 | `~/Library/Logs/lens/lens.log` | log |
-| `$TMPDIR/ks-quick.sock` | Bansho's quick agent (read only for Lens): the Recent row and Create File, Pretty Print, Text to Table, Find Window send `open\tID`, `ping` there; its absence shows `Needs Bansho`; `$LENS_BANSHO_SOCK` overrides it for tests |
+| `$TMPDIR/ks-quick.sock` | Bansho's quick agent (read only for Lens): the Recent row sends `open\tID`, `ping` there (Create File, Pretty Print, Text to Table and Find Window are Lens's own steps now; their `save-dir`s are `settings.toml` `[filefast]`, `[prettyprint]`, `[text-table]`); its absence shows `Needs Bansho`; `$LENS_BANSHO_SOCK` overrides it for tests |
 | `~/Library/Logs/lens/lens-shot.log` | the screenshot helper's log (2 MB, then `.1`) |
 | `$TMPDIR/lens-shot.sock` | the screenshot helper (`lens-shot`, started and restarted by Lens): Hyper+X, Screenshot Recents and Pane Shot send `screenshot[\tWORDS]`, `pane-shot`, `edit\tPATH`, `merge\tPATH…`, `copy-text\tPATH…`, `state`, `ping`, `quit` there (`$LENS_SHOT_SOCK` overrides it for tests) |
 | `~/Library/Application Support/Lens/lens-shot.toml` | the helper's config: Lens writes it from `settings.toml` `[screenshot]` / `[pane-shot]` at start and on Reload (do not edit) |

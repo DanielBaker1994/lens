@@ -34,6 +34,12 @@ struct PasteToolsView: View {
             }
         }
         .onAppear { focus = session.field }
+        .task {   // the panel is not key yet on the first frame: ask again once it is
+            for ms in [60, 200, 500] {
+                try? await Task.sleep(for: .milliseconds(ms))
+                if focus != session.field { focus = session.field }
+            }
+        }
         .onChange(of: session.field) { _, f in focus = f }
         .onChange(of: focus) { _, f in if let f, session.field != f { session.field = f } }
     }
