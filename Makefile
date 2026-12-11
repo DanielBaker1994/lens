@@ -8,6 +8,10 @@ BUILD    := $(SCRATCH)/$(CONFIG)/$(EXEC)
 BUNDLE   := $(STAGE)/Lens.app
 CONTENTS := $(BUNDLE)/Contents
 ZIP      := $(STAGE)/Lens.zip
+## lens-shot: the Rust screenshot helper (rust/, needs cargo: `. ~/.cargo/env`); built next to the Swift product.
+CARGO     := $(shell command -v cargo 2>/dev/null || echo $(HOME)/.cargo/bin/cargo)
+SHOT_DIR  := $(STAGE)/cargo
+SHOT      := $(SHOT_DIR)/release/lens-shot
 
 ## CommandLineTools-only Macs lack the SwiftUI macro plugin the default SDK needs: fall back to the newest
 ## installed SDK where @State is still a property wrapper (same workaround as murmur).
@@ -40,20 +44,28 @@ ifeq ($(strip $(SIGN_ID)),)
 SIGN_ID := -
 endif
 
-.PHONY: all build test app run zip install clean release
+.PHONY: all build shot test app run zip install clean release
 
 all: app
 
 build:
 	swift build -c $(CONFIG) --scratch-path "$(SCRATCH)" $(SDKFLAG)
 
+shot:
+	@test -x "$(CARGO)" || { echo "make: cargo not found (install Rust: https://rustup.rs)"; exit 1; }
+	@cd rust && CARGO_TARGET_DIR="$(SHOT_DIR)" "$(CARGO)" build --release -p lens-shot
+
 test:
 	swift test --scratch-path "$(SCRATCH)" $(SDKFLAG) $(TESTFLAG)
+	@test -x "$(CARGO)" || { echo "make: cargo not found (install Rust: https://rustup.rs)"; exit 1; }
+	@cd rust && CARGO_TARGET_DIR="$(SHOT_DIR)" "$(CARGO)" test --workspace
 
-app: build
+app: build shot
 	@rm -rf "$(BUNDLE)"
 	@mkdir -p "$(CONTENTS)/MacOS" "$(CONTENTS)/Resources"
 	@cp "$(BUILD)" "$(CONTENTS)/MacOS/$(EXEC)"
+	@cp "$(SHOT)" "$(CONTENTS)/MacOS/lens-shot"
+	@mkdir -p "$(CONTENTS)/Resources/bin" && xcrun swiftc -O -o "$(CONTENTS)/Resources/bin/ks-livetext" rust/helpers/ks-livetext.swift $(if $(SDK),-sdk "$(SDK)") 2>/dev/null || echo "note: ks-livetext not built (Live Text stand-in off)"
 	@cp Resources/Info.plist "$(CONTENTS)/Info.plist"
 	@v=1.0.$$(git rev-list --count HEAD 2>/dev/null || echo 0); sha=$$(git rev-parse --short HEAD 2>/dev/null || echo unknown); \
 	  /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $$v" -c "Set :CFBundleVersion $$v" -c "Add :LensGitCommit string $$sha" "$(CONTENTS)/Info.plist"
@@ -61,6 +73,7 @@ app: build
 	@rm -rf "$(CONTENTS)/Resources/grammar-agent" && cp -R Resources/grammar-agent "$(CONTENTS)/Resources/grammar-agent"
 	@printf 'APPL????' > "$(CONTENTS)/PkgInfo"
 	@xattr -cr "$(BUNDLE)"
+	@for f in "$(CONTENTS)/MacOS/lens-shot" "$(CONTENTS)/Resources/bin/ks-livetext"; do [ -f "$$f" ] && codesign --force --sign "$(SIGN_ID)" --options runtime --timestamp=none "$$f"; done; true
 	@codesign --force --sign "$(SIGN_ID)" --options runtime --timestamp=none "$(BUNDLE)"
 	@echo "built $(BUNDLE)  [signed: $(SIGN_ID)]"
 

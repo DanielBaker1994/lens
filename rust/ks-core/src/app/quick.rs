@@ -71,6 +71,9 @@ impl CommandHandler for QuickHandler {
             o.insert("agent".into(), json!("lens-shot"));
             o.insert("version".into(), json!(env!("CARGO_PKG_VERSION")));
             o.insert("pid".into(), json!(std::process::id()));
+            o.insert("ppid".into(), json!(unsafe { libc::getppid() }));
+            // The Lens that started us (`Lens doctor` compares it with its own version).
+            o.insert("lensVersion".into(), json!(std::env::var("LENS_VERSION").unwrap_or_default()));
             o.insert("screenshotBusy".into(), json!((self.screenshot_busy)()));
         }
         v

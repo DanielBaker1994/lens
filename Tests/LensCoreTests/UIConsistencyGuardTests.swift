@@ -520,6 +520,31 @@ struct UIConsistencyGuardTests {
         for r in BanshoQuick.rows { #expect(!builtIn.contains(r.id), "`\(r.id)` must stay a forwarded row, not a Here action") }
     }
 
+    /// Bansho merge Phase 2: Hyper+X, the Shots / Tools screenshot rows and the doctor line go to lens-shot, on every surface.
+    @Test func screenshotHelperStaysInStep() {
+        let section = "docs/UI-SURFACES.md §2.7 Pills, forwarded rows and global hotkeys (Screenshot helper)"
+        let hyperX = Self.body(of: "screenshotKey", in: Self.lensApp)
+        #expect(Body.has("sendToShotHelper(.screenshot([])", in: hyperX), "Hyper+X must go to lens-shot: \(section)")
+        #expect(Self.lensApp.contains("ShotHelper.request(ofRun: item.action.run)") && Self.lensApp.contains("ShotHelperService.shared.start"), "palette run / reload: \(section)")
+        #expect(Self.lensApp.contains("ShotHelperService.shared.stop()"), "Lens must stop its helper at quit: \(section)")
+        #expect(Self.read("Sources/Lens/UI/Palette.swift").contains("ShotHelper.needsHelper"), "rows must grey out when the helper gave up: \(section)")
+        #expect(Self.read("Sources/Lens/Support/Doctor.swift").contains("ShotHelperClient.state"), "`Lens doctor` lost the Screenshot helper line: \(section)")
+        #expect(Self.read("Sources/Lens/Core/ShotHelperService.swift").contains("Process()"), "lens-shot must be started with Process, never launchd / open (spike S1)")
+        #expect(!Self.read("Sources/Lens/Core/ShotHelperService.swift").contains("/usr/bin/open"), "lens-shot must not be started with open (spike S1)")
+        #expect(Self.read("Makefile").contains("build --release -p lens-shot") && Self.read("Makefile").contains("MacOS/lens-shot"), "make must build and bundle lens-shot")
+        for needle in ["Screenshot helper", "lens-shot", "lens-shot.sock", "lens-shot.toml", "Application Support/Lens/screenshots"] {
+            #expect(Self.doc.contains(needle), "docs/UI-SURFACES.md lost `\(needle)`: \(section)")
+        }
+        let line = DoctorReport.formatText({
+            var r = DoctorReport(accessibility: true, ai: .init(usable: true, status: ""), mdgenPath: nil, herdrPath: nil,
+                                 settings: .init(exists: false, actionCount: 0), dictionaryWords: 0,
+                                 ssh: .init(iniExists: false, iniHosts: 0, iniFolders: 0, sshConfigHosts: 0), hotkey: "x")
+            r.shotHelper = .init(binaryExists: true, state: nil, ownVersion: "1")
+            return r
+        }())
+        #expect(line.contains("Screenshot helper "), "doctor text lost the Screenshot helper line")
+    }
+
     /// The settings template parses: top-level keys above `[hotkeys]`, actions after it still load.
     @Test func settingsTemplateParses() throws {
         let src = Self.read("Sources/Lens/Support/Config.swift")

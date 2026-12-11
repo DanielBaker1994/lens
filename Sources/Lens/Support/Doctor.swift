@@ -48,6 +48,10 @@ enum Doctor {
         )
         report.hotkeyProblems = config.hotkeys.problems
         report.banshoQuick = await BanshoQuickClient.ping()
+        let state = await Task.detached { ShotHelperClient.state() }.value
+        let own = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
+        report.shotHelper = .init(binaryExists: FileManager.default.isExecutableFile(atPath: ShotHelperService.binaryURL.path),
+                                  state: state, ownVersion: own)
         report.claudePath = Executor.findExecutable("claude")
         report.grammarStub = GrammarAgent.stubMode
         return report

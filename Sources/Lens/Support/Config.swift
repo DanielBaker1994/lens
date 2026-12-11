@@ -15,6 +15,8 @@ struct Config: Sendable {
     var errors: [String]
     /// the `[hotkeys]` table
     var hotkeyTable: [String: TOMLValue] = [:]
+    /// the `[screenshot]` / `[pane-shot]` tables (lens-shot's settings)
+    var shotSections: [String: [String: TOMLValue]] = [:]
 
     /// Every global key: palette (Hyper+S, opens on Recent), screenshot (Hyper+X), here (Hyper+Space, opens on Here),
     /// and recent / shots / tools (off until set). The old top-level `hotkey = …` means `here`.
@@ -51,7 +53,7 @@ struct Config: Sendable {
         let text = try? String(contentsOf: url, encoding: .utf8)
         let l = ActionConfig.load(user: text)
         for e in l.errors { Log.error("config", e) }
-        return Config(actions: l.actions, settings: l.settings, errors: l.errors, hotkeyTable: l.hotkeys)
+        return Config(actions: l.actions, settings: l.settings, errors: l.errors, hotkeyTable: l.hotkeys, shotSections: l.shot)
     }
 
     /// Creates ~/external/lens/settings.toml with commented examples when it does not exist yet.
@@ -73,12 +75,21 @@ struct Config: Sendable {
 # An old top-level `hotkey = "…"` still works and means `here`.
 [hotkeys]
 palette = "hyper+s"        # opens the palette on Recent; pressed again while open: the next pill (Recent → Shots → Tools → Here)
-screenshot = "hyper+x"     # Bansho's screenshot (Bansho must run)
+screenshot = "hyper+x"     # the screenshot overlay (lens-shot, Lens's own helper)
 here = "hyper+space"       # opens the palette on Here (the rows for the app in front)
 # recent = "hyper+r"       # open straight on Recent / Shots / Tools (off by default)
 # shots = ""
 # tools = ""
 # (keep top-level settings above [hotkeys]: a key below it belongs to the table)
+
+# Screenshot overlay (Hyper+X) and Pane Shot: Bansho's [screenshot] / [pane-shot] keys, only what you change (Lens passes them to
+# lens-shot on start and on Reload; the defaults are built in). Keep these tables last, before your [[action]]s.
+# [screenshot]
+# history = 30
+# history-dir = "~/Library/Application Support/Lens/screenshots"
+# text-accuracy = "auto"     # fast | accurate | auto
+# [pane-shot]
+# lines = 200
 
 # Your own writing prompt (expands to mdgen polish + preview; mine_only and Outlook HTML are added for email apps):
 # [[action]]
