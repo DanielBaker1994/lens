@@ -6,7 +6,7 @@
 #      (never printed, never committed), 2 panes, both logged in; the password appears nowhere (panes, Lens log)
 #   4. a wrong password: the pane says so
 #   5. the palette row: Server box (completion), Tab, Panes; then the [pam] server with the password pasted (⌘V)
-#   6. Upload files to a [pam] server: the Password box once, the shared connection opens with it, both files land
+#   6. SCP local → remote to a [pam] server: the Password box once (after ⏎ on the line), the shared connection opens with it, both files land
 # Needs: utm-ubuntu up (192.168.64.1:2222, Tests/vm/README.md), herdr + sshpass in ~/.local/bin.
 # Usage: Tests/vm/lens-vm run ssh-space 840
 . ~/lens/bin/g.sh
@@ -139,13 +139,13 @@ mkdir -p $T/zdot; printf "PROMPT='%%~ ❯ '\ncd %s\nclear\nprint -P '%%~ ❯ ls'
 printf '#!/bin/zsh\nexport ZDOTDIR=%s\nexec zsh -i\n' "$T/zdot" > $T/up.command; chmod +x $T/up.command
 pkill -x Terminal; sleep 1; open -a Terminal $T/up.command; sleep 3
 L dev-run terminal-scp-up; waitlog "mark: [0-9]+ files on screen" 10
-~/lens/bin/keytap 0 ctrl; sleep 0.3; ~/lens/bin/keytap 36; waitlog "pick: .*lens:ssh-hosts" 10
-L dev-choose utm-pam; sleep 3
+~/lens/bin/keytap 0 ctrl; sleep 0.3; ~/lens/bin/keytap 36; waitlog "scp: SCP local → remote: [0-9]+ servers" 10
+L dev-choose utm-pam; sleep 1        # the SCP line: Server, then Remote path
+L dev-choose /tmp; sleep 3           # ⏎ on the line: a [pam] server asks its password before the copy
 shot ssh-gui-3-transfer-password
 check "pam upload: the Password box came up (no open connection)" 'tail -5 $LOG | grep -q "utm-pam: a \[pam\] server, asking its password"'
 printf '%s' "$PW" | pbcopy; ~/lens/bin/keytap 9 cmd; sleep 0.4; printf '' | pbcopy
 ~/lens/bin/keytap 36; waitlog "opened a shared connection to utm-pam" 30
-L dev-choose /tmp; sleep 1
 for i in $(seq 1 30); do ssh utm "test -f /tmp/pamup-b-$TAG.txt" 2>/dev/null && break; sleep 1; done
 check "pam upload: both files landed on utm-ubuntu, owned by pamtest" '[ "$(ssh utm "stat -c %U /tmp/pamup-a-$TAG.txt /tmp/pamup-b-$TAG.txt" 2>/dev/null | sort -u)" = pamtest ]'
 check "pam upload: the log says password: (given), never the password" 'tail -n +$((LOGN+1)) $LOG | grep -q "opened a shared connection to utm-pam.*password: (given)" && ! tail -n +$((LOGN+1)) $LOG | grep -qF -- "$PW"'

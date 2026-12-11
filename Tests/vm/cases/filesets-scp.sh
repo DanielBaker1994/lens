@@ -1,6 +1,6 @@
 # filesets-scp: upload what you marked, and a whole file set, to a server over the loopback alias `selftest`.
 # Terminal shows `ls`; Mark files on screen; filter '*.png', ⌃A, ⌃U → host → folder; then the one upload row
-# "Upload files to server…" (the same picker, ⏎ uploads). Files must land, a deleted file must not be offered.
+# "SCP local → remote" (the same picker, ⏎ uploads). Files must land, a deleted file must not be offered.
 # Needs the ssh alias `selftest` (Tests/vm/README.md). Usage: Tests/vm/lens-vm run filesets-scp 180
 . ~/lens/bin/g.sh
 fails=0
@@ -34,7 +34,7 @@ L dev-run terminal-mark-files; waitlog "mark: [0-9]+ files on screen" 10
 ~/lens/bin/keytap 37 cmd; sleep 0.3
 ~/lens/bin/typekeys '*.png'; sleep 0.5
 ~/lens/bin/keytap 0 ctrl; sleep 0.3                     # ⌃A: the 2 shown
-~/lens/bin/keytap 32 ctrl; waitlog "pick: .*lens:ssh-hosts" 8   # ⌃U
+~/lens/bin/keytap 32 ctrl; waitlog "scp: SCP local → remote: [0-9]+ servers" 8   # ⌃U
 shot scp-1-hosts
 check "⌃U uploads the 2 marked files" 'new | grep -q "scp: upload 2 marked files"'
 L dev-choose selftest; sleep 1
@@ -46,7 +46,7 @@ check "marked files landed on the server" '[ -f $UP/a.png ] && [ -f $UP/b.png ]'
 check "only the marked files went" '[ ! -e $UP/notes.txt ] && [ ! -e $UP/report.pdf ] && [ ! -e $UP/photos ]'
 check "content matches" 'cmp -s $M/a.png $UP/a.png && cmp -s $M/b.png $UP/b.png'
 
-# 2. the one upload row, "Upload files to server…": the same picker, ⏎ uploads (a deleted file is not offered)
+# 2. the one upload row, "SCP local → remote": the same picker, ⏎ uploads (a deleted file is not offered)
 rm $M/report.pdf
 open -a Terminal; sleep 0.8
 ~/lens/bin/typekeys $'clear; ls\n'; sleep 1.2
@@ -54,7 +54,7 @@ L dev-run terminal-scp-up; waitlog "mark: [0-9]+ files on screen" 10
 shot scp-3-upload-row
 check "the upload row opens the picker in upload mode (3 files + 1 folder on screen)" 'new | grep "mark: .* files on screen" | tail -1 | grep -q "mark: 4 files"'
 ~/lens/bin/keytap 0 ctrl; sleep 0.3                     # ⌃A: all 4, the folder too
-~/lens/bin/keytap 36; waitlog "pick: .*lens:ssh-hosts" 8   # ⏎ = upload
+~/lens/bin/keytap 36; waitlog "scp: SCP local → remote: [0-9]+ servers" 8   # ⏎ = upload
 L dev-choose selftest; sleep 1
 L dev-choose $SETUP
 waitfile $SETUP/notes.txt 40; sleep 1

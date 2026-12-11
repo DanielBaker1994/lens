@@ -9,7 +9,7 @@ relaunch ~/lens/audit.toml
 START=$(wc -l < $LOG); new() { tail -n +$((START+1)) $LOG; }
 term_setup
 
-# 1. Upload files to server… → mark 2 → ⏎ → server pick → folder step
+# 1. SCP local → remote → mark 2 → ⏎ → the SCP line (Send filled) → Server → Remote path
 L dev-run terminal-scp-up; sleep 1.5
 ~/lens/bin/keytap 49; sleep 0.2; ~/lens/bin/keytap 49; sleep 0.3
 shot crumbs-1-mark

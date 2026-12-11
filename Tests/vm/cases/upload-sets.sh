@@ -66,7 +66,7 @@ check "→ opened the folder on screen" 'new | grep -q "upload: opened folder su
 ~/lens/bin/keytap 0 ctrl; sleep 0.3   # ⌃A: both files in it
 ~/lens/bin/keytap 123; sleep 0.4      # ←
 shot upload-sets-3-back
-~/lens/bin/keytap 36; waitlog "pick: .*lens:ssh-hosts" 10
+~/lens/bin/keytap 36; waitlog "scp: SCP local → remote: [0-9]+ servers" 10
 check "one upload of 3 marked files (set, folder)" 'new | grep -q "scp: upload 3 marked files"'
 L dev-choose utm; sleep 1.5
 L dev-choose $R/mix
@@ -82,7 +82,7 @@ L dev-run terminal-scp-up; waitlog "mark: [0-9]+ files on screen" 10; sleep 0.6
 ~/lens/bin/keytap 37 cmd; sleep 0.3; ~/lens/bin/typekeys 'docs'; sleep 0.4
 ~/lens/bin/keytap 125; sleep 0.3
 ~/lens/bin/keytap 49; sleep 0.3       # Space: the whole set
-~/lens/bin/keytap 36; waitlog "pick: .*lens:ssh-hosts" 10
+~/lens/bin/keytap 36; waitlog "scp: SCP local → remote: [0-9]+ servers" 10
 check "Space on a set row: its whole set goes" 'new | grep -q "scp: upload 2 marked files, the whole set docs"'
 L dev-choose utm; sleep 2
 shot upload-sets-4-subfolder

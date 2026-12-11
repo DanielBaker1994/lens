@@ -10,7 +10,7 @@ relaunch ~/lens/audit.toml
 START=$(wc -l < $LOG); new() { tail -n +$((START+1)) $LOG; }
 term_setup
 
-# 1. Upload files to server… → mark 2 → ⏎ → selftest → folder: the palette closes at once
+# 1. SCP local → remote → mark 2 → ⏎ → the line: Server selftest, Remote path (dev-choose fills the part + ⏎): closes at once
 L dev-run terminal-scp-up; sleep 1.5
 ~/lens/bin/keytap 125; sleep 0.2; ~/lens/bin/keytap 49; sleep 0.2; ~/lens/bin/keytap 49; sleep 0.3   # Makefile, PRODUCT.pdf
 ~/lens/bin/keytap 36; sleep 1.5

@@ -87,6 +87,68 @@ cat docs/review/WORK-PLAN.md      # this file: what I do, what is done, what I n
   swapping the host name in a /tmp copy: upload-sets fully PASS; ssh-space CLI + palette, [pam] login, wrong password,
   stacked panes, replace, HERDR_ENV all PASS (rc prompt checks limited by bash 3.2, above). These runs don't replace
   the utm runs.
+- 2026-12-11 (SCP lines, design A): the approved artifact (claude.ai, board "Prototype") needs a claude.ai login the VM
+  doesn't have; built from the brief's summary of it. Anything the summary didn't fix is decided below.
+- 2026-12-11: rows `SCP local → remote` (`terminal-scp-up`, `finder-scp`) and `SCP remote → local` (`terminal-scp-down`),
+  same ids, runs and gating (`local-screen-files`, `download-ready`); old keywords kept plus `scp`, `copy`, `local`,
+  `remote`. Finder gets only local → remote (it had no download row; gating as today).
+- 2026-12-11: in a terminal the row still opens the Mark-files picker first (today's flow); ⏎ / ⌃U there opens the line
+  with the marks in Send. Send is not a text box: `⌃Y` in Send goes back to marking and ⏎ there refills it. ⌃R to
+  local → remote with nothing marked shows `⌃Y marks files` in Send; ⏎ then says "Nothing to send".
+- 2026-12-11: no ghost when the typed text already names a choice exactly. Found live: `selftest` + ⏎ in Server took the
+  ghost `selftest-pam` (a longer recent host) and the copy went to the wrong server. Now `selftest` stays and ⌃Y lists
+  both.
+- 2026-12-11: ⏎ outside Server copies the text as typed; it never takes a ghost (only ⌃Y / → do). A stepped list row is
+  in the part already, so ⏎ copies that.
+- 2026-12-11: Esc on an open list puts the typed text back (a row reached by stepping is a preview, like zsh's menu);
+  the next Esc is the one Esc rule (back a step). Esc never clears a part: the line holds three parts of work.
+- 2026-12-11: [pam] servers: the Password box comes after ⏎ on the line (not after leaving Server), so the line stays
+  one step; skipped when the shared connection is open; Esc in the box goes back to the line.
+- 2026-12-11: the server listing is gone (`.mark` download mode, `listForDownload`, Tab completion from the server,
+  `lens:list-download`, `terminal-scp-down-pick`): "Lens never lists the server here". Menu bar Folders & Paths ▸ a
+  server folder now opens SCP remote → local with Remote path = that folder + `/`; in an ssh pane the line starts on
+  that server at the prompt's folder + `/`. VM case `download.sh` (it tested the listing) is replaced by `scp-line.sh`.
+- 2026-12-11: surfaces: menu bar group C gets `SCP Remote → Local…` + `SCP Local → Remote…` in a terminal and
+  `SCP Local → Remote…` in Finder (`runActionDirectly`, same gating; a "not available here" step says what it needs).
+  Set menus (File Sets window, palette, menu bar `File Sets ▸ NAME ▸ Upload to Server…`) keep "Upload … to Server…"
+  (the verb on the set) and open the line with the set in Send. Orb menu: unchanged (no orb in terminals / Finder, quick
+  fixes only). Header ⚙ `.scp`: unchanged (settings only, UI audit F13). `Lens doctor`: new `SCP lines` line (copied
+  paths, servers, sshpass for [pam]).
+- 2026-12-11: history: `remoteTransfers` in `history.json` (host, path, lastUp, lastDown, count; up to 300); a file
+  without it still loads. Older entries without a direction (recent files, folders, `remoteDirs`) follow the new ones
+  as `used · 3 days ago`; ⌫ forgets a path from all of them; Clear Recent Folders & Paths clears `remoteTransfers` too.
+  Recorded on every successful copy: the downloaded path (↓), the folder uploaded into (↑).
+- 2026-12-11: local → remote keeps file rows in the Remote path list (the brief: files and folders). Sending several
+  files to a file path fails safely in scp ("remote mkdir … Failure", nothing overwritten; seen live). Not filtered;
+  a follow-up could rank folders first in that direction.
+- 2026-12-11: Save to is made when missing (`createDirectory`); its rows are the typed folder's subfolders (from disk),
+  recent local folders, then Downloads / Desktop / Documents. The download engine takes the folder (`Executor.download
+  (to:)`, `RetrySpec.scpDown(to:)` optional so old Activity records still decode); everything else underneath is unchanged.
+- 2026-12-11: `dev-choose TEXT` on the line fills the part the cursor is in, then ⏎ (Server → Remote path, else
+  copy), so the existing VM cases that did `dev-choose HOST; dev-choose FOLDER` keep working.
+- 2026-12-11: utm-ubuntu's port forward (192.168.64.1:2222) was closed for the whole run; real copies ran against the
+  VM's own sshd (`selftest`), as on 2026-12-09.
+- 2026-12-11 SCP lines, what passed / failed (VM lens-test, Opus 5.5 worker):
+  - `make test`: 587 tests green (564 before; +22 in `SCPLineTests`: Tab order per direction, swap landing, filter
+    order, ghost, ⌃Y open / step / wrap, Esc restore, Tab leave, ⌫ forget, history order + meta + merge + old-file
+    decode, relative ages, server rows, Save to completion, scp command words / preview, line check; +1 guard
+    `scpLinesStayInStepOnEverySurface`).
+  - Live in this VM (screenshots in `docs/review/scp-line/`): `ut` ghosts `m` (utm from ~/.ssh/config)
+    `line-1-ghost-ut.png`; ⌃Y ⌃Y on an empty Remote path lists the history (↑ uploaded · just now, ↓ downloaded ·
+    1 min ago, older `used ·` rows) and fills row 1 `line-2-ctrly-history.png`; ⌃R keeps server + path
+    `line-3-swap.png`; local → remote with 2 marked files in Send `line-4-upload-marked.png`; a typed download
+    `line-5-download-typed.png`. PASS.
+  - Real copies against `selftest` (VM sshd): a download into ~/Downloads and into a new typed Save to folder, a
+    folder upload and a two-file upload, all over one shared connection, each recorded with its direction. PASS.
+  - VM cases: new `scp-line.sh` 10/10 PASS; `results`, `kept-marks`, `filesets-scp` PASS; `crumbs` failed once (Terminal
+    showed 1 file: the setup's typed `ls` landed late), PASS on the rerun; `activity` 19/19 PASS (its Finder `SCP local → remote` uploads go through the line via `dev-choose`). `Lens doctor` prints `ok SCP lines      7 copied paths on 1 server`.
+  - Bug found and fixed live: an exact server name + ⏎ took a longer ghost (`selftest` → `selftest-pam`).
+  - Not tested: anything against `utm` (port 2222 closed all run: the real download / upload, the `ut` ghost followed
+    by a copy, `upload-sets.sh`, `ssh-space.sh` part 6 [pam] upload, which now asks the password after ⏎ on the line).
+    Run once utm is back: `Tests/vm/lens-vm sync && Tests/vm/lens-vm run scp-line 150` (edit H to utm or pass it),
+    `run upload-sets 240`, `run ssh-space 840`. Also untested: Finder's SCP local → remote in the GUI, the menu bar
+    group C rows (built, not clicked), ⌫ forget in the GUI (unit-tested),
+    Ghostty / iTerm (Terminal only).
 
 ## 5. Report: SSH to server…, Upload file sets, Haiku label (2026-12-09, VM worker, resumed run)
 

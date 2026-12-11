@@ -1,5 +1,5 @@
 # kept-marks: marks are kept per folder for the session (UI audit F2, Q2 = a). Mark 2 → Esc → reopen in the same
-# folder: "2 marked · kept from before"; ⌃A clears them; Upload files to server… in the same folder gets them too;
+# folder: "2 marked · kept from before"; ⌃A clears them; SCP local → remote in the same folder gets them too;
 # another folder starts empty; saving to a set clears them for that folder. Usage: Tests/vm/lens-vm run kept-marks 150
 . ~/lens/bin/g.sh
 fails=0
@@ -33,9 +33,9 @@ shot kept-1; cp ~/lens/shots/kept-1.png ~/lens/shots/fix-F2.png
 check "⌃A clears the kept marks" 'new | grep "⌃A:" | tail -1 | grep -q "mark: ⌃A: 0 marked"'
 ~/lens/bin/keytap 49; sleep 0.3              # mark 1 (a.txt)
 ~/lens/bin/keytap 53; sleep 0.4; ~/lens/bin/keytap 53; sleep 0.6
-# 4. Upload files to server… in the same folder: the 1 mark is there
+# 4. SCP local → remote in the same folder: the 1 mark is there
 mark terminal-scp-up
-check "Upload files to server… restores the folder's mark" 'new | grep "files on screen" | tail -1 | grep -q "1 marked · kept from before"'
+check "SCP local → remote restores the folder's mark" 'new | grep "files on screen" | tail -1 | grep -q "1 marked · kept from before"'
 ~/lens/bin/keytap 53; sleep 0.4; ~/lens/bin/keytap 53; sleep 0.6
 # 5. another folder starts empty
 ~/lens/bin/typekeys "cd $O"$'\n'; sleep 0.4; ~/lens/bin/typekeys $'clear; ls\n'; sleep 1
