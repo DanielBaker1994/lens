@@ -48,13 +48,28 @@ enum Doctor {
         )
         report.hotkeyProblems = config.hotkeys.problems
         report.banshoQuick = await BanshoQuickClient.ping()
+        report.toolJQ = PrettyFormatter.find(["jq"]) != nil
+        report.toolXmllint = PrettyFormatter.find(["xmllint"]) != nil
         let state = await Task.detached { ShotHelperClient.state() }.value
         let own = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
         report.shotHelper = .init(binaryExists: FileManager.default.isExecutableFile(atPath: ShotHelperService.binaryURL.path),
                                   state: state, ownVersion: own)
+        report.recent = recentStatus(config: config)
         report.claudePath = Executor.findExecutable("claude")
         report.grammarStub = GrammarAgent.stubMode
         return report
+    }
+
+    /// The Recent pill: `recent.json` as saved (what the app last wrote) and, inside the app, whether the watcher runs.
+    @MainActor static func recentStatus(config: Config) -> RecentStatus {
+        let url = RecentService.storeURL
+        let data = try? Data(contentsOf: url)
+        var l = RecentLedger(home: NSHomeDirectory(), ignore: config.recent.ignoreRules, limit: config.recent.limit)
+        if let data { l.load(data, now: Date().timeIntervalSince1970, days: config.recent.days) }
+        let inApp = RecentService.shared.watch != nil
+        return RecentStatus(storePath: url.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"), storeExists: data != nil,
+                            entries: inApp ? RecentService.shared.entries.count : l.entries(now: Date().timeIntervalSince1970, days: config.recent.days).count,
+                            ownIgnoreRules: config.recent.ignore.count, days: config.recent.days, watching: inApp ? RecentService.shared.running : nil)
     }
 
     static func formatText(_ report: Report) -> String { DoctorReport.formatText(report) }

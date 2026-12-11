@@ -102,6 +102,10 @@ final class LensPanel: LensMovablePanel {
         let w: CGFloat = 600, chrome: CGFloat = 120, row: CGFloat = 33
         switch model.mode {
         case .list:
+            if model.showsRecentList {
+                let n = model.recentRows.count
+                return NSSize(width: RecentPillState.width, height: n == 0 ? 240 : chrome + CGFloat(min(n, 10)) * RecentPillState.rowHeight + 8)
+            }
             let sections = model.sections
             let n = sections.reduce(0) { $0 + $1.items.count }
             let headers = CGFloat(PaletteSections.headerCount(sections, within: 10)) * PaletteView.sectionHeaderStep
@@ -138,6 +142,9 @@ final class LensPanel: LensMovablePanel {
             return NSSize(width: PaletteView.scpLineWidth, height: chrome + 58 + list + (model.scp.note == nil ? 0 : 26))
         case .grammarFast:
             return NSSize(width: CGFloat(GrammarFast.boxWidth) + 40, height: chrome + 40 + CGFloat(GrammarFast.boxLines) * 20 + 30)
+        case .tool(let session):
+            let c = PasteToolsView.size(for: session)
+            return NSSize(width: c.width, height: chrome + c.height)
         case .running: return NSSize(width: w, height: 170)
         case .message: return NSSize(width: w, height: 220)
         case .result:
@@ -174,6 +181,8 @@ final class PaletteModel {
         case scpLine
         /// Grammar fast…: one large multi-line box (`grammarText`), ⌘⏎ polishes it headless and the result lands on the clipboard
         case grammarFast
+        /// Create File / Pretty Print / Text to Table / Find Window (Tools pill; `PasteToolsView`, keys `LensApp.handleTool`)
+        case tool(ToolSession)
     }
 
     /// The boxes of SSH to server… (`.sshForm`).
@@ -515,6 +524,8 @@ final class PaletteModel {
             return (["SSH to server"], nil)
         case .grammarFast:
             return ([GrammarFast.title.replacingOccurrences(of: "…", with: "")], nil)
+        case .tool(let session):
+            return ([session.tool.title], nil)
         case .scpLine:
             return ([scp.direction.title], nil)   // the line itself shows the server and paths
         case .result: return (back(), "Preview")
@@ -559,6 +570,7 @@ final class PaletteModel {
     var acceptVerb: String {
         switch mode {
         case .list:
+            if showsRecentList { return recentEnter.verb }
             guard let item = selectedItem else { return "Open" }
             if item.action.id == "email-file-set" { return "Attach" }
             return item.title.split(separator: " ").first.map(String.init) ?? "Open"
@@ -581,6 +593,7 @@ final class PaletteModel {
             let rows = saveRows
             return rows.indices.contains(selected) && rows[selected].isNew ? "Create set" : "Add to set"
         case .grammarFast: return "Polish → clipboard"
+        case .tool(let session): return session.tool.taskName
         case .scpLine:
             if scp.part == .server { return "Use this server" }
             return scp.direction == .download ? "Copy to this Mac" : "Copy to \(scp.server.isEmpty ? "server" : scp.server)"
@@ -647,6 +660,8 @@ final class PaletteModel {
     var banshoUp: Bool?
     /// herdr on PATH (Pane Shot only shows then); read when the palette opens
     var herdrFound = false
+    /// The Recent pill's marks, notes and callbacks (`RecentPillView.swift`).
+    var recent = RecentPillState()
 
     /// Leave the current pill for `target`: each keeps its own filter and selection until the palette closes.
     func switchPill(to target: Pill) {
@@ -654,11 +669,12 @@ final class PaletteModel {
         let m = pills.switchTo(target, query: query, selected: selected)
         Log.info("pill", "→ \(target.rawValue)")
         query = m.query   // resets `selected` and re-lays the panel out
-        selected = m == PillState.Memory() ? firstEnabledIndex() : max(0, min(m.selected, items.count - 1))
+        selected = m == PillState.Memory() ? firstEnabledIndex() : max(0, min(m.selected, listCount - 1))
         onLayout?()
     }
 
     var allItems: [PaletteItem] {
+        if pills.current == .recent { return [] }   // the Recent pill is its own list (`recentRows`)
         if pills.current != .here {
             return BanshoQuick.actions(for: pills.current, herdr: herdrFound).map { PaletteItem(action: $0, entity: nil, score: 0) }
         }
@@ -739,6 +755,8 @@ final class PaletteModel {
         if case .pick = mode {
             let o = pickOptions
             target = ListCursor.index(for: intent, from: selected, count: o.count) { o[$0].value != PickSources.errorMarker }
+        } else if showsRecentList {
+            target = ListCursor.index(for: intent, from: selected, count: recentRows.count)
         } else {
             let list = items
             target = ListCursor.index(for: intent, from: selected, count: list.count) { self.disabledReason(for: list[$0]) == nil }
@@ -816,7 +834,12 @@ struct PaletteView: View {
         if case .sshForm = model.mode { sshFocus = model.ssh.field }
         else if case .grammarFast = model.mode { grammarFocused = true }
         else if case .scpLine = model.mode { scpFocus = model.scp.part.isText ? model.scp.part : nil }
-        else { searchFocused = true }
+        else {
+            // after a tool step the old responder (its Name field / paste box) can linger: drop it, then focus the filter afresh
+            NSApp.keyWindow?.makeFirstResponder(nil)
+            searchFocused = false
+            DispatchQueue.main.async { searchFocused = true }
+        }
     }
 
     /// Pills show in the list step only (a later step has its own breadcrumb; the drawer's list is `Review › Actions`).
@@ -911,6 +934,8 @@ struct PaletteView: View {
 
     @ViewBuilder private var content: some View {
         switch model.mode {
+        case .list where model.showsRecentList:
+            RecentListView(model: model)
         case .list:
             ScrollViewReader { proxy in
                 ScrollView {
@@ -1024,6 +1049,8 @@ struct PaletteView: View {
             scpLineContent
         case .grammarFast:
             grammarFastContent
+        case .tool(let session):
+            PasteToolsView(session: session)
         case .running(let title):
             VStack(spacing: 12) {
                 ProgressView()
@@ -1422,6 +1449,8 @@ struct PaletteView: View {
     private var footerText: String {
         let esc = "Esc \(model.escapeWord)"   // Back while a step is behind, Close only when none is
         switch model.mode {
+        case .list where model.showsRecentList:
+            return model.recentFooter(esc: esc)
         case .list:
             return model.selectedItem?.entity?.kind == .path
                 ? "⏎ \(model.acceptVerb)   ⌃C Copy path   ↑↓ Select   ⌃Tab Next pill   ⌘Y Activity   \(esc)"
@@ -1442,6 +1471,8 @@ struct PaletteView: View {
             return "⏎ Done   ↑↓ Select   Esc Close"
         case .grammarFast:
             return GrammarFast.footer
+        case .tool(let session):
+            return session.footer
         case .scpLine:
             let list = model.scp.completion.listOpen
             return "⏎ \(model.acceptVerb)   ⌃Y \(list ? "Next" : "Complete")   Tab Next part   ⌃R Swap\(list && model.scpShown.contains(where: \.forgettable) ? "   ⌫ Forget" : "")   \(list ? "Esc Close list" : esc)"
@@ -1472,6 +1503,7 @@ struct PaletteView: View {
         case .fileSet(let name): "Filter \(name)…"
         case .saveTo: "New set name"
         case .ask(let item, _, _, let prompt, _): item.action.askPlaceholder ?? prompt
+        case .list where model.showsRecentList: "Filter:  *.png   **.pdf   !draft"
         default: "Filter actions…"
         }
     }

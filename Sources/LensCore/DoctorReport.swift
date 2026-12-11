@@ -2,6 +2,27 @@ import Foundation
 
 /// Plain data + text formatting for `Lens doctor` (the live checks are in the app's Doctor.swift).
 /// Usage: `print(DoctorReport.formatText(report))`
+/// What `Lens doctor` says about the Recent pill: the saved list and its rules (the CLI is not the app, so it cannot see the watcher).
+public struct RecentStatus: Encodable, Sendable, Equatable {
+    public var storePath: String
+    public var storeExists: Bool
+    public var entries: Int
+    public var ownIgnoreRules: Int
+    public var days: Int
+    /// nil = this process does not run the watcher (the CLI)
+    public var watching: Bool?
+    public init(storePath: String, storeExists: Bool, entries: Int, ownIgnoreRules: Int, days: Int, watching: Bool? = nil) {
+        self.storePath = storePath; self.storeExists = storeExists; self.entries = entries
+        self.ownIgnoreRules = ownIgnoreRules; self.days = days; self.watching = watching
+    }
+    public var doctorLine: (mark: String, text: String) {
+        if watching == false { return ("!!", "the file watcher is not running: the Recent pill stays empty") }
+        let rules = ownIgnoreRules == 0 ? "default ignore rules" : "default + \(ownIgnoreRules) own ignore rule\(ownIgnoreRules == 1 ? "" : "s") ([recent] ignore)"
+        guard storeExists else { return ("--", "no \(storePath) yet (the app writes it a few seconds after files change); \(rules), last \(days) days") }
+        return ("ok", "\(entries) file\(entries == 1 ? "" : "s") in \(storePath); \(rules), last \(days) days\(watching == true ? "; watching ~ and /private/tmp" : "")")
+    }
+}
+
 public struct DoctorReport: Encodable, Sendable, Equatable {
     public struct Benchmark: Encodable, Sendable, Equatable {
         public var seconds: Double
@@ -70,8 +91,13 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
     public var hotkeyProblems: [String] = []
     /// does Bansho's quick agent answer `ping` on `$TMPDIR/ks-quick.sock`? (nil = not checked)
     public var banshoQuick: Bool?
+    /// Create File / Pretty Print / Text to Table / Find Window: which helpers are on this Mac (`jq`, `xmllint`)
+    public var toolJQ: Bool?
+    public var toolXmllint: Bool?
     /// the Screenshot helper (lens-shot) as the CLI sees it (nil = not checked)
     public var shotHelper: ShotHelper.Status?
+    /// The Recent pill's file list (nil = not checked)
+    public var recent: RecentStatus?
     /// `claude` on PATH (Grammar fast's fallback when herdr is missing)
     public var claudePath: String?
     /// LENS_GRAMMAR_AGENT test stub in effect
@@ -140,14 +166,18 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
         line(g.mark, "Grammar fast", g.text)
         line(r.hotkey == "none" ? "--" : "ok", "Hotkeys", r.hotkey)
         for p in r.hotkeyProblems { line("!!", "Hotkey", p) }
+        if let rc = r.recent { let d = rc.doctorLine; line(d.mark, "Recent files", d.text) }
         if let h = r.shotHelper {
             let d = h.doctorLine
             line(d.mark, "Screenshot helper", d.text)
         }
+        if let jq = r.toolJQ, let xmllint = r.toolXmllint {
+            line(xmllint ? "ok" : "--", "Tools", "Create File, Pretty Print, Text to Table, Find Window are built in; Pretty Print uses \(jq ? "jq" : "Foundation (jq not found)") for JSON and \(xmllint ? "xmllint" : "nothing (xmllint not found)") for XML")
+        }
         if let up = r.banshoQuick {
             line(up ? "ok" : "--", "Bansho quick agent", up
-                ? "answering on \(BanshoQuick.socketPath()): Recent, Create File, Pretty Print, Text to Table and Find Window forward there (its own quick-hotkey-palette / -screenshot must be empty: Lens holds those keys)"
-                : "not answering on \(BanshoQuick.socketPath()): the Recent / Create File / Pretty Print / Text to Table / Find Window rows say Needs Bansho")
+                ? "answering on \(BanshoQuick.socketPath()): no palette row forwards there any more (its own quick-hotkey-palette / -screenshot must be empty: Lens holds those keys)"
+                : "not answering on \(BanshoQuick.socketPath()): nothing in Lens needs it")
         }
         return out.joined(separator: "\n")
     }

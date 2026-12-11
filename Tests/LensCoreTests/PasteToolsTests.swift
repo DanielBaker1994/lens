@@ -1,0 +1,100 @@
+import Testing
+import Foundation
+@testable import LensCore
+
+@Suite struct PasteToolsTests {
+    func tmp() -> String {
+        let d = NSTemporaryDirectory() + "lens-pt-" + UUID().uuidString
+        try? FileManager.default.createDirectory(atPath: d, withIntermediateDirectories: true)
+        return d
+    }
+    func date(_ y: Int, _ m: Int, _ d: Int, _ h: Int = 9, _ mi: Int = 5, _ s: Int = 7) -> Date {
+        Calendar.current.date(from: DateComponents(year: y, month: m, day: d, hour: h, minute: mi, second: s))!
+    }
+
+    @Test func runIDsRoundTrip() {
+        for t in PasteTool.allCases { #expect(PasteTool.tool(ofRun: t.run) == t) }
+        #expect(PasteTool.tool(ofRun: "lens:bansho:filefast") == nil)
+        #expect(PasteTool.tool(ofRun: "lens:tool:nope") == nil)
+    }
+    @Test func saveDirSetting() {
+        let t: [String: [String: TOMLValue]] = ["filefast": ["save-dir": .string("~/notes")], "text-table": ["save-dir": .string("  ")]]
+        #expect(PasteTool.createFile.saveDir(t) == NSHomeDirectory() + "/notes")
+        #expect(PasteTool.createFile.saveDir([:]) == "/tmp/filefast")
+        #expect(PasteTool.textTable.saveDir(t) == "/tmp/text-table")
+    }
+
+    @Test func createFileDatedFolderAndNames() throws {
+        let root = tmp()
+        let d = date(2026, 12, 11)
+        #expect(FileFast.datedDir(root: root + "/", date: d) == root + "/2026_12_11")
+        #expect(FileFast.defaultName(d) == "note-090507.txt")
+        #expect(FileFast.cleanName("../etc/x.txt", date: d) == "-etc-x.txt")
+        #expect(FileFast.cleanName("  ", date: d) == "note-090507.txt")
+        let a = try FileFast.save(name: "report.txt", contents: "one", root: root, date: d)
+        #expect(a == root + "/2026_12_11/report.txt")
+        #expect(try FileFast.save(name: "report.txt", contents: "one", root: root, date: d) == a, "same contents rewrite the same file")
+        let b = try FileFast.save(name: "report.txt", contents: "two", root: root, date: d)
+        #expect(b.hasSuffix("/report-2.txt"))
+        #expect(try String(contentsOfFile: a, encoding: .utf8) == "one")
+        let c = try FileFast.save(name: "Makefile", contents: "x", root: root, date: d)
+        let c2 = try FileFast.save(name: "Makefile", contents: "y", root: root, date: d)
+        #expect(c.hasSuffix("/Makefile") && c2.hasSuffix("/Makefile-2"))
+    }
+
+    @Test func prettyKindExtAndPath() throws {
+        #expect(PrettyPrint.ext(" {\"a\":1}") == "json" && PrettyPrint.ext("[1]") == "json")
+        #expect(PrettyPrint.ext("\n<a/>") == "xml" && PrettyPrint.ext("hello") == "txt" && PrettyPrint.ext("") == "txt")
+        let root = tmp()
+        let p = PrettyPrint.savePath(dir: root + "/", contents: "{}", date: date(2026, 12, 11))
+        #expect(p == root + "/prettyprint-20261211-090507.json")
+        let saved = try PrettyPrint.save("{}", dir: root + "/sub", date: date(2026, 12, 11))
+        #expect(FileManager.default.fileExists(atPath: saved))
+    }
+    @Test func foundationJSONFallback() {
+        #expect(PrettyPrint.foundationJSON("{\"b\":1,\"a\":\"x/y\"}") == "{\n  \"a\" : \"x/y\",\n  \"b\" : 1\n}\n")
+        #expect(PrettyPrint.foundationJSON("{oops") == nil)
+    }
+    func words(_ s: String, _ spans: [PrettyPrint.Span]) -> [String] {
+        spans.map { "\($0.token):" + (s as NSString).substring(with: $0.range) }
+    }
+    @Test func jsonHighlight() {
+        let s = "{\n  \"k\": [1, -2.5e3, true, null, \"v\\\"q\"]\n}"
+        #expect(words(s, PrettyPrint.highlight(s)) == ["punct:{", "key:\"k\"", "punct::", "punct:[", "number:1", "punct:,", "number:-2.5e3", "punct:,",
+                                                       "literal:true", "punct:,", "literal:null", "punct:,", "string:\"v\\\"q\"", "punct:]", "punct:}"])
+    }
+    @Test func xmlHighlight() {
+        let s = "<?xml version=\"1.0\"?><a id='1'><!-- c --><b/>t</a>"
+        let w = words(s, PrettyPrint.highlight(s))
+        #expect(w == ["tag:<?xml", "attribute:version", "string:\"1.0\"", "tag:?>", "tag:<a", "attribute:id", "string:'1'", "tag:>",
+                      "comment:<!-- c -->", "tag:<b", "tag:/>", "tag:</a", "tag:>"])
+    }
+    @Test func plainTextHasNoSpans() { #expect(PrettyPrint.highlight("hello {not json").isEmpty) }
+
+    // MARK: Find Window
+    typealias W = FindWindow.RawWindow
+    @Test func candidatesMergeByPidAndSkipSelf() {
+        let ws = [
+            W(pid: 50, owner: "Lens", title: "me", width: 700, height: 400),
+            W(pid: 10, owner: "Ghostty", title: "zsh", x: 0, y: 0, width: 800, height: 600),
+            W(pid: 20, owner: "Orphan", title: "", layer: 3, alpha: 0, x: 100, y: 100, width: 28, height: 40),
+            W(pid: 30, owner: "Dock", width: 50, height: 50),
+            W(pid: 40, owner: "Clock", layer: 25, y: 5, width: 60, height: 20),
+        ]
+        let c = FindWindow.candidates(windows: ws, mouse: (110, 110), focused: (10, "Ghostty"), front: (50, "Lens"), exclude: 50) { $0 == 20 ? ["not an app"] : [] }
+        #expect(c.map(\.pid) == [10, 20], "pointer rows first, in window order; the menu-bar item and Lens itself stay out")
+        #expect(c.first { $0.pid == 20 }?.kind == .underPointer)
+        #expect(c.first { $0.pid == 20 }?.note == "invisible, layer 3, not an app")
+        #expect(c.first { $0.pid == 10 }?.kind == .underPointer, "pointer beats focused")
+        #expect(c.first { $0.pid == 10 }?.title == "zsh")
+        #expect(!c.contains { $0.pid == 50 || $0.pid == 30 })
+    }
+    @Test func menuBarItemsStayOut() {
+        let ws = [W(pid: 40, owner: "Clock", layer: 25, y: 5, width: 60, height: 20)]
+        #expect(FindWindow.candidates(windows: ws, mouse: (900, 900), focused: nil, front: nil, exclude: 1).isEmpty)
+    }
+    @Test func refusals() {
+        #expect(FindWindow.refusal(pid: 1, own: 9) != nil && FindWindow.refusal(pid: 9, own: 9) != nil && FindWindow.refusal(pid: 10, own: 9) == nil)
+        #expect(FindWindow.countdown(2) == "Point at the window: 2 s")
+    }
+}

@@ -22,8 +22,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// `Lens activity`: open the Activity panel.
     static let showActivityNotification = Notification.Name("dev.danielbaker.lens.activity")
 
-    private let panel = LensPanel()
-    private let model = PaletteModel()
+    let panel = LensPanel()
+    let model = PaletteModel()
     private var status: NSStatusItem?
     private var keyMonitor: Any?
     /// one line per global key that is not registered (bad spec, same key twice, taken by another app)
@@ -32,7 +32,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var runID: UInt64 = 0
     /// Previous modes + queries for step-by-step Esc navigation (list → pick → pick2 → ask).
     /// The footer reads it: "Esc Back" while there is a step behind, "Esc Close" only when there isn't.
-    private var navStack: [(mode: PaletteModel.Mode, query: String)] = [] {
+    var navStack: [(mode: PaletteModel.Mode, query: String)] = [] {
         didSet { model.canGoBack = !navStack.isEmpty; model.backModes = navStack.map(\.mode) }
     }
     /// A preview on screen whose job is still open: left without Replace / Copy (Esc, click away), it becomes a
@@ -64,13 +64,13 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Grace window right after opening `LensPanel` so a trailing focus event from Chrome doesn't slam it shut.
     private var ignoreResignUntil: Date = .distantPast
     /// True while the ⚙ menu or its Add Word… alert is up: the palette and the drawer stay open.
-    private var isPresentingMenu = false
+    var isPresentingMenu = false
     /// While a file set shows in the palette: re-checks which of its files still exist.
     private var fileSetTimer: Timer?
     /// Where drag-out steps go (UI audit F1), found once per palette show.
     private var dropTarget: (pid: pid_t, content: NSRect, caretX: CGFloat?)?
-    private let button = AppButton()
-    private let changeToast = ChangeToast()
+    let button = AppButton()
+    let changeToast = ChangeToast()
     private var grammar = GrammarFast.State()
     private var grammarUndo: (() -> Void)?
     private var grammarTimer: Timer?
@@ -331,6 +331,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard alert.runModal() == .alertSecondButtonReturn else { return .terminateCancel }
         }
         ShotHelperService.shared.stop()
+        RecentService.shared.stop()   // saves recent.json
         guard JobCenter.shared.cancelAllForQuit() else { return .terminateNow }
         // give the cancelled process groups a moment to receive SIGTERM before Lens exits (state already saved as .interrupted)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { NSApp.reply(toApplicationShouldTerminate: true) }
@@ -357,6 +358,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
         ShotHelperService.shared.start(config: model.config)   // writes lens-shot.toml; starts the helper once
+        wireRecent()
+        RecentService.shared.start(config: model.config)       // the Recent pill's file watcher (recent.json)
         status?.menu = menu()
     }
 
@@ -383,7 +386,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Sends `request` to lens-shot off the main thread (1 s limit); no answer → an orange toast. The helper is Lens's own
     /// child, so "no answer" means it is restarting or gave up (`Lens doctor` says which).
-    private func sendToShotHelper(_ request: ShotHelper.Request, what: String, after delay: Double = 0.15) {
+    func sendToShotHelper(_ request: ShotHelper.Request, what: String, after delay: Double = 0.15) {
         let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in   // the closed palette hands focus back first
             Task.detached {
@@ -456,6 +459,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.fromDrawer = false
         dropTarget = nil
         panel.dragOutContent = nil
+        model.recent.reset()
+        if model.showsRecentList { Log.info("recent", "palette: \(model.recentRows.count) rows, first \(model.recentRows.prefix(3).map(\.name).joined(separator: ", ")); ⏎ \(model.recentEnter.verb)") }
         Log.info("show", "\(model.ctx.summary)\(model.ctx.capabilities.isEmpty ? "" : " [\(model.ctx.capabilities.joined(separator: ","))]") → \(model.items.map(\.action.id).joined(separator: " "))")
         model.focusTick += 1
         panel.place(window: model.ctx.windowFrame, pill: anchorOverride ?? button.currentFrame, size: LensPanel.size(for: model, window: model.ctx.windowFrame))
@@ -529,6 +534,9 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             model.sshRefreshRun()
             if halves.count > 1 { model.ssh.run = halves[1]; model.ssh.runEdited = true }
             Log.info("dev", "dev-choose ssh: \(model.ssh.host) \(model.ssh.panes) then run: \(model.ssh.run)")
+        case .tool(let session):   // the text for the box (Find Window: nothing), then the tool's ⌘⏎
+            Log.info("dev", "dev-choose \(session.tool.rawValue): \(text.count) chars")
+            devChooseTool(session, text)
         case .grammarFast:   // the text to polish: fills the box and polishes (⌘⏎)
             Log.info("dev", "dev-choose grammar: \(text.count) chars")
             model.grammarText = text
@@ -553,7 +561,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func hide(restoreFocus: Bool = true) {
+    func hide(restoreFocus: Bool = true) {
         if case .result = model.mode { parkPreview() }
         model.fromDrawer = false
         // closing the popup on a running action never throws its work away: it goes on in the background
@@ -593,7 +601,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// The one Esc rule (docs/UI-SURFACES.md §2.3), after the caller cleared a typed filter: back one step, and
     /// close only when there is no step behind. A palette opened from the Review Drawer (Tab) has the drawer behind it.
-    private func escapeBack() {
+    func escapeBack() {
         if !navStack.isEmpty { stepBack() }
         else if model.fromDrawer, case .list = model.mode { backToDrawer() }
         else { hide() }
@@ -623,7 +631,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         JobCenter.shared.dropForeground(p.id)
     }
 
-    private func stepBack() {
+    func stepBack() {
         if case .result = model.mode { parkPreview() }
         runID &+= 1
         runTask?.cancel()
@@ -675,7 +683,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// Keys shared by every palette step that has them: ⌘K ⚙ menu, ⌘, settings.toml, ⌘L search field.
-    private func handleCommon(_ intent: NavigationIntent?) -> Bool {
+    func handleCommon(_ intent: NavigationIntent?) -> Bool {
         switch intent {
         case .actionMenu: openSettingsMenuFromKeyboard(); return true
         case .openSettings: menuEdit(); return true
@@ -703,6 +711,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 model.switchPill(to: move == .next ? model.pill.next : model.pill.previous)
                 return true
             }
+            if model.showsRecentList { return handleRecent(k) }   // the Recent pill's own keys (LensApp+Recent.swift)
             let intent = NavigationKey.classify(k, allowTabCycle: true, isQueryEmpty: queryEmpty)
             switch intent {
             case .escape:
@@ -812,6 +821,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return handleSCPLine(k)
         case .grammarFast:
             return handleGrammarFast(k)
+        case .tool(let session):
+            return handleTool(k, session)
         }
     }
 
@@ -928,7 +939,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Opens the SCP line (approved design A): `[Server] : [Remote path] → [Save to]` or `[Send] → [Server] : [Remote
     /// path]`. `send`: the files local → remote copies (marks, a set, Finder's selection); the cursor starts in `part`.
-    private func openSCPLine(_ direction: SCPDirection, server: String? = nil, path: String = "", part: SCPPart? = nil,
+    func openSCPLine(_ direction: SCPDirection, server: String? = nil, path: String = "", part: SCPPart? = nil,
                              send: [String] = [], sendLabel: String = "") {
         navStack.append((model.mode, model.query))
         markingForSCPLine = false
@@ -951,7 +962,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// What Send says: "a.png", "3 marked files", "set proj · 4 files" (`from` names where they came from).
-    private static func sendLabel(_ paths: [String], set: String?) -> String {
+    static func sendLabel(_ paths: [String], set: String?) -> String {
         if let set { return "set \(set) · \(PaletteModel.count(paths.count, "file"))" }
         if paths.count == 1 { return (paths[0] as NSString).lastPathComponent }
         return "\(paths.count) files · " + paths.prefix(3).map { ($0 as NSString).lastPathComponent }.joined(separator: ", ") + (paths.count > 3 ? ", …" : "")
@@ -1525,7 +1536,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Selects everything in the palette's text field (next turn, once focus landed): Lens has no Edit menu, so ⌘A
     /// never arrives as a menu action.
-    private func selectAllInField() {
+    func selectAllInField() {
         DispatchQueue.main.async { NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil) }
     }
 
@@ -1751,7 +1762,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// ⏎ after marking: Save … to (the search field is the new set's name, the folder's name to start).
-    private func openSaveTo() {
+    func openSaveTo() {
         guard model.saveCount > 0 else { return }
         navStack.append((model.mode, model.query))
         model.saveNote = nil
@@ -1965,6 +1976,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             sendToShotHelper(request, what: item.title.lowercased())
             return
         }
+        if let tool = PasteTool.tool(ofRun: item.action.run) { openTool(tool); return }   // Create File, Pretty Print, Text to Table, Find Window
         if let id = BanshoQuick.commandID(ofRun: item.action.run) {   // Recent / Tools: the palette closes, Bansho opens it
             hide()
             forwardToBansho(.open(id), what: item.title.lowercased())
@@ -3399,7 +3411,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// Runs a menu or alert of Lens's own over the palette / drawer: losing key doesn't close them, their keys pause.
-    private func whilePresenting(_ body: () -> Void) {
+    func whilePresenting(_ body: () -> Void) {
         let outer = isPresentingMenu
         isPresentingMenu = true
         reviewDrawer.isPresentingMenu = true

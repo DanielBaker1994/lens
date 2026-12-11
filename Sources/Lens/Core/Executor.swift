@@ -456,6 +456,14 @@ enum Executor {
                                   fieldSnapshot: fieldSnapshot, focusedRole: ctx.focusedRole,
                                   selectionRange: nil, insertAtCursor: true)
             return .result(text: text, note: "", safetyWarning: nil, original: nil, html: html, replace: replace)
+        case "paste-table-outlook":   // the clipboard's text as an inline-styled HTML table at the cursor (Text to Table's ⌘⏎, without the box)
+            let table = TextTable.parse(text)
+            guard !table.isEmpty, table.columns >= 2 else { return .failed("The clipboard has no table: tab, | pipe, comma or column-separated text.") }
+            let html = TextTable.outlook(table)
+            let replace = Replace(selectAll: false, range: nil, html: html, untouched: 0, original: "",
+                                  fieldSnapshot: fieldSnapshot, focusedRole: ctx.focusedRole,
+                                  selectionRange: nil, insertAtCursor: true)
+            return .result(text: TextTable.markdown(table), note: "", safetyWarning: nil, original: nil, html: html, replace: replace)
         case "webex-attach-here":
             // the chat you're in: no token, no chat picker; the file waits in the message box, never sent
             guard let path = pick?.value, FileManager.default.fileExists(atPath: path) else { return .failed("No file chosen.") }

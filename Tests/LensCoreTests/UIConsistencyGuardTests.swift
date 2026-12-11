@@ -520,6 +520,33 @@ struct UIConsistencyGuardTests {
         for r in BanshoQuick.rows { #expect(!builtIn.contains(r.id), "`\(r.id)` must stay a forwarded row, not a Here action") }
     }
 
+    /// Bansho merge Phase 3a: the Recent pill (native list, keys, row menu, context ⏎, watcher, doctor line) on every surface.
+    @Test func recentPillStaysInStep() {
+        let section = "docs/UI-SURFACES.md §2.7 Pills (Recent pill)"
+        let palette = Self.read("Sources/Lens/UI/Palette.swift")
+        let recentApp = Self.read("Sources/Lens/App/LensApp+Recent.swift")
+        #expect(palette.contains("showsRecentList") && palette.contains("RecentListView") && palette.contains("recentFooter"), "Palette lost the Recent list / footer: \(section)")
+        #expect(Self.lensApp.contains("handleRecent(k)") && Self.lensApp.contains("RecentService.shared.start") && Self.lensApp.contains("RecentService.shared.stop()"),
+                "LensApp must route keys to handleRecent and start / stop the watcher: \(section)")
+        #expect(Self.read("Sources/Lens/Support/Doctor.swift").contains("recentStatus"), "`Lens doctor` lost the Recent files line: \(section)")
+        #expect(DoctorReport.formatText({
+            var r = DoctorReport(accessibility: true, ai: .init(usable: true, status: ""), mdgenPath: nil, herdrPath: nil,
+                                 settings: .init(exists: false, actionCount: 0), dictionaryWords: 0,
+                                 ssh: .init(iniExists: false, iniHosts: 0, iniFolders: 0, sshConfigHosts: 0), hotkey: "x")
+            r.recent = RecentStatus(storePath: "~/r.json", storeExists: true, entries: 3, ownIgnoreRules: 0, days: 14)
+            return r
+        }()).contains("Recent files"), "Doctor text lost the Recent files line: \(section)")
+        // every row-menu command is wired, and its key shows in the docs
+        for c in RecentCommand.allCases { #expect(recentApp.contains(".\(c.rawValue)"), "LensApp+Recent.swift does not run `\(c.rawValue)`: \(section)") }
+        for needle in ["Recent pill", "RecentListView", "RecentKey", "RecentEnter", "RecentCommand", "recent.json", "[recent]", "Recent files",
+                       "Attach to this chat", "Paste path", "⇧Space", "⌘⇧C", "⌘⇧R", "⌘⌫"] {
+            #expect(Self.doc.contains(needle), "docs/UI-SURFACES.md lost `\(needle)`: \(section)")
+        }
+        // the everywhere tools never leak into Here, and Recent has no forwarded row left
+        #expect(BanshoQuick.rows.allSatisfy { $0.pill != .recent }, "Recent is native now; no forwarded row: \(section)")
+        #expect(ActionConfig.load(user: nil).actions.allSatisfy { !$0.id.hasPrefix("recent") }, "no generic Recent row in Here (CLAUDE.md): \(section)")
+    }
+
     /// Bansho merge Phase 2: Hyper+X, the Shots / Tools screenshot rows and the doctor line go to lens-shot, on every surface.
     @Test func screenshotHelperStaysInStep() {
         let section = "docs/UI-SURFACES.md §2.7 Pills, forwarded rows and global hotkeys (Screenshot helper)"

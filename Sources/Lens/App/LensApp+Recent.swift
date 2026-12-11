@@ -1,0 +1,287 @@
+import AppKit
+import LensCore
+
+/// Quick Look for the Recent pill: `qlmanage -p` in its own window (the palette is not in the responder chain Quick Look
+/// wants). It takes the keyboard, so the palette closes; the preview stays until you close it (Esc), like Finder's.
+@MainActor
+enum RecentQuickLook {
+    private static var process: Process?
+
+    static func open(_ paths: [String]) {
+        close()
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/qlmanage")
+        p.arguments = ["-p"] + paths
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        do { try p.run(); process = p; Log.info("recent", "quick look: \(paths.count) file(s), pid \(p.processIdentifier)") }
+        catch { Log.error("recent", "quick look: \(error)") }
+    }
+
+    static func close() {
+        guard let p = process else { return }
+        if p.isRunning { p.terminate() }
+        process = nil
+    }
+}
+
+/// The Recent pill: keys, the row menu, and context ⏎ (BANSHO-MERGE-PLAN §4.1, §4.3).
+extension LensApp {
+    func wireRecent() {
+        model.recent.enter = { [weak self] in self?.recentEnter() }
+        model.recent.menu = { [weak self] in self?.recentMenu() }
+        RecentService.shared.onChange = { [weak self] in self?.model.recent.tick += 1 }
+    }
+
+    // MARK: keys
+
+    /// Space marks, Tab marks and steps, ⌃A marks all shown, ⇧Space Quick Look, ⌘K the row menu, ⌘⇧C copy file, ⌘O open,
+    /// ⌘⇧R reveal, ⌘R rename, ⌘⌫ forget, bare 1–9 on an empty filter, ⏎ the app's verb. Typing filters (words, globs, `!x`).
+    func handleRecent(_ k: KeyStroke) -> Bool {
+        let empty = model.query.isEmpty
+        let rows = model.recentRows
+        if let key = RecentKey.classify(k, queryEmpty: empty) {
+            switch key {
+            case .mark, .markAndStep:
+                if rows.indices.contains(model.selected) {
+                    model.recent.marks = RecentList.toggle(rows[model.selected].id, in: model.recent.marks)
+                    model.recent.note = nil
+                    if key == .markAndStep, model.selected < rows.count - 1 { model.selected += 1 }
+                }
+            case .markAll: model.recent.marks = RecentList.toggleAll(rows, marked: model.recent.marks); model.recent.note = nil
+            case .menu: recentMenuFromKeyboard()
+            case .row(let i):
+                guard rows.indices.contains(i) else { return true }
+                model.selected = i
+                recentEnter()
+            case .quickLook: recentRun(.quickLook)
+            case .copyFile: recentRun(.copyFile)
+            case .copyPath: recentRun(.copyPath)
+            case .open: recentRun(.open)
+            case .reveal: recentRun(.reveal)
+            case .rename: recentRun(.rename)
+            case .forget: recentRun(.forget)
+            }
+            return true
+        }
+        if k.ctrlOnly, NavigationKey.key(k, "u", 32, control: "\u{15}"), model.inTerminal {   // ⌃U: SCP local → remote with the files in Send
+            recentRun(.upload)
+            return true
+        }
+        switch NavigationKey.classify(k, allowTabCycle: true, isQueryEmpty: empty) {
+        case .escape:
+            if !empty { model.query = "" } else { escapeBack() }   // marks stay until ⌃A or the palette closes
+            return true
+        case .accept: recentEnter(); return true
+        case .quickSelect(let n):
+            guard rows.indices.contains(n) else { return true }
+            model.selected = n
+            recentEnter()
+            return true
+        case .backOnEmpty: return false
+        case let i?:
+            if let t = ListCursor.index(for: i, from: model.selected, count: rows.count) { model.selected = t; model.recent.note = nil; return true }
+            return handleCommon(i)
+        case nil: return false
+        }
+    }
+
+    // MARK: ⏎ (what the app in front needs)
+
+    func recentEnter() {
+        let t = model.recentTargets.map(\.path).filter { FileManager.default.fileExists(atPath: $0) }
+        guard !t.isEmpty else { model.recent.note = "Those files are gone"; return }
+        let ctx = model.ctx
+        let how = model.recentEnter
+        Log.info("recent", "⏎ \(how.verb): \(t.count) file(s) in \(ctx.bundleID)")
+        switch how {
+        case .attach, .attachWebex:
+            let webex = how == .attachWebex
+            let label = webex ? "Webex" : (ctx.displayAppName.isEmpty ? ctx.appName : ctx.displayAppName)
+            hide(restoreFocus: false)
+            Task {
+                let r = webex ? await TextIO.attachHere(t, webexPID: ctx.pid)
+                              : await TextIO.attachToMail(t, pid: ctx.pid, bundleID: ctx.bundleID, label: label)
+                switch r {
+                case .pasted:
+                    recentToast(webex ? "Attached to this chat" : "Attached \(Self.noun(t))", subtitle: webex ? "Press Enter in Webex to send" : "Not sent", pid: ctx.pid)
+                case .clipboardOnly(let reason):
+                    recentToast("\(Self.noun(t)) copied: \(reason)", subtitle: "Click the message box, then ⌘V", warning: true, pid: ctx.pid)
+                }
+            }
+        case .pastePath:
+            let line = RecentEnter.promptLine(t)
+            hide()
+            Task {
+                NSRunningApplication(processIdentifier: ctx.pid)?.activate()
+                for _ in 0..<66 where NSWorkspace.shared.frontmostApplication?.processIdentifier != ctx.pid { try? await Task.sleep(for: .milliseconds(30)) }
+                try? await Task.sleep(for: .milliseconds(80))
+                let ok = await TextIO.type(line, expectedPID: ctx.pid)
+                Log.info("recent", "pasted \(t.count) path(s) at the prompt: \(ok ? "done" : "focus moved, nothing typed")")
+            }
+        case .reveal:
+            hide(restoreFocus: false)
+            NSWorkspace.shared.activateFileViewerSelecting(t.map { URL(fileURLWithPath: $0) })
+        case .copy:
+            copyFiles(t)
+            let pid = ctx.pid
+            hide()
+            recentToast("Copied \(t.count == 1 ? (t[0] as NSString).lastPathComponent : Self.noun(t))", subtitle: "⌘V to paste", pid: pid)
+        }
+    }
+
+    static func noun(_ paths: [String]) -> String { "\(paths.count) file\(paths.count == 1 ? "" : "s")" }
+
+    private func copyFiles(_ paths: [String]) {
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.writeObjects(paths.map { URL(fileURLWithPath: $0) as NSURL })   // file URLs only: a text path would paste as text
+    }
+
+    func recentToast(_ title: String, subtitle: String = "", warning: Bool = false, pid: pid_t? = nil) {
+        changeToast.show(title: title, subtitle: subtitle, changes: [], anchorPill: nil, windowFrame: nil,
+                         targetPID: pid ?? model.ctx.pid, canUndo: false, warning: warning)
+    }
+
+    // MARK: the row menu (⌘K and right-click)
+
+    private func recentMenuFromKeyboard() {
+        let f = panel.frame
+        let y = f.maxY - 130 - CGFloat(max(0, min(model.selected, 9))) * RecentPillState.rowHeight
+        let at = NSPoint(x: f.minX + 140, y: max(f.minY + 40, y))
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.panel.isVisible, let m = self.recentMenu() else { return }
+            self.whilePresenting { _ = m.popUp(positioning: nil, at: at, in: nil) }
+        }
+    }
+
+    func recentMenu() -> NSMenu? {
+        let t = model.recentTargets
+        guard !t.isEmpty else { return nil }
+        let images = t.allSatisfy { Self.isImageFile($0.path) }
+        let cmds = RecentCommand.menu(count: t.count, allImages: images, helper: ShotHelperService.shared.usable)
+        Log.info("recent", "row menu: \(cmds.count) commands for \(t.count) file(s)\(images ? ", pictures" : "")")
+        let m = NSMenu()
+        for c in cmds {
+            if c == .editScreenshot || c == .rename || c == .forget { m.addItem(.separator()) }
+            let item = ClosureMenuItem(c.title, symbol: c.symbol) { [weak self] in self?.recentRun(c) }
+            if let h = c.hint {
+                let s = NSMutableAttributedString(string: c.title + "    ")
+                s.append(NSAttributedString(string: h, attributes: [.foregroundColor: NSColor.secondaryLabelColor]))
+                item.attributedTitle = s
+            }
+            m.addItem(item)
+        }
+        return m
+    }
+
+    /// A picture by its first bytes, not its name (`RecentList.isImage`).
+    static func isImageFile(_ path: String) -> Bool {
+        guard let h = FileHandle(forReadingAtPath: path) else { return false }
+        defer { try? h.close() }
+        return RecentList.isImage(header: [UInt8](h.readData(ofLength: 16)))
+    }
+
+    func recentRun(_ c: RecentCommand) {
+        let rows = model.recentTargets
+        let paths = rows.map(\.path)
+        guard !paths.isEmpty else { return }
+        let urls = paths.map { URL(fileURLWithPath: $0) }
+        let pid = model.ctx.pid
+        switch c {
+        case .open:
+            hide(restoreFocus: false)
+            for u in urls { NSWorkspace.shared.open(u) }
+        case .reveal:
+            hide(restoreFocus: false)
+            NSWorkspace.shared.activateFileViewerSelecting(urls)
+        case .copyPath:
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(paths.joined(separator: "\n"), forType: .string)
+            hide()
+            recentToast(paths.count == 1 ? "Path copied" : "\(paths.count) paths copied", subtitle: paths.count == 1 ? paths[0] : "", pid: pid)
+        case .copyFile:
+            copyFiles(paths)
+            hide()
+            recentToast("Copied \(paths.count == 1 ? (paths[0] as NSString).lastPathComponent : Self.noun(paths))", subtitle: "⌘V to paste", pid: pid)
+        case .copyMarkdown:
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(RecentList.markdown(paths), forType: .string)
+            hide()
+            recentToast("Markdown copied", subtitle: paths.count == 1 ? "![](\(paths[0]))" : "\(paths.count) image links", pid: pid)
+        case .quickLook:
+            RecentQuickLook.open(paths)
+        case .addToSet:
+            let files = paths.map { p -> ScreenFile in
+                var d: ObjCBool = false
+                FileManager.default.fileExists(atPath: p, isDirectory: &d)
+                return ScreenFile(display: (p as NSString).lastPathComponent, path: p, source: "Recent", isFolder: d.boolValue)
+            }
+            model.markKey = nil
+            model.marksRestored = nil
+            model.marks = FileMarks(files)
+            model.marks.toggleAllShown()
+            model.markUpload = false
+            model.markFolder = nil
+            model.marksFromFinder = true   // the marks are not a folder's: nothing is kept for later
+            Log.info("recent", "\(files.count) file(s) → Save to…")
+            openSaveTo()
+        case .upload:
+            model.uploadFiles = paths
+            model.uploadSubfolder = nil
+            openSCPLine(.upload, send: paths, sendLabel: Self.sendLabel(paths, set: nil))
+        case .editScreenshot, .copyText:
+            guard let r = c.shotRequest(paths: paths) else { return }
+            hide()
+            sendToShotHelper(r, what: c == .copyText ? "copy text from picture" : "edit")
+        case .rename:
+            guard let row = rows.first else { return }
+            renameRecent(row.path)
+        case .forget:
+            for p in paths { RecentService.shared.watch?.forget(p) }
+            RecentService.shared.watch?.flush()
+            model.recent.marks.subtract(paths)
+            model.recent.tick += 1
+            model.selected = max(0, min(model.selected, model.recentRows.count - 1))
+            model.recent.note = "Forgot \(Self.noun(paths)) · the files stay on disk"
+        }
+    }
+
+    /// Rename… on one file: a small dialog with the name; the Recent entry keeps its place and why.
+    private func renameRecent(_ path: String) {
+        let old = path as NSString
+        isPresentingMenu = true
+        defer { isPresentingMenu = false }
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
+        field.stringValue = old.lastPathComponent
+        let alert = NSAlert()
+        alert.messageText = "Rename “\(old.lastPathComponent)”"
+        alert.informativeText = old.deletingLastPathComponent.replacingOccurrences(of: NSHomeDirectory(), with: "~")
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Rename")
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = field
+        NSApp.activate(ignoringOtherApps: true)
+        let answer = alert.runModal()
+        panel.makeKeyAndOrderFront(nil)
+        model.focusTick += 1
+        let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard answer == .alertFirstButtonReturn, !name.isEmpty, name != old.lastPathComponent, !name.contains("/") else { return }
+        let new = old.deletingLastPathComponent + "/" + name
+        guard !FileManager.default.fileExists(atPath: new) || name.lowercased() == old.lastPathComponent.lowercased() else {
+            model.recent.note = "“\(name)” already exists"
+            return
+        }
+        do {
+            try FileManager.default.moveItem(atPath: path, toPath: new)
+            RecentService.shared.watch?.ownChange(old: path, new: new)
+            RecentService.shared.watch?.flush()
+            if model.recent.marks.remove(path) != nil { model.recent.marks.insert(new) }
+            model.recent.tick += 1
+            model.recent.note = "Renamed to \(name)"
+            Log.info("recent", "renamed \(old.lastPathComponent) → \(name)")
+        } catch {
+            model.recent.note = "Couldn't rename: \(error.localizedDescription)"
+        }
+    }
+}

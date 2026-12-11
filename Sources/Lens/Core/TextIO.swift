@@ -186,6 +186,20 @@ enum TextIO {
         )
     }
 
+    /// A mail in front (Outlook desktop, Outlook Web, Gmail): back to the app, verify the compose box is focused via
+    /// Accessibility, paste the files as file URLs (the app attaches them; never sends). Used by the Recent pill's ⏎.
+    static func attachToMail(_ paths: [String], pid: pid_t, bundleID: String, label: String) async -> AttachResult {
+        await pasteIntoVerifiedCompose(
+            payload: .files(paths), targetBundleID: bundleID, appLabel: label, logPrefix: "recent-attach",
+            attempts: { 10 },
+            activate: { NSRunningApplication(processIdentifier: pid)?.activate() },
+            verifyFocus: { pid in
+                let state = ContextCapture.focusedState(pid: pid)
+                return state.editable ? (true, "") : (false, "the message box isn't focused")
+            }
+        )
+    }
+
     /// Shared attach/paste flow: put `payload` on pasteboard, activate target app, verify compose focus via AX, ⌘V and restore.
     private static func pasteIntoVerifiedCompose(
         payload: PastePayload,

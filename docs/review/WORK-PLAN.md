@@ -201,6 +201,34 @@ cat docs/review/WORK-PLAN.md      # this file: what I do, what is done, what I n
   - NOT tested: ⏎ from the form with the toast on screen (the toast is built, not seen), [pam] + [run], utm itself, Ghostty/iTerm.
   - Seen: pane 1 matched the pre-rc `bash-3.2$` prompt before the rc's PS1 applied; the command still ran.
 
+- 2026-12-11 Phase 3a (native Recent pill): decisions and test report are in §7 below (own list view, Attach = paste into the verified compose, Quick Look via qlmanage, `[recent]` settings).
+- **Phase 3c / 3d: Create File, Pretty Print, Text to Table, Find Window (2026-12-11, VM worker `3c`)**
+  - **One new mode, not four:** `PaletteModel.Mode.tool(ToolSession)`. State and processes are in `Core/ToolSession.swift`, the look in
+    `UI/PasteToolsView.swift`, the keys in `App/LensApp+Tools.swift` (an extension: `model`, `navStack`, `hide`, `escapeBack`, `button`,
+    `changeToast`, `selectAllInField` lost their `private`). Pure rules and tests: `LensCore/PasteTools.swift`, `TextTable.swift`.
+    Grammar fast… keeps its own `.grammarFast` step (its ⌘⏎ is a headless job, not a copy); the box idea is the same, the code is shared only in look.
+  - **Rows:** `BanshoQuick.Row.tool` marks the four rows; their runs are `lens:tool:*` (ids `tool-*`), so `commandID(ofRun:)` is nil and
+    they never say `Needs Bansho`. Only `Find Recent Files` still forwards (Phase 3a replaces it).
+  - **Create File:** "dated name" = Bansho's dated folder `<save-dir>/yyyy_MM_dd/NAME`; empty name → `note-HHmmss.txt`; `/` and `:` in a name
+    become `-`; never overwrites a different file (`NAME-2`, as Bansho). The old `[filefast] script` (a bash line) is not run: Lens writes the file.
+    The step opens on the Name field. "Adds it to Recent": no Recent store exists in this branch (3a is parallel), so the tool posts
+    `Notification.Name.lensRecentAdd` (`path`, `why = filefast`); 3a observes it. Pretty Print ⌘S and Text to Table ⌘S post it too.
+  - **Pretty Print:** JSON via `jq .` when found (`/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin`), else Foundation's printer (keys sorted: said
+    in the doctor line); XML via `xmllint --format -`; highlighting is `PrettyPrint.highlight` (UTF-16 spans, tested) in light-mode colours, not
+    Bansho's theme (Phase 4 owns the theme). ⌘S keeps the step open and shows the path in the status line.
+  - **Text to Table:** `TextTable.swift` is a line-by-line port (parse, delimiter scoring, the seven formats); the Python CLI (`--meta`, files) is
+    not ported, only the engine. The Python tests became `TextTableTests` (same inputs, same expectations). ⌘⏎ puts HTML (`outlook`) and Markdown
+    (plain twin) on the pasteboard; ⌘S / ⌘⇧⏎ write `table-STAMP.md` and copy the Markdown *text* (plan §4.4 wording; the brief said "copy").
+  - **Here row `Paste clipboard as table`** (`paste-table-outlook`, Outlook desktop + Outlook Web): shown only when the clipboard splits into
+    a table (`TextTable.looksLikeTable`: ≥ 2 lines, ≥ 2 columns, every line splits the same way, never a lone space). It reuses Paste Markdown's
+    `Replace(html:, insertAtCursor:)` path; no mdgen needed. Gmail is not offered (same as Paste Markdown).
+  - **Find Window:** `FindWindow.candidates` is Bansho's `winwatch --pids2` as pure code (pointer ≤ 3 windows, focused, front app, small
+    windows; one row per pid, most specific kind first; Lens itself and pids ≤ 1 never). "Front app" is the app that was in front when the palette
+    opened (Lens is key while the countdown runs). ⏎ → `Kill X (pid N)?` → ⏎ SIGTERM, SIGKILL after 1.5 s. `--once` / `--pids` / the
+    sampling loop of winwatch are not ported (nothing used them but Bansho's old dialog). ⌘R restarts the countdown.
+  - **Build:** two workers share `~/Library/Caches/LensBuild` (SwiftPM locks the scratch dir and the bundle gets overwritten); this branch built
+    with `make STAGE=~/Library/Caches/LensBuild-3c SHOT_DIR=~/Library/Caches/LensBuild/cargo SHOT=…/release/lens-shot`.
+
 ## 5. Report: SSH to server…, Upload file sets, Haiku label (2026-12-09, VM worker, resumed run)
 
 Commits (on main, not pushed; the WIP `7c5b565` was finished and split into one commit per feature):
@@ -255,3 +283,26 @@ Tested here (stub agent, TextEdit in front, screenshots in docs/review/grammar-f
   length guard passed it (72 %). Fixed: rules "Never remove anything", guard on line shape (count + blank lines) and
   one retry naming the shape (4/4 right). Also fixed the warm path: folder trust, workspace --cwd, 1.5 s settle,
   start --timeout/--model. Still untested: the warm herdr agent end to end, the orb drawn green/red, Slack/Teams.
+
+## 7. Phase 3a: the native Recent pill (2026-12-11, Sonnet 5.5 worker, own clone; logged decisions, nobody asked)
+
+Decisions:
+- The engine file `RecentFilesWatch.swift` already existed untracked (a `RecentLedger` of pure rules + the FSEvents `RecentFilesWatch`); kept, fixed one rule (a rename paired with a departed, *untracked* path is `copied`) and added tests.
+- The Recent pill is its own list (`RecentListView`), not `PaletteItem` rows: `allItems` is empty there, `PaletteModel.listCount` / `navigate` / `acceptVerb` / size know the pill. Width 720 (name · folder · why · age need it), 44 pt rows.
+- Outlook / Outlook Web / Gmail "Attach" = the files as file URLs pasted into the verified compose (`TextIO.attachToMail`, the Webex path, never sends), not a temporary file set: a hidden set would break "no current set is shown anywhere".
+- Quick Look = `qlmanage -p` in its own window. It takes the keyboard, so the palette closes (it never closes on a menu); the preview stays until you close it. (QLPreviewPanel needs a responder chain the non-activating panel does not have.)
+- Rename… = a small NSAlert with the name; the entry keeps its why (`ownChange`). Forget = out of the list, the file stays.
+- ⌘K is the row menu on this pill only; ⚙ stays on Here (D8). `⌃U` = SCP with the files in Send, only in terminals.
+- `[recent]` in settings.toml: `ignore` (added to Bansho's defaults, copied into `RecentIgnore.defaults`), `days = 14`, `limit = 200`; `$LENS_RECENT` moves the store for tests.
+- Shared VM: the 3c worker also drives the GUI and writes `~/lens`; I ran with a private harness copy (`~/lens3a`, built in the default stage) and stopped the other Lens for each run. `Tests/live/keytap.swift` now takes `shift` and `cmd+shift`; `typetext` does not land in the palette field in this VM, the case uses `typekeys`.
+
+Tested (VM, `Tests/vm/cases/recent.sh`, 26 PASS, screenshots in `docs/review/recent/`):
+- Unit: 670+ tests green incl. the guard (ledger rules, ignore, origin text, rename pairing, exact case, round trip, filter, keys, ⏎ per app, menu, image bytes).
+- Why per kind from real file operations (created, quarantine + rename = downloaded · Safari, moved from a hidden folder = copied, rename keeps entry, Screenshot name, ignore rules).
+- Palette: opens on Recent, glob filter, ⏎ copies (file URL on the clipboard), Space marks + ⏎ takes both, ⇧Space Quick Look, ⌘K menu, ⌘R rename, ⌘⌫ forget, footer verb Copy / Reveal / Paste path, ⏎ pastes the quoted path in Terminal, `Lens doctor` line.
+
+Not verified: Attach in Outlook desktop / Outlook Web / Gmail and Attach to this chat in Webex (no Chrome / Outlook / Webex in the VM; only the code path and the footer verb by unit test), drag-out of rows into another app, `filefast` why (Create File is 3c's), Open in Screenshot Editor / Copy Text from Picture menu rows (code calls `ShotHelper` `edit` / `copy-text`; menu count logged, verbs not clicked), ⌃U SCP, Add to a Set… / Upload to Server… from the menu, Rename with a case-only change, the toast look.
+
+- 2026-12-11 merge worker: merged 3c into 3a. Decisions: `RecentService` observes `lens.recent.add` → `RecentFilesWatch.ownChange(old: nil, new:, why:)` (why `filefast`);
+  `BanshoQuick.rows` forwards nothing now (client kept); `pills.sh` step 5 / 7 (Find Recent Files, Needs Bansho) removed, Esc ×2 closes; `LensApp.panel` / `button`
+  are non-private (extensions need them). Real bug fixed: palette filter lost typing right after a tool step (focus reset in `focusField`). Run order: pills, recent, tools, screenshot, one build, no parallel runs.

@@ -68,6 +68,8 @@ public struct Action: Sendable, Equatable, Identifiable {
     public var replyContext = false
     /// clipboard: only offer when the clipboard holds Markdown (headings, **bold**, lists, links, code fences)
     public var clipboardMarkdown = false
+    /// clipboard: only offer when the clipboard's text is a table (`TextTable.looksLikeTable`)
+    public var clipboardTable = false
     /// after the text is produced: a command that turns {file} (markdown) into Outlook HTML at {base}.email.html
     public var htmlRun: String?
     /// shown only when the capability is there ("webex", "jira_url"), or only when it is missing ("!webex")
@@ -136,6 +138,8 @@ public enum ActionConfig {
         public var hotkeys: [String: TOMLValue] = [:]
         /// the `[screenshot]` / `[pane-shot]` tables (lens-shot's settings, Bansho's keys)
         public var shot: [String: [String: TOMLValue]] = [:]
+        /// the `[recent]` table (`ignore`, `days`, `limit`: the Recent pill)
+        public var recent: [String: TOMLValue] = [:]
     }
 
     /// Defaults, then the user's file: same id replaces the default, `enabled = false` hides it.
@@ -145,11 +149,13 @@ public enum ActionConfig {
         var settings: [String: TOMLValue] = [:]
         var hotkeys: [String: TOMLValue] = [:]
         var shot: [String: [String: TOMLValue]] = [:]
+        var recent: [String: TOMLValue] = [:]
         if let text {
             do {
                 let doc = try MiniTOML.parse(text)
                 settings = doc.top
                 hotkeys = doc.tables["hotkeys"]?.first ?? [:]
+                recent = doc.tables["recent"]?.first ?? [:]
                 for name in ShotHelper.configSections { if let t = doc.tables[name]?.first { shot[name] = t } }
                 for a in decode(doc, errors: &errors) {
                     if let i = actions.firstIndex(where: { $0.id == a.id }) { actions[i] = a } else { actions.append(a) }
@@ -158,7 +164,7 @@ public enum ActionConfig {
                 errors.append("settings.toml \(error)")
             }
         }
-        return Loaded(actions: actions.filter(\.enabled), settings: settings, errors: errors, hotkeys: hotkeys, shot: shot)
+        return Loaded(actions: actions.filter(\.enabled), settings: settings, errors: errors, hotkeys: hotkeys, shot: shot, recent: recent)
     }
 
     static func decode(_ doc: TOMLDoc, errors: inout [String]) -> [Action] {
@@ -227,6 +233,7 @@ public enum ActionConfig {
             if let v = t["keep_lines"]?.bool { a.keepLines = v }
             if let v = t["reply_context"]?.bool { a.replyContext = v }
             if let v = t["clipboard_markdown"]?.bool { a.clipboardMarkdown = v }
+            if let v = t["clipboard_table"]?.bool { a.clipboardTable = v }
             if let v = t["html_run"]?.string { a.htmlRun = v }
             a.needs = t["needs"]?.string
             if let v = t["path_scope"]?.string {
@@ -262,6 +269,7 @@ public enum ActionMatcher {
             }
             if a.replyContext && !ctx.hasQuotedThread { continue }
             if a.clipboardMarkdown && !ctx.clipboardHasMarkdown { continue }
+            if a.clipboardTable && !ctx.clipboardHasTable { continue }
             var score = a.priority
             if !a.apps.isEmpty { score += 4 }
             if a.url != nil { score += 4 }

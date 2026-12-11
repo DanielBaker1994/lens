@@ -429,11 +429,28 @@ quick agent** (`$TMPDIR/ks-quick.sock`: `paths`, `screenshot-recents`, `filefast
 
 ### Phase 3: the Swift tools (1–2 weeks, M–L, two or three VM workers in parallel)
 
-- 3a Recent pill: engine + list + row menu + context ⏎ (§4.1, §4.3). L.
-- 3b Shots pill: thumbnails, editor / merge / OCR verbs (§4.2). M.
+- 3a Recent pill: engine + list + row menu + context ⏎ (§4.1, §4.3). L. — **done 2026-12-11** (VM worker; not pushed). Verified: engine rules, list, filter, marks, ⏎ copy / reveal / paste path, Quick Look, row menu, rename, forget, doctor (`recent.sh`, 26 checks). Unverified: Attach in Outlook / Outlook Web / Gmail / Webex, drag-out, screenshot-editor / OCR menu rows, ⌃U SCP. See WORK-PLAN §7.
+- 3b Shots pill: thumbnails, editor / merge / OCR verbs (§4.2). M. — **partly done, not marked finished.** Done: the helper verbs `edit` / `merge` /
+  `copy-text` exist in lens-shot and the Recent row menu uses `edit` and `copy-text` on pictures (`recent.sh`, `screenshot.sh`: OCR returned the text of a
+  test image). Not done: the Shots pill is still the single row `Screenshot Recents` (no thumbnail grid, no merge verb in the UI).
 - 3c Paste-box tools: Create File, Pretty Print, Text to Table (Swift port of `pylib/text_table` with its tests),
   Outlook table paste (§4.4). M.
+  **Done 2026-12-11 (VM worker 3c; not pushed).** Verified: `TextTable` port + tests (same cases as `test_text_table.py`), `PasteTools` tests, guard,
+  `make test` green; in the VM (`Tests/vm/cases/tools.sh`, real keys): Create File (name, dated file, path on the clipboard, Recent notification, palette
+  closes), Pretty Print (JSON via jq: ⌘S file + path, ⌘⏎ copy + close; XML via xmllint), Text to Table (⌘⏎ HTML + Markdown on the pasteboard, ⌘S
+  Markdown file). Unverified: the Outlook Web / desktop row `Paste clipboard as table` in a real compose box (no Chrome in the VM; only the matcher is
+  unit-tested, the Executor path is built and not run); a single clean run of the whole case (two workers drove the same screen and `~/lens`, so later
+  steps lost the keyboard to the other worker's TextEdit consent dialog and `pkill Lens`); ⌘S-then-copy Markdown check was fixed after the last full run.
 - 3d Find Window (winwatch into Lens), Pane Shot row in terminals. S.
+  **Find Window done 2026-12-11 (3c worker).** Verified: candidates logic (unit tests); in the VM the countdown, the candidate list, ⏎ asks, Esc backs out
+  without killing. Unverified: the kill itself (the throwaway-window step in `tools.sh` lost the screen to the other worker's tests) and the pointer
+  candidate on a real orphan window. Pane Shot row in terminals: untouched (Phase 2 row).
+- **Phase 3 merged 2026-12-11 (3a + 3c in one branch, not pushed): done except 3b's thumbnail grid.** One serial clean pass in the VM, one build:
+  `pills.sh` 11/11, `recent.sh` 26/26, `tools.sh` 26/26, `screenshot.sh` 22/22, `make test` 702 tests green (guard included). Create File's file shows
+  in Recent with why `filefast` (`RecentService` observes `lens.recent.add`). Nothing forwards to Bansho any more (the client and `ping` stay, no rows).
+  The pass found and fixed one real bug: after a tool step closed the palette, the next open lost typing (stale `searchFocused`). Unverified:
+  Outlook Web / desktop `Paste clipboard as table` and Recent `Attach` in a real compose box (no Chrome in the VM), Webex, Ghostty / iTerm paste path,
+  Find Window on a real orphan window (the kill is verified on a throwaway window).
 - Each lands with its UI-SURFACES rows; each one switches its Phase 1 row from forwarding to native.
 
 ### Phase 4: the look (3–4 days, M; can run alongside Phase 3)
