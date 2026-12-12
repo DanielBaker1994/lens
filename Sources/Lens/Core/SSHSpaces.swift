@@ -90,7 +90,7 @@ enum SSHSpaces {
         let clients = await Runner.run("\(r) client ls --json", env: env, timeout: 5, onOutput: { _ in })
         guard clients.status == 0, let app = Rex.appClient(clients.stdout) else { return }
         let res = await Runner.run("\(r) -C \(Template.quote(app)) do session.select session_id=\(Template.quote(session))", env: env, timeout: 5, onOutput: { _ in })
-        if res.status != 0 { Log.error("ssh", "rex session.select → exit \(res.status): \(AppContext.short(res.stderr, 200))") }
+        if res.status != 0 { Log.info("ssh", "rex session.select: \(AppContext.short(res.stderr, 200)) (the session is on the server; open it in Rex.app)") }
     }
 
     enum SpaceError: Error { case message(String) }

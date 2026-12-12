@@ -59,7 +59,7 @@ Screenshots of these flows: the "Lens in action" artifact. Spec of the rows: `do
 Show Lens · Show over the app in front in 3 s · Copy last pre-edit text (Undo) (after a replace) · Lens button in ▸ ·
 Servers… · Connect Webex… / Webex (connected)… · Edit ~/external/lens/settings.toml · Reload settings (⌘R) ·
 Permissions (Accessibility ✓/✗, Screen Recording ✓/✗) · Open log · Quit. It also lists problems: hotkey taken,
-settings errors, `mdgen` or `herdr` missing.
+settings errors, `mdgen` or `rex` missing.
 
 ---
 
@@ -88,7 +88,7 @@ These rules apply to Fix spelling and grammar, Rewrite as…, Draft reply from m
 
 - **Your part only.** In a reply, Lens splits the message at the reply header. Only the text above it (your part)
   is sent to the agent and replaced. The quoted thread is never sent for rewriting and never pasted over.
-- **The agent.** Lens runs `mdgen polish` (your existing pipeline; Claude via the herdr "email" agent) with a
+- **The agent.** Lens runs `mdgen polish` (your existing pipeline; Claude via your mdgen email agent) with a
   per-row instruction. Then, for Outlook, `mdgen email` turns the result into Outlook formatting (HTML) so bold,
   lists, links and paragraphs survive the paste. Typical time: 6–9 s for a rewrite plus about 1–3 s for the HTML.
 - **Paragraphs.** Web editors report each typed line as one line break; Lens sends them as paragraphs so the
@@ -283,15 +283,17 @@ tested. "Copy" = the Outlook Web copy in `Tests/fixtures/` (real Outlook Web mar
 - **Tested:** against the UTM test VM: second copy became " (2)", unreachable host failed after 10 s.
 
 #### SSH to server… (added 2026-12-09)
-- **Offered:** in every terminal (Ghostty, Terminal, iTerm; herdr inside them). Typing `ssh` or a server's name finds
-  it. Not global: it belongs to the terminal. Without herdr the row says **Needs herdr** and does nothing.
+- **Offered:** in every terminal (Ghostty, Terminal, iTerm, Rex). Typing `ssh` or a server's name finds
+  it. Not global: it belongs to the terminal. Without Rex the row says **Needs Rex** and does nothing.
 - **You:** Server (completions from `~/.ssh/config` + Includes and ssh.ini, recently used first, any name allowed;
   the most recent one is highlighted, ⏎ takes it) → `Tab` → Panes (1–8, empty = 2) → `Tab` → Password (only for a
   server matching a `[pam]` line in ssh.ini; hidden, `⌘V` pastes) → `⏎`.
-- **Lens:** closes the herdr space labelled with the server (always a new session), makes one (`--env HERDR_ENV=1`
-  on the space and every split, `HERDR_ENV=1` on every herdr call), splits it down into equal rows, starts
-  `Lens ssh SERVER` in each pane (0.4 s apart: servers and port forwards that drop simultaneous logins), then brings
-  the terminal window back in front (AeroSpace `focus --window-id` when it runs, else the app is activated).
+- **Lens:** kills the Rex session labelled with the server (always a new session), makes one with `rex new SERVER`
+  (`--env LENS_SSH_INI` / `SSH_AUTH_SOCK` on the session and every split), splits it down with `rex split --split=below`
+  into equal rows (whole percents), types `Lens ssh SERVER` into each block (`rex send` + `send-key enter`, 0.4 s apart:
+  servers and port forwards that drop simultaneous logins), asks Rex.app to show the session (`session.select`; needs
+  Remote Control turned on in Rex's settings, else open it yourself) and brings Rex's window to the front (AeroSpace
+  `focus --window-id` when it runs, else the app is activated).
 - **`Lens ssh SERVER`:** with an `[rc]` match `ssh -t SERVER 'exec bash --rcfile <(echo BASE64 | base64 -d) -i'`,
   else plain `ssh SERVER`. `[pam]` servers: the password from the app's handoff socket (memory only, one fetch per
   pane, 60 s, zeroed), then `sshpass -e [-P prompt] ssh -o PubkeyAuthentication=no -o
@@ -343,7 +345,7 @@ tested. "Copy" = the Outlook Web copy in `Tests/fixtures/` (real Outlook Web mar
   the clipboard. Green / red stay until you next use Lens or 2 minutes.
 - The agent: headless Haiku (low effort) with its own rules, `Contents/Resources/grammar-agent/CLAUDE.md` +
   `.claude/settings.json`, copied to `~/Library/Application Support/Lens/grammar-agent/` (rebuilt whenever the bundle's
-  copy differs). Warm in a herdr workspace `lens-grammar` (never focused); without herdr, `claude -p` in that folder.
+  copy differs). Run with `claude -p` in that folder (no warm agent).
   Per request: a new file `req-*.md` there, `polish FILE`, Lens reads the file back; `/clear` before each.
 - Guard before the clipboard changes: one wrapping ``` fence or pair of quotes is stripped; a preface ("Here's",
   "Sure", "I've", "Polished") the text did not have, front matter, or a result under 50 % / over 150 % of the length
@@ -414,7 +416,7 @@ Lens items                   # the rows it would offer
 Lens run ID [--pick V] [--input V] [--apply]   # run a row from the terminal (pasting needs the app: see dev-run)
 Lens servers                 # the hosts the server pickers offer
 Lens sets upload NAME --to HOST:/path   # a file set's files into a server folder (made first)
-Lens ssh-space HOST [PANES]  # SSH to server…: a herdr space of PANES stacked ssh panes
+Lens ssh-space HOST [PANES]  # SSH to server…: a Rex session of PANES stacked ssh blocks
 Lens permissions             # raise the macOS prompts
 # with the app launched as LENS_DEV=1 (tests only):
 Lens dev-run ID [--input TEXT] [--accept]   # the running app runs a row itself, so its keystrokes land

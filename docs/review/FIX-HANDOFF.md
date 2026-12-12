@@ -60,7 +60,7 @@ Verified inside the sandbox using `DEVELOPER_DIR=/Library/Developer/CommandLineT
 1. **Spinner + `Esc` cancel in Outlook Web / Outlook desktop / Mail (#3, #4):**
    - Open Outlook Web (`outlook.cloud.microsoft` / `outlook.live.com`) with no text selected in a compose box; invoke **Polish this email** or **Fix spelling and grammar**.
    - Verify the Lens popup stays visible with the spinner immediately (no disappear/flicker).
-   - Press `Esc` mid-run: verify Outlook's compose modal is **not** dismissed, Lens steps back cleanly, and `ps aux | grep -E 'mdgen|herdr|claude'` shows zero surviving child/grandchild processes.
+   - Press `Esc` mid-run: verify Outlook's compose modal is **not** dismissed, Lens steps back cleanly, and `ps aux | grep -E 'mdgen|Rex|claude'` shows zero surviving child/grandchild processes.
 2. **Quick single-`⏎` replace & pre-paste safety (#2, #12, #13):**
    - Run **Fix spelling and grammar** on a fresh draft (and on a clean multi-paragraph `Re:` reply containing `"Can we meet at 2:30 PM?"`). Confirm the preview opens already focused so a single `⏎` replaces as rich Outlook HTML.
    - Start a polish, click away to an Outlook inbox message row (non-editable / `AXValue == nil`), then press `⏎` in the preview: verify Lens aborts pasting, puts HTML + plain text on the clipboard, and shows the abort notice.

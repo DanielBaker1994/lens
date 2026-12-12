@@ -59,6 +59,6 @@ review them, and land them on `main` in `~/src/lens`. Read first: `docs/review/W
 2. Remembered remote folders per host (audit C2): MRU in `~/Library/Application Support/lens/transfers.json`, the folder
    step becomes a picker (last folder first, typed text accepted), remote Tab completion over the shared connection,
    hosts ordered by the current ssh session then recency.
-3. Terminal context from herdr (`herdr pane list`: focused pane `foreground_cwd`; `herdr pane process-info --pane ID`:
+3. Terminal context from Rex (`Rex pane list`: focused pane `foreground_cwd`; `Rex pane process-info --pane ID`:
    foreground argv such as `ssh pihole`): resolve bare file names, preselect the ssh host and remote folder.
 4. Retire the Servers window (`~/.ssh/config` is the only host list; audit D1). Update `FEATURES.md`, `WORK-PLAN.md`.

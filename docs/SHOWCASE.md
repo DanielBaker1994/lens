@@ -166,7 +166,7 @@ Lens uses a transparent 3-tier writing architecture:
 |---|---|---|---|---|
 | **1. Live Badge** | Lens rules → macOS grammar (`NSSpellChecker`, grammar only) | whole check < 30 ms | 100% local, offline | Live issue count on the floating orb|
 | **2. Quick Grammar** | **Apple `FoundationModels`** *(macOS 26+ Apple Intelligence)* | ~0.7 s warm | 100% on-device, offline | Plain-text grammar & spelling fixes (zero unwanted Markdown) + optional light Markdown cleanup (broken backticks, unclosed links, mismatched bold) |
-| **3. Heavy Rewrites & Fallback** | `mdgen polish` *(via `herdr`)* | ~2–5 s | Explicit user trigger only | `Draft reply from notes`, custom tone rewrites, and automatic fallback on Macs where Apple Intelligence is disabled |
+| **3. Heavy Rewrites & Fallback** | `mdgen polish` *(via `rex`)* | ~2–5 s | Explicit user trigger only | `Draft reply from notes`, custom tone rewrites, and automatic fallback on Macs where Apple Intelligence is disabled |
 
 Run `Lens check-ai` (or `~/.dotfiles/setup.sh check`) anytime for an explicit, transparent status report showing whether Apple on-device Foundation Models are active or why Lens fell back to `mdgen`.
 
@@ -200,12 +200,12 @@ Select a path, hover it, or just have it on screen in the focused pane. Lens loo
 
 1. **Selection** in the terminal.
 2. **Under the mouse**: the row and column under the pointer (Ghostty has no position queries, so Lens works it out from
-   the text area's frame), cut to the split pane under it (herdr/tmux borders), and the word there.
-3. **The focused pane's recent output** (`herdr pane read`, else the visible screen): the newest file paths first.
+   the text area's frame), cut to the split pane under it (Rex/tmux borders), and the word there.
+3. **The focused pane's recent output** (`rex capture`, else the visible screen): the newest file paths first.
 
 Relative names (`CLAUDE.md`, `docs/a.md`) resolve against the folder of the prompt above them (`me@host:~/src$`,
-`~/src ❯`, starship's `~/src  main` line), else `herdr`'s cwd: `~/src/lens` + `CLAUDE.md` →
-`/Users/you/src/lens/CLAUDE.md`, offered only when it exists on this Mac. In a pane running `ssh` (herdr reports the
+`~/src ❯`, starship's `~/src  main` line), else Rex's cwd: `~/src/lens` + `CLAUDE.md` →
+`/Users/you/src/lens/CLAUDE.md`, offered only when it exists on this Mac. In a pane running `ssh` (Rex reports the
 foreground process), paths are on the server: they resolve against the remote prompt's folder and only **SCP remote → local** is offered.
 
 - **SCP local → remote** → the Mark-files picker over the terminal: mark what's on screen (Space, ⌃A, `*.png`, `!rejects`), ⏎ puts them in the line's **Send**: `[Send (this Mac)] → [Server] : [Remote path]`, ⏎ copies, one scp in the background.
@@ -246,8 +246,8 @@ pve-226
 
 ### SSH to server…: panes that start where you work
 
-**SSH to server…** (every terminal; needs herdr) asks Server · Panes · **Then run** · (Password for a `[pam]` server),
-then makes a herdr space with the panes stacked, each logged in with the server's `[ssh]` options and `[rc]` file. Then
+**SSH to server…** (every terminal; needs Rex) asks Server · Panes · **Then run** · (Password for a `[pam]` server),
+then makes a Rex session with the blocks stacked, each logged in with the server's `[ssh]` options and `[rc]` file. Then
 run is typed into each pane once the server's prompt shows (`cd /srv/app | tail -f app.log`: ` | ` = one command per
 pane), visible and in the shell's history. It starts with what you typed for that server last time, else ssh.ini's
 `[run]` line; an empty box types nothing. A pane that shows no prompt in 60 s gets nothing, and a toast says so.
@@ -349,7 +349,7 @@ One palette, four pills under the header (`⌃Tab` / `⌃⇧Tab`, or `←` `→`
 | **Here** | The actions for the app in front, the selection or the item under the mouse (everything above in this guide) | `⏎` runs, `⌘1`–`⌘9` run a row |
 | **Recent** | Files that changed or arrived (downloads, Desktop, Documents, `/tmp`, folders Lens saves to), newest first, with why and where from | `⏎` does the right thing for the app in front (attach, insert path, open), `Space` marks, `⌘O` open, `⌘⇧R` reveal, `⌘R` rename, `⌘⇧C` copy file |
 | **Shots** | The screenshot history as thumbnails (the folder is the list) | `⌘E` editor, `⌘M` merge the marked, `⌘T` copy text from the picture, `⌘⇧M` copy as Markdown, `⌘G` the overlay's Recents grid |
-| **Tools** | Screenshot · Screenshot Recents · Pane Shot (herdr) · Create File · Pretty Print · Text to Table · Find Window · Grammar fast… | `⌘⏎` the tool's main action, `⌘S` save the box, `⌘⇧C` copy the result, `⌘E` open the box as an Outlook draft (Text to Table, Grammar fast…) |
+| **Tools** | Screenshot · Screenshot Recents · Pane Shot (Rex) · Create File · Pretty Print · Text to Table · Find Window · Grammar fast… | `⌘⏎` the tool's main action, `⌘S` save the box, `⌘⇧C` copy the result, `⌘E` open the box as an Outlook draft (Text to Table, Grammar fast…) |
 
 `⌘/` shows the keys of the step you are in; `hyper+/` shows every key (`Lens keys --json` prints them). Bansho is not needed for any of this.
 
@@ -474,7 +474,7 @@ This roadmap tracks what is **already shipped** versus the remaining milestones 
 | **Unified Tahoe Liquid Glass Design & Dark Mode** | **Done** | Single cohesive Tahoe Liquid Glass system (`LensSurface.swift`) across all 6 floating surfaces: regular non-interactive Liquid Glass for panels (`ActivityPanel`, `Palette`, `ReviewDrawer`, `ChangeToast`, `IssuePopover`) and interactive capsules for controls (`Orb`, `ActivityPip`), reliable header `WindowDragGesture` dragging on macOS 26 & 27 with dragged-position memory on resize (`WindowFrameMath`), Reduce Motion honored across all surfaces, ≥ 24 pt hit areas without layout shift, adaptive dual-hairline specular rims, thin-spaced high-contrast `DiffInk` in Light & Dark Mode, crescent optical iris, zero-clipping rounded shadows, hidden compact scrollbars, and draggable per-app orb offsets (`OrbLayout`) |
 | **Hardened Local Grammar, Reply & Recent-File Fidelity** | **Done** | Clause-aware deterministic subject–verb agreement rules (including object `"you"` and `i.e.` / `(i)` / hyphenated-compound / NBSP / U-initialism protections from 21 competitor-regression tests), light broken-Markdown fixes outside fenced code (`<10 ms`), `ReplyTidy` preamble/fence/thread stripping, GFM table detection, `RecentFiles` junk/lockfile/partial-download filtering, balanced-paren URLs + quoted/escaped path entity detection, and BOM/curly-apostrophe-safe sorted `DictionaryFile` persistence |
 | **Activity — Background Jobs & Diagnostics** | **Done** | Every action as a job: Esc-to-background, orb activity segment + menu bar mirror, Activity panel (live output, real `scp` progress via `script(1)`, Cancel, Retry, Undo, Open result), 2 transfers per host, ready results never auto-paste, email output redacted from disk, `Lens doctor [--bench] [--json]`, `Lens check-ai --bench`, and 5 automated headless VM suites (`popup`, `review`, `darkmode`, `activity`, `scp-transfer`) |
-| **Finder, Terminal SCP & Jira** | **Done** | `ssh.ini` + `~/.ssh/config` + MRU host/folder picker, `ControlMaster` reuse, Ghostty split-pane/prompt/`herdr` path detection, macOS 26 Finder file-reference URL resolution, Finder `.md` → Outlook `.eml`, cross-app Jira quick-open |
+| **Finder, Terminal SCP & Jira** | **Done** | `ssh.ini` + `~/.ssh/config` + MRU host/folder picker, `ControlMaster` reuse, Ghostty split-pane/prompt/`rex` path detection, macOS 26 Finder file-reference URL resolution, Finder `.md` → Outlook `.eml`, cross-app Jira quick-open |
 
 ---
 
@@ -482,7 +482,7 @@ This roadmap tracks what is **already shipped** versus the remaining milestones 
 
 | Area | Idea | Notes |
 |---|---|---|
-| **Live SSH Pane VM Integration** | Add automated VM test against `utm-ubuntu` for live SSH remote path download | Unit-tested today via real `herdr` JSON fixtures |
+| **Live SSH Pane VM Integration** | Add automated VM test against `utm-ubuntu` for live SSH remote path download | Unit-tested today via real `rex` JSON fixtures |
 
 ---
 

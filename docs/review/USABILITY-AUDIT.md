@@ -20,7 +20,7 @@ Lens's safety plumbing (quoted-thread splitting, pre-paste verification, clipboa
 1. **It often loses to native tools** because Lens knows the *app*, not the *task* (asks for chat/host/folder already on screen; has no MRU/history; forces 5–7 steps where native takes 2–4).
 2. **The UI reads like a developer diagnostic tool** — dumping hostname and terminal scrollback counts in the header (`Ghostty · Daniels-MacBook-Air.local: lens · field, 9782 chars · path /src/lens/docs/ACTIONS...`), exposing `AXGroup`, `401`, `mdgen email`, `AppleScript`, and raw bash commands in popups, and hiding actions silently with zero affordance.
 3. **Terminal OCR + async layout are actively broken** — Ghostty's scrollback hits the 4,000-char AX cap → OCR misreads/clips `/Users/<user>` → Lens misclassifies a local file as a *remote* server path and hides all local actions, while the popup never resizes after async OCR finishes.
-4. **The writing engine is slow and fragile for the #1 job** — routing trivial typo fixes through a 7–9 s Claude Code TUI screen-scraping loop (`mdgen polish` → `herdr`) instead of on-device `NSSpellChecker`, while mutating signatures and losing rich formatting on block rewrites.
+4. **The writing engine is slow and fragile for the #1 job** — routing trivial typo fixes through a 7–9 s Claude Code TUI screen-scraping loop (`mdgen polish` → `Rex`) instead of on-device `NSSpellChecker`, while mutating signatures and losing rich formatting on block rewrites.
 5. **Heavy, brittle machinery surrounds a small high-value core** — a 25-key TOML DSL, duplicated web/desktop action blocks, a redundant `Servers` editor, a 12-hour Webex personal token, a custom `Viewer.swift`, and a 0.6 s polling `AppButton` that permanently enables Chrome's slow `AXEnhancedUserInterface`.
 
 ---
@@ -36,7 +36,7 @@ Do not burn time trying to engineer around these — design around or drop the d
 2. **New Outlook for Mac AppleScript attachments**
    - Microsoft removed AppleScript support in New Outlook, and inline replies in the reading pane are not separate draft windows (`TextUtils.swift:416-457`). `OutlookAppleScript` cannot be made reliable there.
 3. **Vision OCR under the mouse + macOS Screen Recording re-prompts**
-   - Cropped OCR around a mouse cursor (`OCR.swift:10-50`) will always occasionally clip/split long paths (e.g. dropping `/Users/danielbaker`), and macOS periodically re-prompts for Screen Recording. **Drop OCR** rather than tuning it; use Ghostty AX line bounds (`AXRangeForLine`) + `herdr` cwd/argv instead.
+   - Cropped OCR around a mouse cursor (`OCR.swift:10-50`) will always occasionally clip/split long paths (e.g. dropping `/Users/danielbaker`), and macOS periodically re-prompts for Screen Recording. **Drop OCR** rather than tuning it; use Ghostty AX line bounds (`AXRangeForLine`) + `Rex` cwd/argv instead.
 4. **Guaranteed cross-chat pasting in Webex**
    - Webex is an Electron app with a sparse, shifting AX tree and `webexteams://` deep links have no completion callback. Polling until *any* `AXTextArea` is focused (`TextIO.swift:206-220`) always risks pasting into the previous chat before Webex finishes switching rooms.
 5. **100% reliable selection restoration across Electron/web app switches**
@@ -48,7 +48,7 @@ Do not burn time trying to engineer around these — design around or drop the d
 |---|---|---|
 | **`Download file via scp…` (`scp-down`, blind remote path entry)** | `DefaultActions.swift:306-315` | Typing a remote path from memory in a popup is always slower than `scp` in zsh with Tab completion. Keep `scp` only where Lens infers the file/host, or from Finder. |
 | **`Servers` window + `~/external/lens/ssh_config` + `setup.sh` `Include`** | `Servers.swift`, `Resources/setup.sh:58-64`, `PickSources.swift:8` | Duplicates `~/.ssh/config`, strips advanced SSH options (`ProxyJump`, comments) on save, shows stale data on reopen (`Servers.swift:102-115`), and silently discards unsaved edits. Read `~/.ssh/config` directly + sort by MRU. |
-| **Vision OCR + Screen Recording permission flow** | `OCR.swift`, `LensApp.swift:127-129,218-239`, `Permissions.swift` | Only used by terminals (Webex blocks screen capture), breaks paths by clipping prefixes, and causes recurring macOS Screen Recording permission prompts. Replace with Ghostty AX line bounds + `herdr`. |
+| **Vision OCR + Screen Recording permission flow** | `OCR.swift`, `LensApp.swift:127-129,218-239`, `Permissions.swift` | Only used by terminals (Webex blocks screen capture), breaks paths by clipping prefixes, and causes recurring macOS Screen Recording permission prompts. Replace with Ghostty AX line bounds + `Rex`. |
 | **Finder / Terminal → `Attach to Outlook`** | `Outlook.swift`, `Chrome.swift`, `DefaultActions.swift:204-211,278-285` | Ties native `⌘C → switch → ⌘V`, triggers Chrome Automation prompts, blindly picks Outlook desktop whenever running (`Outlook.swift:14-17`) even if you're composing in Outlook Web, and breaks on New Outlook AppleScript. |
 | **Webex REST API (`Files in a chat…`, `WebexConnect`, `Viewer.swift`)** *(unless switching to OAuth AND work tenant allows it)* | `Webex.swift`, `WebexConnect.swift`, `Viewer.swift`, `DefaultActions.swift:43-51,74-80` | 12-hour personal tokens break every working day (`401`). Downloading requires picking a room + waiting for up to 40 `HEAD` requests (`PickSources.swift:24-49`). `Viewer.swift` poorly reinvents Quick Look (no close button, no copy confirmation, forced 70%×80% size). Without OAuth, drop the API and keep token-free local Webex actions only. |
 | **25-key custom TOML action DSL + duplicated web/desktop blocks** | `Actions.swift:28-73`, `DefaultActions.swift:82-201` | Built for a generic Raycast clone nobody writes custom TOML actions for; forced duplicating every email action twice. Move built-in matching/behavior into clean Swift and keep `settings.toml` minimal (hotkey + simple `prompt = "..."` user actions). |
@@ -65,7 +65,7 @@ Do not burn time trying to engineer around these — design around or drop the d
    - `Fix spelling & grammar` + `Polish or rewrite…` (symmetric with Email)
    - `Attach recent file to this chat…` (zero API/token needed; pastes into open chat)
 3. **Finder → `Open Markdown as Outlook draft`** (clean, deterministic, zero AX fragility).
-4. **Terminal / Finder → server transfers** *only* if paired with `herdr` cwd/ssh inference + per-host folder MRU (otherwise cut terminal `scp` completely).
+4. **Terminal / Finder → server transfers** *only* if paired with `Rex` cwd/ssh inference + per-host folder MRU (otherwise cut terminal `scp` completely).
 
 ---
 
@@ -78,7 +78,7 @@ Do not burn time trying to engineer around these — design around or drop the d
   2. OCR falls back and clips/splits `/Users/danielbaker/src/lens/docs/ACTIONS.md` into `/src/lens/docs/ACTIONS.md`.
   3. `FileManager.fileExists(atPath: "/src/lens/docs/ACTIONS.md")` returns `false` → all local actions (`Attach`, `Send via scp`) vanish and Lens misclassifies the file as a **remote server path** (`Download /src/lens/docs/ACTIONS.md via scp…`).
   4. Relative filenames (`ls` output: `ACTIONS.md`, `docs/ACTIONS.md`) never match `Entities.path`, which requires `~/…` or `/a/b`.
-- **Fix:** Drop OCR; use Ghostty AX line bounds (`AXRangeForLine` / `AXBoundsForRange`) + `herdr` `foreground_cwd` to resolve both full and relative paths.
+- **Fix:** Drop OCR; use Ghostty AX line bounds (`AXRangeForLine` / `AXBoundsForRange`) + `Rex` `foreground_cwd` to resolve both full and relative paths.
 
 ### P0.2 Popup window never resizes when `model.ctx` updates asynchronously
 - **Where:** `Palette.swift:98-102`, `LensApp.swift:228-235`
@@ -116,7 +116,7 @@ Do not burn time trying to engineer around these — design around or drop the d
 ### P1.1 Writing engine speed, fidelity, and signature safety
 - **Where:** `DefaultActions.swift:17-22`, `Executor.swift:208-277`, `Context.swift:143-170`
 - **Gaps:**
-  1. **9-second typo fix:** `Fix spelling and grammar` invokes `mdgen polish` → `herdr` Claude Code TUI screen scraping instead of on-device `NSSpellChecker` (< 100 ms).
+  1. **9-second typo fix:** `Fix spelling and grammar` invokes `mdgen polish` → `Rex` Claude Code TUI screen scraping instead of on-device `NSSpellChecker` (< 100 ms).
   2. **Signature corruption:** `EmailSplit.split` includes your email signature inside `parts.mine`, so the agent rewrites or reformats it.
   3. **Surprise instant mutation vs preview:** `instant_unless_reply = true` (`LensApp.swift:420`) replaces immediately on a new draft but previews on a reply, with zero visual cue beforehand.
   4. **Webex missing grammar fix:** Email has `Fix spelling and grammar`; Webex only has `Rewrite as…`.
@@ -200,7 +200,7 @@ Do not burn time trying to engineer around these — design around or drop the d
 | `WebexConnect.swift:32-51` | `"401"`, `"Keychain"`, `"Bearer token"`, `"Webex API"` | Plain English: `"Token expired"`, `"Paste your Webex token"`, etc. |
 | `LensApp.swift:600` | `"Show Lens (hyper+space)"` | Format hotkey with standard macOS glyphs or readable label. |
 | `LensApp.swift:605` | `"Show over the app in front in 3 s"` | Gate behind `LENS_DEV=1` — remove from production menu bar. |
-| `LensApp.swift:603-604` | `"Missing: mdgen (needed for email/Webex polish)"`, `"Missing: herdr (needed for mdgen polish)"` | Consolidate into one actionable status item if missing. |
+| `LensApp.swift:603-604` | `"Missing: mdgen (needed for email/Webex polish)"`, `"Missing: Rex (needed for mdgen polish)"` | Consolidate into one actionable status item if missing. |
 | `LensApp.swift:641` | `"Edit ~/external/lens/settings.toml"` | Use `"Open Settings…"` (no raw filesystem path). |
 | `Actions.swift:117` | `"lens.toml \(error)"` | Update stale filename to `settings.toml`. |
 | `AskPass.swift:31,112` | `"Lens · ssh"` vs `"Lens: Servers"` / `"Lens: Connect Webex"` | Pick one window-title format across all windows. |
@@ -230,4 +230,4 @@ Execute in this order so dead weight is removed *before* polishing the remaining
 3. **Phase 3 — Core Product Upgrades (Where Lens Actually Wins)**
    - **Email:** On-device instant typo fix (`NSSpellChecker`), signature-aware `EmailSplit`, widened `MarkdownDetect` + boosted `Paste Markdown` ranking, MRU of recent rewrite instructions, fix `selectWeb` duplicate-snippet abort, delete temp `.md` cache files after runs.
    - **Webex:** Add `Fix spelling & grammar` alongside `Polish or rewrite…`; keep token-free `Attach recent file to this chat…`.
-   - **Terminal (only if keeping terminal transfers):** Replace OCR with Ghostty AX line bounds (`AXRangeForLine`) + `herdr` `foreground_cwd` / `ssh` host inference + per-host folder MRU.
+   - **Terminal (only if keeping terminal transfers):** Replace OCR with Ghostty AX line bounds (`AXRangeForLine`) + `Rex` `foreground_cwd` / `ssh` host inference + per-host folder MRU.
