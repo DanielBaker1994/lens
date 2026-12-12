@@ -97,8 +97,8 @@ import Foundation
         func ids(_ p: Pill, herdr: Bool = true) -> [String] { BanshoQuick.actions(for: p, herdr: herdr).map(\.title) }
         #expect(ids(.here).isEmpty)
         #expect(ids(.recent).isEmpty, "Recent is the native list, no forwarded row")
-        #expect(ids(.shots) == ["Screenshot Recents"])
-        #expect(ids(.tools) == ["Screenshot", "Create File", "Pretty Print", "Text to Table", "Find Window", "Pane Shot", "Grammar fast…"])
+        #expect(ids(.shots).isEmpty, "Shots is the native thumbnail list, no forwarded row")
+        #expect(ids(.tools) == ["Screenshot Recents", "Screenshot", "Create File", "Pretty Print", "Text to Table", "Find Window", "Pane Shot", "Grammar fast…"])
         #expect(!ids(.tools, herdr: false).contains("Pane Shot"))
         let all = BanshoQuick.rows.map(\.command)
         #expect(Set(all) == ["screenshot-recents", "filefast", "text-table", "prettyprint", "find-window", "pane-shot", "screenshot"])
@@ -108,9 +108,8 @@ import Foundation
         // Screenshot goes to lens-shot, Create File / Pretty Print / Text to Table / Find Window are Lens's own steps: nothing forwards
         #expect(a.compactMap { BanshoQuick.commandID(ofRun: $0.run) }.isEmpty)
         #expect(a.compactMap { PasteTool.tool(ofRun: $0.run) } == [.createFile, .prettyPrint, .textTable, .findWindow])
-        #expect(a.compactMap { ShotHelper.request(ofRun: $0.run) } == [.screenshot([])])
-        #expect(BanshoQuick.actions(for: .shots, herdr: false).compactMap { ShotHelper.request(ofRun: $0.run) } == [.screenshot(["--recents"])])
-        #expect(BanshoQuick.actions(for: .tools, herdr: true).compactMap { ShotHelper.request(ofRun: $0.run) } == [.screenshot([]), .paneShot([])])
+        #expect(a.compactMap { ShotHelper.request(ofRun: $0.run) } == [.screenshot(["--recents"]), .screenshot([])])
+                #expect(BanshoQuick.actions(for: .tools, herdr: true).compactMap { ShotHelper.request(ofRun: $0.run) } == [.screenshot(["--recents"]), .screenshot([]), .paneShot([])])
         #expect(BanshoQuick.commandID(ofRun: GrammarFast.run) == nil && ShotHelper.request(ofRun: GrammarFast.run) == nil)
     }
 }

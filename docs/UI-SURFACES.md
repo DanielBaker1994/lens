@@ -238,7 +238,7 @@ Recent / Shots / Tools are the everywhere tools: their rows are `BanshoQuick.row
 | Forwarded rows (`BanshoQuick`: `open\tID`, `ping` on `$TMPDIR/ks-quick.sock`, 1 s, off the main thread) | none left (Phase 3a made Recent native, 3c the tools; the `Needs Bansho` text stays for any future forwarded row); the client stays, `ping` only | — | — | — | `Bansho quick agent` line: answering or not |
 | Tools steps (`PasteTool`, `lens:tool:*` runs; Phase 3c / 3d): Create File · Pretty Print · Text to Table · Find Window, all in the Tools pill, `Grammar fast…`'s box reused. Create File: Name + paste box prefilled from the clipboard; ⌘⏎ (or ⏎ in Name) saves `[filefast] save-dir` (default `/tmp/filefast`) `/yyyy_MM_dd/NAME` (empty = `note-HHmmss.txt`, never over a different file: `NAME-2`), copies the path, posts `lens.recent.add` (why `filefast`) for Recent. Pretty Print: JSON via `jq` (Foundation when missing), XML via `xmllint`, highlighted; ⌘⏎ copy + close, ⌘S save `[prettyprint] save-dir` (default `/tmp`) `/prettyprint-STAMP.EXT` + copy the path, ⌘⇧C copy. Text to Table (`TextTable`, port of `pylib/text_table`): ⌘⏎ HTML + Markdown twin on the clipboard, closes; ⌘S / ⌘⇧⏎ save `[text-table] save-dir` (default `/tmp/text-table`) `/table-STAMP.md` + copy the Markdown; ⌘⇧C copy Markdown. Find Window (`FindWindow`, `WindowSnapshot`, Bansho's `winwatch --pids2`): 2 s countdown, then candidates (pointer, focused, front app, small windows; Lens itself never), ⏎ asks, ⏎ again SIGTERM then SIGKILL after 1.5 s | Tools pill rows `Create File`, `Pretty Print`, `Text to Table`, `Find Window` (also found from an empty Here search under `TOOLS`); footer per step | — | — | — | `Tools` line: built in, `jq` / `xmllint` found or not |
 | Here row `Paste clipboard as table` (`paste-table-outlook`) | Outlook desktop / Outlook Web compose box, clipboard is a table | — | — | — | — |
-| Screenshot helper rows (`ShotHelper`, `lens:shot:*` runs; Phase 2) | Shots `Screenshot Recents` (`screenshot\t--recents`); Tools `Screenshot`, `Pane Shot` (herdr only, `pane-shot`); the palette closes first; the helper gave up → rows `Needs the screenshot helper` | `Screenshot (Hyper+X)` | — | — | `Screenshot helper` line: running, pid, started by pid, socket, same Lens build |
+| Screenshot helper rows (`ShotHelper`, `lens:shot:*` runs; Phase 2) | Tools `Screenshot Recents` (`screenshot\t--recents`: the overlay's own grid; also ⌘G and a row-menu entry on Shots); Tools `Screenshot`, `Pane Shot` (herdr only, `pane-shot`); the palette closes first; the helper gave up → rows `Needs the screenshot helper` | `Screenshot (Hyper+X)` | — | — | `Screenshot helper` line: running, pid, started by pid, socket, same Lens build |
 | Screenshot helper (`ShotHelperService`: `lens-shot` in `Lens.app/Contents/MacOS`, started with `Process` by Lens, restarted after 1 s then 5 s, then given up; socket `$TMPDIR/lens-shot.sock`; config `~/Library/Application Support/Lens/lens-shot.toml` written from `settings.toml` `[screenshot]` / `[pane-shot]` at start and Reload; history `~/Library/Application Support/Lens/screenshots`; log `~/Library/Logs/lens/lens-shot.log`) | Hyper+X also while recording (stops it) | — | — | — | `Screenshot helper`: `ok` running · `--` not started by this Lens · `!!` not answering / wrong Lens build / missing from the bundle |
 | Hyper+X while the helper is down | — | toast `Screenshot helper isn't running: no screenshot` (or the give-up text; orange, `ChangeToast` warning) | — | — | `Screenshot helper` `!!` not answering |
 
@@ -277,6 +277,21 @@ downloads and Bansho's `paths.ignore` defaults never show; `settings.toml [recen
 | Context ⏎ (`RecentEnter`, the footer verb names it): Outlook / Outlook Web / Gmail `Attach` (files pasted into the verified compose, never sent) · Webex `Attach to this chat` · terminals `Paste path` (shell-quoted, space after) · Finder `Reveal` · anywhere else `Copy` (file URLs + toast) | `recentEnter()` | — | — | — | — |
 
 VM case: `Tests/vm/cases/recent.sh`.
+
+#### Shots pill (Phase 3b)
+
+Not a forwarded row any more: `Shots` is the Recent pill's list over the screenshot history folder (`[screenshot] history-dir`, default
+`~/Library/Application Support/Lens/screenshots`; `ShotList`, `ShotsService`, `RecentListView` with `PaletteModel.showsShots`), so marks, ⏎, the filter and
+the row menu are the Recent pill's code, not a copy. Thumbnails: `ShotThumbs` (`CGImageSourceCreateThumbnailAtIndex` on a background queue, `NSCache` keyed by
+path + mtime, first 12 warmed when the palette opens). Newest first, 200 at most, 60 pt rows. The overlay's own Recents grid stays: Tools row `Screenshot Recents`, `⌘G`, and the row-menu entry.
+
+| Feature | Palette | Menu bar | Orb menu | Header ⚙ | `Lens doctor` |
+|---|---|---|---|---|---|
+| Shots list (thumbnail · name · folder · size · age; filter = Lens globs; empty states for a missing / empty folder; `FileDragArea` rows) | Shots pill | `Open Lens (Hyper+S)` then ⌃Tab | — | — | `Screenshot history` line: pictures in the folder (`ShotHistoryStatus`) |
+| Keys (`RecentKey`, same classifier as Recent) | `⌘E` or double-click the editor (`edit`) · `Space` mark 2+, `⌘M` merge (`merge`) · `⌘T` Copy Text from Picture (`copy-text`) · `⌘⇧M` Copy as Markdown · `⇧Space` Quick Look · `⌘K` the row menu · `⌘G` the Recents grid · `⏎` context verb (Attach / Paste path / Reveal / Copy, as Recent) · footer `⏎ VERB   Space Mark   ⌘E Edit   ⌘M Merge (2+ marked)   ⌘T Text   ⌘K Actions` | — | — | `⌘K` is the row menu on this pill | — |
+| Row menu (`RecentCommand`, + Merge into One Screenshot (2+ pictures) · Screenshot Recents Grid (Shots only)) | `recentMenu()` | — | — | — | — |
+
+VM case: `Tests/vm/cases/shots.sh`.
 
 ---
 

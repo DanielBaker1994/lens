@@ -104,7 +104,7 @@ final class LensPanel: LensMovablePanel {
         case .list:
             if model.showsRecentList {
                 let n = model.recentRows.count
-                return NSSize(width: RecentPillState.width, height: n == 0 ? 240 : chrome + CGFloat(min(n, 10)) * RecentPillState.rowHeight + 8)
+                return NSSize(width: RecentPillState.width, height: n == 0 ? 240 : chrome + CGFloat(min(n, model.pill == .shots ? 7 : 10)) * model.listRowHeight + 8)
             }
             let sections = model.sections
             let n = sections.reduce(0) { $0 + $1.items.count }
@@ -674,7 +674,7 @@ final class PaletteModel {
     }
 
     var allItems: [PaletteItem] {
-        if pills.current == .recent { return [] }   // the Recent pill is its own list (`recentRows`)
+        if pills.current == .recent || pills.current == .shots { return [] }   // those pills are their own lists (`recentRows`)
         if pills.current != .here {
             return BanshoQuick.actions(for: pills.current, herdr: herdrFound).map { PaletteItem(action: $0, entity: nil, score: 0) }
         }
@@ -1504,6 +1504,7 @@ struct PaletteView: View {
         case .fileSet(let name): "Filter \(name)…"
         case .saveTo: "New set name"
         case .ask(let item, _, _, let prompt, _): item.action.askPlaceholder ?? prompt
+        case .list where model.showsShots: "Filter screenshots:  shot-2026   *.png   !draft"
         case .list where model.showsRecentList: "Filter:  *.png   **.pdf   !draft"
         default: "Filter actions…"
         }
