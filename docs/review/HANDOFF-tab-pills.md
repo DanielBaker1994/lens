@@ -40,5 +40,9 @@ let's remove shots altogether, … we already have this using the hyper key X."
    screenshots appearing in Recent. An old `shots = …` line in settings.toml must not raise an error.
 5. Update every sibling surface and `docs/UI-SURFACES.md` (UI Parity Rule), `make test`, update and run
    `Tests/vm/cases/pills.sh`, `tools.sh`, `recent.sh` here; look at the screenshots to confirm same size + centred.
+6. **Recent ignores iCloud Drive** (owner: "nothing is used from iCloud"): drop `~/Library/Mobile Documents` from
+   `cloudRoots`, the scan, the Spotlight cross-check and the coverage line. FSEvents watches `~`, so also discard its
+   events early and cheaply (or exclude the path on the stream), and drop iCloud rows already in the ledger. OneDrive,
+   Dropbox, Google Drive, `~/Desktop` and `~/Documents` stay. Update the tests, log line, README and UI-SURFACES.
 
 End with a short report: what changed, what was tested, what was not.
