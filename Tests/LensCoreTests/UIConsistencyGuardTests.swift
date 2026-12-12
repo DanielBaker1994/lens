@@ -346,7 +346,7 @@ struct UIConsistencyGuardTests {
         #expect(connect.contains("SSHRun.commands(") && connect.contains("recordSSHRun("), "connectSSH must split Then run per pane and remember it")
         #expect((Self.body(of: "openSSHForm", in: Self.lensApp) ?? "").contains("sshRefreshRun()"), "the form opens with Then run prefilled")
         let wait = Self.body(of: "typeOne", in: spaces) ?? ""
-        for piece in ["wait-output", "--source visible", "--lines 1", "foregroundIsSSH", "send-text", "send-keys"] {
+        for piece in ["RexCLI.capture", "Rex.promptShows", "foregroundIsSSH", "send -b", "send-key -b"] {
             #expect(wait.contains(piece), "SSHSpaces.typeOne lost `\(piece)` (docs/UI-SURFACES.md §2.2)")
         }
         #expect((Self.body(of: "cliSpace", in: spaces) ?? "").contains("--run"), "Lens ssh-space lost --run (the form's twin)")
@@ -538,7 +538,7 @@ struct UIConsistencyGuardTests {
         Self.expectOrder(["addOpenLens(to: m)", "addScreenshot(to: m)"], in: Self.lensApp, surface: "Menu bar group B", section: section)
         #expect(Body.has("Hotkey Not Registered", in: Self.body(of: "addHealth", in: Self.lensApp)), "menu bar health group lost the per-key hotkey rows: \(section)")
         #expect(!Self.read("Sources/Lens/Support/Doctor.swift").contains("Bansho"), "`Lens doctor` must not ask Bansho anything: \(section)")
-        #expect(DoctorReport.formatText(DoctorReport(accessibility: true, ai: .init(usable: true, status: ""), mdgenPath: nil, herdrPath: nil,
+        #expect(DoctorReport.formatText(DoctorReport(accessibility: true, ai: .init(usable: true, status: ""), mdgenPath: nil, rexPath: nil,
                                                       settings: .init(exists: false, actionCount: 0), dictionaryWords: 0,
                                                       ssh: .init(iniExists: false, iniHosts: 0, iniFolders: 0, sshConfigHosts: 0), hotkey: "x")).contains("Hotkeys"))
         for needle in ["pillStrip", "ToolRows", "Hyper+X", "[hotkeys]"] {
@@ -559,7 +559,7 @@ struct UIConsistencyGuardTests {
                 "LensApp must route keys to handleRecent and start / stop the watcher: \(section)")
         #expect(Self.read("Sources/Lens/Support/Doctor.swift").contains("recentStatus"), "`Lens doctor` lost the Recent files line: \(section)")
         #expect(DoctorReport.formatText({
-            var r = DoctorReport(accessibility: true, ai: .init(usable: true, status: ""), mdgenPath: nil, herdrPath: nil,
+            var r = DoctorReport(accessibility: true, ai: .init(usable: true, status: ""), mdgenPath: nil, rexPath: nil,
                                  settings: .init(exists: false, actionCount: 0), dictionaryWords: 0,
                                  ssh: .init(iniExists: false, iniHosts: 0, iniFolders: 0, sshConfigHosts: 0), hotkey: "x")
             r.recent = RecentStatus(storePath: "~/r.json", storeExists: true, entries: 3, ownIgnoreRules: 0, days: 14)
@@ -588,7 +588,7 @@ struct UIConsistencyGuardTests {
         }
         #expect(Self.read("Sources/Lens/Support/Doctor.swift").contains("shotHistory"), "`Lens doctor` lost the Screenshot history line: \(section)")
         #expect({ () -> String in
-            var r = DoctorReport(accessibility: true, ai: .init(usable: true, status: ""), mdgenPath: nil, herdrPath: nil,
+            var r = DoctorReport(accessibility: true, ai: .init(usable: true, status: ""), mdgenPath: nil, rexPath: nil,
                                  settings: .init(exists: false, actionCount: 0), dictionaryWords: 0,
                                  ssh: .init(iniExists: false, iniHosts: 0, iniFolders: 0, sshConfigHosts: 0), hotkey: "x")
             r.shotHistory = ShotHistoryStatus(folder: "~/s", exists: true, count: 2)
@@ -617,7 +617,7 @@ struct UIConsistencyGuardTests {
             #expect(Self.doc.contains(needle), "docs/UI-SURFACES.md lost `\(needle)`: \(section)")
         }
         let line = DoctorReport.formatText({
-            var r = DoctorReport(accessibility: true, ai: .init(usable: true, status: ""), mdgenPath: nil, herdrPath: nil,
+            var r = DoctorReport(accessibility: true, ai: .init(usable: true, status: ""), mdgenPath: nil, rexPath: nil,
                                  settings: .init(exists: false, actionCount: 0), dictionaryWords: 0,
                                  ssh: .init(iniExists: false, iniHosts: 0, iniFolders: 0, sshConfigHosts: 0), hotkey: "x")
             r.shotHelper = .init(binaryExists: true, state: nil, ownVersion: "1")

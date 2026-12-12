@@ -8,8 +8,6 @@ public enum GrammarFast {
     public static let title = "Grammar fast…"
     public static let menuTitle = "Grammar Fast…"
     public static let footer = "⌘⏎ Polish → clipboard   ⌘E Outlook draft   ⌘V Paste   Esc"
-    /// herdr workspace and agent name of the warm agent
-    public static let agentName = "lens-grammar"
     public static let toastTitle = "Polished text copied"
     public static let toastSubtitle = "⌘V to paste"
     /// the paste box: 720 pt wide, at least 10 lines
@@ -136,13 +134,6 @@ public enum GrammarFast {
 
     public static func settingsJSON(template: String, folder: String) -> String {
         template.replacingOccurrences(of: "__FOLDER__", with: folder)
-    }
-
-    /// the herdr command that starts the warm agent
-    public static func herdrStartArgs(pane: String) -> [String] {
-        ["agent", "start", agentName, "--kind", "claude", "--pane", pane, "--timeout", "90000", "--", "--model", "haiku",
-         "--permission-mode", "auto", "--tools", "Read,Edit",
-         "--strict-mcp-config", "--disable-slash-commands", "--no-chrome"]
     }
 
     /// `claude -p` fallback arguments (same rules and tools)

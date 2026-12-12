@@ -1,0 +1,1 @@
+/usr/bin/ssh -o ConnectTimeout=30 pihole

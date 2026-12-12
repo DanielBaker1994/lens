@@ -2,7 +2,7 @@ import Foundation
 import LensCore
 
 /// Grammar fast's agent: headless Haiku with its own rules (`Contents/Resources/grammar-agent/`), run in
-/// `~/Library/Application Support/Lens/grammar-agent/`. Warm in a herdr workspace when herdr exists, else `claude -p`.
+/// `~/Library/Application Support/Lens/grammar-agent/`. Runs `claude -p` headless (there is no warm agent any more).
 /// Contract: write the text to a new file there, ask the agent to `polish FILE`, read the file back; the chat reply is ignored.
 /// Test stub: `LENS_GRAMMAR_AGENT=stub` fixes "teh" → "the"; `stub-preface` writes a preface (the guard must refuse it).
 @MainActor
@@ -95,50 +95,14 @@ enum GrammarAgent {
             try? out.write(to: file, atomically: true, encoding: .utf8)
             return .success(Reply(file: file, text: out, way: "stub", warm: true))
         }
-        let env = SSHSpaces.herdrEnv(ProcessInfo.processInfo.environment)
-        var way = "claude -p"
-        var warm = false
-        if let herdr = Executor.findExecutable("herdr") {
-            way = "herdr"
-            let h = Template.quote(herdr)
-            func call(_ args: String, timeout: TimeInterval = 20) async -> Runner.Result {
-                let r = await Runner.run("\(h) \(args)", env: env, timeout: timeout, onOutput: quiet)
-                if r.status != 0 { Log.error("grammar", "herdr \(args.prefix(80)) → exit \(r.status): \(AppContext.short(r.stderr, 200))") }
-                return r
-            }
-            func prompt(_ p: String) async -> Runner.Result {
-                await call("agent prompt \(GrammarFast.agentName) \(Template.quote(p)) --wait", timeout: 120)
-            }
-            func start() async -> Bool {   // a workspace of its own, never focused
-                let list = await call("workspace list")
-                guard list.status == 0 else { return false }
-                for id in SSHSpace.workspaceIDs(labelled: GrammarFast.agentName, in: list.stdout) { _ = await call("workspace close \(Template.quote(id))") }
-                let created = await call("workspace create --cwd \(Template.quote(folder.path)) --label \(GrammarFast.agentName) --no-focus")
-                guard created.status == 0, let ids = SSHSpace.created(created.stdout) else { return false }
-                let args = GrammarFast.herdrStartArgs(pane: ids.pane).map(Template.quote).joined(separator: " ")
-                guard await call(args, timeout: 100).status == 0 else { return false }
-                try? await Task.sleep(for: .milliseconds(1500))   // claude's TUI drops input sent the instant it is ready (as mdgen)
-                return true
-            }
-            var r = await prompt("/clear")
-            if r.status != 0 { warm = false; if await start() { r = await prompt("/clear") } } else { warm = true }
-            if r.status == 0 {
-                let p = await prompt(GrammarFast.request(file: file.path, note: note))
-                if p.status == 0, let out = try? String(contentsOf: file, encoding: .utf8) {
-                    return .success(Reply(file: file, text: out, way: way, warm: warm))
-                }
-                Log.error("grammar", "herdr agent did not answer: \(AppContext.short(p.stderr, 200)); falling back to claude -p")
-            }
-        }
         guard let claude = Executor.findExecutable("claude") else {
-            return .failure(.message("needs claude (and herdr for a warm agent) on PATH", file: file))
+            return .failure(.message("needs claude on PATH", file: file))
         }
-        way = "claude -p"
         let cmd = "cd \(Template.quote(folder.path)) && \(Template.quote(claude)) " + GrammarFast.claudeArgs(file: file.path, note: note).map(Template.quote).joined(separator: " ")
         let r = await Runner.run(cmd, env: ProcessInfo.processInfo.environment, timeout: 180, onOutput: quiet)
         guard r.status == 0, let out = try? String(contentsOf: file, encoding: .utf8) else {
             return .failure(.message("claude -p failed (exit \(r.status)): \(AppContext.short(r.stderr.isEmpty ? r.stdout : r.stderr, 200))", file: file))
         }
-        return .success(Reply(file: file, text: out, way: way, warm: false))
+        return .success(Reply(file: file, text: out, way: "claude -p", warm: false))
     }
 }

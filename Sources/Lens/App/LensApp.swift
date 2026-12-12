@@ -473,7 +473,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.ctx = ctx
         model.pills.open(on: pill)
         Log.info("pill", "opened on \(pill.rawValue)")
-        model.herdrFound = Executor.findExecutable("herdr") != nil
+        model.rexFound = Executor.findRex() != nil
         model.query = ""
         model.selected = model.firstEnabledIndex()
         model.showDiff = true
@@ -1322,7 +1322,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    /// ⏎ in SSH to server…: checks the boxes, then a fresh herdr space of stacked ssh panes; a `[pam]` server's
+    /// ⏎ in SSH to server…: checks the boxes, then a fresh Rex session of stacked ssh blocks; a `[pam]` server's
     /// password goes to the handoff (memory, 60 s, one fetch per pane) and leaves the box at once.
     private func connectSSH() {
         if model.ssh.transfer { return connectTransfer() }
@@ -1359,15 +1359,17 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         runTask?.cancel()
         runID &+= 1
         let myRunID = runID
-        model.mode = .running("Opening \(host) · \(panes) pane\(panes == 1 ? "" : "s") in herdr…")
+        model.mode = .running("Opening \(host) · \(panes) pane\(panes == 1 ? "" : "s") in Rex…")
         runTask = Task {
             let result = await SSHSpaces.open(host: host, panes: panes, handoff: handoff, env: env)
             guard self.runID == myRunID else { return }
             switch result {
             case .success(let opened):
                 self.hide()
-                await SSHSpaces.bringToFront(pid: ctx.pid, windowTitle: ctx.windowTitle, env: env)
-                self.typeAfterLogin(host: host, panes: opened.panes, commands: commands, prompt: prompt, ctx: ctx, env: env)
+                // the session lives in Rex.app: bring that window to the front (a Rex app that is not running: the terminal you were in)
+                let rexApp = NSRunningApplication.runningApplications(withBundleIdentifier: Rex.bundleID).first
+                await SSHSpaces.bringToFront(pid: rexApp?.processIdentifier ?? ctx.pid, windowTitle: rexApp == nil || rexApp?.processIdentifier == ctx.pid ? ctx.windowTitle : host, env: env)
+                self.typeAfterLogin(host: host, panes: opened.blocks, commands: commands, prompt: prompt, ctx: ctx, env: env)
             case .failure(.message(let m)):
                 self.model.mode = .message(m, error: true)
             }
@@ -1377,9 +1379,9 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Then run / `[run]`: each pane's command typed once its prompt shows (off the main thread, panes in parallel,
     /// up to 60 s); a pane that never showed one gets nothing and a toast says so over the terminal.
     private func typeAfterLogin(host: String, panes: [String], commands: [String?], prompt: String, ctx: AppContext, env: [String: String]) {
-        guard commands.contains(where: { $0 != nil }), let herdr = Executor.findExecutable("herdr") else { return }
+        guard commands.contains(where: { $0 != nil }), let rex = Executor.findRex() else { return }
         Task.detached {
-            let outcomes = await SSHSpaces.typeRun(host: host, panes: panes, commands: commands, prompt: prompt, herdr: herdr, env: env)
+            let outcomes = await SSHSpaces.typeRun(host: host, panes: panes, commands: commands, prompt: prompt, rex: rex, env: env)
             guard let f = SSHSpaces.runFailure(host: host, outcomes, panes: outcomes.count) else { return }
             await MainActor.run {
                 Log.error("ssh", "\(f.title) (\(f.detail))")
@@ -1741,7 +1743,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.markTyping = false
         model.markUpload = upload
         model.marksFromFinder = false
-        model.markFolder = folder.map { ($0, ctx.terminalCwd != nil && !ctx.inRemoteShell ? "from herdr" : "from the prompt") }
+        model.markFolder = folder.map { ($0, ctx.terminalCwd != nil && !ctx.inRemoteShell ? "from Rex" : "from the prompt") }
         model.mode = .mark
         model.query = ""
         model.focusTick += 1
@@ -2039,6 +2041,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if let request = ShotHelper.request(ofRun: item.action.run) {   // Screenshot / Screenshot Recents / Pane Shot: lens-shot
             hide()
+            var request = request
+            if case .paneShot(let words) = request, words.isEmpty, let block = model.ctx.terminalBlock { request = .paneShot(["--pane", block]) }   // the Rex block that was in front
             sendToShotHelper(request, what: item.title.lowercased())
             return
         }
@@ -2501,7 +2505,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         button.hideForOverlay()
         let appleStatus = LocalAI.status(config: model.config)
         let appleDisabled = appleStatus.isUsable ? nil : appleStatus.summary
-        let haikuDisabled = Executor.isHaikuAvailable ? nil : "mdgen / herdr not installed on PATH"
+        let haikuDisabled = Executor.isHaikuAvailable ? nil : "mdgen / rex not installed on PATH"
         reviewDrawer.show(
             issues: issues,
             appName: target.appName,
@@ -3099,7 +3103,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         let fm = LocalAI.status(config: model.config)
         let haiku = Executor.isHaikuAvailable
-        let haikuTip = haiku ? nil : "mdgen / herdr not installed on PATH"
+        let haikuTip = haiku ? nil : "mdgen / rex not installed on PATH"
         if appleFM {
             addItem("Fix Grammar & Spelling · Apple FM" + (fm.isUsable ? "" : " — Unavailable"),
                     fm.isUsable ? #selector(menuQuickFixGrammar) : nil, to: m, symbol: "checkmark.circle", tip: fm.isUsable ? nil : fm.summary)
@@ -3167,10 +3171,10 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         addItem("Use Apple Intelligence (On-Device)", #selector(menuToggleAppleAI), to: sub, checked: model.config.appleAI)
         let fm = LocalAI.status(config: model.config)
         addItem("Apple FM: \(Self.shortStatus(fm))", nil, to: sub, tip: fm.summary)
-        let missing = ["mdgen", "herdr"].filter { Executor.findExecutable($0) == nil }
+        let missing = ["mdgen", "rex"].filter { ($0 == "rex" ? Executor.findRex() : Executor.findExecutable($0)) == nil }
         let haiku = Executor.isHaikuAvailable
         addItem("Haiku: \(haiku ? "Ready" : "Not Set Up")", nil, to: sub,
-                tip: haiku || missing.isEmpty ? nil : "Missing on PATH: \(missing.joined(separator: ", "))")
+                tip: haiku || missing.isEmpty ? nil : "Missing: \(missing.joined(separator: ", "))")
         sub.addItem(.sectionHeader(title: "Dictionary"))
         let dict = PersonalDictionary.shared
         addItem("Personal Dictionary… (\(dict.words.count) Words)", #selector(menuOpenDictionary), to: sub)

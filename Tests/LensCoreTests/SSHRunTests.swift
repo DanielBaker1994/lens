@@ -3,7 +3,7 @@ import Testing
 @testable import LensCore
 
 /// SSH to server…: ssh.ini `[run]` (typed after login) and `[ssh]` (extra options), the Then run box's memory,
-/// and the herdr answers the typing waits on.
+/// and the Rex answers the typing waits on.
 @Suite struct SSHRunTests {
     static let ini = """
     [hosts]
@@ -192,33 +192,39 @@ import Testing
                 "a checked flag's value is never read as the host")
     }
 
-    // MARK: herdr's answers
+    // MARK: Rex's answers
 
-    @Test func foregroundIsSSHOnlyDuringTheLogin() {
-        func info(_ procs: String) -> String { #"{"result":{"process_info":{"foreground_processes":[\#(procs)]}}}"# }
-        #expect(!Herdr.foregroundIsSSH(info(#"{"argv":["-zsh"],"argv0":"zsh","name":"zsh"}"#)), "the local shell: never typed into")
-        #expect(Herdr.foregroundIsSSH(info(#"{"argv":["ssh","-t","utm","exec bash"],"name":"ssh"}"#)))
-        #expect(Herdr.foregroundIsSSH(info(#"{"argv":["/Applications/Lens.app/Contents/MacOS/Lens","ssh","utm-pam","--handoff","x"],"name":"Lens"},{"argv":["sshpass","-v"],"name":"sshpass"}"#)))
-        #expect(Herdr.foregroundIsSSH(info(#"{"argv":["/x/Lens","ssh","utm"],"name":"Lens"}"#)), "Lens ssh before it execs ssh")
-        #expect(!Herdr.foregroundIsSSH(info(#"{"argv":["/x/Lens","doctor"],"name":"Lens"}"#)))
-        #expect(!Herdr.foregroundIsSSH("not json"))
+    @Test func foregroundIsSSHOnlyDuringTheLogin() throws {
+        func info(_ name: String, _ path: String, pid: Int = 7) -> String {
+            #"{"foreground":{"pid":\#(pid),"name":"\#(name)","path":"\#(path)","argv0":"\#(path)","cwd":"/tmp"}}"#
+        }
+        let shell = try fixture("rex-process-shell.json")
+        #expect(!Rex.foregroundIsSSH(processJSON: shell, args: "-zsh"), "the local shell: never typed into")
+        #expect(Rex.foregroundIsSSH(processJSON: try fixture("rex-process-ssh.json"), args: "/usr/bin/ssh -o ConnectTimeout=30 pihole"))
+        #expect(Rex.foregroundIsSSH(processJSON: info("sshpass", "/opt/homebrew/bin/sshpass"), args: nil), "[pam] servers log in through sshpass")
+        let lens = info("Lens", "/Applications/Lens 2.app/Contents/MacOS/Lens")
+        #expect(Rex.foregroundIsSSH(processJSON: lens, args: "/Applications/Lens 2.app/Contents/MacOS/Lens ssh utm"), "Lens ssh before it execs ssh")
+        #expect(Rex.foregroundIsSSH(processJSON: lens, args: "/Applications/Lens 2.app/Contents/MacOS/Lens ssh utm-pam --handoff x"))
+        #expect(!Rex.foregroundIsSSH(processJSON: lens, args: "/Applications/Lens 2.app/Contents/MacOS/Lens doctor"))
+        #expect(!Rex.foregroundIsSSH(processJSON: lens, args: nil))
+        #expect(!Rex.foregroundIsSSH(processJSON: "not json", args: "ssh x"))
     }
 
-    @Test func waitOutputAnswers() {
-        let ok = #"{"id":"cli:pane:wait-output","result":{"matched_line":"lensrc danielbaker ❯","pane_id":"w1:p1"}}"#
-        #expect(Herdr.waitResult(status: 0, stdout: ok, stderr: "") == .matched("lensrc danielbaker ❯"))
-        let timeout = #"{"error":{"code":"timeout","message":"timed out waiting for output match"},"id":"cli:pane:wait-output"}"#
-        #expect(Herdr.waitResult(status: 1, stdout: "", stderr: timeout) == .timeout)
-        #expect(Herdr.waitResult(status: 1, stdout: timeout, stderr: "") == .timeout)
-        let bad = #"{"error":{"code":"invalid_regex","message":"regex parse error"}}"#
-        #expect(Herdr.waitResult(status: 1, stdout: "", stderr: bad) == .failed("regex parse error"))
-        #expect(Herdr.waitResult(status: 2, stdout: "", stderr: "boom") == .failed("boom"))
+    @Test func promptOnTheCursorLine() throws {
+        let screen = try fixture("rex-capture.txt")
+        #expect(Rex.lastLine(screen) == "admin@Manageds-Virtual-Machine /tmp %")
+        #expect(Rex.promptShows(capture: screen, regex: SSHRun.defaultPrompt))
+        #expect(!Rex.promptShows(capture: "Password: ", regex: SSHRun.defaultPrompt), "a password prompt is not the shell's")
+        #expect(!Rex.promptShows(capture: "user@h ~ $ ls\nfile1\n\n\n", regex: SSHRun.defaultPrompt), "output below the prompt: busy, not ready")
+        #expect(Rex.promptShows(capture: "motd\n\nlensrc danielbaker ❯  \n\n", regex: "❯ ?$"))
+        #expect(!Rex.promptShows(capture: "x $", regex: "([unclosed"), "a bad regex never matches")
+        #expect(!Rex.promptShows(capture: "\n\n", regex: SSHRun.defaultPrompt))
     }
 
     // MARK: Lens doctor
 
     @Test func doctorCountsRunAndSSHAndListsRefusedWords() {
-        var r = DoctorReport(accessibility: true, ai: .init(usable: true, status: "ok", benchmark: nil), mdgenPath: "/m", herdrPath: "/h",
+        var r = DoctorReport(accessibility: true, ai: .init(usable: true, status: "ok", benchmark: nil), mdgenPath: "/m", rexPath: "/h",
                              settings: .init(exists: true, actionCount: 1), dictionaryWords: 0,
                              ssh: .init(iniExists: true, iniHosts: 1, iniFolders: 0, sshConfigHosts: 0, runRules: 2, sshRules: 1),
                              hotkey: "hyper+space")

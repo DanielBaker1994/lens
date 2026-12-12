@@ -37,10 +37,12 @@ public struct AppContext: Sendable, Codable, Equatable {
     public var selectedFiles: [String] = []
     /// True when Finder answered the selected-files query (so empty really means nothing selected).
     public var selectedFilesReliable = false
-    /// Terminal context (from `herdr` when available): active pane's working directory and ssh host.
+    /// Terminal context (from `rex` when available): active pane's working directory and ssh host.
     public var terminalCwd: String?
     public var terminalSSHHost: String?
-    /// The focused terminal pane's last screenful (herdr `pane read`, else the focused text area), for paths in recent output.
+    /// The Rex block (`block:…`) the terminal context was read from: Pane Shot captures that one.
+    public var terminalBlock: String?
+    /// The focused terminal pane's last screenful (`rex capture`, else the focused text area), for paths in recent output.
     public var terminalRecent: String?
     /// Accessibility granted to this process.
     public var axTrusted = false
@@ -106,7 +108,7 @@ public struct AppContext: Sendable, Codable, Equatable {
     }
 
     /// Entities from the selection, then the text under the mouse, then (terminals) file paths in the focused pane's
-    /// recent output. Relative names resolve against the pane's folder: herdr's cwd or the last prompt locally; in an
+    /// recent output. Relative names resolve against the pane's folder: Rex's cwd or the last prompt locally; in an
     /// ssh pane only the remote prompt's folder, unchecked.
     public mutating func refreshEntities(home: String = NSHomeDirectory(),
                                          fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) },

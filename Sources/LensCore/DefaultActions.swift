@@ -5,7 +5,7 @@ import Foundation
 public enum DefaultActions {
     public static let browserIDs = ["com.google.Chrome", "com.microsoft.edgemac", "com.apple.Safari", "com.brave.Browser"]
     public static let mailAppIDs = ["com.microsoft.Outlook"]
-    public static let terminalIDs = ["com.mitchellh.ghostty", "com.apple.Terminal", "com.googlecode.iterm2"]
+    public static let terminalIDs = ["com.mitchellh.ghostty", "com.apple.Terminal", "com.googlecode.iterm2", Rex.bundleID]
     public static let outlookWebURLPattern = #"outlook\.(?:live|office|office365|cloud)\.com|outlook\.office365\.us|outlook\.cloud\.microsoft"#
     public static let webmailURLPattern = outlookWebURLPattern + #"|mail\.google\.com"#
 
@@ -49,7 +49,7 @@ public enum DefaultActions {
     public static let reviewIssuesRun = "lens:review-issues"
     public static func reviewTitle(_ n: Int) -> String { "Review \(n) issue\(n == 1 ? "" : "s")" }
 
-    /// The terminal row that opens a herdr space of ssh panes ("SSH to server…"); typing a server's name finds it.
+    /// The terminal row that opens a Rex session of ssh blocks ("SSH to server…"); typing a server's name finds it.
     public static let sshSpaceRun = "lens:ssh-space"
 
     public static let toml = """
@@ -257,7 +257,7 @@ public enum DefaultActions {
     id = "terminal-ssh-space"
     title = "SSH to server…"
     icon = "rectangle.split.1x2"
-    keywords = ["ssh", "connect", "login", "server", "shell", "panes", "space", "workspace", "herdr", "split"]
+    keywords = ["ssh", "connect", "login", "server", "shell", "panes", "space", "workspace", "rex", "split"]
     apps = \(terminals)
     run = "lens:ssh-space"
 

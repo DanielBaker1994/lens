@@ -1,5 +1,5 @@
 //! Port of `PaneShot.swift` — the pane-shot CLI grammar, the `[pane-shot]`
-//! config and the `herdr` wrapper.
+//! config and the `rex` wrapper.
 //!
 //! The Swift type delegates arg/config parsing and the JSON envelope to
 //! `pylib/paneshot.py`; this is the pure-Rust mirror of that python reference
@@ -100,7 +100,7 @@ pub struct PaneShotConfig {
     pub save: bool,
     pub copy: bool,
     pub preview: bool,
-    pub herdr_bin: String,
+    pub rex_bin: String,
     pub ghostty_bin: String,
     pub font: String,
     pub font_size: f64,
@@ -118,7 +118,7 @@ impl Default for PaneShotConfig {
             save: true,
             copy: true,
             preview: true,
-            herdr_bin: "~/.local/bin/herdr".to_string(),
+            rex_bin: String::new(),
             ghostty_bin: "/Applications/Ghostty.app/Contents/MacOS/ghostty".to_string(),
             font: String::new(),
             font_size: 0.0,
@@ -152,7 +152,7 @@ impl PaneShotConfig {
             save: tri(entries.get("save").map(String::as_str)).unwrap_or(d.save),
             copy: tri(entries.get("copy").map(String::as_str)).unwrap_or(d.copy),
             preview: tri(entries.get("preview").map(String::as_str)).unwrap_or(d.preview),
-            herdr_bin: s("herdr-bin", &d.herdr_bin),
+            rex_bin: s("rex-bin", &d.rex_bin),
             ghostty_bin: s("ghostty-bin", &d.ghostty_bin),
             font: s("font", &d.font),
             font_size: n("font-size", d.font_size, 0.0, 72.0),
@@ -204,64 +204,104 @@ pub struct Pane {
     pub viewport_rows: i64,
 }
 
-pub struct Herdr;
+/// The `rex` CLI (Rex's terminal multiplexer): sessions hold windows (tabs) that hold blocks (panes).
+pub struct Rex;
 
-impl Herdr {
-    /// Whether `[pane-shot] herdr-bin` names a runnable herdr: the palette
-    /// shows Pane Shot only then (someone without herdr gets no dead row).
+/// Where `rex` lives when it is not on PATH: the owner's Mac (the server the app installed), then the app's helper.
+pub const REX_FALLBACKS: [&str; 2] = [
+    "~/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex",
+    "/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex",
+];
+
+impl Rex {
+    /// The `rex` to run: `[pane-shot] rex-bin` when set, else PATH, else `REX_FALLBACKS`.
+    pub fn find(cfg: &PaneShotConfig) -> Option<String> {
+        if !cfg.rex_bin.is_empty() {
+            let p = expand_tilde(&cfg.rex_bin);
+            return is_executable_file(&p).then_some(p);
+        }
+        Self::find_in(&std::env::var("PATH").unwrap_or_default())
+    }
+
+    pub fn find_in(path_env: &str) -> Option<String> {
+        for dir in path_env.split(':').filter(|d| !d.is_empty()) {
+            let c = format!("{dir}/rex");
+            if is_executable_file(&c) {
+                return Some(c);
+            }
+        }
+        REX_FALLBACKS
+            .iter()
+            .map(|p| expand_tilde(p))
+            .find(|p| is_executable_file(p))
+    }
+
+    /// Whether a runnable rex exists: the palette shows Pane Shot only then (someone without Rex gets no dead row).
     pub fn available(cfg: &PaneShotConfig) -> bool {
-        is_executable_file(&expand_tilde(&cfg.herdr_bin))
+        Self::find(cfg).is_some()
     }
 
     pub const MAX_LINES: i64 = MAX_LINES;
 
-    pub fn pane_from_json(text: &str) -> Result<Pane, Failure> {
-        let d: serde_json::Value = match serde_json::from_str(text) {
-            Ok(v) => v,
-            Err(_) => serde_json::Value::Null,
-        };
-        let Some(obj) = d.as_object() else {
-            return Err(Failure::new("herdr answered no JSON"));
-        };
-        if let Some(err) = obj.get("error").and_then(|e| e.as_object()) {
-            let msg = err.get("message").and_then(|m| m.as_str());
-            return Err(Failure::new(msg.unwrap_or("herdr error")));
-        }
-        let p = obj
-            .get("result")
-            .and_then(|r| r.as_object())
-            .and_then(|r| r.get("pane"))
-            .and_then(|p| p.as_object());
-        let Some(p) = p else {
-            return Err(Failure::new("herdr answered without a pane"));
-        };
-        let Some(pane_id) = p.get("pane_id").and_then(|v| v.as_str()) else {
-            return Err(Failure::new("herdr answered without a pane"));
-        };
-        let rows = p
-            .get("scroll")
-            .and_then(|s| s.as_object())
-            .and_then(|s| s.get("viewport_rows"))
-            .and_then(|v| v.as_i64())
-            .unwrap_or(0);
-        let mut title = p
-            .get("terminal_title_stripped")
+    fn json(text: &str) -> Option<serde_json::Value> {
+        serde_json::from_str(text).ok()
+    }
+
+    /// `rex ls --json` → (session id, label).
+    pub fn sessions_from_json(text: &str) -> Vec<(String, String)> {
+        let d = Self::json(text).unwrap_or(serde_json::Value::Null);
+        d.get("sessions")
+            .and_then(|s| s.as_array())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|s| {
+                        let id = s.get("session_id")?.as_str()?.to_string();
+                        let label = s.get("label").and_then(|l| l.as_str()).unwrap_or("").to_string();
+                        Some((id, label))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// `rex session inspect --json` → the focused block of the active window.
+    pub fn focused_block_from_json(text: &str) -> Result<String, Failure> {
+        let d = Self::json(text).ok_or_else(|| Failure::new("rex answered no JSON"))?;
+        let active = d.get("active_window_id").and_then(|v| v.as_str());
+        let block = d
+            .get("windows")
+            .and_then(|w| w.as_array())
+            .and_then(|ws| ws.iter().find(|w| w.get("window_id").and_then(|v| v.as_str()) == active))
+            .and_then(|w| w.get("focused_block_id"))
             .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty());
+        block
+            .map(str::to_string)
+            .ok_or_else(|| Failure::new("rex answered without a focused block"))
+    }
+
+    /// `rex block inspect --json` → the block's label (a title when the program set none).
+    pub fn label_from_json(text: &str) -> Option<String> {
+        Self::json(text)?
+            .get("block")?
+            .get("label")?
+            .as_str()
             .filter(|s| !s.is_empty())
-            .map(str::to_string);
-        if title.is_none() {
-            title = p
-                .get("agent")
-                .and_then(|v| v.as_str())
-                .filter(|s| !s.is_empty())
-                .map(str::to_string);
-        }
-        let title = title.unwrap_or_else(|| pane_id.to_string());
-        Ok(Pane {
-            id: pane_id.to_string(),
-            title,
-            viewport_rows: rows,
-        })
+            .map(str::to_string)
+    }
+
+    /// `rex block call size` → rows.
+    pub fn rows_from_json(text: &str) -> i64 {
+        Self::json(text)
+            .and_then(|d| d.get("rows").and_then(|r| r.as_i64()))
+            .unwrap_or(0)
+    }
+
+    /// `rex block call title` → the title the program set ("" when none).
+    pub fn title_from_json(text: &str) -> String {
+        Self::json(text)
+            .and_then(|d| d.get("title").and_then(|t| t.as_str()).map(str::to_string))
+            .unwrap_or_default()
     }
 
     pub fn lines(viewport: i64, history: i64, all: bool) -> i64 {
@@ -272,19 +312,34 @@ impl Herdr {
         }
     }
 
+    /// The last `n` lines of a capture (`rex` prints the whole scrollback).
+    pub fn tail(text: &str, n: i64) -> String {
+        let lines: Vec<&str> = text.lines().collect();
+        let n = n.max(1) as usize;
+        let start = lines.len().saturating_sub(n);
+        lines[start..].join("\n")
+    }
+
+    /// The environment for `rex`: `REX_BLOCK` dropped (this process is not that block; the block is named with `-b`).
     pub fn environment(env: &HashMap<String, String>) -> HashMap<String, String> {
-        const DROP: [&str; 3] = ["HERDR_PANE_ID", "HERDR_TAB_ID", "HERDR_WORKSPACE_ID"];
+        const DROP: [&str; 1] = ["REX_BLOCK"];
         env.iter()
             .filter(|(k, _)| !DROP.contains(&k.as_str()))
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect()
     }
 
+    /// rex's own error text without its `Error: ` prefix and the usage hint after it.
+    pub fn message(stderr: &str) -> String {
+        let first = stderr.trim().lines().next().unwrap_or("").trim();
+        first.strip_prefix("Error: ").unwrap_or(first).to_string()
+    }
+
     pub fn run(bin: &str, args: &[String]) -> Result<String, Failure> {
         let exe = expand_tilde(bin);
         if !is_executable_file(&exe) {
             return Err(Failure::new(format!(
-                "herdr not found at {bin} ([pane-shot] herdr-bin)"
+                "rex not found at {bin} ([pane-shot] rex-bin)"
             )));
         }
         let env = Self::environment(&current_environment());
@@ -294,14 +349,9 @@ impl Herdr {
             Err(_) => return Err(Failure::new(format!("could not run {bin}"))),
         };
         if r.code != 0 {
-            let msg = r.err.trim().to_string();
-            if msg.starts_with('{') {
-                if let Err(f) = Self::pane_from_json(&msg) {
-                    return Err(f);
-                }
-            }
+            let msg = Self::message(&r.err);
             return Err(Failure::new(if msg.is_empty() {
-                format!("herdr exited {}", r.code)
+                format!("rex exited {}", r.code)
             } else {
                 msg
             }));
@@ -309,27 +359,57 @@ impl Herdr {
         Ok(r.out)
     }
 
-    pub fn pane(bin: &str, id: Option<&str>) -> Result<Pane, Failure> {
-        let args: Vec<String> = match id {
-            Some(id) => vec!["pane".to_string(), "get".to_string(), id.to_string()],
-            None => vec!["pane".to_string(), "current".to_string()],
-        };
-        Self::run(bin, &args).and_then(|out| Self::pane_from_json(&out))
+    fn args(words: &[&str]) -> Vec<String> {
+        words.iter().map(|w| w.to_string()).collect()
     }
 
+    /// The block to capture: `id` when given, else `$REX_BLOCK` (Lens run from a Rex block), else the focused block of
+    /// the only session; with several sessions it asks for `--pane` (Lens passes the block that was in front).
+    pub fn pane(bin: &str, id: Option<&str>) -> Result<Pane, Failure> {
+        let id = match id {
+            Some(id) => id.to_string(),
+            None => match std::env::var("REX_BLOCK").ok().filter(|b| !b.is_empty()) {
+                Some(b) => b,
+                None => {
+                    let sessions = Self::sessions_from_json(&Self::run(bin, &Self::args(&["ls", "--json"]))?);
+                    match sessions.as_slice() {
+                        [] => return Err(Failure::new("no Rex session is open")),
+                        [(sid, _)] => {
+                            let out = Self::run(bin, &Self::args(&["session", "inspect", sid, "--json"]))?;
+                            Self::focused_block_from_json(&out)?
+                        }
+                        many => {
+                            let names: Vec<&str> = many.iter().map(|(_, l)| l.as_str()).collect();
+                            return Err(Failure::new(format!(
+                                "several Rex sessions ({}): run Pane Shot from the terminal, or pass --pane BLOCK",
+                                names.join(", ")
+                            )));
+                        }
+                    }
+                }
+            },
+        };
+        let info = Self::run(bin, &Self::args(&["block", "inspect", &id, "--json"]))?;
+        let size = Self::run(bin, &Self::args(&["block", "call", "-b", &id, "size"])).unwrap_or_default();
+        let title = Self::run(bin, &Self::args(&["block", "call", "-b", &id, "title"]))
+            .map(|t| Self::title_from_json(&t))
+            .unwrap_or_default();
+        let title = if !title.is_empty() {
+            title
+        } else {
+            Self::label_from_json(&info).unwrap_or_else(|| id.clone())
+        };
+        Ok(Pane {
+            id,
+            title,
+            viewport_rows: Self::rows_from_json(&size),
+        })
+    }
+
+    /// The block's screen and scrollback as ANSI (`--format=vt`), its last `lines` lines.
     pub fn read(bin: &str, id: &str, lines: i64) -> Result<String, Failure> {
-        let args = vec![
-            "pane".to_string(),
-            "read".to_string(),
-            id.to_string(),
-            "--source".to_string(),
-            "recent".to_string(),
-            "--format".to_string(),
-            "ansi".to_string(),
-            "--lines".to_string(),
-            lines.to_string(),
-        ];
-        Self::run(bin, &args)
+        let out = Self::run(bin, &Self::args(&["capture", "-b", id, "--format=vt", "--trim"]))?;
+        Ok(Self::tail(&out, lines))
     }
 }
 
@@ -415,92 +495,97 @@ mod tests {
             ("save", "false"),
             ("font-size", "14"),
             ("padding", "-3"),
-            ("herdr-bin", "/x/herdr"),
+            ("rex-bin", "/x/rex"),
         ]));
-        assert_eq!(c.lines, MAX_LINES, "lines clamped to herdr's cap");
+        assert_eq!(c.lines, MAX_LINES, "lines clamped to the cap");
         assert!(!c.save);
         assert_eq!(c.font_size, 14.0);
         assert_eq!(c.padding, 0.0);
-        assert_eq!(c.herdr_bin, "/x/herdr", "values");
+        assert_eq!(c.rex_bin, "/x/rex", "values");
     }
 
-    const OK: &str = "{\"id\":\"cli:pane:current\",\"result\":{\"pane\":{\"pane_id\":\"wB:p1J\",\"scroll\":{\"viewport_rows\":60},\"terminal_title_stripped\":\"build things\",\"agent\":\"claude\"},\"type\":\"pane_current\"}}";
+    const LS: &str = include_str!("../../../../Tests/LensCoreTests/fixtures/rex-ls.json");
+    const INSPECT: &str = include_str!("../../../../Tests/LensCoreTests/fixtures/rex-session-inspect.json");
 
     #[test]
-    fn herdr_pane_parsed() {
+    fn rex_sessions_parsed() {
         assert_eq!(
-            Herdr::pane_from_json(OK).unwrap(),
-            Pane {
-                id: "wB:p1J".into(),
-                title: "build things".into(),
-                viewport_rows: 60
-            }
+            Rex::sessions_from_json(LS),
+            vec![
+                ("session:01a26a9e-fa41-7b9c-8cbe-cf6b8ffee4c0".to_string(), "probe1".to_string()),
+                ("session:01a26a9f-28f1-7c29-9301-cb0753d48536".to_string(), "Onboarding".to_string()),
+            ]
+        );
+        assert!(Rex::sessions_from_json("not json").is_empty());
+    }
+
+    #[test]
+    fn rex_focused_block_of_the_active_window() {
+        assert_eq!(
+            Rex::focused_block_from_json(INSPECT).unwrap(),
+            "block:01a26aa0-70e7-7c9a-938e-c43d5a5661aa"
+        );
+        assert!(Rex::focused_block_from_json("not json").is_err());
+        assert!(Rex::focused_block_from_json("{\"windows\":[]}").is_err());
+    }
+
+    #[test]
+    fn rex_size_title_and_label() {
+        assert_eq!(Rex::rows_from_json("{\"columns\":80,\"rows\":24,\"owner\":null}"), 24);
+        assert_eq!(Rex::rows_from_json("nope"), 0);
+        assert_eq!(Rex::title_from_json("{\"title\":\"build things\"}"), "build things");
+        assert_eq!(Rex::title_from_json("{\"title\":\"\"}"), "");
+        assert_eq!(Rex::label_from_json("{\"block\":{\"label\":\"shell\"}}").as_deref(), Some("shell"));
+    }
+
+    #[test]
+    fn rex_lines() {
+        assert_eq!(Rex::lines(60, 200, false), 260, "screen + history");
+        assert_eq!(Rex::lines(60, 5000, false), MAX_LINES, "capped");
+        assert_eq!(Rex::lines(60, 0, true), MAX_LINES, "all");
+    }
+
+    #[test]
+    fn rex_tail_keeps_the_last_lines() {
+        assert_eq!(Rex::tail("a\nb\nc\nd", 2), "c\nd");
+        assert_eq!(Rex::tail("a\nb", 10), "a\nb");
+    }
+
+    #[test]
+    fn rex_environment_drops_the_block() {
+        let env = entries(&[("REX_BLOCK", "a"), ("REX_SERVER", "/s"), ("HOME", "/h")]);
+        assert_eq!(
+            Rex::environment(&env),
+            entries(&[("REX_SERVER", "/s"), ("HOME", "/h")]),
+            "block dropped, server kept"
         );
     }
 
     #[test]
-    fn herdr_no_title_falls_back_to_id() {
-        let bare = "{\"result\":{\"pane\":{\"pane_id\":\"wB:p2\",\"scroll\":{\"viewport_rows\":26}}}}";
-        assert_eq!(Herdr::pane_from_json(bare).unwrap().title, "wB:p2");
-    }
-
-    #[test]
-    fn herdr_error_envelope() {
-        let err = "{\"id\":\"x\",\"error\":{\"code\":\"server_not_running\",\"message\":\"no herdr server is running\"}}";
-        assert_eq!(Herdr::pane_from_json(err).unwrap_err().message, "no herdr server is running");
-    }
-
-    #[test]
-    fn herdr_lines() {
-        assert_eq!(Herdr::lines(60, 200, false), 260, "screen + history");
-        assert_eq!(Herdr::lines(60, 5000, false), MAX_LINES, "capped");
-        assert_eq!(Herdr::lines(60, 0, true), MAX_LINES, "all");
-    }
-
-    #[test]
-    fn herdr_environment_drops_pane_vars() {
-        let env = entries(&[
-            ("HERDR_PANE_ID", "a"),
-            ("HERDR_TAB_ID", "b"),
-            ("HERDR_SOCKET_PATH", "/s"),
-            ("HOME", "/h"),
-        ]);
-        assert_eq!(
-            Herdr::environment(&env),
-            entries(&[("HERDR_SOCKET_PATH", "/s"), ("HOME", "/h")]),
-            "pane env dropped, socket kept"
-        );
-    }
-
-    #[test]
-    fn herdr_non_json_and_missing_pane() {
-        assert!(Herdr::pane_from_json("not json").is_err());
-        assert!(Herdr::pane_from_json("{\"result\":{}}").is_err());
+    fn rex_message_strips_the_error_prefix() {
+        assert_eq!(Rex::message("Error: block target \"x\" not found\n\nUsage:\n  rex"), "block target \"x\" not found");
     }
 
     #[cfg(unix)]
     #[test]
-    fn herdr_stderr_error_surfaces() {
+    fn rex_stderr_error_surfaces() {
         use std::os::unix::fs::PermissionsExt;
-        let path = std::env::temp_dir().join(format!("fake-herdr-{}", std::process::id()));
-        let script = "#!/bin/sh\necho '{\"error\":{\"code\":\"pane_not_found\",\"message\":\"pane x not found\"}}' >&2\nexit 1\n";
+        let path = std::env::temp_dir().join(format!("fake-rex-{}", std::process::id()));
+        let script = "#!/bin/sh\necho 'Error: block target \"x\" not found' >&2\nexit 1\n";
         std::fs::write(&path, script).unwrap();
         let mut perms = std::fs::metadata(&path).unwrap().permissions();
         perms.set_mode(0o755);
         std::fs::set_permissions(&path, perms).unwrap();
-        let res = Herdr::pane(path.to_str().unwrap(), Some("x"));
+        let res = Rex::pane(path.to_str().unwrap(), Some("x"));
         let _ = std::fs::remove_file(&path);
         let f = res.expect_err("expected failure");
-        assert_eq!(f.message, "pane x not found", "herdr's stderr error surfaces");
+        assert_eq!(f.message, "block target \"x\" not found", "rex's stderr error surfaces");
     }
 
     #[test]
-    fn herdr_missing_binary_names_config_key() {
-        let res = Herdr::run(
-            "/no/such/herdr",
-            &["pane".to_string(), "current".to_string()],
-        );
+    fn rex_missing_binary_names_config_key() {
+        let res = Rex::run("/no/such/rex", &["ls".to_string()]);
         let f = res.expect_err("expected failure");
-        assert!(f.message.contains("herdr-bin"), "{}", f.message);
+        assert!(f.message.contains("rex-bin"), "{}", f.message);
     }
 }

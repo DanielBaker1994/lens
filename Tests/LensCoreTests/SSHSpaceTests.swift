@@ -68,20 +68,21 @@ import Testing
         #expect(SSHSpace.panes("0") == nil && SSHSpace.panes("9") == nil && SSHSpace.panes("two") == nil)
     }
 
-    /// Splitting the bottom pane each time with ratio 1/(rows left) gives rows of equal height.
-    @Test func splitRatiosMakeEqualRows() {
-        #expect(SSHSpace.splitRatios(1).isEmpty)
-        #expect(SSHSpace.splitRatios(2) == [0.5])
+    /// Splitting the bottom block each time, the new one taking (rows left − 1)/(rows left) percent, gives equal rows.
+    @Test func splitPercentsMakeEqualRows() {
+        #expect(Rex.splitPercents(1).isEmpty)
+        #expect(Rex.splitPercents(2) == [50])
+        #expect(Rex.splitPercents(3) == [67, 50])
         for n in 2...SSHSpace.maxPanes {
-            let ratios = SSHSpace.splitRatios(n)
-            #expect(ratios.count == n - 1)
+            let percents = Rex.splitPercents(n)
+            #expect(percents.count == n - 1)
             var rows: [Double] = [1.0]
-            for r in ratios {   // split the last (bottom) pane: it keeps r, the new one below gets the rest
+            for p in percents {   // split the last (bottom) block: the new one below gets p percent of it
                 let last = rows.removeLast()
-                rows += [last * r, last * (1 - r)]
+                rows += [last * (1 - Double(p) / 100), last * Double(p) / 100]
             }
             #expect(rows.count == n)
-            for h in rows { #expect(abs(h - 1.0 / Double(n)) < 1e-9, "\(n) panes: \(rows)") }
+            for h in rows { #expect(abs(h - 1.0 / Double(n)) < 0.012, "\(n) blocks: \(rows)") }   // whole percents: within 1.2 %
         }
     }
 
@@ -116,15 +117,17 @@ import Testing
         #expect(SSHSpace.paneCommand(lens: "/x/Lens", host: "utm", handoff: nil) == "'/x/Lens' ssh 'utm'")
     }
 
-    @Test func readsHerdrJSON() {
-        let list = #"{"id":"cli:workspace:list","result":{"type":"workspace_list","workspaces":[{"label":"utm","workspace_id":"w1"},{"label":"prod","workspace_id":"w2"},{"label":"utm","workspace_id":"w4"}]}}"#
-        #expect(SSHSpace.workspaceIDs(labelled: "utm", in: list) == ["w1", "w4"])
-        #expect(SSHSpace.workspaceIDs(labelled: "x", in: "not json").isEmpty)
-        let created = #"{"result":{"root_pane":{"pane_id":"w3:p1","workspace_id":"w3"},"tab":{"tab_id":"w3:t1"},"type":"workspace_created","workspace":{"label":"utm","workspace_id":"w3"}}}"#
-        #expect(SSHSpace.created(created)! == ("w3", "w3:p1"))
-        #expect(SSHSpace.splitPane(#"{"result":{"pane":{"pane_id":"w3:p2"},"type":"pane_info"}}"#) == "w3:p2")
-        let layout = #"{"result":{"layout":{"panes":[{"pane_id":"w1:p2","rect":{"height":30,"width":120,"x":0,"y":10}},{"pane_id":"w1:p1","rect":{"height":10,"width":120,"x":0,"y":0}}]}}}"#
-        #expect(SSHSpace.paneRows(layout).map(\.id) == ["w1:p1", "w1:p2"])
+    @Test func readsRexJSON() throws {
+        let ls = try fixture("rex-ls.json")
+        #expect(Rex.sessions(ls).map(\.label) == ["probe1", "Onboarding"])
+        #expect(Rex.sessionIDs(labelled: "probe1", in: ls) == ["session:01a26a9e-fa41-7b9c-8cbe-cf6b8ffee4c0"])
+        #expect(Rex.sessionIDs(labelled: "x", in: "not json").isEmpty)
+        let created = Rex.created(try fixture("rex-new.json"))
+        #expect(created?.session == "session:01a26a9e-fa41-7b9c-8cbe-cf6b8ffee4c0")
+        #expect(created?.window == "window:01a26a9e-fa76-76a3-b510-5a11f9a835fb")
+        #expect(created?.block == "block:01a26a9e-fa42-709c-b50e-d6e917c66ee6")
+        #expect(Rex.newBlock(try fixture("rex-split.json")) == "block:01a26aa0-70e7-7c9a-938e-c43d5a5661aa")
+        #expect(Rex.newBlock("not json") == nil)
     }
 }
 

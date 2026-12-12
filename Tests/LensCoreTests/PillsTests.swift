@@ -81,21 +81,21 @@ import Foundation
 
 @Suite struct ToolRowsTests {
     @Test func rowsPerPill() {
-        func ids(_ p: Pill, herdr: Bool = true) -> [String] { ToolRows.actions(for: p, herdr: herdr).map(\.title) }
+        func ids(_ p: Pill, rex: Bool = true) -> [String] { ToolRows.actions(for: p, rex: rex).map(\.title) }
         #expect(ids(.here).isEmpty)
         #expect(ids(.recent).isEmpty, "Recent is the native list, no forwarded row")
         #expect(ids(.shots).isEmpty, "Shots is the native thumbnail list, no forwarded row")
         #expect(ids(.tools) == ["Screenshot Recents", "Screenshot", "Create File", "Pretty Print", "Text to Table", "Find Window", "Pane Shot", "Grammar fast…"])
-        #expect(!ids(.tools, herdr: false).contains("Pane Shot"))
+        #expect(!ids(.tools, rex: false).contains("Pane Shot"))
         let all = ToolRows.rows.map(\.command)
         #expect(Set(all) == ["screenshot-recents", "filefast", "text-table", "prettyprint", "find-window", "pane-shot", "screenshot"])
     }
     @Test func runStringsGoToLensOwnSteps() {
-        let a = ToolRows.actions(for: .tools, herdr: false)
+        let a = ToolRows.actions(for: .tools, rex: false)
         // Screenshot goes to lens-shot, Create File / Pretty Print / Text to Table / Find Window are Lens's own steps
         #expect(a.compactMap { PasteTool.tool(ofRun: $0.run) } == [.createFile, .prettyPrint, .textTable, .findWindow])
         #expect(a.compactMap { ShotHelper.request(ofRun: $0.run) } == [.screenshot(["--recents"]), .screenshot([])])
-                #expect(ToolRows.actions(for: .tools, herdr: true).compactMap { ShotHelper.request(ofRun: $0.run) } == [.screenshot(["--recents"]), .screenshot([]), .paneShot([])])
+                #expect(ToolRows.actions(for: .tools, rex: true).compactMap { ShotHelper.request(ofRun: $0.run) } == [.screenshot(["--recents"]), .screenshot([]), .paneShot([])])
         #expect(ShotHelper.request(ofRun: GrammarFast.run) == nil && PasteTool.tool(ofRun: GrammarFast.run) == nil)
     }
 }

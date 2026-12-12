@@ -17,7 +17,7 @@ struct WritingTargetSnapshot {
 /// - In email (Outlook, Outlook Web, Gmail) & Webex compose fields: runs local `WritingChecker` (spelling + grammar + clarity),
 ///   renders smooth category-colored underlines (native `AXBoundsForRange`, Chrome static-text leaves / text markers), shows a click-through-safe hover
 ///   micro-popover on underlined words, and opens the Anchored Review Drawer when clicking a badge with issues.
-/// - In Ghostty / Finder: shows a calm, low-profile neutral glass iris pill on the right edge (never covers left-edge herdr tabs).
+/// - In Ghostty / Finder: shows a calm, low-profile neutral glass iris pill on the right edge (never covers left-edge Rex tabs).
 /// Event-driven (`AXTracker`): app switches, focus, typing (checks debounced 320 ms), window move/resize; a 2 s fallback
 /// tick runs only while a watched app is in front. Scrolling hides underlines + popover at once and redraws 260 ms later.
 @MainActor
@@ -451,7 +451,7 @@ final class AppButton {
         // Placement:
         // - In email compose fields: anchor right under the Subject box (top edge of the compose body), kept visually close
         //   to where you're typing (capped at 520 pt from the text's left edge rather than stranded on the far right of a wide window).
-        // - In Ghostty / Finder / Webex / non-compose: right edge ~38% down (never covers Ghostty's left-side herdr tabs).
+        // - In Ghostty / Finder / Webex / non-compose: right edge ~38% down (never covers Ghostty's left-side tabs).
         let wf = GrammarBadge.cocoa(winFrame)
         let screen = NSScreen.screens.first { $0.frame.intersects(wf) }?.visibleFrame ?? wf
         let compact = !isWritingApp

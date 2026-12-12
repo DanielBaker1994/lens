@@ -1,0 +1,12 @@
+{
+  "sessions": [
+    {
+      "session_id": "session:01a26a9e-fa41-7b9c-8cbe-cf6b8ffee4c0",
+      "label": "probe1"
+    },
+    {
+      "session_id": "session:01a26a9f-28f1-7c29-9301-cb0753d48536",
+      "label": "Onboarding"
+    }
+  ]
+}

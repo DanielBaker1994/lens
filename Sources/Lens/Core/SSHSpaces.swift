@@ -2,7 +2,7 @@ import AppKit
 import Darwin
 import LensCore
 
-/// "SSH to server…": a fresh herdr space labelled HOST, PANES panes stacked top to bottom, each running
+/// "SSH to server…": a fresh Rex session labelled HOST, PANES blocks stacked top to bottom, each running
 /// `Lens ssh HOST` (+ `--handoff ID` for `[pam]` servers), then the `[run]` / Then run commands typed once each
 /// pane shows its prompt (`typeRun`). The CLI twin is `Lens ssh-space HOST [PANES] [--run "CMD | CMD"]`.
 /// Usage: `await SSHSpaces.open(host: "utm", panes: 3, handoff: nil, env: config.environment)`
@@ -37,58 +37,67 @@ enum SSHSpaces {
         return (name, text)
     }
 
-    /// herdr's environment for every call: HERDR_ENV=1 even when Lens itself is not inside herdr.
-    static func herdrEnv(_ env: [String: String]) -> [String: String] { env.merging(["HERDR_ENV": "1"]) { _, new in new } }
+    struct Opened { var session: String; var blocks: [String]; var replaced: Int }
 
-    struct Opened { var workspace: String; var panes: [String]; var replaced: Int }
-
-    /// Closes every space labelled `host`, makes a new one with `panes` stacked rows, starts `Lens ssh` in each.
+    /// Closes every session labelled `host`, makes a new one with `panes` stacked blocks, starts `Lens ssh` in each.
     static func open(host: String, panes: Int, handoff: String?, env: [String: String]) async -> Result<Opened, SpaceError> {
-        guard let herdr = Executor.findExecutable("herdr") else { return .failure(.message("Needs herdr: install it (herdr.dev), then try again.")) }
-        let h = Template.quote(herdr)
-        let e = herdrEnv(env)
+        guard let rex = Executor.findRex() else { return .failure(.message("Needs Rex: install Rex.app, then try again.")) }
+        let r = Template.quote(rex)
         let quiet: @Sendable (String) -> Void = { _ in }
         func call(_ args: String) async -> Runner.Result {
-            let r = await Runner.run("\(h) \(args)", env: e, timeout: 15, onOutput: quiet)
-            if r.status != 0 { Log.error("ssh", "herdr \(args.prefix(80)) → exit \(r.status): \(AppContext.short(r.stderr, 200))") }
-            return r
+            let res = await Runner.run("\(r) \(args)", env: env, timeout: 15, onOutput: quiet)
+            if res.status != 0 { Log.error("ssh", "rex \(args.prefix(80)) → exit \(res.status): \(AppContext.short(res.stderr, 200))") }
+            return res
         }
-        // always a new session: the old space of that name goes first
-        let list = await call("workspace list")
-        guard list.status == 0 else { return .failure(.message("herdr is not running (herdr workspace list: exit \(list.status)). Start herdr in your terminal first.")) }
-        let old = SSHSpace.workspaceIDs(labelled: host, in: list.stdout)
-        for id in old { _ = await call("workspace close \(Template.quote(id))") }
-        // the panes read the same ssh.ini (and rc folder) as the Lens that made them ($LENS_SSH_INI: tests)
-        let paneEnv = (["HERDR_ENV=1"] + (ProcessInfo.processInfo.environment["LENS_SSH_INI"].map { ["LENS_SSH_INI=\($0)"] } ?? []))
-            .map { "--env \(Template.quote($0))" }.joined(separator: " ")
-        let created = await call("workspace create --label \(Template.quote(host)) \(paneEnv) --focus")
-        guard created.status == 0, let ids = SSHSpace.created(created.stdout) else {
-            return .failure(.message("herdr could not make the space “\(host)”: \(AppContext.short(created.stderr, 200))"))
+        // always a new session: the old one of that name goes first
+        let list = await call("ls --json")
+        guard list.status == 0 else { return .failure(.message("Rex is not answering (rex ls: exit \(list.status)). Open Rex.app first.")) }
+        let old = Rex.sessionIDs(labelled: host, in: list.stdout)
+        if !old.isEmpty { _ = await call("kill " + old.map(Template.quote).joined(separator: " ")) }
+        // the blocks read the same ssh.ini (and rc folder) as the Lens that made them ($LENS_SSH_INI: tests); an ssh agent carries over
+        let blockEnv = (ProcessInfo.processInfo.environment["LENS_SSH_INI"].map { ["LENS_SSH_INI=\($0)"] } ?? [])
+            + (env["SSH_AUTH_SOCK"] != nil ? ["SSH_AUTH_SOCK"] : [])
+        let envArgs = blockEnv.map { "--env \(Template.quote($0))" }.joined(separator: " ")
+        let created = await call("new \(Template.quote(host)) --window \(Template.quote(host)) \(envArgs) --json")
+        guard created.status == 0, let ids = Rex.created(created.stdout) else {
+            return .failure(.message("Rex could not make the session “\(host)”: \(AppContext.short(created.stderr, 200))"))
         }
-        var paneIDs = [ids.pane]
-        for ratio in SSHSpace.splitRatios(panes) {
-            let r = await call("pane split \(Template.quote(paneIDs.last!)) --direction down --ratio \(String(format: "%.6f", ratio)) \(paneEnv) --no-focus")
-            guard r.status == 0, let p = SSHSpace.splitPane(r.stdout) else {
-                return .failure(.message("herdr could not split the space “\(host)”: \(AppContext.short(r.stderr, 200))"))
+        var blocks = [ids.block]
+        for percent in Rex.splitPercents(panes) {
+            let res = await call("split -b \(Template.quote(blocks.last!)) --split=below --ratio \(percent) \(envArgs) --focus=false --json")
+            guard res.status == 0, let b = Rex.newBlock(res.stdout) else {
+                return .failure(.message("Rex could not split the session “\(host)”: \(AppContext.short(res.stderr, 200))"))
             }
-            paneIDs.append(p)
+            blocks.append(b)
         }
         let lens = Bundle.main.executablePath ?? CommandLine.arguments[0]
         let line = SSHSpace.paneCommand(lens: lens, host: host, handoff: handoff)
         // a little apart: servers (and port forwards) that drop simultaneous logins see one at a time
-        for (i, p) in paneIDs.enumerated() {
+        for (i, b) in blocks.enumerated() {
             if i > 0 { try? await Task.sleep(for: .milliseconds(400)) }
-            _ = await call("pane run \(Template.quote(p)) \(Template.quote(line))")
+            if await call("send -b \(Template.quote(b)) \(Template.quote(line))").status == 0 {
+                _ = await call("send-key -b \(Template.quote(b)) enter")
+            }
         }
-        Log.info("ssh", "space “\(host)” (\(ids.workspace)): \(paneIDs.count) panes stacked\(old.isEmpty ? "" : ", replaced \(old.count) old")\(handoff != nil ? ", password: (given)" : "")")
-        return .success(Opened(workspace: ids.workspace, panes: paneIDs, replaced: old.count))
+        await showInApp(rex: rex, session: ids.session, env: env)
+        Log.info("ssh", "session “\(host)” (\(ids.session)): \(blocks.count) blocks stacked\(old.isEmpty ? "" : ", replaced \(old.count) old")\(handoff != nil ? ", password: (given)" : "")")
+        return .success(Opened(session: ids.session, blocks: blocks, replaced: old.count))
+    }
+
+    /// `rex new` makes the session on the server only: ask the Rex app (when one is connected) to show it.
+    private static func showInApp(rex: String, session: String, env: [String: String]) async {
+        let r = Template.quote(rex)
+        let clients = await Runner.run("\(r) client ls --json", env: env, timeout: 5, onOutput: { _ in })
+        guard clients.status == 0, let app = Rex.appClient(clients.stdout) else { return }
+        let res = await Runner.run("\(r) -C \(Template.quote(app)) do session.select session_id=\(Template.quote(session))", env: env, timeout: 5, onOutput: { _ in })
+        if res.status != 0 { Log.error("ssh", "rex session.select → exit \(res.status): \(AppContext.short(res.stderr, 200))") }
     }
 
     enum SpaceError: Error { case message(String) }
 
     // MARK: [run] / "Then run": type into each pane once its prompt shows
 
-    /// What happened in one pane: typed, or why nothing was (no prompt in time, ssh ended, herdr failed).
+    /// What happened in one block: typed, or why nothing was (no prompt in time, ssh ended, rex failed).
     struct RunOutcome: Sendable {
         var index: Int
         var pane: String
@@ -97,24 +106,22 @@ enum SSHSpaces {
         var reason: String?
     }
 
-    /// For each pane with a command, in parallel and off the main thread: wait until ssh is the pane's foreground,
-    /// then for `prompt` on the cursor line (`herdr pane wait-output --regex … --source visible --lines 1`, past a
-    /// [pam] password or a one-time code), check ssh is still in front (never the local shell's `%`), then
-    /// `send-text` + `send-keys Enter` (visible, in the shell's history). Nothing in `timeout` → nothing typed.
+    /// For each block with a command, in parallel and off the main thread: wait until ssh is the block's foreground,
+    /// then for `prompt` on the cursor line (polling `rex capture --trim`, past a [pam] password or a one-time code),
+    /// check ssh is still in front (never the local shell's `%`), then `rex send` + `rex send-key enter` (visible, in
+    /// the shell's history). Nothing in `timeout` → nothing typed.
     nonisolated static func typeRun(host: String, panes: [String], commands: [String?], prompt: String,
-                                    herdr: String, env: [String: String], timeout: TimeInterval = SSHRun.timeout) async -> [RunOutcome] {
+                                    rex: String, env: [String: String], timeout: TimeInterval = SSHRun.timeout) async -> [RunOutcome] {
         let jobs = panes.indices.compactMap { i -> (Int, String, String)? in
             guard i < commands.count, let c = commands[i] else { return nil }
             return (i, panes[i], c)
         }
         guard !jobs.isEmpty else { return [] }
-        let e = env.merging(["HERDR_ENV": "1"]) { _, new in new }
-        let h = Template.quote(herdr)
-        Log.info("ssh", "\(host): typing after login in \(jobs.count) pane(s), prompt \(prompt), up to \(Int(timeout)) s")
+        Log.info("ssh", "\(host): typing after login in \(jobs.count) block(s), prompt \(prompt), up to \(Int(timeout)) s")
         return await withTaskGroup(of: RunOutcome.self) { group in
             for (i, pane, command) in jobs {
                 group.addTask {
-                    await typeOne(host: host, index: i, pane: pane, command: command, prompt: prompt, h: h, env: e, timeout: timeout)
+                    await typeOne(host: host, index: i, pane: pane, command: command, prompt: prompt, rex: rex, env: env, timeout: timeout)
                 }
             }
             var out: [RunOutcome] = []
@@ -124,17 +131,17 @@ enum SSHSpaces {
     }
 
     private nonisolated static func typeOne(host: String, index: Int, pane: String, command: String, prompt: String,
-                                            h: String, env: [String: String], timeout: TimeInterval) async -> RunOutcome {
+                                            rex: String, env: [String: String], timeout: TimeInterval) async -> RunOutcome {
         let quiet: @Sendable (String) -> Void = { _ in }
-        let p = Template.quote(pane)
+        let r = Template.quote(rex), b = Template.quote(pane)
         let deadline = Date().addingTimeInterval(timeout)
         func outcome(_ typed: Bool, _ reason: String?) -> RunOutcome {
-            Log.info("ssh", "\(host) pane \(index + 1) (\(pane)): " + (typed ? "typed its command" : "nothing typed: \(reason ?? "")"))
+            Log.info("ssh", "\(host) block \(index + 1) (\(pane)): " + (typed ? "typed its command" : "nothing typed: \(reason ?? "")"))
             return RunOutcome(index: index, pane: pane, command: command, typed: typed, reason: reason)
         }
         func sshInFront() async -> Bool {
-            let r = await Runner.run("\(h) pane process-info --pane \(p)", env: env, timeout: 5, onOutput: quiet)
-            return Herdr.foregroundIsSSH(r.stdout)
+            let p = await RexCLI.processInfo(rex: rex, block: pane, env: env, timeout: 5)
+            return Rex.foregroundIsSSH(processJSON: p.json, args: p.args)
         }
         // 1. the login has started (before that, the screen shows the local shell's prompt)
         var started = false
@@ -144,21 +151,21 @@ enum SSHSpaces {
         }
         guard started else { return outcome(false, "ssh never started in \(Int(timeout)) s") }
         // 2. the server's prompt on the cursor line
-        let ms = max(1000, Int(deadline.timeIntervalSinceNow * 1000))
-        let w = await Runner.run("\(h) pane wait-output \(p) --regex \(Template.quote(prompt)) --source visible --lines 1 --timeout \(ms)",
-                                 env: env, timeout: Double(ms) / 1000 + 5, onOutput: quiet)
-        switch Herdr.waitResult(status: w.status, stdout: w.stdout, stderr: w.stderr) {
-        case .timeout: return outcome(false, "no prompt in \(Int(timeout)) s")
-        case .failed(let m): return outcome(false, "herdr wait-output: \(m)")
-        case .matched: break
+        var shown = false
+        while Date() < deadline {
+            let c = await RexCLI.capture(rex: rex, block: pane, env: env, timeout: 5)
+            if c.status != 0 { return outcome(false, "rex capture: exit \(c.status)") }
+            if Rex.promptShows(capture: c.stdout, regex: prompt) { shown = true; break }
+            try? await Task.sleep(for: .milliseconds(300))
         }
+        guard shown else { return outcome(false, "no prompt in \(Int(timeout)) s") }
         // 3. still the server, not the local shell back after ssh ended (its `%` matches the default too)
         guard await sshInFront() else { return outcome(false, "ssh ended before a prompt showed") }
         // 4. typed like a person: visible, in the shell's history
-        let t = await Runner.run("\(h) pane send-text \(p) \(Template.quote(command))", env: env, timeout: 10, onOutput: quiet)
-        guard t.status == 0 else { return outcome(false, "herdr send-text: exit \(t.status)") }
-        let k = await Runner.run("\(h) pane send-keys \(p) Enter", env: env, timeout: 10, onOutput: quiet)
-        guard k.status == 0 else { return outcome(false, "herdr send-keys: exit \(k.status)") }
+        let t = await Runner.run("\(r) send -b \(b) \(Template.quote(command))", env: env, timeout: 10, onOutput: quiet)
+        guard t.status == 0 else { return outcome(false, "rex send: exit \(t.status)") }
+        let k = await Runner.run("\(r) send-key -b \(b) enter", env: env, timeout: 10, onOutput: quiet)
+        guard k.status == 0 else { return outcome(false, "rex send-key: exit \(k.status)") }
         return outcome(true, nil)
     }
 
@@ -206,7 +213,7 @@ enum SSHSpaces {
             print("Lens ssh-space HOST [PANES] [--run \"CMD | CMD\"]: HOST is an ssh name (no spaces, not starting with -)"); return 2
         }
         guard let panes = SSHSpace.panes(args.count > 1 ? args[1] : "") else { print("PANES is 1–\(SSHSpace.maxPanes) (empty = 2)"); return 2 }
-        guard Executor.findExecutable("herdr") != nil else { print("Needs herdr (not found on PATH)"); return 1 }
+        guard Executor.findRex() != nil else { print("Needs Rex (rex not found: install Rex.app)"); return 1 }
         let r = rules
         var server: HandoffServer?
         var handoff: String?
@@ -230,13 +237,13 @@ enum SSHSpaces {
         case .failure(.message(let m)):
             print(m); server?.stop(); return 1
         case .success(let o):
-            print("\(host): \(o.panes.count) pane\(o.panes.count == 1 ? "" : "s") stacked in herdr space “\(host)” (\(o.workspace))\(o.replaced > 0 ? ", the old one closed" : "")\(handoff != nil ? ", password: (given)" : "")")
+            print("\(host): \(o.blocks.count) pane\(o.blocks.count == 1 ? "" : "s") stacked in Rex session “\(host)” (\(o.session))\(o.replaced > 0 ? ", the old one closed" : "")\(handoff != nil ? ", password: (given)" : "")")
             let line = runArg ?? r.runLine(for: host) ?? ""
-            let commands = SSHRun.commands(line, panes: o.panes.count)
-            if let herdr = Executor.findExecutable("herdr"), commands.contains(where: { $0 != nil }) {
+            let commands = SSHRun.commands(line, panes: o.blocks.count)
+            if let rex = Executor.findRex(), commands.contains(where: { $0 != nil }) {
                 print("then run: \(line) (once the prompt shows, up to \(Int(SSHRun.timeout)) s)")
-                let prompt = r.promptRegex, ids = o.panes
-                typing = Task.detached { await typeRun(host: host, panes: ids, commands: commands, prompt: prompt, herdr: herdr, env: env) }
+                let prompt = r.promptRegex, ids = o.blocks
+                typing = Task.detached { await typeRun(host: host, panes: ids, commands: commands, prompt: prompt, rex: rex, env: env) }
             }
         }
         if let s = server, let id = handoff {
