@@ -314,3 +314,14 @@ Not verified: Attach in Outlook desktop / Outlook Web / Gmail and Attach to this
 - Dark/light: the System Events appearance toggle hung on a pending Automation dialog ("sshd-keygen-wrapper wants to control System Events"), so appearance was switched with `defaults write -g AppleInterfaceStyle` and TextEdit relaunched. "Light/dark page" = system appearance with a TextEdit window behind the palette.
 - `recent.sh` "opens on Recent with the footer verb Copy" FAILS on both the before and after builds (the same-day Recent list is led by other files); not a Phase 4 regression, not fixed here.
 - Screenshots only for the palette pills (`docs/review/look/{before,after}-{light,dark}-pill{1,2,3}.png`); other surfaces were not captured.
+
+## 9. Phase 6: Bansho shrinks (2026-12-12, worker, `~/p6-bansho`)
+
+- Decisions (nobody asked): screenshot + Files + path shelf went in one Bansho commit (they call each other); `bin/ks-ocr` and
+  `Tests/tools/ks_ocr.swift` stay (VM test helper, not product); `pylib/paths.json` stays (it is Jira's path table, not the shelf);
+  `NEXT-TEARDOWN.md` deleted (its "never remove a feature unless the owner says yes" rule is satisfied by D11); the old Bansho
+  stash `stash@{0}` (on 850129e) left alone.
+- From Bansho BACKLOG (still wanted, now Lens items): screenshot font-family picker (Flameshot G3); `.fast` OCR drops lone short cells and
+  fails on macOS 27 accurate model ("CRImageReaderError error 1", ~45 s load); second-display check of `lens-shot`; `screenshot:recents*` verbs;
+  a "No results" row when the palette filter matches nothing; Cmd+K per-row action picker.
+- Phase 7 follow-ups from the AI parity table are in plan §7 Phase 7.

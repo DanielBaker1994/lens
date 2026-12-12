@@ -284,6 +284,20 @@ Removed from Bansho (owner said yes to every row on 2026-12-11, D11; Bansho's te
 What stays: `ws-rs` host + shared window (Jira, Jira Config, Confluence, Health Checks, Setup), `jira/`, the Jira /
 Confluence parts of `pylib/`, the headless socket + `ks-mcp`, the menu bar icon.
 
+### 5.1 AI view parity check (D4, 2026-12-11, Phase 6 worker)
+
+| Bansho AI view (`views/ai*.rs`, `[ai]`) | Lens row | Parity |
+|---|---|---|
+| Left pane "Markdown": editable text box | Grammar fast… paste box (prefilled from the clipboard, `⌘⏎`) | same shape; Lens has no live side-by-side editor |
+| ✦ Polish ⌃↩ (`mdgen polish` → herdr agent `email`; replaces text, ⌘Z undoes) | Fix & polish writing · Haiku (`mdgen polish`, diff preview, undo); Grammar fast… (headless Haiku, guard) | covered, and Lens works in place in the app the text lives in |
+| Right pane "Changes" (diff of the last polish) | Diff preview before apply; Show changes in the Grammar fast toast | covered |
+| Right pane "Outlook" (pandoc-rendered preview) | none (Lens pastes the render, it does not preview it) | **gap (minor)** |
+| ✉ Open in Outlook (`mdgen email --open`) | Open Markdown as Outlook draft (Finder `.md` selection); Paste Markdown as formatted email | covered for files and clipboard; **gap:** no "open the text I just typed as a draft" without saving a `.md` first |
+| Stop ⌘. (cancel a running polish) | Activity cancel on a running job | assumed covered, unverified |
+| `[ai]` colours / font / split | Lens theme | n/a |
+
+Gaps do not block removal (brief); they are follow-ups in Phase 7.
+
 Optional link between them: a Lens **Here** row "Open `{entity}` in Bansho" next to "Open Jira `{entity}`" when Bansho is
 installed (`needs = "bansho"`), sending `do:open:jira` plus the key to Bansho's socket.
 
@@ -479,6 +493,17 @@ are no longer "the product"), `AGENTS.md`, `rule.md` (rule 6's quick agent half 
 `dev.danielbaker.bansho.quick` once, drop the Screen Recording request), `commands.toml`, `BACKLOG.md` (close palette /
 screenshot items or move them to Lens's WORK-PLAN). `make release`.
 
+**Done 2026-12-12 (worker, in `~/p6-bansho`, not pushed, no `make release`).** One commit per theme: quick agent, palette, tool panels,
+AI view, then screenshot + Files + path shelf in one (`files_actions` called into `views::screenshot`, so neither compiled alone), then
+`settings_hub` / `ws-settings`, `notify/` + `ws-helpers`, pylib helpers, packaging (Info.plist mic/speech/NSServices, entitlements
+audio-input, Screen Recording pane, `ks-livetext`), `commands.toml`, docs, AGENTS.md. ~44k Rust lines removed.
+- Verified: `cargo test --workspace` ks-core 238 ok, ws-rs 155 ok + 1 fail; Python `test_helper` 26, `test_jsonmgr` 28, `test_config_text`,
+  all `test_jira_*`, `test_confluence*` ok; `bansho headless` in `bin/ks-mcp-sandbox.sh`: `state` answers, `do:open:jira` -> `views.jira.shown = true`.
+- Not verified / known: `jira_poll_on_headless_reenables_config` fails in the sandbox (also at the parent commit; writes commands.toml);
+  `Tests/test_mcp_verbs.py` still fails (was failing before; verb table trimmed of screenshot/paths but cycle/back/esc-hides/jira-poll-off rows need a fresh look);
+  no GUI run of the shared window, no `make install`/DMG build, `bin/linux-check` n/a; `setup.sh install` boot-out of the quick LaunchAgent only read, not run;
+  `ks-core/src/app/socket.rs` / `config.rs` still mention `screenshot` verbs / `[screenshot]` as generic test fixtures; `bin/ks-mcp.py` verb list not touched.
+
 ### Phase 7: settings hub and docs (2 days, S–M)
 
 - ws-settings is retired (D5); Bansho deletes `settings_hub/` and `bin/ws-settings` in Phase 6. Lens's Hyper+/ sheet
@@ -487,6 +512,9 @@ screenshot items or move them to Lens's WORK-PLAN). `make release`.
   no longer needs Screen Recording.
 - Lens `PRODUCT.md`: the Raycast table's "File search: cut (bansho filefast)" and "Clipboard history: cut (bansho)"
   rows updated; `docs/SHOWCASE.md` gets the pills.
+
+- Follow-ups from the Phase 6 AI parity check (§5.1): (a) an Outlook-rendered preview of Markdown text, or accept its absence;
+  (b) "Open this text as an Outlook draft" from a Tools paste box (clipboard Markdown → `mdgen email --open`) so no `.md` file is needed.
 
 ### Dependencies
 
