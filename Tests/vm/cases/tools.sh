@@ -17,7 +17,7 @@ osascript -e 'tell application "Finder" to activate'; sleep 1
 START=$(wc -l < $LOG)
 new() { tail -n +$((START+1)) $LOG; }
 # open a tool by name: Hyper+S (opens on Tools), type, ⏎
-open_tool() { ~/lens/bin/keytap 1 hyper; sleep 1; ~/lens/bin/typetext "$1"; sleep 0.6; key 36; sleep 1; }
+open_tool() { ~/lens/bin/keytap 1 hyper; sleep 2; ~/lens/bin/typetext "$1"; sleep 0.6; key 36; sleep 1; }
 close_palette() { key 53; key 53; key 53; }
 html_on_clipboard() { osascript -e 'clipboard info' | grep -q "HTML"; }
 
@@ -123,7 +123,7 @@ if [ -x /tmp/lens-victim ]; then
   (nohup /tmp/lens-victim >/dev/null 2>&1 &); sleep 2
   VP=$(pgrep -x lens-victim | head -1)
   VW=$(~/lens/bin/wins lens-victim | head -1 | awk -F'\t' '{print $4+$6/2, $5+$7/2}')
-  ~/lens/bin/keytap 1 hyper; sleep 1; key 124; key 124; ~/lens/bin/typetext "find window"; sleep 0.5; key 36
+  ~/lens/bin/keytap 1 hyper; sleep 2; ~/lens/bin/typetext "find window"; sleep 0.5; key 36
   ~/lens/bin/mouse $VW 2>/dev/null; sleep 3.5; snap 5d-find-victim
   check "the window under the pointer is a candidate" 'new | grep "findwindow:" | tail -1 | grep -q "lens-victim $VP"'
   key 36; sleep 0.6; key 36; sleep 2.5

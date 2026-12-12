@@ -53,7 +53,7 @@ check ".git stays out" '[ -z "$(why cov-secret)" ]'
 osascript -e 'tell application "Finder" to activate'; sleep 1
 ~/lens/bin/keytap 15 hyper; sleep 1.5; snap 1-recent
 check "Hyper+R opens Recent with the replayed rows" 'new | grep "recent: palette:" | tail -1 | grep -qE "palette: [0-9]+ rows"'
-~/lens/bin/typetext "out"; sleep 0.8; snap 2-filtered
+sleep 1; ~/lens/bin/typetext "out"; sleep 0.8; snap 2-filtered
 ~/lens/bin/keytap 3 cmd; sleep 2; snap 3-spotlight
 check "⌘F runs the Spotlight search of today" 'new | grep -q "recent: ⌘F: Spotlight search of today"'
 ~/lens/bin/keytap 53; sleep 0.5; ~/lens/bin/keytap 53; sleep 0.5; ~/lens/bin/keytap 53; sleep 0.5
