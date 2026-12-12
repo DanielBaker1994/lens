@@ -1,5 +1,5 @@
 # popup: the unified adaptive Liquid Glass Lens pill on the window's right edge (~38% down, showing the iris icon + live
-# spelling/grammar issue count pill when typing in email; never covers left-edge herdr tabs); clicking opens the list to its
+# spelling/grammar issue count pill when typing in email; never covers left-edge Rex tabs); clicking opens the list to its
 # left sized to its rows; ⏎ on the first enabled row (Haiku polish: Apple FM is greyed in the VM) and ⏎ on its
 # optional note show the preview over most of the window without a search field (mdgen is the VM's offline stub).
 # Usage: Tests/vm/lens-vm run popup 120
