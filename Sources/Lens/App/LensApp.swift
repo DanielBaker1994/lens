@@ -116,7 +116,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.panel.resize(to: LensPanel.size(for: self.model, window: self.model.ctx.windowFrame))
         }
         panel.onResignKey = { [weak self] in
-            guard let self, !self.busyHidden, !self.isPresentingMenu, self.panel.isVisible else { return }
+            guard let self, !self.busyHidden, !self.isPresentingMenu, !self.keySheet.isVisible, self.panel.isVisible else { return }   // the key sheet sits on top: the palette stays
             if case .running = self.model.mode { return }   // keep a running action visible
             if Date() < self.ignoreResignUntil {
                 NSApp.activate(ignoringOtherApps: true)
@@ -124,6 +124,12 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 return
             }
             self.hide()
+        }
+        keySheet.onHide = { [weak self] in   // back to the palette that was under it
+            guard let self, self.panel.isVisible else { return false }
+            NSApp.activate(ignoringOtherApps: true)
+            self.panel.makeKeyAndOrderFront(nil)
+            return true
         }
         reload()   // also starts lens-shot
         setupStatusItem()
@@ -750,7 +756,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
             let key = KeyStroke(e)
             let consumed = MainActor.assumeIsolated { () -> Bool in
-                guard let self, self.panel.isKeyWindow, !self.isPresentingMenu else { return false }
+                guard let self, self.panel.isKeyWindow, !self.keySheet.isVisible, !self.isPresentingMenu else { return false }
                 return self.handle(key)
             }
             return consumed ? nil : e

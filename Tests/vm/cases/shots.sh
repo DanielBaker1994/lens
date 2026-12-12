@@ -93,7 +93,7 @@ pkill -x qlmanage; sleep 0.8
 
 # 9. ⌘K: the row menu has the screenshot rows and the grid
 ~/lens/bin/keytap 40 cmd; sleep 1; snap 7-menu
-check "⌘K shows the row menu with the Shots rows (13 commands for one picture)" 'new | grep -q "recent: row menu: 13 commands"'
+check "⌘K shows the row menu with the Shots rows (12 commands for one picture, no Forget on Shots)" 'new | grep -q "recent: row menu: 12 commands"'
 ~/lens/bin/keytap 53; sleep 0.6
 
 # 10. ⌘G: the overlay's own Recents grid

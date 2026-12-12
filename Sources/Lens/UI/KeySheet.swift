@@ -11,7 +11,8 @@ final class KeySheet {
     private var previousApp: NSRunningApplication?
     private var keyMonitor: Any?
     var isVisible: Bool { panel.isVisible }
-    var onHide: (() -> Void)?
+    /// true = a palette is under the sheet and took the focus back; false = hand focus to the app the sheet came from
+    var onHide: (() -> Bool)?
 
     func show(scope: KeyScope?, plan: HotkeyPlan) {
         let rows = scope.map { LensKeys.sheet(for: $0, plan: plan) } ?? LensKeys.everything(plan: plan)
@@ -40,8 +41,8 @@ final class KeySheet {
         if let m = keyMonitor { NSEvent.removeMonitor(m); keyMonitor = nil }
         guard panel.isVisible else { return }
         panel.orderOut(nil)
-        if NSApp.isActive { previousApp?.activate() }
-        onHide?()
+        Log.info("keys", "sheet closed")
+        if onHide?() != true, NSApp.isActive { previousApp?.activate() }
     }
 
     private func installKeyMonitor() {
@@ -49,7 +50,7 @@ final class KeySheet {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
             let key = KeyStroke(e)
             let consumed = MainActor.assumeIsolated { () -> Bool in
-                guard let self, self.panel.isKeyWindow else { return false }
+                guard let self, self.panel.isVisible else { return false }   // the sheet is modal: any Lens key press while it is up reaches this first
                 switch NavigationKey.classify(key) {
                 case .escape, .closeNow, .showKeys, .accept: self.hide(); return true
                 default: return false
