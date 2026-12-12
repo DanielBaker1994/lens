@@ -13,7 +13,7 @@ or drive apps on this Mac, never `make install`, never delete VMs.
 
 - Landed and released: Phases 0–3 (Lens `r306` dcb44d6, Bansho `r652`). Hyper+S pills, Hyper+X → `lens-shot`
   inside Lens.app, native Recent pill, paste-box tools, Find Window. Nothing forwards to Bansho any more.
-- VM: **use `export LENS_VM=lens-jobs`** (`lens-test` has a corrupt disk; leave it). Worker login works.
+- VM: `lens-test` (the old lens-jobs, renamed; the default for lens-vm). Worker login works.
 - In flight in the VM, stopped by the org spend limit, resumed by `~/retry2.sh` in the VM (tries every 15 min, then
   restarts both from their commits):
   - `p4` (Phase 4, the look) in `~/p4-lens`: 2 commits so far (LensTheme, opaque panels + S4 fixes).
