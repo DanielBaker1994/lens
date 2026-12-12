@@ -30,6 +30,7 @@ extension LensApp {
     func wireRecent() {
         model.recent.enter = { [weak self] in self?.recentEnter() }
         model.recent.menu = { [weak self] in self?.recentMenu() }
+        model.recent.edit = { [weak self] in self?.recentRun(.editScreenshot) }
         RecentService.shared.onChange = { [weak self] in self?.model.recent.tick += 1 }
     }
 
@@ -61,6 +62,11 @@ extension LensApp {
             case .reveal: recentRun(.reveal)
             case .rename: recentRun(.rename)
             case .forget: recentRun(.forget)
+            case .edit: recentRun(.editScreenshot)
+            case .merge: recentRun(.mergeScreenshots)
+            case .copyText: recentRun(.copyText)
+            case .copyMarkdown: recentRun(.copyMarkdown)
+            case .recentsGrid: if model.showsShots { recentRun(.recentsGrid) }
             }
             return true
         }
@@ -159,11 +165,11 @@ extension LensApp {
         let t = model.recentTargets
         guard !t.isEmpty else { return nil }
         let images = t.allSatisfy { Self.isImageFile($0.path) }
-        let cmds = RecentCommand.menu(count: t.count, allImages: images, helper: ShotHelperService.shared.usable)
+        let cmds = RecentCommand.menu(count: t.count, allImages: images, helper: ShotHelperService.shared.usable, shots: model.showsShots)
         Log.info("recent", "row menu: \(cmds.count) commands for \(t.count) file(s)\(images ? ", pictures" : "")")
         let m = NSMenu()
         for c in cmds {
-            if c == .editScreenshot || c == .rename || c == .forget { m.addItem(.separator()) }
+            if c == .editScreenshot || c == .recentsGrid || c == .rename || c == .forget { m.addItem(.separator()) }
             let item = ClosureMenuItem(c.title, symbol: c.symbol) { [weak self] in self?.recentRun(c) }
             if let h = c.hint {
                 let s = NSMutableAttributedString(string: c.title + "    ")
@@ -230,10 +236,15 @@ extension LensApp {
             model.uploadFiles = paths
             model.uploadSubfolder = nil
             openSCPLine(.upload, send: paths, sendLabel: Self.sendLabel(paths, set: nil))
-        case .editScreenshot, .copyText:
-            guard let r = c.shotRequest(paths: paths) else { return }
+        case .recentsGrid:
             hide()
-            sendToShotHelper(r, what: c == .copyText ? "copy text from picture" : "edit")
+            sendToShotHelper(.screenshot(["--recents"]), what: "screenshot recents")
+        case .editScreenshot, .copyText, .mergeScreenshots:
+            guard paths.allSatisfy({ Self.isImageFile($0) }) else { model.recent.note = "Not a picture: \(c.title) needs images"; return }
+            guard let r = c.shotRequest(paths: paths) else { model.recent.note = "Mark two or more pictures to merge them"; return }
+            guard ShotHelperService.shared.usable else { model.recent.note = ShotHelper.needsHelper; return }
+            hide()
+            sendToShotHelper(r, what: c == .copyText ? "copy text from picture" : c == .mergeScreenshots ? "merge" : "edit")
         case .rename:
             guard let row = rows.first else { return }
             renameRecent(row.path)

@@ -547,6 +547,31 @@ struct UIConsistencyGuardTests {
         #expect(ActionConfig.load(user: nil).actions.allSatisfy { !$0.id.hasPrefix("recent") }, "no generic Recent row in Here (CLAUDE.md): \(section)")
     }
 
+    /// Bansho merge Phase 3b: the Shots pill (thumbnail list over the history folder, editor / merge / text keys, doctor line) on every surface.
+    @Test func shotsPillStaysInStep() {
+        let section = "docs/UI-SURFACES.md §2.7 Pills (Shots pill)"
+        let recentApp = Self.read("Sources/Lens/App/LensApp+Recent.swift")
+        let palette = Self.read("Sources/Lens/UI/Palette.swift")
+        #expect(palette.contains("showsShots") && Self.read("Sources/Lens/UI/RecentPillView.swift").contains("ShotThumbView"), "Palette lost the Shots list: \(section)")
+        #expect(Self.read("Sources/Lens/Core/ShotsService.swift").contains("CGImageSourceCreateThumbnailAtIndex"), "thumbnails must come from ImageIO: \(section)")
+        for k in ["case .edit", "case .merge", "case .copyText", "case .copyMarkdown", "case .recentsGrid"] {
+            #expect(recentApp.contains(k), "LensApp+Recent.swift does not handle `\(k)`: \(section)")
+        }
+        #expect(Self.read("Sources/Lens/Support/Doctor.swift").contains("shotHistory"), "`Lens doctor` lost the Screenshot history line: \(section)")
+        #expect({ () -> String in
+            var r = DoctorReport(accessibility: true, ai: .init(usable: true, status: ""), mdgenPath: nil, herdrPath: nil,
+                                 settings: .init(exists: false, actionCount: 0), dictionaryWords: 0,
+                                 ssh: .init(iniExists: false, iniHosts: 0, iniFolders: 0, sshConfigHosts: 0), hotkey: "x")
+            r.shotHistory = ShotHistoryStatus(folder: "~/s", exists: true, count: 2)
+            return DoctorReport.formatText(r)
+        }().contains("Screenshot history"), "Doctor text lost the Screenshot history line: \(section)")
+        for needle in ["Shots pill", "ShotList", "ShotThumbs", "⌘E", "⌘M", "⌘T", "⌘⇧M", "⌘G", "Screenshot history", "Merge into One Screenshot", "shots.sh"] {
+            #expect(Self.doc.contains(needle), "docs/UI-SURFACES.md lost `\(needle)`: \(section)")
+        }
+        #expect(BanshoQuick.rows.allSatisfy { $0.pill != .shots }, "Shots is native now; no forwarded row: \(section)")
+        #expect(BanshoQuick.rows.contains { $0.id == "shot-screenshot-recents" && $0.pill == .tools }, "the overlay's Recents grid must stay reachable: \(section)")
+    }
+
     /// Bansho merge Phase 2: Hyper+X, the Shots / Tools screenshot rows and the doctor line go to lens-shot, on every surface.
     @Test func screenshotHelperStaysInStep() {
         let section = "docs/UI-SURFACES.md §2.7 Pills, forwarded rows and global hotkeys (Screenshot helper)"

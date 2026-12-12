@@ -55,6 +55,9 @@ enum Doctor {
         report.shotHelper = .init(binaryExists: FileManager.default.isExecutableFile(atPath: ShotHelperService.binaryURL.path),
                                   state: state, ownVersion: own)
         report.recent = recentStatus(config: config)
+        let hist = ShotsService.historyDir(config: config)
+        report.shotHistory = ShotHistoryStatus(folder: hist.replacingOccurrences(of: NSHomeDirectory(), with: "~"),
+                                               exists: FileManager.default.fileExists(atPath: hist), count: ShotList.scan(dir: hist, limit: 100_000).count)
         report.claudePath = Executor.findExecutable("claude")
         report.grammarStub = GrammarAgent.stubMode
         return report

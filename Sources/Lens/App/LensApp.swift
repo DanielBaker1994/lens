@@ -460,7 +460,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         dropTarget = nil
         panel.dragOutContent = nil
         model.recent.reset()
-        if model.showsRecentList { Log.info("recent", "palette: \(model.recentRows.count) rows, first \(model.recentRows.prefix(3).map(\.name).joined(separator: ", ")); ⏎ \(model.recentEnter.verb)") }
+        if model.showsRecentList { ShotsService.shared.refresh(config: model.config) }
+        if model.showsRecentList { Log.info(model.showsShots ? "shots" : "recent", "palette: \(model.recentRows.count) rows, first \(model.recentRows.prefix(3).map(\.name).joined(separator: ", ")); ⏎ \(model.recentEnter.verb)") }
         Log.info("show", "\(model.ctx.summary)\(model.ctx.capabilities.isEmpty ? "" : " [\(model.ctx.capabilities.joined(separator: ","))]") → \(model.items.map(\.action.id).joined(separator: " "))")
         model.focusTick += 1
         panel.place(window: model.ctx.windowFrame, pill: anchorOverride ?? button.currentFrame, size: LensPanel.size(for: model, window: model.ctx.windowFrame))

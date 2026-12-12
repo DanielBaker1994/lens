@@ -59,8 +59,9 @@ public enum BanshoQuick {
         public var tool: PasteTool?
     }
 
+    /// Shots is a native list (`ShotList`); `Screenshot Recents` (the overlay's own grid) sits in Tools, and ⌘G / the Shots row menu open it.
     public static let rows: [Row] = [
-        Row(pill: .shots, id: "shot-screenshot-recents", title: "Screenshot Recents", command: "screenshot-recents", icon: "photo.on.rectangle", toShotHelper: true),
+        Row(pill: .tools, id: "shot-screenshot-recents", title: "Screenshot Recents", command: "screenshot-recents", icon: "photo.on.rectangle", toShotHelper: true),
         Row(pill: .tools, id: "shot-screenshot", title: "Screenshot", command: "screenshot", icon: "camera.viewfinder", toShotHelper: true),
         Row(pill: .tools, id: "bansho-filefast", title: "Create File", command: "filefast", icon: "doc.badge.plus", tool: .createFile),
         Row(pill: .tools, id: "bansho-prettyprint", title: "Pretty Print", command: "prettyprint", icon: "text.alignleft", tool: .prettyPrint),
