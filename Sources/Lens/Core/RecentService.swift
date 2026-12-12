@@ -50,7 +50,7 @@ final class RecentService {
             let why = (n.userInfo?["why"] as? String).flatMap(RecentWhy.init(rawValue:)) ?? .created
             MainActor.assumeIsolated { self?.watch?.ownChange(old: nil, new: path, why: why) }
         }
-        Log.info("recent", "watching ~ (with OneDrive / Dropbox / Google Drive; not iCloud Drive), /private/tmp and $TMPDIR documents (\(Self.storeURL.path)), \(s.ignore.count) own ignore rule(s), \(s.include.count) include, \(s.days) days")
+        Log.info("recent", "watching ~ (with OneDrive / Dropbox / Google Drive), /private/tmp and $TMPDIR documents (\(Self.storeURL.path)), \(s.ignore.count) own ignore rule(s), \(s.include.count) include, \(s.days) days")
     }
 
     func stop() { watch?.stop() }

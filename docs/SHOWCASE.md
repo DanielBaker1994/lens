@@ -340,15 +340,14 @@ Set `jira_url = "https://your-org.atlassian.net"` in `~/external/lens/settings.t
 
 ---
 
-## 7b. Pills: Here · Recent · Shots · Tools
+## 7b. Pills: Tools · Recent · Here
 
-One palette, four pills under the header (`⌃Tab` / `⌃⇧Tab`, or `←` `→` on an empty filter; each pill keeps its filter and selection until the palette closes). `hyper+s` opens on Recent, `hyper+space` on Here, `hyper+x` is the screenshot overlay.
+One palette, three pills under the header, always the same size and centred on the screen with the mouse (`Tab` / `⇧Tab`, `⌃Tab`, or `←` `→` on an empty filter; each pill keeps its filter and selection until the palette closes). `hyper+s` opens on Tools, `hyper+space` on Here, `hyper+x` is the screenshot overlay.
 
 | Pill | What it lists | Keys worth knowing |
 |---|---|---|
 | **Here** | The actions for the app in front, the selection or the item under the mouse (everything above in this guide) | `⏎` runs, `⌘1`–`⌘9` run a row |
 | **Recent** | Files that changed or arrived (downloads, Desktop, Documents, `/tmp`, folders Lens saves to), newest first, with why and where from | `⏎` does the right thing for the app in front (attach, insert path, open), `Space` marks, `⌘O` open, `⌘⇧R` reveal, `⌘R` rename, `⌘⇧C` copy file |
-| **Shots** | The screenshot history as thumbnails (the folder is the list) | `⌘E` editor, `⌘M` merge the marked, `⌘T` copy text from the picture, `⌘⇧M` copy as Markdown, `⌘G` the overlay's Recents grid |
 | **Tools** | Screenshot · Screenshot Recents · Pane Shot (Rex) · Create File · Pretty Print · Text to Table · Find Window · Grammar fast… | `⌘⏎` the tool's main action, `⌘S` save the box, `⌘⇧C` copy the result, `⌘E` open the box as an Outlook draft (Text to Table, Grammar fast…) |
 
 `⌘/` shows the keys of the step you are in; `hyper+/` shows every key (`Lens keys --json` prints them). Bansho is not needed for any of this.

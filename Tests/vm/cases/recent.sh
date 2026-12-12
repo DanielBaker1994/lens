@@ -56,11 +56,12 @@ check "Lens doctor has the Recent files line"   'LENS_CONFIG=~/lens/recent.toml 
 osascript -e 'tell application "TextEdit" to activate' -e 'tell application "TextEdit" to make new document'; sleep 1.5
 hyper 15
 check "Hyper+R opens on Recent with the footer verb Copy" 'new | grep "recent: palette:" | tail -1 | grep -q "first Screenshot 2026-12-11 at 10.00.00.png.*⏎ Copy"'
-H_ALL=$(palette_h); snap 1-list
+H_ALL=$(palette_h); G_ALL=$(lens_palette); snap 1-list
 check "the palette is up" '[ -n "$(lens_palette)" ]'
 ~/lens/bin/typekeys "*.pdf"; sleep 0.8; snap 2-filter
 H_PDF=$(palette_h)
-check "a Lens glob (*.pdf) narrows the list (palette gets shorter)" '[ -n "$H_ALL" ] && [ -n "$H_PDF" ] && [ "$H_PDF" -lt "$H_ALL" ]'
+check "a Lens glob (*.pdf) narrows the list but the palette keeps its size (one fixed size on every pill)" '[ -n "$H_ALL" ] && [ "$H_PDF" = "$H_ALL" ]'
+check "…and its whole frame (x y w h) is unchanged" '[ "$(lens_palette)" = "$G_ALL" ]'
 ~/lens/bin/keytap 36; sleep 1.5
 check "⏎ on report.pdf copies the file (file URL on the clipboard)" '[ "$(clipfiles)" = "$HOME/lens-recent-case/report.pdf" ]'
 check "⏎ logged Copy" 'new | grep -q "recent: ⏎ Copy: 1 file"'
@@ -74,6 +75,27 @@ hyper 15
 snap 4-marked
 ~/lens/bin/keytap 36; sleep 1.5
 check "two marked rows → two files copied together" '[ "$(clipfiles | wc -l | tr -d " ")" = 2 ]'
+
+# 3b. Tab on Recent = the next pill, in one press, with rows marked and with a filter typed; ↑↓ give the list the keyboard (Space marks)
+osascript -e 'tell application "TextEdit" to activate'; sleep 0.8
+hyper 15
+M0=$(new | grep -c "pill: →")
+~/lens/bin/keytap 49; sleep 0.3                     # mark row 0
+~/lens/bin/keytap 48; sleep 0.8
+check "Tab on Recent with a row marked: one press goes to Here (no control walk, no mark)" '[ "$(new | grep -c "pill: →")" = "$((M0+1))" ] && new | grep "pill: →" | tail -1 | grep -q here && ! new | grep -q "keys: Tab → "'
+~/lens/bin/keytap 48 shift; sleep 0.8
+check "⇧Tab goes back to Recent" 'new | grep "pill: →" | tail -1 | grep -q recent'
+~/lens/bin/typekeys "txt"; sleep 0.6
+~/lens/bin/keytap 48; sleep 0.8
+check "Tab on Recent with a filter typed: one press, Here" 'new | grep "pill: →" | tail -1 | grep -q here'
+~/lens/bin/keytap 48 shift; sleep 0.8
+check "back on Recent, the filter is still there" 'new | grep "pill: →" | tail -1 | grep -q recent'
+# filter "txt": rows new-name.txt, moved.txt, created.txt. ↓ gives the list the keyboard, Space marks moved.txt (a filter is typed), ↑, ⏎ acts on the mark
+~/lens/bin/keytap 125; sleep 0.3; ~/lens/bin/keytap 49; sleep 0.4; ~/lens/bin/keytap 126; sleep 0.3
+snap 4b-tab-marked
+~/lens/bin/keytap 36; sleep 1.5
+check "↓ then Space marks with a filter typed: ⏎ copied the marked moved.txt, not the cursor row" '[ "$(clipfiles)" = "$HOME/lens-recent-case/moved.txt" ]'
+[ -z "$(lens_palette)" ] || { ~/lens/bin/keytap 53; sleep 0.8; ~/lens/bin/keytap 53; sleep 0.8; }
 
 # 4. Quick Look (⇧Space), the row menu (⌘K), 1–9
 osascript -e 'tell application "TextEdit" to activate'; sleep 0.8

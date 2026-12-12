@@ -1,6 +1,6 @@
 # keys: Bansho merge Phase 5. The key sheet (⌘/ = this step, Hyper+/ = every key), the hidden Edit menu (⌘A ⌘C in a filter),
 # ⌃W, ⌘W, bare 1–9 on an empty filter, per-press latency in the log, `Lens keys --json`, `Lens doctor` (Keys line, clash check),
-# no Forget on Shots. Real keys through keytap / typekeys. Screenshots: ~/lens/runs/keys-*.png.
+# the old shots = line is ignored. Real keys through keytap / typekeys. Screenshots: ~/lens/runs/keys-*.png.
 # Usage: bash Tests/vm/cases/keys.sh      (or Tests/vm/lens-vm run keys 240)
 . ~/lens/bin/g.sh
 mkdir -p ~/lens/runs
@@ -24,7 +24,7 @@ osascript -e 'tell application "TextEdit" to activate' -e 'tell application "Tex
 
 # 1. CLI: Lens keys, Lens keys --json, doctor
 check "Lens keys --json lists ⌘/ and ⌘W as JSON" 'lrun 20 keys --json | python3 -c "import json,sys; r=json.load(sys.stdin); k=[x[\"keys\"] for x in r]; assert \"⌘/\" in k and \"⌘W\" in k and any(x[\"scope\"]==\"global\" for x in r)"'
-check "Lens keys prints a heading per scope" 'lrun 20 keys | grep -q "^Tools pill$" && lrun 20 keys | grep -q "^Recent pill$" && lrun 20 keys | grep -q "^Shots pill$"'
+check "Lens keys prints a heading per scope" 'lrun 20 keys | grep -q "^Tools pill$" && lrun 20 keys | grep -q "^Recent pill$" && ! lrun 20 keys | grep -q "^Shots pill$"'
 check "Lens doctor has the Keys line and no Hotkey clash" 'o=$(LENS_CONFIG=~/lens/keys.toml lrun 25 doctor); echo "$o" | grep -qE "^ok +Keys +[0-9]+ keys" && ! echo "$o" | grep -q "in macOS"'
 printf '\n[hotkeys]\nkeys = "cmd+space"\n' > /tmp/lens-clash.toml; sed 's/^hotkey = .*//' ~/lens/test.toml > /tmp/lens-clash-full.toml; cat /tmp/lens-clash.toml >> /tmp/lens-clash-full.toml
 check "Lens doctor names a clash with macOS (⌘Space is Spotlight)" 'LENS_CONFIG=/tmp/lens-clash-full.toml lrun 25 doctor | grep -q "Spotlight in macOS"'
@@ -76,14 +76,12 @@ check "a digit typed into a filter is text (nothing ran)" '[ ! -e /tmp/lens-digi
 check "bare $N on an empty filter ran row $N (test-digit of: $IDS)" '[ -n "$N" ] && [ -e /tmp/lens-digit-ran ]'
 ~/lens/bin/keytap 53; sleep 0.6; ~/lens/bin/keytap 53; sleep 0.6
 
-# 7. Shots: no Forget in the row menu, ⌘⌫ does nothing there
-START=$(wc -l < $LOG)
+# 7. The Shots pill is gone: an old `shots = ...` line in settings.toml is ignored (no error, no key, no problem line)
 printf '[hotkeys]\nshots = "hyper+r"\n' >> ~/lens/keys.toml; relaunch ~/lens/keys.toml; START=$(wc -l < $LOG)
+check "Lens still runs with an old shots = line" 'pgrep -x Lens >/dev/null'
+check "…and logs no config error for it" '! tail -n +$((START-30)) $LOG | grep -iE "config.*shots|hotkey shots"'
+check "Lens doctor shows no Hotkey problem for it" '! LENS_CONFIG=~/lens/keys.toml lrun 25 doctor | grep -E "^!! +Hotkey"'
 osascript -e 'tell application "TextEdit" to activate'; sleep 0.8
 hyper 15; sleep 1
-~/lens/bin/keytap 51 cmd; sleep 1
-check "⌘⌫ on Shots forgets nothing (the file is still there)" '[ -e $D/shot-20261212-100000-000.png ] && ! new | grep -q "recent: forgot"'
-~/lens/bin/keytap 40 cmd; sleep 1; snap 6-shots-menu
-check "Shots row menu has no Forget (12 commands)" 'new | grep -q "recent: row menu: 12 commands"'
-~/lens/bin/keytap 53; sleep 0.6; ~/lens/bin/keytap 53; sleep 0.6
+check "the old key opens nothing" '[ -z "$(lens_palette)" ]'
 [ $fails = 0 ] && echo PASS || echo "FAIL ($fails)"

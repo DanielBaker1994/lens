@@ -875,7 +875,6 @@ struct PaletteView: View {
                 .buttonStyle(.plain)
                 .focusEffectDisabled()
                 .help("\(p.title) (Tab)")
-                .focusable(false)
                 .accessibilityLabel("\(p.title) pill")
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
