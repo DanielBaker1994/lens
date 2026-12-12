@@ -455,6 +455,8 @@ quick agent** (`$TMPDIR/ks-quick.sock`: `paths`, `screenshot-recents`, `filefast
 
 ### Phase 4: the look (3–4 days, M; can run alongside Phase 3)
 
+**Done 2026-12-12 (VM worker, not pushed).** `LensTheme` + contrast tests; opaque card + header strip on all panels; glass stays on orb and pip; S4 fixes (danger icons/borders only, selected row uses `text`, `fixGreen` darkened); `make test` green incl. the guard. Screenshots before/after (palette Recent/Shots/Tools pills, over a light and a dark system appearance): `docs/review/look/`. `pills.sh` all PASS; `recent.sh` one FAIL that also fails on the pre-Phase-4 build. Review Drawer, Activity, toast, issue popover and File Sets were not screenshotted.
+
 - `LensTheme` in `LensCore`: tokens read from `settings.toml [theme]`, with the same keys and default values as
   Bansho's live theme (`commands.toml [theme]`: background `192330`, header `0F141C`, highlight `2B3B51`, text `CDCECF`,
   dim `AEAFB0`, accent `719CD6`, accent2 `9D79D6`, success `81B29A`, warning `DBC074`, danger `C94F6D`, info `63CDCF`).

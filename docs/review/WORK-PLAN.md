@@ -306,3 +306,11 @@ Not verified: Attach in Outlook desktop / Outlook Web / Gmail and Attach to this
 - 2026-12-11 merge worker: merged 3c into 3a. Decisions: `RecentService` observes `lens.recent.add` → `RecentFilesWatch.ownChange(old: nil, new:, why:)` (why `filefast`);
   `BanshoQuick.rows` forwards nothing now (client kept); `pills.sh` step 5 / 7 (Find Recent Files, Needs Bansho) removed, Esc ×2 closes; `LensApp.panel` / `button`
   are non-private (extensions need them). Real bug fixed: palette filter lost typing right after a tool step (focus reset in `focusField`). Run order: pills, recent, tools, screenshot, one build, no parallel runs.
+
+## 8. Phase 4: the look (2026-12-12, VM worker; logged decisions, nobody asked)
+
+- Resumed after a usage limit: steps 1–3 were already committed (`30f5f02`, `b5132c1`); this pass did step 5.
+- No `tart` inside the guest, so `lens-vm run` is unusable here; the cases were run directly (`zsh ~/lens/cases/X.sh`) with the build copied to `~/lens/Lens.app`.
+- Dark/light: the System Events appearance toggle hung on a pending Automation dialog ("sshd-keygen-wrapper wants to control System Events"), so appearance was switched with `defaults write -g AppleInterfaceStyle` and TextEdit relaunched. "Light/dark page" = system appearance with a TextEdit window behind the palette.
+- `recent.sh` "opens on Recent with the footer verb Copy" FAILS on both the before and after builds (the same-day Recent list is led by other files); not a Phase 4 regression, not fixed here.
+- Screenshots only for the palette pills (`docs/review/look/{before,after}-{light,dark}-pill{1,2,3}.png`); other surfaces were not captured.
