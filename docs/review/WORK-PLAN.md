@@ -349,3 +349,19 @@ Not verified: Attach in Outlook desktop / Outlook Web / Gmail and Attach to this
 - New `[hotkeys] keys = "hyper+/"` slot. `SystemShortcuts.table` is a short list (Spotlight, screenshots, Mission Control, …); clashes are `!!` lines in doctor.
 - Shots: `RecentCommand.notOnShots` and `RecentKey.classify(shots:)` drop Forget / ⌘⌫. `shots.sh` expects 12 menu commands now (was 13).
 - VM: the screen-capture consent dialog steals the keys; `keys.sh` kills `UserNotificationCenter` before each hotkey.
+
+## 12. Phase 7: docs, dead code, leftovers (2026-12-12, Sonnet 5.5 worker, `~/p7-lens`; decisions logged, nobody asked)
+
+- `BanshoQuick` → `ToolRows` (file `ToolRows.swift`); row ids (`bansho-filefast`, …) unchanged so user settings keep working. Removed: `Request`, `Reply`,
+  `socketPath`, `line`, `parse`, `needsBansho`, `runPrefix`, `commandID`, `noScreenshotWarning`, `Row.command` stays (lens-shot request name).
+- `BanshoQuickClient` → `UnixSocket` (only `exchange`, which lens-shot's client still needs); `send`, `ping`, `$LENS_BANSHO_SOCK` gone. `forwardToBansho`,
+  `model.banshoUp`, the ping on every palette open, the `Bansho quick agent` doctor line and `DoctorReport.banshoQuick` deleted.
+- Found in passing: the menu bar's **Screenshot** still forwarded to Bansho; it goes to lens-shot now (same as Hyper+X).
+- ⌘W: the key window closes first (`activity.isKey`, `reviewDrawer.isKey`, else `NSApp.keyWindow.performClose`); only then a merely visible Activity / drawer.
+- §5.1 (b): **⌘E "Open as Outlook draft"** in Grammar fast… (the box; the clipboard when the box is empty) and Text to Table (the table's Markdown). The Markdown goes to
+  `$TMPDIR/lens-draft-STAMP/draft.md` (a temp file is the input `mdgen email` needs; the user never sees or saves one), then `mdgen email FILE BASE --open --no-clipboard`
+  (`OutlookDraft`, pure). ⌘E is free in these scopes (Shots has ⌘E for the editor, a different scope). §5.1 (a), a rendered Outlook preview: **accepted as absent** (the draft is the preview).
+- Docs: README gets "Pills and keys" + "Known limits" (it had no such section; CLAUDE.md said it did), drops the `ks-quick.sock` row; SHOWCASE §7b pills; PRODUCT Raycast rows
+  (clipboard history: Recent/Shots are lists of files, copies are not kept; file search: cut, Recent instead). UI-SURFACES §2.7: "Forwarded rows" row now says none.
+- VM: `pills.sh` lost its Bansho stub (`guest/ks-quick-stub.py` deleted); `tools.sh` has a ⌘E check.
+- Not done: `docs/review/*` and `docs/BANSHO-MERGE-PLAN.md` history still mention Bansho (they are history). `CONVENTIONS.md` is outside this repo.

@@ -82,6 +82,7 @@ final class ReviewDrawer {
     private var windowFrame: CGRect?
 
     var isVisible: Bool { panel?.isVisible ?? false }
+    var isKey: Bool { panel?.isKeyWindow ?? false }
     var lastAnchorPill: NSRect? { anchorPill }
 
     func show(

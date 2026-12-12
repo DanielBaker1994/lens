@@ -79,38 +79,24 @@ import Foundation
     }
 }
 
-@Suite struct BanshoQuickTests {
-    @Test func socketPathIsUnderTmpdir() {
-        #expect(BanshoQuick.socketPath(tmpdir: "/var/folders/zz/T/") == "/var/folders/zz/T/ks-quick.sock")
-        #expect(BanshoQuick.socketPath(tmpdir: "/var/folders/zz/T") == "/var/folders/zz/T/ks-quick.sock")
-        #expect(BanshoQuick.socketPath(tmpdir: nil) == "/tmp/ks-quick.sock")
-    }
-    @Test func messages() {
-        #expect(BanshoQuick.line(.open("filefast")) == "open\tfilefast\n")
-        #expect(BanshoQuick.line(.screenshot) == "screenshot\n" && BanshoQuick.line(.ping) == "ping\n")
-    }
-    @Test func replies() {
-        #expect(BanshoQuick.parse("ok\n") == .ok && BanshoQuick.parse("pong") == .ok && BanshoQuick.parse("") == .ok)
-        #expect(BanshoQuick.parse("error: unknown id nope\n") == .failed("unknown id nope"))
-    }
+@Suite struct ToolRowsTests {
     @Test func rowsPerPill() {
-        func ids(_ p: Pill, herdr: Bool = true) -> [String] { BanshoQuick.actions(for: p, herdr: herdr).map(\.title) }
+        func ids(_ p: Pill, herdr: Bool = true) -> [String] { ToolRows.actions(for: p, herdr: herdr).map(\.title) }
         #expect(ids(.here).isEmpty)
         #expect(ids(.recent).isEmpty, "Recent is the native list, no forwarded row")
         #expect(ids(.shots).isEmpty, "Shots is the native thumbnail list, no forwarded row")
         #expect(ids(.tools) == ["Screenshot Recents", "Screenshot", "Create File", "Pretty Print", "Text to Table", "Find Window", "Pane Shot", "Grammar fast…"])
         #expect(!ids(.tools, herdr: false).contains("Pane Shot"))
-        let all = BanshoQuick.rows.map(\.command)
+        let all = ToolRows.rows.map(\.command)
         #expect(Set(all) == ["screenshot-recents", "filefast", "text-table", "prettyprint", "find-window", "pane-shot", "screenshot"])
     }
-    @Test func runStringsCarryTheCommandID() {
-        let a = BanshoQuick.actions(for: .tools, herdr: false)
-        // Screenshot goes to lens-shot, Create File / Pretty Print / Text to Table / Find Window are Lens's own steps: nothing forwards
-        #expect(a.compactMap { BanshoQuick.commandID(ofRun: $0.run) }.isEmpty)
+    @Test func runStringsGoToLensOwnSteps() {
+        let a = ToolRows.actions(for: .tools, herdr: false)
+        // Screenshot goes to lens-shot, Create File / Pretty Print / Text to Table / Find Window are Lens's own steps
         #expect(a.compactMap { PasteTool.tool(ofRun: $0.run) } == [.createFile, .prettyPrint, .textTable, .findWindow])
         #expect(a.compactMap { ShotHelper.request(ofRun: $0.run) } == [.screenshot(["--recents"]), .screenshot([])])
-                #expect(BanshoQuick.actions(for: .tools, herdr: true).compactMap { ShotHelper.request(ofRun: $0.run) } == [.screenshot(["--recents"]), .screenshot([]), .paneShot([])])
-        #expect(BanshoQuick.commandID(ofRun: GrammarFast.run) == nil && ShotHelper.request(ofRun: GrammarFast.run) == nil)
+                #expect(ToolRows.actions(for: .tools, herdr: true).compactMap { ShotHelper.request(ofRun: $0.run) } == [.screenshot(["--recents"]), .screenshot([]), .paneShot([])])
+        #expect(ShotHelper.request(ofRun: GrammarFast.run) == nil && PasteTool.tool(ofRun: GrammarFast.run) == nil)
     }
 }
 
@@ -173,5 +159,14 @@ import Foundation
         #expect(ShotHelper.Status(binaryExists: true, state: old, ownVersion: "1.0.9").doctorLine.mark == "--")
         #expect(ShotHelper.Status(binaryExists: true, state: nil, ownVersion: "1").doctorLine.text.contains("not answering"))
         #expect(ShotHelper.Status(binaryExists: false, state: nil, ownVersion: "1").doctorLine.text.contains("missing from the bundle"))
+    }
+}
+
+@Suite struct OutlookDraftTests {
+    @Test func commandQuotesAndDropsTheExtension() {
+        let f = OutlookDraft.file(tmpdir: "/var/T/", stamp: "20261212-101500")
+        #expect(f == "/var/T/lens-draft-20261212-101500/draft.md")
+        #expect(OutlookDraft.command(file: f) == "mdgen email '\(f)' '/var/T/lens-draft-20261212-101500/draft' --open --no-clipboard")
+        #expect(OutlookDraft.command(file: "/tmp/it's/draft.md").contains("--open --no-clipboard"))
     }
 }

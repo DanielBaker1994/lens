@@ -653,11 +653,9 @@ final class PaletteModel {
         return false
     }
 
-    /// The pill strip: Here (today's rows) · Recent · Shots · Tools (rows that forward to Bansho, plus Grammar fast…).
+    /// The pill strip: Here (today's rows) · Recent · Shots · Tools (lens-shot rows, the paste tools, Grammar fast…).
     var pills = PillState()
     var pill: Pill { pills.current }
-    /// does Bansho's quick agent answer? nil = not asked yet (rows look enabled until it says no)
-    var banshoUp: Bool?
     /// herdr on PATH (Pane Shot only shows then); read when the palette opens
     var herdrFound = false
     /// The Recent pill's marks, notes and callbacks (`RecentPillView.swift`).
@@ -676,7 +674,7 @@ final class PaletteModel {
     var allItems: [PaletteItem] {
         if pills.current == .recent || pills.current == .shots { return [] }   // those pills are their own lists (`recentRows`)
         if pills.current != .here {
-            return BanshoQuick.actions(for: pills.current, herdr: herdrFound).map { PaletteItem(action: $0, entity: nil, score: 0) }
+            return ToolRows.actions(for: pills.current, herdr: herdrFound).map { PaletteItem(action: $0, entity: nil, score: 0) }
         }
         return ActionMatcher.items(config.actions, for: ctx).map { item in
             if item.action.run == DefaultActions.sshSpaceRun, !sshHostKeywords.isEmpty {   // a server's name finds the row
@@ -727,7 +725,6 @@ final class PaletteModel {
     }
 
     func disabledReason(for item: PaletteItem) -> String? {
-        if BanshoQuick.commandID(ofRun: item.action.run) != nil, banshoUp == false { return BanshoQuick.needsBansho }
         if ShotHelper.request(ofRun: item.action.run) != nil, !ShotHelperService.shared.usable { return ShotHelper.needsHelper }
         return Executor.unavailableReason(for: item.action, config: config)
     }

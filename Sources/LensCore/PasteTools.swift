@@ -56,7 +56,7 @@ public enum PasteTool: String, CaseIterable, Sendable {
         switch self {
         case .createFile: "⌘⏎ Save + copy path   ⏎ (in name) Save   Tab Name / Text   ⌘V Paste   Esc"
         case .prettyPrint: "⌘⏎ Copy + close   ⌘S Save + copy path   ⌘⇧C Copy   ⌘V Paste   Esc"
-        case .textTable: "⌘⏎ Copy for Outlook   ⌘S Save Markdown   ⌘⇧C Copy Markdown   ⌘V Paste   Esc"
+        case .textTable: "⌘⏎ Copy for Outlook   ⌘E Outlook draft   ⌘S Save Markdown   ⌘⇧C Copy Markdown   ⌘V Paste   Esc"
         case .findWindow: "↑↓ Select   ⏎ Kill…   Esc"
         }
     }
@@ -335,4 +335,19 @@ public enum FindWindow {
     }
     public static func confirm(_ c: Candidate) -> String { "Kill \(c.app) (pid \(c.pid))?" }
     public static func countdown(_ left: Int) -> String { "Point at the window: \(left) s" }
+}
+
+/// "Open as Outlook draft" from a paste box: the Markdown goes to a temp `.md`, `mdgen email FILE BASE --open --no-clipboard`
+/// builds the draft (the way the Finder `.md` row does it). Usage: `OutlookDraft.command(file: "/tmp/x/draft.md")`.
+public enum OutlookDraft {
+    public static let key = "⌘E"
+    public static let title = "Open as Outlook draft"
+    /// `<dir>/lens-draft-STAMP/draft.md`
+    public static func file(tmpdir: String, stamp: String) -> String {
+        (tmpdir.hasSuffix("/") ? tmpdir : tmpdir + "/") + "lens-draft-\(stamp)/draft.md"
+    }
+    public static func command(file: String) -> String {
+        let base = (file as NSString).deletingPathExtension
+        return "mdgen email \(Template.quote(file)) \(Template.quote(base)) --open --no-clipboard"
+    }
 }

@@ -13,6 +13,7 @@ final class ActivityPanel {
     private let panel = Panel()
     private let state = ActivityViewState()
     var isVisible: Bool { panel.isVisible }
+    var isKey: Bool { panel.isKeyWindow }
     /// called after the panel closed (focus goes back to the app that was in front)
     var onHide: (() -> Void)?
     /// ⌘,: settings.toml

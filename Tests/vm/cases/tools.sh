@@ -75,6 +75,13 @@ check "Text to Table ⌘S saved Markdown" '[ -n "$M" ] && grep -q "| Coffee | 3.
 check "…and copied it" 'pbpaste | grep -q "| Bagel  *| 2.25 |"'
 check "…the box stays open after ⌘S" '[ -n "$(lens_palette)" ]'
 close_palette
+# 3c. ⌘E: the table's Markdown becomes an Outlook draft (mdgen email FILE BASE --open; the VM's mdgen is a stand-in that writes BASE.email.html)
+rm -rf ${TMPDIR:-/tmp}/lens-draft-*
+open_tool "table"; sleep 1; key 14 cmd; sleep 2
+D=$(ls ${TMPDIR:-/tmp}/lens-draft-*/draft.email.html 2>/dev/null | head -1)
+check "Text to Table ⌘E built an Outlook draft from the Markdown" '[ -n "$D" ] && grep -q "Coffee" "$D"'
+check "…and closed the palette" '[ -z "$(lens_palette)" ]'
+close_palette
 
 # 4. Here row "Paste clipboard as table" in Outlook Web (needs Chrome + the fixture page; the VM may lack Chrome)
 if [ -d "/Applications/Google Chrome.app" ]; then

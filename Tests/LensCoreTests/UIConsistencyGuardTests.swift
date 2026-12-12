@@ -497,7 +497,7 @@ struct UIConsistencyGuardTests {
         }
     }
 
-    /// Bansho merge Phase 1: the pill strip, the hotkeys and the forwarded rows reach every surface of docs/UI-SURFACES.md §2.7.
+    /// Bansho merge Phase 1: the pill strip, the hotkeys and the Tools rows reach every surface of docs/UI-SURFACES.md §2.7.
     private enum Body { static func has(_ s: String, in b: String?) -> Bool { b?.contains(s) ?? false } }
 
     /// Bansho merge Phase 5: one key table, the sheet, Edit keys without per-box patches, on every surface.
@@ -531,22 +531,22 @@ struct UIConsistencyGuardTests {
 
     @Test func pillsHotkeysAndForwardedRowsStayInStep() {
         let palette = Self.read("Sources/Lens/UI/Palette.swift")
-        let section = "docs/UI-SURFACES.md §2.7 Pills, forwarded rows and global hotkeys"
+        let section = "docs/UI-SURFACES.md §2.7 Pills, Tools rows and global hotkeys"
         Self.expectOrder(["Here", "Recent", "Shots", "Tools"], in: Pill.allCases.map(\.title).joined(separator: " "), surface: "Pill order", section: section)
         #expect(palette.contains("pillStrip") && palette.contains("⌃Tab Next pill"), "Palette header / footer lost the pill strip: \(section)")
         #expect(Self.lensApp.contains("PillKeys.move") && Self.lensApp.contains("hotkeyPressed"), "palette keys / hotkeys: \(section)")
         Self.expectOrder(["addOpenLens(to: m)", "addScreenshot(to: m)"], in: Self.lensApp, surface: "Menu bar group B", section: section)
         #expect(Body.has("Hotkey Not Registered", in: Self.body(of: "addHealth", in: Self.lensApp)), "menu bar health group lost the per-key hotkey rows: \(section)")
-        #expect(Self.read("Sources/Lens/Support/Doctor.swift").contains("BanshoQuickClient.ping"), "`Lens doctor` lost the Bansho quick agent line: \(section)")
+        #expect(!Self.read("Sources/Lens/Support/Doctor.swift").contains("Bansho"), "`Lens doctor` must not ask Bansho anything: \(section)")
         #expect(DoctorReport.formatText(DoctorReport(accessibility: true, ai: .init(usable: true, status: ""), mdgenPath: nil, herdrPath: nil,
                                                       settings: .init(exists: false, actionCount: 0), dictionaryWords: 0,
                                                       ssh: .init(iniExists: false, iniHosts: 0, iniFolders: 0, sshConfigHosts: 0), hotkey: "x")).contains("Hotkeys"))
-        for needle in ["pillStrip", "BanshoQuick", "Needs Bansho", "Bansho quick agent", "Hyper+X", "[hotkeys]"] {
+        for needle in ["pillStrip", "ToolRows", "Hyper+X", "[hotkeys]"] {
             #expect(Self.doc.contains(needle), "docs/UI-SURFACES.md lost `\(needle)`: \(section)")
         }
-        // every forwarded row id is real in Bansho's palette and none of them leaked into the built-in actions
+        // none of them leaked into the built-in actions
         let builtIn = Set(ActionConfig.load(user: nil).actions.map(\.id))
-        for r in BanshoQuick.rows { #expect(!builtIn.contains(r.id), "`\(r.id)` must stay a forwarded row, not a Here action") }
+        for r in ToolRows.rows { #expect(!builtIn.contains(r.id), "`\(r.id)` must stay a Tools row, not a Here action") }
     }
 
     /// Bansho merge Phase 3a: the Recent pill (native list, keys, row menu, context ⏎, watcher, doctor line) on every surface.
@@ -571,8 +571,8 @@ struct UIConsistencyGuardTests {
                        "Attach to this chat", "Paste path", "⇧Space", "⌘⇧C", "⌘⇧R", "⌘⌫"] {
             #expect(Self.doc.contains(needle), "docs/UI-SURFACES.md lost `\(needle)`: \(section)")
         }
-        // the everywhere tools never leak into Here, and Recent has no forwarded row left
-        #expect(BanshoQuick.rows.allSatisfy { $0.pill != .recent }, "Recent is native now; no forwarded row: \(section)")
+        // the everywhere tools never leak into Here, and Recent has no Tools row left
+        #expect(ToolRows.rows.allSatisfy { $0.pill != .recent }, "Recent is native now; no Tools row: \(section)")
         #expect(ActionConfig.load(user: nil).actions.allSatisfy { !$0.id.hasPrefix("recent") }, "no generic Recent row in Here (CLAUDE.md): \(section)")
     }
 
@@ -597,13 +597,13 @@ struct UIConsistencyGuardTests {
         for needle in ["Shots pill", "ShotList", "ShotThumbs", "⌘E", "⌘M", "⌘T", "⌘⇧M", "⌘G", "Screenshot history", "Merge into One Screenshot", "shots.sh"] {
             #expect(Self.doc.contains(needle), "docs/UI-SURFACES.md lost `\(needle)`: \(section)")
         }
-        #expect(BanshoQuick.rows.allSatisfy { $0.pill != .shots }, "Shots is native now; no forwarded row: \(section)")
-        #expect(BanshoQuick.rows.contains { $0.id == "shot-screenshot-recents" && $0.pill == .tools }, "the overlay's Recents grid must stay reachable: \(section)")
+        #expect(ToolRows.rows.allSatisfy { $0.pill != .shots }, "Shots is native now; no Tools row: \(section)")
+        #expect(ToolRows.rows.contains { $0.id == "shot-screenshot-recents" && $0.pill == .tools }, "the overlay's Recents grid must stay reachable: \(section)")
     }
 
     /// Bansho merge Phase 2: Hyper+X, the Shots / Tools screenshot rows and the doctor line go to lens-shot, on every surface.
     @Test func screenshotHelperStaysInStep() {
-        let section = "docs/UI-SURFACES.md §2.7 Pills, forwarded rows and global hotkeys (Screenshot helper)"
+        let section = "docs/UI-SURFACES.md §2.7 Pills, Tools rows and global hotkeys (Screenshot helper)"
         let hyperX = Self.body(of: "screenshotKey", in: Self.lensApp)
         #expect(Body.has("sendToShotHelper(.screenshot([])", in: hyperX), "Hyper+X must go to lens-shot: \(section)")
         #expect(Self.lensApp.contains("ShotHelper.request(ofRun: item.action.run)") && Self.lensApp.contains("ShotHelperService.shared.start"), "palette run / reload: \(section)")

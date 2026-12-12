@@ -455,29 +455,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    /// Sends `request` to Bansho's quick agent off the main thread (1 s limit); no answer → an orange toast.
-    private func forwardToBansho(_ request: BanshoQuick.Request, what: String, after delay: Double = 0.15) {
-        let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in   // the closed palette hands focus back first
-            Task.detached {
-                let reply = BanshoQuickClient.send(request)
-                Log.info("bansho", "\(what): \(reply.map { "\($0)" } ?? "no answer")")
-                await MainActor.run {
-                    var title: String?
-                    switch reply {
-                    case nil: title = "Bansho isn't running: no \(what)"
-                    case .failed(let m)?: title = "Bansho: \(m)"
-                    case .ok?: break
-                    }
-                    guard let title else { return }
-                    Log.error("bansho", "\(what): \(title)")
-                    self?.changeToast.show(title: title, subtitle: "", changes: [], anchorPill: nil, windowFrame: nil,
-                                           targetPID: pid, canUndo: false, warning: true)
-                }
-            }
-        }
-    }
-
     /// Opens the palette on `pill` over the app in front (Hyper+S: Recent, Hyper+Space: Here); closes it when it is up.
     func toggle(anchorOverride: NSRect? = nil, pill: Pill = .here) {
         if !grammar.isWorking, grammar.phase != .idle { grammar.used(); syncGrammarOrb(); grammarSeen() }   // you used Lens: the outcome is acknowledged
@@ -497,7 +474,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.pills.open(on: pill)
         Log.info("pill", "opened on \(pill.rawValue)")
         model.herdrFound = Executor.findExecutable("herdr") != nil
-        model.banshoUp = nil
         model.query = ""
         model.selected = model.firstEnabledIndex()
         model.showDiff = true
@@ -516,13 +492,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
         installKeyMonitor()
-        Task { [weak self] in   // is Bansho's quick agent there? (no: its rows say Needs Bansho)
-            let up = await BanshoQuickClient.ping()
-            Log.info("bansho", "ping: \(up ? "answering" : "no answer")")
-            guard let self, self.panel.isVisible else { return }
-            self.model.banshoUp = up
-            if case .list = self.model.mode, !up, self.model.query.isEmpty { self.model.selected = self.model.firstEnabledIndex() }
-        }
         if DefaultActions.terminalIDs.contains(model.ctx.bundleID) {
             let captured = model.ctx
             let env = model.config.environment
@@ -737,9 +706,11 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func menuCloseFront() {
         if keySheet.isVisible { keySheet.hide() }
         else if panel.isKeyWindow { hide() }
+        else if activity.isKey { activity.hide() }   // the key window first: File Sets may be key while Activity is only visible
+        else if reviewDrawer.isKey { reviewDrawer.hide(restoreFocus: true) }
+        else if let w = NSApp.keyWindow { w.performClose(nil) }
         else if activity.isVisible { activity.hide() }
         else if reviewDrawer.isVisible { reviewDrawer.hide(restoreFocus: true) }
-        else { NSApp.keyWindow?.performClose(nil) }
     }
 
     /// Menu bar, orb menu, ⚙ menu: the sheet of every key (the Hyper+/ one).
@@ -927,6 +898,11 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// ⏎ is a new line (the box gets it), ⌘⏎ polishes, ⌘V pastes, ⌘A selects all, Esc closes.
     private func handleGrammarFast(_ k: KeyStroke) -> Bool {
         if k.cmdOnly && (k.keyCode == 36 || k.keyCode == 76) { polishGrammar(); return true }
+        if k.cmdOnly && NavigationKey.key(k, "e", 14) {
+            let box = model.grammarText
+            openOutlookDraft(markdown: box.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? (NSPasteboard.general.string(forType: .string) ?? "") : box)
+            return true
+        }
         if NavigationKey.classify(k) == .escape { escapeBack(); return true }
         return false
     }
@@ -2067,11 +2043,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         if let tool = PasteTool.tool(ofRun: item.action.run) { openTool(tool); return }   // Create File, Pretty Print, Text to Table, Find Window
-        if let id = BanshoQuick.commandID(ofRun: item.action.run) {   // Recent / Tools: the palette closes, Bansho opens it
-            hide()
-            forwardToBansho(.open(id), what: item.title.lowercased())
-            return
-        }
         if item.action.run == "lens:mark-files" { openMarking(); return }
         if item.action.run == "lens:mark-upload" {   // SCP local → remote: terminals mark the files first (Send)
             if DefaultActions.terminalIDs.contains(model.ctx.bundleID) { openMarking(upload: true); return }
@@ -3099,7 +3070,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         i.keyEquivalentModifierMask = NSEvent.ModifierFlags(rawValue: ke.mods)
     }
 
-    /// Group B: Screenshot with Hyper+X right-aligned (forwards to Bansho).
+    /// Group B: Screenshot with Hyper+X right-aligned (lens-shot).
     private func addScreenshot(to m: NSMenu) {
         guard let spec = model.config.hotkeys.spec(.screenshot), let ke = HotkeyFormat.keyEquivalent(spec) else {
             addItem("Screenshot", #selector(menuScreenshot), to: m, symbol: "camera.viewfinder")
@@ -3706,7 +3677,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let id = sender.representedObject as? UUID { JobCenter.shared.cancel(id) }
     }
     @objc private func menuShowJob(_ sender: NSMenuItem) { showActivity(sender.representedObject as? UUID) }
-    @objc private func menuScreenshot() { forwardToBansho(.screenshot, what: "screenshot") }
+    @objc private func menuScreenshot() { sendToShotHelper(.screenshot([]), what: "screenshot") }
     @objc private func menuShow() { toggle(pill: .recent) }
     @objc private func menuShowDelayed() {
         Task { try? await Task.sleep(for: .seconds(3)); toggle() }
