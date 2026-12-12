@@ -105,8 +105,8 @@ job_fetch() {
     local name=$1 rn rp br tmp; [ -f "$STATE/jobs/$name" ] || die "unknown job $name"
     tmp=$(mktemp -d)
     while IFS=$'\t' read -r rn rp br; do
-        gssh "git -C ~/$name-$rn bundle create /tmp/$name-$rn.out.bundle main" >/dev/null 2>&1 || { say "$rn: no main to bundle"; continue; }
-        grsync ":/tmp/$name-$rn.out.bundle" "$tmp/$rn.bundle"
+        gssh "git -C ~/$name-$rn bundle create /tmp/$name-$rn.out.bundle main" >/dev/null 2>&1 </dev/null || { say "$rn: no main to bundle"; continue; }
+        grsync ":/tmp/$name-$rn.out.bundle" "$tmp/$rn.bundle" </dev/null
         git -C "$rp" fetch -q "$tmp/$rn.bundle" "main:vm/$name" --force && say "$rn: fetched into $rp as vm/$name ($(git -C "$rp" rev-parse --short vm/$name))"
     done <"$STATE/jobs/$name"
     rm -rf "$tmp"
