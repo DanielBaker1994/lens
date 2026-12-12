@@ -365,3 +365,22 @@ Not verified: Attach in Outlook desktop / Outlook Web / Gmail and Attach to this
   (clipboard history: Recent/Shots are lists of files, copies are not kept; file search: cut, Recent instead). UI-SURFACES §2.7: "Forwarded rows" row now says none.
 - VM: `pills.sh` lost its Bansho stub (`guest/ks-quick-stub.py` deleted); `tools.sh` has a ⌘E check.
 - Not done: `docs/review/*` and `docs/BANSHO-MERGE-PLAN.md` history still mention Bansho (they are history). `CONVENTIONS.md` is outside this repo.
+
+## 14. Merge finished (2026-12-12, orchestrator, no user present)
+
+**Landed and released:** Phase 4 (look) and Phase 6 (Bansho keeps only Jira + Confluence), then 3b (Shots pill), Phase 5
+(shortcuts, key sheet) and Phase 7 (docs, leftover Bansho client, "Open as Outlook draft"). Lens releases `r320`, `r323`,
+`r326` and one after this report; Bansho `r664-d74d831`. Merged main: `make test` green (725 Swift tests, plus the Rust
+workspace); Bansho `cargo test --workspace` green. `lens-vm job-fetch` fixed (it fetched only the first repo of a job).
+
+**Untested (needs a real Mac / app):**
+- Nothing was installed here (`make install` is yours): Bansho's `setup.sh install` boot-out of the old quick agent has
+  never been run, and neither has a GUI pass of the shrunk Bansho window.
+- Attach and Paste clipboard as table in real Outlook (desktop / Web) / Gmail / Webex; ⌘E Outlook draft with the real `mdgen`.
+- Drag-out of Recent / Shots rows; double-click = editor; ⌘W with File Sets key while Activity is visible; ⌘/ in the
+  Review Drawer, Activity and File Sets; key sheet in light mode.
+- Screenshots of the new look cover the palette pills only.
+
+**Left:** `Tests/test_mcp_verbs.py` in Bansho was failing before and still is; dotfiles' aerospace rule for the retired
+`ws-settings` window is dead; `dotfiles` / `bansho` `permissions` hook Known gap is unchanged; follow-ups moved from
+Bansho's backlog are listed in §9. 3b's ⏎ on a shot (attach / paste path / reveal) was not run.

@@ -13,7 +13,7 @@ Lens probe       # from a terminal: what Lens sees in the app in front (--app co
 - Built-in actions live in `Sources/LensCore/DefaultActions.swift`; user ones in `~/external/lens/settings.toml`; common servers + folders in `~/external/lens/ssh.ini` (hosts also from `~/.ssh/config`).
 - After a change: `make test`, then `make run` and press the hotkey over Chrome. README "Known limits" lists what is
   untested (desktop Outlook, WebEx).
-- **Here** rows must be tied to the app in front or to what is selected / under the mouse. The everywhere tools live only in the Recent, Shots and Tools pills (`BanshoQuick.rows`, never `DefaultActions`). Never add generic rows to Here
+- **Here** rows must be tied to the app in front or to what is selected / under the mouse. The everywhere tools live only in the Recent, Shots and Tools pills (`ToolRows.rows`, never `DefaultActions`). Never add generic rows to Here
   (the user: "when I send an email, do I care what my dotfiles look like? No.").
 - **UI Parity Rule (mandatory):** Before any UI, action, writing engine, shortcut, or setting change, read
   `docs/UI-SURFACES.md` (and follow `.agents/skills/ui-parity-check/SKILL.md`) to update **every** sibling surface
