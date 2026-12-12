@@ -340,11 +340,26 @@ Set `jira_url = "https://your-org.atlassian.net"` in `~/external/lens/settings.t
 
 ---
 
+## 7b. Pills: Here · Recent · Shots · Tools
+
+One palette, four pills under the header (`⌃Tab` / `⌃⇧Tab`, or `←` `→` on an empty filter; each pill keeps its filter and selection until the palette closes). `hyper+s` opens on Recent, `hyper+space` on Here, `hyper+x` is the screenshot overlay.
+
+| Pill | What it lists | Keys worth knowing |
+|---|---|---|
+| **Here** | The actions for the app in front, the selection or the item under the mouse (everything above in this guide) | `⏎` runs, `⌘1`–`⌘9` run a row |
+| **Recent** | Files that changed or arrived (downloads, Desktop, Documents, `/tmp`, folders Lens saves to), newest first, with why and where from | `⏎` does the right thing for the app in front (attach, insert path, open), `Space` marks, `⌘O` open, `⌘⇧R` reveal, `⌘R` rename, `⌘⇧C` copy file |
+| **Shots** | The screenshot history as thumbnails (the folder is the list) | `⌘E` editor, `⌘M` merge the marked, `⌘T` copy text from the picture, `⌘⇧M` copy as Markdown, `⌘G` the overlay's Recents grid |
+| **Tools** | Screenshot · Screenshot Recents · Pane Shot (herdr) · Create File · Pretty Print · Text to Table · Find Window · Grammar fast… | `⌘⏎` the tool's main action, `⌘S` save the box, `⌘⇧C` copy the result, `⌘E` open the box as an Outlook draft (Text to Table, Grammar fast…) |
+
+`⌘/` shows the keys of the step you are in; `hyper+/` shows every key (`Lens keys --json` prints them). Bansho is not needed for any of this.
+
+---
+
 ## 8. Keyboard Shortcuts, Configuration & CLI
 
 ### Keyboard Reference
 
-Lens follows Raycast and Bansho list navigation everywhere: the same keys move, page, jump and accept in every
+Lens follows Raycast list navigation (and Bansho's old one) everywhere: the same keys move, page, jump and accept in every
 panel. Text-editing keys in the search field stay native (`⌃A` `⌃E` `⌃B` `⌃F` `⌃D` `⌃H` `⌃K` `⌃W` `⌃U`), and bare
 `J`/`K` only move where there is no text field (Review Drawer, Activity).
 

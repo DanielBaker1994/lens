@@ -139,18 +139,28 @@ and `Lens doctor` names it. SCP transfers don't use `[ssh]`: they read `~/.ssh/c
 | `~/Library/Application Support/lens/activity.json` | Activity history (newest 50 jobs, 7 days) |
 | `~/Library/Caches/lens/activity/<id>.log` | each job's output (last ~1 MB) |
 | `~/Library/Logs/lens/lens.log` | log |
-| `$TMPDIR/ks-quick.sock` | Bansho's quick agent (read only for Lens): nothing sends rows there now (Create File, Pretty Print, Text to Table and Find Window are Lens's own steps now; their `save-dir`s are `settings.toml` `[filefast]`, `[prettyprint]`, `[text-table]`); `$LENS_BANSHO_SOCK` overrides it for tests |
 | `~/Library/Logs/lens/lens-shot.log` | the screenshot helper's log (2 MB, then `.1`) |
 | `$TMPDIR/lens-shot.sock` | the screenshot helper (`lens-shot`, started and restarted by Lens): Hyper+X, Screenshot Recents and Pane Shot send `screenshot[\tWORDS]`, `pane-shot`, `edit\tPATH`, `merge\tPATH…`, `copy-text\tPATH…`, `state`, `ping`, `quit` there (`$LENS_SHOT_SOCK` overrides it for tests) |
 | `~/Library/Application Support/Lens/lens-shot.toml` | the helper's config: Lens writes it from `settings.toml` `[screenshot]` / `[pane-shot]` at start and on Reload (do not edit) |
-| `~/Library/Application Support/lens/recent.json` | the Recent pill's list (path, time, why, download source), written by the file watcher a few seconds after changes; `$LENS_RECENT` points tests elsewhere. `[recent]` in settings.toml: `ignore = ["*.psd", "scratch/"]` (added to Bansho's defaults), `days = 14`, `limit = 200` |
-| `~/Library/Application Support/Lens/screenshots/` | every capture you keep (Recents): history you browse, so not in a cache. `setup.sh install` moves Bansho's `~/Library/Caches/bansho/screenshots` here once, when this folder does not exist |
+| `~/Library/Application Support/lens/recent.json` | the Recent pill's list (path, time, why, download source), written by the file watcher a few seconds after changes; `$LENS_RECENT` points tests elsewhere. `[recent]` in settings.toml: `ignore = ["*.psd", "scratch/"]` (added to the built-in ignore list, Bansho's old `paths.ignore`), `days = 14`, `limit = 200` |
+| `~/Library/Application Support/Lens/screenshots/` | every capture you keep (Recents): history you browse, so not in a cache. `setup.sh install` moves the old `~/Library/Caches/bansho/screenshots` here once, when this folder does not exist |
 | `~/Library/Application Support/Lens/screenshot-state.json` | the helper's last overlay state |
 | `~/Library/Caches/dev.danielbaker.lens/` | Vision's compiled accurate-OCR model for Copy Text (rebuilt once, ~45 s, in the background) |
 
+## Pills and keys
+
+The palette has four pills: **Here** (the app in front, the selection, the item under the mouse), **Recent** (files that changed or arrived: Downloads, Desktop, Documents, `/tmp` and the folders Lens saves to), **Shots** (the screenshot history as thumbnails) and **Tools** (Screenshot, Screenshot Recents, Pane Shot, Create File, Pretty Print, Text to Table, Find Window, Grammar fast…). `⌃Tab` / `⌃⇧Tab` or `←` `→` on an empty filter switch; `hyper+s` again = next pill. `⌘/` shows the keys of the step you are in, `hyper+/` every key (`Lens keys --json`). Text to Table and Grammar fast… also take `⌘E`: **Open as Outlook draft** (the table's Markdown, or the box, or the clipboard when the box is empty, through `mdgen email --open`; no `.md` file to save first).
+
+## Known limits
+
+- Desktop Outlook and WebEx are untested end to end (Outlook Web runs against `Tests/fixtures/`).
+- No rendered Outlook preview of Markdown text: the draft itself is the preview (accepted).
+- The VM cases (`Tests/vm/cases/`) use stand-ins for `mdgen` and Haiku; a real herdr + Haiku round trip is only checked by hand.
+- Needs: Accessibility and Screen Recording (`Lens permissions`), `cargo` to build (not to install the zip), `mdgen` for the email and polish rows, `herdr` for Pane Shot and SSH to server….
+
 ## Settings and custom prompts: `~/external/lens/settings.toml`
 
-Open from the menu bar (**Settings & Files ▸ Open Settings…** (⌘,)). Top-level keys: `grammar_badge` (`true`), `apple_ai` (`true`: use Apple Foundation Models when available), and any `name = "value"` exposed as `$LENS_NAME` (e.g. `jira_url`). Add custom `[[action]]` entries with `prompt = "..."` (or `run = "..."`), override any built-in by `id`, or set `enabled = false` to hide it. Global keys live in a `[hotkeys]` table (keep it below the top-level keys): `palette = "hyper+s"` (opens on Recent), `screenshot = "hyper+x"`, `keys = "hyper+/"` (every Lens key on one sheet; `⌘/` in a panel shows that step's keys; `Lens keys --json` prints them), `here = "hyper+space"` (opens on Here; an old top-level `hotkey = …` still works and means `here`), and `recent` / `shots` / `tools` (empty = off: open straight on that pill). `""` turns any key off; a key that fails to register or is used twice gets its own line in the menu bar and in `Lens doctor`. Bansho's own `quick-hotkey-palette` / `quick-hotkey-screenshot` must be empty (Lens holds those keys).
+Open from the menu bar (**Settings & Files ▸ Open Settings…** (⌘,)). Top-level keys: `grammar_badge` (`true`), `apple_ai` (`true`: use Apple Foundation Models when available), and any `name = "value"` exposed as `$LENS_NAME` (e.g. `jira_url`). Add custom `[[action]]` entries with `prompt = "..."` (or `run = "..."`), override any built-in by `id`, or set `enabled = false` to hide it. Global keys live in a `[hotkeys]` table (keep it below the top-level keys): `palette = "hyper+s"` (opens on Recent), `screenshot = "hyper+x"`, `keys = "hyper+/"` (every Lens key on one sheet; `⌘/` in a panel shows that step's keys; `Lens keys --json` prints them), `here = "hyper+space"` (opens on Here; an old top-level `hotkey = …` still works and means `here`), and `recent` / `shots` / `tools` (empty = off: open straight on that pill). `""` turns any key off; a key that fails to register or is used twice gets its own line in the menu bar and in `Lens doctor`. If Bansho is installed, its `quick-hotkey-palette` / `quick-hotkey-screenshot` must be empty (Lens holds those keys). Bansho keeps only Jira + Confluence; Lens does not need it.
 
 ## Development
 

@@ -18,10 +18,10 @@ worktree.sh); Lens itself is only the eyes and the popup.
 | Per-command hotkeys and aliases | A direct key or short alias per command | Later (one hotkey + typing is enough so far) |
 | Quicklinks | URL templates with a query (`jira {q}`) | Later: an `input = "query"` action type |
 | Extensions store (React/TypeScript API) | Thousands of community extensions | **Cut**: actions are shell commands |
-| Clipboard history | Searchable history of copies | Cut (bansho / lx territory) |
+| Clipboard history | Searchable history of copies | **Partly built**: the Recent pill lists files that changed or arrived, and Shots lists screenshots; copied text is not kept (cut) |
 | Snippets / text expansion | Typed abbreviations expand anywhere | Cut |
 | Window management | Halves, thirds, displays | Cut (AeroSpace) |
-| File search | Spotlight-backed file finder | Cut (bansho filefast) |
+| File search | Spotlight-backed file finder | **Cut**: Recent finds what you just touched; Tools ▸ Create File only writes a new file (Bansho no longer has file search) |
 | Calculator, conversions, emoji, calendar, notes, focus | Built-in utilities | Cut |
 | Cloud sync, teams, accounts, store payments | Product infrastructure | Cut: settings are one file in `~/external` |
 
@@ -44,4 +44,4 @@ and read what comes back.
 2. `input = "query"` (type an argument after picking an action: quicklinks, `jira PAY-1`).
 3. Per-action hotkeys (`hotkey = "hyper+p"` on an `[[action]]`) for the one or two used every day.
 4. Rich paste: `output = "replace-html"` via `mdgen email` HTML, so Outlook keeps bold/lists.
-5. Move bansho palette commands that are really "run this script" into Lens actions, if that proves useful.
+5. (Done in the Bansho merge) Bansho's file, screenshot and text tools are Lens's own pills now; Bansho keeps only Jira + Confluence.

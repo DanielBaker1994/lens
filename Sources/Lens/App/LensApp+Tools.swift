@@ -64,6 +64,10 @@ extension LensApp {
             if cmdShift && isReturn || save { saveTable(s); return true }
             if k.cmdOnly && isReturn { copyTableForOutlook(s); return true }
             if copyOnly { copyMarkdown(s); return true }
+            if k.cmdOnly && NavigationKey.key(k, "e", 14) {
+                guard !s.table.isEmpty else { say(s, "No table in the box", error: true); return true }
+                openOutlookDraft(markdown: TextTable.markdown(s.table)); return true
+            }
         case .findWindow: break
         }
         return false
@@ -96,7 +100,7 @@ extension LensApp {
 
     // MARK: actions
 
-    private func announce(_ title: String, _ subtitle: String?) {
+    func announce(_ title: String, _ subtitle: String?) {
         let ctx = model.ctx
         changeToast.show(title: title, subtitle: subtitle, changes: [], anchorPill: button.currentFrame, windowFrame: ctx.windowFrame, targetPID: ctx.pid, canUndo: false)
     }
@@ -150,6 +154,27 @@ extension LensApp {
         Log.info("tool", "text-table: \(t.columns) × \(t.rows.count) copied for Outlook (split on \(t.delimiterLabel))")
         hide()
         announce("Table copied", "⌘V in Outlook · \(t.columns) columns × \(t.rows.count) rows")
+    }
+
+    /// ⌘E: the Markdown becomes an Outlook draft (`mdgen email --open`); the palette closes, a toast says how it went.
+    func openOutlookDraft(markdown: String) {
+        guard !empty(markdown) else { announce("Nothing to open", "The box and the clipboard are empty"); return }
+        guard Executor.findExecutable("mdgen") != nil else { announce("mdgen not found", "Run `Lens doctor`"); return }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyyMMdd-HHmmss"
+        let file = OutlookDraft.file(tmpdir: NSTemporaryDirectory(), stamp: f.string(from: Date()))
+        do {
+            try FileManager.default.createDirectory(atPath: (file as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+            try Data(markdown.utf8).write(to: URL(fileURLWithPath: file), options: .atomic)
+        } catch { return announce("Could not write the draft", error.localizedDescription) }
+        hide()
+        let env = model.config.environment
+        Task { @MainActor [weak self] in
+            let r = await Runner.run(OutlookDraft.command(file: file), env: env, timeout: 120)
+            Log.info("tool", "outlook-draft: status \(r.status) \(r.stderr.prefix(200))")
+            self?.announce(r.status == 0 ? "Outlook draft opened" : "Could not make the draft", r.status == 0 ? nil : String(r.stderr.prefix(120)))
+        }
     }
 
     func copyMarkdown(_ s: ToolSession) {

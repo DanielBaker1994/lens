@@ -7,7 +7,7 @@ public enum GrammarFast {
     public static let run = "lens:grammar-fast"
     public static let title = "Grammar fast…"
     public static let menuTitle = "Grammar Fast…"
-    public static let footer = "⌘⏎ Polish → clipboard   ⌘V Paste   Esc"
+    public static let footer = "⌘⏎ Polish → clipboard   ⌘E Outlook draft   ⌘V Paste   Esc"
     /// herdr workspace and agent name of the warm agent
     public static let agentName = "lens-grammar"
     public static let toastTitle = "Polished text copied"
