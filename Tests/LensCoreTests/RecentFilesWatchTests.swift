@@ -246,8 +246,13 @@ import CoreServices
         #expect(RecentKey.classify(k(49, " "), queryEmpty: true) == .mark)
         #expect(RecentKey.classify(k(49, " "), queryEmpty: false) == nil, "a space in the filter is typing")
         #expect(RecentKey.classify(k(49, " ", shift: true), queryEmpty: true) == .quickLook)
-        #expect(RecentKey.classify(k(48, "\t"), queryEmpty: false) == .markAndStep)
+        #expect(RecentKey.classify(k(48, "\t"), queryEmpty: true) == nil, "Tab is the next control, never a mark")
+        #expect(RecentKey.classify(k(48, "\t"), queryEmpty: false) == nil)
         #expect(RecentKey.classify(k(48, "\t", shift: true), queryEmpty: true) == nil)
+        #expect(RecentKey.classify(k(49, " "), queryEmpty: false, listFocus: true) == .mark, "Space marks while the list has the keyboard")
+        #expect(RecentKey.classify(k(3, "f", cmd: true), queryEmpty: false) == .searchAll)
+        #expect(RecentKey.classify(k(18, "1", cmd: true), queryEmpty: false) == .row(0), "⌘1 runs row 1 mid-filter")
+        #expect(RecentKey.classify(k(25, "9", cmd: true), queryEmpty: true) == .row(8))
         #expect(RecentKey.classify(k(0, "\u{01}", ctrl: true), queryEmpty: false) == .markAll)
         #expect(RecentKey.classify(k(40, "k", cmd: true), queryEmpty: false) == .menu)
         #expect(RecentKey.classify(k(8, "c", cmd: true, shift: true), queryEmpty: false) == .copyFile)
@@ -286,7 +291,8 @@ import CoreServices
 
     @Test func settings() {
         let s = RecentSettings.parse(["ignore": .array([.string("*.psd"), .string("")]), "days": .int(30), "limit": .int(5)])
-        #expect(s.ignore == ["*.psd"] && s.days == 30 && s.limit == 20)
+        #expect(s.ignore == ["*.psd"] && s.days == 30 && s.limit == 20 && s.include.isEmpty)
+        #expect(RecentSettings.parse(["include": .array([.string("~/.config/nvim"), .string("")])]).include == ["~/.config/nvim"])
         #expect(s.ignoreRules.ignores("/Users/x/a.psd") && s.ignoreRules.ignores("/Users/x/a.pyc"))
         #expect(RecentSettings.parse([:]) == RecentSettings())
     }

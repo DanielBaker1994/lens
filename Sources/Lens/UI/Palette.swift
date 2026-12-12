@@ -99,12 +99,13 @@ final class LensPanel: LensMovablePanel {
     /// The size each mode wants: list fits its rows; preview takes most of the window so a whole reply fits.
     private static let sectionHeaderStepMark: CGFloat = PaletteView.sectionHeaderStep
     @MainActor static func size(for model: PaletteModel, window axFrame: CGRect?) -> NSSize {
-        let w: CGFloat = 600, chrome: CGFloat = 120, row: CGFloat = 33
+        let w: CGFloat = 600, chrome: CGFloat = 120
+        let row: CGFloat = model.pill == .tools ? 37 : 33   // Tools rows carry a number badge
         switch model.mode {
         case .list:
             if model.showsRecentList {
                 let n = model.recentRows.count
-                return NSSize(width: RecentPillState.width, height: n == 0 ? 240 : chrome + CGFloat(min(n, model.pill == .shots ? 7 : 10)) * model.listRowHeight + 8)
+                return NSSize(width: RecentPillState.width, height: n == 0 ? 240 : chrome + CGFloat(min(n, model.pill == .shots ? 7 : 10)) * model.listRowHeight + 8 + (model.pill == .recent ? 24 : 0))
             }
             let sections = model.sections
             let n = sections.reduce(0) { $0 + $1.items.count }
@@ -373,6 +374,7 @@ final class PaletteModel {
     var query = "" {
         didSet {
             selected = 0
+            listFocus = .filter   // typing is always the filter's
             askSelectedSuggestion = nil
             if case .mark = mode { marks.query = query }
             onLayout?()
@@ -653,8 +655,12 @@ final class PaletteModel {
         return false
     }
 
-    /// The pill strip: Here (today's rows) · Recent · Shots · Tools (lens-shot rows, the paste tools, Grammar fast…).
+    /// The pill strip: Tools (the flat numbered home) · Recent · Shots · Here (today's rows).
     var pills = PillState()
+    /// Which control has the keyboard (Tab / ⇧Tab move it): the filter, or the list (Space marks while a filter is typed).
+    var listFocus: ListFocus = .filter
+    /// Esc on a list that Tools opened (Recent Files, Recent Screenshots) goes back to Tools before it closes.
+    var pillBack: Pill?
     var pill: Pill { pills.current }
     /// herdr on PATH (Pane Shot only shows then); read when the palette opens
     var herdrFound = false
@@ -666,9 +672,26 @@ final class PaletteModel {
         guard target != pills.current else { return }
         let m = pills.switchTo(target, query: query, selected: selected)
         Log.info("pill", "→ \(target.rawValue)")
+        listFocus = .filter
+        pillBack = nil
         query = m.query   // resets `selected` and re-lays the panel out
         selected = m == PillState.Memory() ? firstEnabledIndex() : max(0, min(m.selected, listCount - 1))
         onLayout?()
+    }
+
+    /// The Tools row's one-line detail: live for the two list rows, fixed text for the rest.
+    func toolDetail(_ item: PaletteItem) -> String {
+        _ = recent.tick   // re-read when the watcher or the screenshot listing changed
+        switch item.action.id {
+        case ToolRows.recentFilesID: return ToolRows.recentFilesDetail(RecentService.shared.entries, days: config.recent.days, now: Date())
+        case ToolRows.recentShotsID: return ToolRows.recentShotsDetail(ShotsService.shared.lastFiles, now: Date())
+        default: return ToolRows.detail(id: item.action.id)
+        }
+    }
+
+    /// The global key shown beside a Tools row (Screenshot: its `[hotkeys]` key).
+    func toolHint(_ item: PaletteItem) -> String? {
+        ToolRows.hint(id: item.action.id, screenshotKey: config.hotkeys.entries.first { $0.slot == .screenshot }.map { HotkeyFormat.display($0.spec) })
     }
 
     var allItems: [PaletteItem] {
@@ -813,6 +836,12 @@ struct PaletteView: View {
             header
             Divider().opacity(0.4)
             content.frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay {   // Tab moved the keyboard into the list: a thin ring says so
+                    if model.listFocus == .list, case .list = model.mode {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(LensInk.accent.opacity(0.6), lineWidth: 1.5)
+                            .padding(2).allowsHitTesting(false)
+                    }
+                }
             Divider().opacity(0.4)
             footer
         }
@@ -845,7 +874,7 @@ struct PaletteView: View {
         return false
     }
 
-    /// `Here · Recent · Shots · Tools`: click one, or ⌃Tab / ← →.
+    /// `Tools · Recent · Shots · Here`: click one, or ⌃Tab / ← →.
     private var pillStrip: some View {
         HStack(spacing: 2) {
             ForEach(Pill.allCases, id: \.self) { p in
@@ -949,7 +978,8 @@ struct PaletteView: View {
                                 let i = starts[si] + j, item = section.items[j]
                                 let reason = model.disabledReason(for: item)
                                 row(item, selected: i == model.selected && reason == nil, disabledReason: reason,
-                                    grouped: section.header != nil && section.header != PaletteSections.more)
+                                    grouped: section.header != nil && section.header != PaletteSections.more,
+                                    number: model.pill == .tools ? i + 1 : nil)
                                     .id(i)
                                     .onTapGesture {
                                         guard reason == nil else { return }
@@ -1356,19 +1386,42 @@ struct PaletteView: View {
                         .lineLimit(1).truncationMode(.head)
                 }
             }
+        } else if model.pill == .tools {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(item.title).lineLimit(1).truncationMode(.middle).layoutPriority(1)
+                Text(model.toolDetail(item))
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(disabled ? AnyShapeStyle(.tertiary) : selected ? AnyShapeStyle(LensInk.dim) : AnyShapeStyle(.secondary))
+                    .lineLimit(1).truncationMode(.tail)
+            }
         } else {
             Text(item.title).lineLimit(1).truncationMode(.middle)
         }
     }
 
-    private func row(_ item: PaletteItem, selected: Bool, disabledReason: String?, grouped: Bool) -> some View {
+    /// `number` (Tools only): the badge of the row 1–9 that bare `1`–`9` / `⌘1`–`⌘9` run; the title gets its one-line detail and the
+    /// global key (Screenshot: Hyper+X) beside it.
+    private func row(_ item: PaletteItem, selected: Bool, disabledReason: String?, grouped: Bool, number: Int? = nil) -> some View {
         let disabled = disabledReason != nil
         let fullPath = item.path?.full
         return HStack(spacing: 10) {
+            if model.pill == .tools {
+                Text(number.map { $0 <= 9 ? "\($0)" : "" } ?? "")
+                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    .foregroundStyle(selected ? LensInk.text : .secondary)
+                    .frame(width: 20, height: 20)
+                    .background(number.map { $0 <= 9 } == true ? (selected ? Color.white.opacity(0.18) : Color.primary.opacity(0.08)) : .clear, in: RoundedRectangle(cornerRadius: 5))
+                    .accessibilityLabel(number.map { $0 <= 9 ? "Row \($0)" : "" } ?? "")
+            }
             Image(systemName: symbol(item)).frame(width: 18)
                 .foregroundStyle(disabled ? AnyShapeStyle(.tertiary) : (selected ? AnyShapeStyle(LensInk.text) : AnyShapeStyle(.secondary)))
             rowLabel(item, selected: selected, disabled: disabled, grouped: grouped)
             Spacer(minLength: 8)
+            if model.pill == .tools, disabledReason == nil, let hint = model.toolHint(item) {
+                Text(hint).font(.system(size: 10, weight: .medium)).foregroundStyle(selected ? LensInk.dim : .secondary)
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(selected ? Color.white.opacity(0.18) : Color.primary.opacity(0.06), in: Capsule())
+            }
             if let reason = disabledReason {
                 let short = reason.hasPrefix("Needs ") ? reason : reason.lowercased().contains("not installed") ? "Not set up" : "Unavailable"
                 Text(short)
@@ -1449,6 +1502,9 @@ struct PaletteView: View {
         switch model.mode {
         case .list where model.showsRecentList:
             return model.recentFooter(esc: esc)
+        case .list where model.pill == .tools && !model.fromDrawer:
+            let tab = model.listFocus == .filter ? "Into list" : ToolRows.opens(id: model.selectedItem?.action.id ?? "") != nil ? "Open list" : "Back to filter"
+            return "⏎ Open   1–9 Run   Tab \(tab)   ⌃Tab Next pill   ⌘/ Keys"
         case .list:
             return model.selectedItem?.entity?.kind == .path
                 ? "⏎ \(model.acceptVerb)   ⌃C Copy path   ↑↓ Select   ⌃Tab Next pill   ⌘Y Activity   \(esc)"

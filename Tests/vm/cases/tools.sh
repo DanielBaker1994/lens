@@ -16,14 +16,14 @@ relaunch $T/settings.toml
 osascript -e 'tell application "Finder" to activate'; sleep 1
 START=$(wc -l < $LOG)
 new() { tail -n +$((START+1)) $LOG; }
-# open a tool by name: Hyper+S (Recent), → → (Tools), type, ⏎
-open_tool() { ~/lens/bin/keytap 1 hyper; sleep 1; key 124; key 124; ~/lens/bin/typetext "$1"; sleep 0.6; key 36; sleep 1; }
+# open a tool by name: Hyper+S (opens on Tools), type, ⏎
+open_tool() { ~/lens/bin/keytap 1 hyper; sleep 1; ~/lens/bin/typetext "$1"; sleep 0.6; key 36; sleep 1; }
 close_palette() { key 53; key 53; key 53; }
 html_on_clipboard() { osascript -e 'clipboard info' | grep -q "HTML"; }
 
 # 0. the rows are on the Tools pill and nothing says Needs Bansho (no stub is running)
-~/lens/bin/keytap 1 hyper; sleep 1; key 124; key 124; snap 0-tools
-check "Tools pill lists the four tools natively" 'new | grep -q "pill: → tools"'
+~/lens/bin/keytap 1 hyper; sleep 1; snap 0-tools
+check "Hyper+S opens on the Tools pill, rows 1–10" 'new | grep "show:" | tail -1 | grep -q "tools-recent-files tools-recent-shots shot-screenshot tool-create-file grammar-fast tool-pretty-print tool-text-table tool-find-window"'
 close_palette
 
 # 1. Create File: name + box, ⏎ in the name saves, the path is copied

@@ -12,19 +12,38 @@ public enum RecentList {
         /// "downloaded · Safari · example.com", "screenshot", "created"
         public let why: String
         public let age: String
+        /// the last row of a filtered list: `Not here? Search all files changed today (⌘F)`
+        public var isSearch = false
         public var path: String { entry.path }
         /// Stable id for marks: the path.
-        public var id: String { entry.path }
+        public var id: String { isSearch ? RecentList.searchRowID : entry.path }
     }
 
+    public static let searchRowID = "lens:search-all"
+    public static let searchTitle = "Not here? Search all files changed today (⌘F)"
+
     /// Newest first, the Lens filter on the path as shown (`~/Downloads/a.png`): words, globs (`*.png`, `**.pdf`), `!reject`.
-    public static func rows(_ entries: [RecentEntry], query: String, now: Date, home: String = NSHomeDirectory()) -> [Row] {
+    /// - found: what the Spotlight search of today found (merged in by date, rows of the ledger win); nil = not searched yet.
+    /// - A filtered list ends with the search row until a search has run (`found != nil`).
+    public static func rows(_ entries: [RecentEntry], query: String, now: Date, home: String = NSHomeDirectory(),
+                            found: [RecentEntry]? = nil, offerSearch: Bool = false) -> [Row] {
         let f = FileFilter.parse(query)
-        return entries.compactMap { e in
+        var all = entries
+        if let found {
+            let have = Set(entries.map(\.path))
+            all = (entries + found.filter { !have.contains($0.path) }).sorted { $0.at != $1.at ? $0.at > $1.at : $0.path < $1.path }
+        }
+        var out: [Row] = all.compactMap { e in
             let d = PathDisplay(e.path, home: home)
             if !f.isEmpty, !f.matches(d.full) { return nil }
             return Row(entry: e, name: d.name, folder: d.directory, why: whyLabel(e), age: RecentFiles.age(e.date, now: now))
         }
+        if offerSearch, found == nil, !f.isEmpty {
+            var r = Row(entry: RecentEntry(path: "", at: now.timeIntervalSince1970, why: .modified), name: searchTitle, folder: "", why: "", age: "")
+            r.isSearch = true
+            out.append(r)
+        }
+        return out
     }
 
     /// "downloaded · Safari · example.com": the why, then where a download came from.
@@ -35,18 +54,18 @@ public enum RecentList {
 
     /// The files an action takes: the marked rows (in list order), else the row under the cursor.
     public static func targets(_ shown: [Row], marked: Set<String>, cursor: Int) -> [Row] {
-        let m = shown.filter { marked.contains($0.id) }
+        let m = shown.filter { !$0.isSearch && marked.contains($0.id) }
         if !m.isEmpty { return m }
-        return shown.indices.contains(cursor) ? [shown[cursor]] : []
+        return shown.indices.contains(cursor) && !shown[cursor].isSearch ? [shown[cursor]] : []
     }
 
     /// ⌃A: mark every row shown, or (all already marked) unmark them. Marks outside the filter stay.
     public static func toggleAll(_ shown: [Row], marked: Set<String>) -> Set<String> {
-        let all = Set(shown.map(\.id))
+        let all = Set(shown.filter { !$0.isSearch }.map(\.id))
         return marked.isSuperset(of: all) ? marked.subtracting(all) : marked.union(all)
     }
 
-    /// Space / Tab: flips the mark of row `i`.
+    /// Space: flips the mark of a row.
     public static func toggle(_ id: String, in marked: Set<String>) -> Set<String> {
         var m = marked
         if m.contains(id) { m.remove(id) } else { m.insert(id) }
@@ -110,23 +129,23 @@ public enum RecentEnter: Equatable, Sendable {
     }
 }
 
-/// The keys of the Recent pill (D7, D8, K2–K5). Typing into the filter is never taken: bare keys need an empty filter.
+/// The keys of the Recent pill (D7, D8, K2–K5). Tab is not here: it is the next control (`TabKey`), never a mark. Typing into the filter is never taken: bare keys need an empty filter.
 public enum RecentKey: Equatable, Sendable {
-    case mark, markAndStep, markAll, quickLook, menu, copyFile, copyPath, open, reveal, rename, forget
+    case mark, markAll, quickLook, menu, copyFile, copyPath, open, reveal, rename, forget
     /// Shots (§4.2): ⌘E editor, ⌘M merge (2+ marked), ⌘T Copy Text, ⌘⇧M Copy as Markdown, ⌘G the overlay's Recents grid
     case edit, merge, copyText, copyMarkdown, recentsGrid
-    /// bare 1–9 on an empty filter: row 0–8
+    /// ⌘F: Spotlight for every file changed today, with the filter typed
+    case searchAll
+    /// bare 1–9 on an empty filter, ⌘1–⌘9 always: row 0–8
     case row(Int)
 
-    public static func classify(_ k: KeyStroke, queryEmpty: Bool, shots: Bool = false) -> RecentKey? {
+    public static func classify(_ k: KeyStroke, queryEmpty: Bool, shots: Bool = false, listFocus: Bool = false) -> RecentKey? {
         let c = k.characters.lowercased()
         switch k.keyCode {
-        case 49 where queryEmpty:                                   // Space
+        case 49 where queryEmpty || listFocus:                      // Space (with a filter typed: only when the list has the focus)
             if k.noModifiers { return .mark }
             if k.shift && !k.cmd && !k.ctrl && !k.opt { return .quickLook }
             return nil
-        case NavigationKey.Code.tab:
-            return k.noModifiers ? .markAndStep : nil
         case NavigationKey.Code.delete:
             return k.cmdOnly && !shots ? .forget : nil
         default: break
@@ -141,6 +160,8 @@ public enum RecentKey: Equatable, Sendable {
             if NavigationKey.key(k, "m", 46) { return .merge }
             if NavigationKey.key(k, "t", 17) { return .copyText }
             if NavigationKey.key(k, "g", 5) { return .recentsGrid }
+            if NavigationKey.key(k, "f", 3) { return .searchAll }
+            if let d = NavigationKey.digit(k) { return .row(d) }
             if queryEmpty, NavigationKey.key(k, "a", 0) { return .markAll }
             if queryEmpty, NavigationKey.key(k, "c", 8) { return .copyPath }
         }
@@ -247,7 +268,7 @@ public enum RecentCommand: String, CaseIterable, Sendable {
     }
 }
 
-/// `settings.toml [recent]`: `ignore = [...]` (added to the defaults), `days`, `limit`.
+/// `settings.toml [recent]`: `ignore = [...]` (added to the defaults), `include = [...]` (dot folders to watch), `days`, `limit`.
 public struct RecentSettings: Equatable, Sendable {
     public var ignore: [String] = []
     public var days = 14
@@ -258,10 +279,14 @@ public struct RecentSettings: Equatable, Sendable {
     public static func parse(_ table: [String: TOMLValue]) -> RecentSettings {
         var s = RecentSettings()
         s.ignore = (table["ignore"]?.strings ?? []).filter { !$0.isEmpty }
+        s.include = (table["include"]?.strings ?? []).filter { !$0.isEmpty }
         if let d = table["days"]?.int, d > 0 { s.days = min(d, 365) }
         if let l = table["limit"]?.int, l > 0 { s.limit = min(max(l, 20), 2000) }
         return s
     }
+
+    /// `include = ["~/.config/nvim", …]`: dot folders (or any other folders) that show in Recent even when they are not git repos.
+    public var include: [String] = []
 
     public var ignoreRules: RecentIgnore { RecentIgnore(patterns: RecentIgnore.defaults + ignore) }
 }

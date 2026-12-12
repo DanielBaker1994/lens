@@ -17,11 +17,15 @@ final class RecentPillState {
     var tick = 0
     /// What the last action did, in the header line ("Copied 2 files").
     var note: String?
+    /// ⌘F: what Spotlight found for `foundQuery` (merged into the rows while the filter is still that text)
+    var found: [RecentEntry]?
+    var foundQuery = ""
+
     @ObservationIgnored var enter: () -> Void = {}
     @ObservationIgnored var edit: () -> Void = {}
     @ObservationIgnored var menu: () -> NSMenu? = { nil }
 
-    func reset() { marks = []; note = nil }
+    func reset() { marks = []; note = nil; found = nil; foundQuery = "" }
 }
 
 extension PaletteModel {
@@ -41,7 +45,8 @@ extension PaletteModel {
     var recentRows: [RecentList.Row] {
         _ = recent.tick
         if pills.current == .shots { return ShotList.rows(shotFiles, query: query, now: Date()) }
-        return RecentList.rows(RecentService.shared.entries, query: query, now: Date())
+        let found = recent.foundQuery == query ? recent.found : nil
+        return RecentList.rows(RecentService.shared.entries, query: query, now: Date(), found: found, offerSearch: true)
     }
 
     var shotFiles: [ShotList.File] { ShotsService.shared.files(config: config) }
@@ -55,7 +60,7 @@ extension PaletteModel {
     func recentFooter(esc: String) -> String {
         let n = recent.marks.count
         if pills.current == .shots { return ShotList.footer(marked: n, verb: recentEnter.verb, esc: esc) }
-        var parts = ["⏎ \(recentEnter.verb)\(n > 1 ? " \(n)" : "")", "Space Mark", "⇧Space Look", "⌘K Actions"]
+        var parts = ["⏎ \(recentEnter.verb)\(n > 1 ? " \(n)" : "")", "Space Mark", "⇧Space Look", "⌘K Actions", "⌘F Search today"]
         if inTerminal { parts.append("⌃U SCP") }
         parts += ["⌃Tab Next pill", esc]
         return parts.joined(separator: "   ")
@@ -79,6 +84,10 @@ struct RecentListView: View {
                 ScrollView {
                     LazyVStack(spacing: 2) {
                         ForEach(Array(rows.enumerated()), id: \.element.id) { i, row in
+                            if row.isSearch {
+                                rowView(row, index: i, cursor: i == model.selected, marked: false).id(row.id)
+                                    .onTapGesture { model.selected = i; model.recent.enter() }
+                            } else {
                             rowView(row, index: i, cursor: i == model.selected, marked: model.recent.marks.contains(row.id))
                                 .id(row.id)
                                 .overlay(FileDragArea(
@@ -99,6 +108,7 @@ struct RecentListView: View {
                                         return model.recent.menu()
                                     },
                                     onDragStart: { n in Log.info("recent", "drag out: \(n) file(s)") }))
+                            }
                         }
                         if rows.isEmpty { emptyState }
                     }
@@ -108,8 +118,22 @@ struct RecentListView: View {
                     if rows.indices.contains(s) { withAnimation(nil) { proxy.scrollTo(rows[s].id) } }
                 }
             }
+            if !model.showsShots, let cov = RecentService.shared.watch?.coverage { coverageLine(cov, now: now) }
         }
         .onAppear { _ = now }
+    }
+
+    /// Green: what is watched and since when there is no gap; orange: the last gap, filled from Spotlight. Always says what is not covered.
+    private func coverageLine(_ cov: RecentCoverage, now: Date) -> some View {
+        let t = cov.text(now: now)
+        return HStack(spacing: 6) {
+            Image(systemName: t.isGap ? "exclamationmark.circle.fill" : "checkmark.circle.fill").font(.system(size: 10))
+            Text(t.line).lineLimit(1).truncationMode(.tail)
+            Text("· \(RecentCoverage.notCovered)").foregroundStyle(.tertiary).lineLimit(1).truncationMode(.tail).layoutPriority(-1)
+        }
+        .font(.system(size: 11)).foregroundStyle(t.isGap ? Color.orange : Color.green)
+        .padding(.horizontal, 18).padding(.vertical, 5)
+        .accessibilityLabel("Coverage: \(t.line). \(RecentCoverage.notCovered)")
     }
 
     private func headerLine(_ rows: [RecentList.Row]) -> String? {
@@ -134,10 +158,21 @@ struct RecentListView: View {
         return Text(msg).foregroundStyle(.secondary).padding(12)
     }
 
-    private func rowView(_ row: RecentList.Row, index: Int, cursor: Bool, marked: Bool) -> some View {
+    private func rowView(_ row: RecentList.Row, index: Int, cursor: Bool, marked: Bool) -> AnyView {
         let ink: AnyShapeStyle = cursor ? AnyShapeStyle(LensInk.text) : AnyShapeStyle(.primary)
         let dim: AnyShapeStyle = cursor ? AnyShapeStyle(LensInk.dim) : AnyShapeStyle(.secondary)
-        return HStack(spacing: 10) {
+        if row.isSearch {   // the last row of a filtered list: ask Spotlight for everything changed today
+            return AnyView(HStack(spacing: 10) {
+                Image(systemName: "magnifyingglass").font(.system(size: 13)).foregroundStyle(dim).frame(width: 16)
+                Text(row.name).font(.system(size: 13.5)).foregroundStyle(ink).lineLimit(1)
+                Spacer(minLength: 6)
+            }
+            .padding(.horizontal, 10).frame(height: 34)
+            .background(cursor ? LensInk.highlight : .clear, in: RoundedRectangle(cornerRadius: 7))
+            .contentShape(Rectangle())
+            .accessibilityLabel(row.name))
+        }
+        return AnyView(HStack(spacing: 10) {
             Image(systemName: marked ? "checkmark.square.fill" : "square")   // the marking list's square checkbox
                 .font(.system(size: 14))
                 .foregroundStyle(marked ? AnyShapeStyle(Color.orange) : cursor ? AnyShapeStyle(LensInk.dim) : AnyShapeStyle(.quaternary))
@@ -169,7 +204,7 @@ struct RecentListView: View {
         .contentShape(Rectangle())
         .help(row.entry.path)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(row.name), \(row.folder), \(row.why), \(row.age)\(marked ? ", marked" : "")")
+        .accessibilityLabel("\(row.name), \(row.folder), \(row.why), \(row.age)\(marked ? ", marked" : "")"))
     }
 }
 

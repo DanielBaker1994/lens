@@ -532,7 +532,7 @@ struct UIConsistencyGuardTests {
     @Test func pillsHotkeysAndForwardedRowsStayInStep() {
         let palette = Self.read("Sources/Lens/UI/Palette.swift")
         let section = "docs/UI-SURFACES.md §2.7 Pills, Tools rows and global hotkeys"
-        Self.expectOrder(["Here", "Recent", "Shots", "Tools"], in: Pill.allCases.map(\.title).joined(separator: " "), surface: "Pill order", section: section)
+        Self.expectOrder(["Tools", "Recent", "Shots", "Here"], in: Pill.allCases.map(\.title).joined(separator: " "), surface: "Pill order", section: section)
         #expect(palette.contains("pillStrip") && palette.contains("⌃Tab Next pill"), "Palette header / footer lost the pill strip: \(section)")
         #expect(Self.lensApp.contains("PillKeys.move") && Self.lensApp.contains("hotkeyPressed"), "palette keys / hotkeys: \(section)")
         Self.expectOrder(["addOpenLens(to: m)", "addScreenshot(to: m)"], in: Self.lensApp, surface: "Menu bar group B", section: section)
@@ -546,7 +546,7 @@ struct UIConsistencyGuardTests {
         }
         // none of them leaked into the built-in actions
         let builtIn = Set(ActionConfig.load(user: nil).actions.map(\.id))
-        for r in ToolRows.rows { #expect(!builtIn.contains(r.id), "`\(r.id)` must stay a Tools row, not a Here action") }
+        for r in ToolRows.rows where r.id != GrammarFast.actionID { #expect(!builtIn.contains(r.id), "`\(r.id)` must stay a Tools row, not a Here action") }
     }
 
     /// Bansho merge Phase 3a: the Recent pill (native list, keys, row menu, context ⏎, watcher, doctor line) on every surface.

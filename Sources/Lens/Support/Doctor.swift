@@ -73,7 +73,8 @@ enum Doctor {
         let inApp = RecentService.shared.watch != nil
         return RecentStatus(storePath: url.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"), storeExists: data != nil,
                             entries: inApp ? RecentService.shared.entries.count : l.entries(now: Date().timeIntervalSince1970, days: config.recent.days).count,
-                            ownIgnoreRules: config.recent.ignore.count, days: config.recent.days, watching: inApp ? RecentService.shared.running : nil)
+                            ownIgnoreRules: config.recent.ignore.count, days: config.recent.days, watching: inApp ? RecentService.shared.running : nil,
+                            misses: inApp ? (RecentService.shared.watch?.misses ?? l.misses) : l.misses, includes: config.recent.include.count)
     }
 
     static func formatText(_ report: Report) -> String { DoctorReport.formatText(report) }

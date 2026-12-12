@@ -11,15 +11,23 @@ public struct RecentStatus: Encodable, Sendable, Equatable {
     public var days: Int
     /// nil = this process does not run the watcher (the CLI)
     public var watching: Bool?
-    public init(storePath: String, storeExists: Bool, entries: Int, ownIgnoreRules: Int, days: Int, watching: Bool? = nil) {
+    /// files the 5-minute Spotlight cross-check found that the watcher had missed (since the first run; nil = never saved)
+    public var misses: Int?
+    /// `[recent] include` entries
+    public var includes: Int = 0
+    public init(storePath: String, storeExists: Bool, entries: Int, ownIgnoreRules: Int, days: Int, watching: Bool? = nil, misses: Int? = nil, includes: Int = 0) {
         self.storePath = storePath; self.storeExists = storeExists; self.entries = entries
-        self.ownIgnoreRules = ownIgnoreRules; self.days = days; self.watching = watching
+        self.ownIgnoreRules = ownIgnoreRules; self.days = days; self.watching = watching; self.misses = misses; self.includes = includes
     }
     public var doctorLine: (mark: String, text: String) {
         if watching == false { return ("!!", "the file watcher is not running: the Recent pill stays empty") }
         let rules = ownIgnoreRules == 0 ? "default ignore rules" : "default + \(ownIgnoreRules) own ignore rule\(ownIgnoreRules == 1 ? "" : "s") ([recent] ignore)"
         guard storeExists else { return ("--", "no \(storePath) yet (the app writes it a few seconds after files change); \(rules), last \(days) days") }
-        return ("ok", "\(entries) file\(entries == 1 ? "" : "s") in \(storePath); \(rules), last \(days) days\(watching == true ? "; watching ~ and /private/tmp" : "")")
+        let inc = includes == 0 ? "" : ", \(includes) [recent] include"
+        let miss = misses.map { m in m == 0 ? "; Spotlight cross-check: 0 misses" : "; Spotlight cross-check: \(m) miss\(m == 1 ? "" : "es") (files the watcher had not seen, now added; see lens.log)" } ?? ""
+        return (misses ?? 0) > 0 && watching != false
+            ? ("!!", "\(entries) file\(entries == 1 ? "" : "s") in \(storePath); \(rules)\(inc), last \(days) days\(watching == true ? "; watching ~, cloud folders, /private/tmp" : "")\(miss)")
+            : ("ok", "\(entries) file\(entries == 1 ? "" : "s") in \(storePath); \(rules)\(inc), last \(days) days\(watching == true ? "; watching ~, cloud folders, /private/tmp" : "")\(miss)")
     }
 }
 

@@ -50,6 +50,17 @@ public enum RecentFiles {
         }
     }
 
+    /// "now", "3 m", "2 h", "1 d": the short age of the Tools rows.
+    public static func shortAge(_ date: Date, now: Date) -> String {
+        let s = max(0, Int(now.timeIntervalSince(date)))
+        switch s {
+        case ..<60: return "now"
+        case ..<3600: return "\(s / 60) m"
+        case ..<86400: return "\(s / 3600) h"
+        default: return "\(s / 86400) d"
+        }
+    }
+
     /// "532 B", "48 KB", "2.4 MB" (decimal units, one decimal below 10).
     public static func compactSize(_ bytes: Int) -> String {
         guard bytes >= 1000 else { return "\(max(0, bytes)) B" }

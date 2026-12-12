@@ -24,19 +24,20 @@ osascript -e 'tell application "TextEdit" to activate' -e 'tell application "Tex
 
 # 1. CLI: Lens keys, Lens keys --json, doctor
 check "Lens keys --json lists ⌘/ and ⌘W as JSON" 'lrun 20 keys --json | python3 -c "import json,sys; r=json.load(sys.stdin); k=[x[\"keys\"] for x in r]; assert \"⌘/\" in k and \"⌘W\" in k and any(x[\"scope\"]==\"global\" for x in r)"'
-check "Lens keys prints a heading per scope" 'lrun 20 keys | grep -q "^Recent pill$" && lrun 20 keys | grep -q "^Shots pill$"'
+check "Lens keys prints a heading per scope" 'lrun 20 keys | grep -q "^Tools pill$" && lrun 20 keys | grep -q "^Recent pill$" && lrun 20 keys | grep -q "^Shots pill$"'
 check "Lens doctor has the Keys line and no Hotkey clash" 'o=$(LENS_CONFIG=~/lens/keys.toml lrun 25 doctor); echo "$o" | grep -qE "^ok +Keys +[0-9]+ keys" && ! echo "$o" | grep -q "in macOS"'
 printf '\n[hotkeys]\nkeys = "cmd+space"\n' > /tmp/lens-clash.toml; sed 's/^hotkey = .*//' ~/lens/test.toml > /tmp/lens-clash-full.toml; cat /tmp/lens-clash.toml >> /tmp/lens-clash-full.toml
 check "Lens doctor names a clash with macOS (⌘Space is Spotlight)" 'LENS_CONFIG=/tmp/lens-clash-full.toml lrun 25 doctor | grep -q "Spotlight in macOS"'
 
 # 2. Hyper+S: opens, and the log has the latency
 hyper 1; sleep 1; snap 1-palette
+check "Hyper+S opens on Tools" 'new | grep -q "pill: opened on tools"'
 check "Hyper+S opens the palette" '[ -n "$(lens_palette)" ]'
 check "the log has hotkey: palette recv->shown N ms" 'new | grep -qE "hotkey: palette recv->shown [0-9]+ ms"'
 
-# 3. ⌘/ shows this step's keys (Recent pill), Esc closes the sheet only
+# 3. ⌘/ shows this step's keys (Tools pill), Esc closes the sheet only
 ~/lens/bin/keytap 44 cmd; sleep 1.2; snap 2-sheet-step
-check "⌘/ shows the key sheet for the Recent pill" 'new | grep -q "keys: sheet shown: Keys: Recent pill"'
+check "⌘/ shows the key sheet for the Tools pill" 'new | grep -q "keys: sheet shown: Keys: Tools pill"'
 ~/lens/bin/keytap 53; sleep 1
 check "Esc closes the sheet" 'new | grep -q "keys: sheet closed"'
 # 4. Hyper+/ shows every key; again closes it

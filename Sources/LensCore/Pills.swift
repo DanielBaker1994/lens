@@ -1,11 +1,11 @@
 import Foundation
 
-/// The palette's pill strip: `Here · Recent · Shots · Tools`. Here is today's list (rows tied to the app in front);
-/// the others are the everywhere tools.
+/// The palette's pill strip: `Tools · Recent · Shots · Here`. Tools is the flat numbered home (Hyper+S opens on it); Here is
+/// today's list (rows tied to the app in front); Recent and Shots are the file lists the first two Tools rows open.
 public enum Pill: String, CaseIterable, Sendable {
-    case here, recent, shots, tools
+    case tools, recent, shots, here
     public var title: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
-    /// Next in the strip, wrapping (Tools → Here).
+    /// Next in the strip, wrapping (Here → Tools).
     public var next: Pill { let a = Pill.allCases; return a[(a.firstIndex(of: self)! + 1) % a.count] }
     public var previous: Pill { let a = Pill.allCases; return a[(a.firstIndex(of: self)! + a.count - 1) % a.count] }
 }
@@ -56,5 +56,20 @@ public enum PillKeys {
         guard open else { return .open(target) }
         if slot == .palette { return .switchTo(current.next) }
         return target == current ? .close : .switchTo(target)
+    }
+}
+
+/// Which control of a list step has the keyboard: the filter (typing) or the list (Space marks while a filter is typed).
+public enum ListFocus: Equatable, Sendable { case filter, list }
+
+/// Tab / ⇧Tab = next / previous control, nothing else (filter → list → filter). On a Tools list that has the focus, Tab on
+/// row 1 or 2 opens that list (Recent Files, Recent Screenshots) instead of going back to the filter.
+/// Usage: `TabKey.resolve(focus: .filter, shift: false, pill: .tools, selectedOpens: .recent)` → `.focus(.list)`
+public enum TabKey {
+    public enum Result: Equatable, Sendable { case focus(ListFocus), openPill(Pill) }
+
+    public static func resolve(focus: ListFocus, shift: Bool, pill: Pill, selectedOpens: Pill?) -> Result {
+        if focus == .list, !shift, pill == .tools, let p = selectedOpens { return .openPill(p) }
+        return .focus(focus == .filter ? .list : .filter)
     }
 }

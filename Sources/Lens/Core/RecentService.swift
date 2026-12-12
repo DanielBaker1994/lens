@@ -34,11 +34,14 @@ final class RecentService {
         let s = config.recent
         let dirs = Self.screenshotDirs(config)
         if let w = watch {
-            w.configure(ignore: s.ignoreRules, screenshotDirs: dirs, days: s.days, limit: s.limit)
+            w.configure(ignore: s.ignoreRules, screenshotDirs: dirs, days: s.days, limit: s.limit, include: s.include)
             return
         }
-        let w = RecentFilesWatch(store: Self.storeURL, ignore: s.ignoreRules, screenshotDirs: dirs, days: s.days, limit: s.limit)
+        let w = RecentFilesWatch(store: Self.storeURL, ignore: s.ignoreRules, screenshotDirs: dirs, days: s.days, limit: s.limit, include: s.include)
         w.onChange = { [weak self] in MainActor.assumeIsolated { self?.onChange?() } }
+        // a file Spotlight knew and the watcher did not: logged as a miss (`Lens doctor` counts them)
+        w.onMiss = { path in Log.info("recent", "MISS: the Spotlight cross-check found \(path), the watcher had not: added") }
+        w.onLog = { line in Log.info("recent", line) }
         w.start()
         watch = w
         // Create File / Pretty Print / Text to Table ⌘S post `lens.recent.add` (path, why): the file shows in Recent at once
@@ -47,7 +50,7 @@ final class RecentService {
             let why = (n.userInfo?["why"] as? String).flatMap(RecentWhy.init(rawValue:)) ?? .created
             MainActor.assumeIsolated { self?.watch?.ownChange(old: nil, new: path, why: why) }
         }
-        Log.info("recent", "watching ~ and /private/tmp (\(Self.storeURL.path)), \(s.ignore.count) own ignore rule(s), \(s.days) days")
+        Log.info("recent", "watching ~ (with OneDrive / Dropbox / iCloud Drive), /private/tmp and $TMPDIR documents (\(Self.storeURL.path)), \(s.ignore.count) own ignore rule(s), \(s.include.count) include, \(s.days) days")
     }
 
     func stop() { watch?.stop() }

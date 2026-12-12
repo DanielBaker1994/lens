@@ -36,23 +36,24 @@ extension LensApp {
 
     // MARK: keys
 
-    /// Space marks, Tab marks and steps, ⌃A marks all shown, ⇧Space Quick Look, ⌘K the row menu, ⌘⇧C copy file, ⌘O open,
-    /// ⌘⇧R reveal, ⌘R rename, ⌘⌫ forget, bare 1–9 on an empty filter, ⏎ the app's verb. Typing filters (words, globs, `!x`).
+    /// Space marks (with a filter typed: while the list has the focus), ⌃A marks all shown, ⇧Space Quick Look, ⌘K the row menu,
+    /// ⌘⇧C copy file, ⌘O open, ⌘⇧R reveal, ⌘R rename, ⌘⌫ forget, ⌘F Spotlight for today, bare 1–9 on an empty filter, ⌘1–⌘9
+    /// always, ⏎ the app's verb. Tab / ⇧Tab only move between the controls (`handleTab`). Typing filters (words, globs, `!x`).
     func handleRecent(_ k: KeyStroke) -> Bool {
         let empty = model.query.isEmpty
         let rows = model.recentRows
-        if let key = RecentKey.classify(k, queryEmpty: empty, shots: model.showsShots) {
+        if let key = RecentKey.classify(k, queryEmpty: empty, shots: model.showsShots, listFocus: model.listFocus == .list) {
             switch key {
-            case .mark, .markAndStep:
-                if rows.indices.contains(model.selected) {
+            case .mark:
+                if rows.indices.contains(model.selected), !rows[model.selected].isSearch {
                     model.recent.marks = RecentList.toggle(rows[model.selected].id, in: model.recent.marks)
                     model.recent.note = nil
-                    if key == .markAndStep, model.selected < rows.count - 1 { model.selected += 1 }
                 }
+            case .searchAll: searchAllToday()
             case .markAll: model.recent.marks = RecentList.toggleAll(rows, marked: model.recent.marks); model.recent.note = nil
             case .menu: recentMenuFromKeyboard()
             case .row(let i):
-                guard rows.indices.contains(i) else { return true }
+                guard rows.indices.contains(i), !rows[i].isSearch else { return true }
                 model.selected = i
                 recentEnter()
             case .quickLook: recentRun(.quickLook)
@@ -74,16 +75,11 @@ extension LensApp {
             recentRun(.upload)
             return true
         }
-        switch NavigationKey.classify(k, allowTabCycle: true, isQueryEmpty: empty) {
+        switch NavigationKey.classify(k, isQueryEmpty: empty) {
         case .escape:
             if !empty { model.query = "" } else { escapeBack() }   // marks stay until ⌃A or the palette closes
             return true
         case .accept: recentEnter(); return true
-        case .quickSelect(let n):
-            guard rows.indices.contains(n) else { return true }
-            model.selected = n
-            recentEnter()
-            return true
         case .backOnEmpty: return false
         case let i?:
             if let t = ListCursor.index(for: i, from: model.selected, count: rows.count) { model.selected = t; model.recent.note = nil; return true }
@@ -94,7 +90,27 @@ extension LensApp {
 
     // MARK: ⏎ (what the app in front needs)
 
+    /// ⌘F (or ⏎ on the last row of a filtered list): Spotlight for every file changed today that matches the filter, shown in the same rows.
+    func searchAllToday() {
+        guard let w = RecentService.shared.watch, model.pill == .recent else { return }
+        let q = model.query
+        model.recent.note = "Searching Spotlight for files changed today…"
+        Log.info("recent", "⌘F: Spotlight search of today for “\(q)”")
+        w.searchToday(query: q) { [weak self] found in
+            MainActor.assumeIsolated {
+                guard let self, self.model.query == q else { return }
+                self.model.recent.found = found
+                self.model.recent.foundQuery = q
+                self.model.recent.note = found.isEmpty ? "Spotlight found nothing changed today for “\(q)”" : "Spotlight: \(found.count) file\(found.count == 1 ? "" : "s") changed today"
+                Log.info("recent", "⌘F: \(found.count) result(s)")
+                self.model.recent.tick += 1
+                self.model.onLayout?()
+            }
+        }
+    }
+
     func recentEnter() {
+        if model.pill == .recent, model.recentRows.indices.contains(model.selected), model.recentRows[model.selected].isSearch { searchAllToday(); return }
         let t = model.recentTargets.map(\.path).filter { FileManager.default.fileExists(atPath: $0) }
         guard !t.isEmpty else { model.recent.note = "Those files are gone"; return }
         let ctx = model.ctx

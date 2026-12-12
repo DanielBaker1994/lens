@@ -36,9 +36,9 @@ import Foundation
 
 @Suite struct PillTests {
     @Test func cycleWraps() {
-        #expect(Pill.allCases == [.here, .recent, .shots, .tools])
-        #expect(Pill.recent.next == .shots && Pill.shots.next == .tools && Pill.tools.next == .here)
-        #expect(Pill.here.previous == .tools && Pill.recent.previous == .here)
+        #expect(Pill.allCases == [.tools, .recent, .shots, .here])
+        #expect(Pill.tools.next == .recent && Pill.recent.next == .shots && Pill.shots.next == .here && Pill.here.next == .tools)
+        #expect(Pill.tools.previous == .here && Pill.recent.previous == .tools)
     }
     @Test func eachPillKeepsItsFilterAndSelectionUntilClose() {
         var s = PillState()
@@ -54,9 +54,11 @@ import Foundation
         #expect(s.remembered(.tools) == PillState.Memory() && s.current == .here)
     }
     @Test func hotkeys() {
-        #expect(PillKeys.press(.palette, open: false, current: .here) == .open(.recent))
+        #expect(PillKeys.press(.palette, open: false, current: .here) == .open(.tools), "Hyper+S opens on Tools")
+        #expect(PillKeys.press(.recent, open: false, current: .here) == .open(.recent))
         #expect(PillKeys.press(.palette, open: true, current: .recent) == .switchTo(.shots))
-        #expect(PillKeys.press(.palette, open: true, current: .tools) == .switchTo(.here))
+        #expect(PillKeys.press(.palette, open: true, current: .tools) == .switchTo(.recent))
+        #expect(PillKeys.press(.palette, open: true, current: .here) == .switchTo(.tools))
         #expect(PillKeys.press(.here, open: false, current: .tools) == .open(.here))
         #expect(PillKeys.press(.here, open: true, current: .recent) == .switchTo(.here))
         #expect(PillKeys.press(.here, open: true, current: .here) == .close)
@@ -85,17 +87,17 @@ import Foundation
         #expect(ids(.here).isEmpty)
         #expect(ids(.recent).isEmpty, "Recent is the native list, no forwarded row")
         #expect(ids(.shots).isEmpty, "Shots is the native thumbnail list, no forwarded row")
-        #expect(ids(.tools) == ["Screenshot Recents", "Screenshot", "Create File", "Pretty Print", "Text to Table", "Find Window", "Pane Shot", "Grammar fast…"])
+        #expect(ids(.tools) == ["Recent Files", "Recent Screenshots", "Screenshot", "Create File", "Grammar fast…", "Pretty Print", "Text to Table", "Find Window", "Pane Shot", "Screenshot Recents"])
         #expect(!ids(.tools, herdr: false).contains("Pane Shot"))
         let all = ToolRows.rows.map(\.command)
-        #expect(Set(all) == ["screenshot-recents", "filefast", "text-table", "prettyprint", "find-window", "pane-shot", "screenshot"])
+        #expect(Set(all) == ["recent", "shots", "screenshot-recents", "filefast", "grammar-fast", "text-table", "prettyprint", "find-window", "pane-shot", "screenshot"])
     }
     @Test func runStringsGoToLensOwnSteps() {
         let a = ToolRows.actions(for: .tools, herdr: false)
         // Screenshot goes to lens-shot, Create File / Pretty Print / Text to Table / Find Window are Lens's own steps
         #expect(a.compactMap { PasteTool.tool(ofRun: $0.run) } == [.createFile, .prettyPrint, .textTable, .findWindow])
-        #expect(a.compactMap { ShotHelper.request(ofRun: $0.run) } == [.screenshot(["--recents"]), .screenshot([])])
-                #expect(ToolRows.actions(for: .tools, herdr: true).compactMap { ShotHelper.request(ofRun: $0.run) } == [.screenshot(["--recents"]), .screenshot([]), .paneShot([])])
+        #expect(a.compactMap { ShotHelper.request(ofRun: $0.run) } == [.screenshot([]), .screenshot(["--recents"])])
+        #expect(ToolRows.actions(for: .tools, herdr: true).compactMap { ShotHelper.request(ofRun: $0.run) } == [.screenshot([]), .paneShot([]), .screenshot(["--recents"])])
         #expect(ShotHelper.request(ofRun: GrammarFast.run) == nil && PasteTool.tool(ofRun: GrammarFast.run) == nil)
     }
 }

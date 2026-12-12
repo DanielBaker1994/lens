@@ -27,6 +27,24 @@ final class ShotsService {
         return cached
     }
 
+    /// The listing as last read; never touches the disk (the Tools row's "today" count).
+    var lastFiles: [ShotList.File] { cached }
+
+    /// Re-reads the folder off the main thread; `done` runs on the main thread when the listing changed.
+    func warm(config: Config, done: @escaping @MainActor @Sendable () -> Void) {
+        let d = Self.historyDir(config: config)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let list = ShotList.scan(dir: d)
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard self.dir != d || self.cached != list else { return }
+                    self.dir = d; self.cached = list; self.stamp = (try? FileManager.default.attributesOfItem(atPath: d))?[.modificationDate] as? Date
+                    done()
+                }
+            }
+        }
+    }
+
     /// Palette opens: forget the stamp (a file edited in place does not move the folder's mtime) and warm the first thumbnails.
     func refresh(config: Config) {
         stamp = nil

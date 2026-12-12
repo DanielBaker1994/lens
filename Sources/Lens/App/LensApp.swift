@@ -415,7 +415,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if activity.isVisible && !panel.isKeyWindow { return .activity }
         if reviewDrawer.isVisible && !panel.isKeyWindow { return .review }
         switch model.mode {
-        case .list: return model.showsShots ? .shots : model.showsRecentList ? .recent : .here
+        case .list: return model.showsShots ? .shots : model.showsRecentList ? .recent : model.pill == .tools && !model.fromDrawer ? .tools : .here
         case .mark: return .mark
         case .fileSet: return .fileSet
         case .sshForm, .scpLine: return .form
@@ -455,7 +455,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    /// Opens the palette on `pill` over the app in front (Hyper+S: Recent, Hyper+Space: Here); closes it when it is up.
+    /// Opens the palette on `pill` over the app in front (Hyper+S: Tools, Hyper+Space: Here); closes it when it is up.
     func toggle(anchorOverride: NSRect? = nil, pill: Pill = .here) {
         if !grammar.isWorking, grammar.phase != .idle { grammar.used(); syncGrammarOrb(); grammarSeen() }   // you used Lens: the outcome is acknowledged
         changeToast.hide()
@@ -483,7 +483,10 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         dropTarget = nil
         panel.dragOutContent = nil
         model.recent.reset()
+        model.listFocus = .filter
+        model.pillBack = nil
         if model.showsRecentList { ShotsService.shared.refresh(config: model.config) }
+        else { ShotsService.shared.warm(config: model.config) { [weak self] in self?.model.recent.tick += 1 } }   // the Tools row's count, read off the main thread
         if model.showsRecentList { Log.info(model.showsShots ? "shots" : "recent", "palette: \(model.recentRows.count) rows, first \(model.recentRows.prefix(3).map(\.name).joined(separator: ", ")); ⏎ \(model.recentEnter.verb)") }
         Log.info("show", "\(model.ctx.summary)\(model.ctx.capabilities.isEmpty ? "" : " [\(model.ctx.capabilities.joined(separator: ","))]") → \(model.items.map(\.action.id).joined(separator: " "))")
         model.focusTick += 1
@@ -618,7 +621,33 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// The one Esc rule (docs/UI-SURFACES.md §2.3), after the caller cleared a typed filter: back one step, and
     /// close only when there is no step behind. A palette opened from the Review Drawer (Tab) has the drawer behind it.
+    /// Tab / ⇧Tab: filter → list → filter; on a Tools list with the keyboard, Tab on row 1 or 2 opens that list.
+    func handleTab(shift: Bool) {
+        let opens = model.pill == .tools ? model.selectedItem.flatMap { ToolRows.opens(id: $0.action.id) } : nil
+        switch TabKey.resolve(focus: model.listFocus, shift: shift, pill: model.pill, selectedOpens: opens) {
+        case .focus(let f):
+            model.listFocus = f
+            if f == .filter { model.focusTick += 1 }
+            Log.info("keys", "Tab → \(f == .list ? "list" : "filter")")
+        case .openPill(let p): openPillFromTools(p)
+        }
+    }
+
+    /// Recent Files / Recent Screenshots (⏎, Tab, a click, bare 1 / 2): that pill, with Esc leading back to Tools.
+    func openPillFromTools(_ p: Pill) {
+        model.switchPill(to: p)
+        model.pillBack = .tools
+        if p == .shots { ShotsService.shared.refresh(config: model.config) }
+        model.focusTick += 1
+        Log.info("pill", "Tools row opened \(p.rawValue)")
+    }
+
     func escapeBack() {
+        if let back = model.pillBack, navStack.isEmpty, case .list = model.mode, !model.fromDrawer {
+            model.switchPill(to: back)   // Esc: a list that Tools opened goes back to Tools; the next Esc closes
+            model.focusTick += 1
+            return
+        }
         if !navStack.isEmpty { stepBack() }
         else if model.fromDrawer, case .list = model.mode { backToDrawer() }
         else { hide() }
@@ -779,8 +808,9 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 model.switchPill(to: move == .next ? model.pill.next : model.pill.previous)
                 return true
             }
+            if k.keyCode == NavigationKey.Code.tab, !k.cmd, !k.ctrl, !k.opt { handleTab(shift: k.shift); return true }   // Tab: next control, never a mark or a row step
             if model.showsRecentList { return handleRecent(k) }   // the Recent pill's own keys (LensApp+Recent.swift)
-            let intent = NavigationKey.classify(k, allowTabCycle: true, isQueryEmpty: queryEmpty, allowBareDigits: true)
+            let intent = NavigationKey.classify(k, isQueryEmpty: queryEmpty, allowBareDigits: true)
             switch intent {
             case .escape:
                 if !queryEmpty { model.query = "" } else { escapeBack() }
@@ -2043,6 +2073,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         if let tool = PasteTool.tool(ofRun: item.action.run) { openTool(tool); return }   // Create File, Pretty Print, Text to Table, Find Window
+        if let p = ToolRows.pill(ofRun: item.action.run) { openPillFromTools(p); return }   // Recent Files / Recent Screenshots
         if item.action.run == "lens:mark-files" { openMarking(); return }
         if item.action.run == "lens:mark-upload" {   // SCP local → remote: terminals mark the files first (Send)
             if DefaultActions.terminalIDs.contains(model.ctx.bundleID) { openMarking(upload: true); return }
@@ -3058,7 +3089,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Group B: Open Lens with the global hotkey right-aligned.
     private func addOpenLens(to m: NSMenu) {
-        guard let hotkey = model.config.hotkeys.spec(.palette) else {   // Hyper+S: opens on Recent
+        guard let hotkey = model.config.hotkeys.spec(.palette) else {   // Hyper+S: opens on Tools
             addItem("Open Lens", #selector(menuShow), to: m, symbol: "sparkle.magnifyingglass")
             return
         }
@@ -3678,7 +3709,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc private func menuShowJob(_ sender: NSMenuItem) { showActivity(sender.representedObject as? UUID) }
     @objc private func menuScreenshot() { sendToShotHelper(.screenshot([]), what: "screenshot") }
-    @objc private func menuShow() { toggle(pill: .recent) }
+    @objc private func menuShow() { toggle(pill: .tools) }
     @objc private func menuShowDelayed() {
         Task { try? await Task.sleep(for: .seconds(3)); toggle() }
     }

@@ -72,10 +72,13 @@ public struct RecentEnv: Sendable {
     public var present: @Sendable (String) -> Bool
     /// The download origin of a file (quarantine / where-from): "Safari · example.com", "AirDrop"; nil = not downloaded.
     public var origin: @Sendable (String) -> String?
-    public init(present: @escaping @Sendable (String) -> Bool, origin: @escaping @Sendable (String) -> String?) {
-        self.present = present; self.origin = origin
+    /// When the file last changed (newest of modified / created), for events replayed from the FSEvents journal: they happened earlier than "now".
+    public var stamp: @Sendable (String) -> Double?
+    public init(present: @escaping @Sendable (String) -> Bool, origin: @escaping @Sendable (String) -> String?,
+                stamp: @escaping @Sendable (String) -> Double? = { _ in nil }) {
+        self.present = present; self.origin = origin; self.stamp = stamp
     }
-    public static let live = RecentEnv(present: RecentFilesWatch.present, origin: RecentFilesWatch.origin)
+    public static let live = RecentEnv(present: RecentFilesWatch.present, origin: RecentFilesWatch.origin, stamp: RecentFilesWatch.stamp)
 }
 
 /// The list itself: every rule, no threads and no FSEvents (`RecentFilesWatch` feeds it). Items are keyed by path;
@@ -86,7 +89,9 @@ public struct RecentLedger: Sendable {
         public var path: String
         public var flags: RecentFlags
         public var id: UInt64?
-        public init(path: String, flags: RecentFlags, id: UInt64? = nil) { self.path = path; self.flags = flags; self.id = id }
+        /// came from the journal replay (the file changed earlier than now)
+        public var replay: Bool
+        public init(path: String, flags: RecentFlags, id: UInt64? = nil, replay: Bool = false) { self.path = path; self.flags = flags; self.id = id; self.replay = replay }
     }
 
     struct Item: Equatable { var at: Double; var why: RecentWhy; var source: String? }
@@ -97,41 +102,110 @@ public struct RecentLedger: Sendable {
     /// Folders whose new files are screenshots (the Hyper+X history, the macOS screenshot folder).
     public var screenshotDirs: [String]
     public var limit: Int
+    /// `[recent] include`: dot folders (any folders) that show even when they are not git repos; `~` expanded.
+    public var includeDirs: [String] = []
+    /// `$TMPDIR` (real path, no trailing slash): document types only.
+    public var tmpDir: String
+    /// Is this hidden folder a git repo? (`dir/.git` exists); injected so tests need no disk.
+    public var repoCheck: @Sendable (String) -> Bool = { FileManager.default.fileExists(atPath: $0 + "/.git") }
+    // what recent.json keeps besides the entries
+    public var lastEventId: UInt64?
+    /// the last time the watcher was alive (a heartbeat every minute): the start of a gap when the journal cannot be replayed
+    public var aliveAt: Double?
+    public var lastCheck: Double?
+    public var misses = 0
+    public var coverageSince: Double?
+    public var gap: RecentGap?
+    public var volume: String?
+    var forgotten: [String] = []
     var items: [String: Item] = [:]
     var departed: [UInt64: Departed] = [:]
 
-    public init(home: String, ignore: RecentIgnore = RecentIgnore(), screenshotDirs: [String] = [], limit: Int = 200) {
+    public init(home: String, ignore: RecentIgnore = RecentIgnore(), screenshotDirs: [String] = [], limit: Int = 200, tmpDir: String? = nil) {
         self.home = home; self.ignore = ignore; self.screenshotDirs = screenshotDirs; self.limit = max(20, limit)
+        self.tmpDir = tmpDir ?? Self.realTmpDir()
+    }
+
+    /// `$TMPDIR` as FSEvents spells it (`/private/var/folders/…/T`), without the trailing slash.
+    public static func realTmpDir() -> String {
+        var d = NSTemporaryDirectory()
+        if let r = realpath(d, nil) { d = String(cString: r); free(r) }
+        while d.count > 1, d.hasSuffix("/") { d.removeLast() }
+        return d
     }
 
     // MARK: scope and rules
 
-    /// Inside `~` (not `~/Library`, not `~/Files`, the NFS mount whose stat() can block forever) or `/private/tmp`.
+    /// The folders under `~/Library` that are kept: the cloud providers (OneDrive, Dropbox, Google Drive …) and iCloud Drive.
+    public var cloudRoots: [String] { [home + "/Library/CloudStorage", home + "/Library/Mobile Documents"] }
+
+    /// Folders outside the plain `~` rule that are watched on purpose: the cloud roots, the screenshot folders (Lens's history
+    /// folder lives in `~/Library`), `[recent] include`.
+    var extraRoots: [String] { cloudRoots + screenshotDirs.filter { !$0.isEmpty } + includeDirs }
+
+    static func under(_ p: String, _ root: String) -> Bool { p == root || p.hasPrefix(root.hasSuffix("/") ? root : root + "/") }
+
+    /// Inside `~` (not `~/Library` except the cloud folders, not `~/Files`, the sshfs mount whose stat() can block forever),
+    /// `/private/tmp`, `$TMPDIR`, or one of the folders watched on purpose (`extraRoots`).
     public func inScope(_ p: String) -> Bool {
+        if extraRoots.contains(where: { Self.under(p, $0) }) { return true }
         if p.hasPrefix(home + "/") { return !p.hasPrefix(home + "/Library/") && !p.hasPrefix(home + "/Files/") }
+        if !tmpDir.isEmpty, p.hasPrefix(tmpDir + "/") { return true }
         return p.hasPrefix("/private/tmp/")
     }
 
     static let noiseDirs: Set<String> = ["node_modules", "DerivedData", "__pycache__", "site-packages", "Pods", "venv", "Caches", "CachedData", "logs", "xcuserdata"]
     static let packageExts: Set<String> = ["photoslibrary", "photolibrary", "migratedphotolibrary", "aplibrary", "musiclibrary", "tvlibrary", "app", "bundle", "framework", "plugin", "kext", "xcarchive", "xcodeproj", "xcworkspace", "playground", "sparsebundle", "photobooth"]
     static let noiseExts: Set<String> = ["crdownload", "part", "download", "partial", "swp", "swo", "swx", "tmp", "lock", "pid", "sock", "socket", "db-journal", "db-wal", "db-shm", "sqlite-journal", "sqlite-wal", "sqlite-shm"]
+    /// hidden folders that never show, even inside a repo or an include (`.git`, caches, package stores)
+    static let hiddenNoise: Set<String> = [".git", ".cache", ".build", ".Trash", ".npm", ".gradle", ".cargo", ".rustup", ".venv", ".tox", ".mypy_cache", ".pytest_cache", ".next", ".svn", ".hg", ".idea", ".vscode", ".swiftpm", ".DS_Store", ".Spotlight-V100", ".fseventsd", ".TemporaryItems", ".localized"]
+    /// what `$TMPDIR` lists: documents only (the rest is app scratch)
+    public static let tmpDocTypes: Set<String> = ["pdf", "docx", "xlsx", "pptx", "png", "jpg", "jpeg", "heic", "csv", "zip", "md", "txt"]
 
-    /// In scope, no hidden or noise folder, not a package, not an editor temp file, not in the ignore list.
-    public func keep(_ p: String) -> Bool {
+    /// Cloud providers' scratch and conflict copies: `.tmp.driveupload`, `(conflicted copy …)`, `desktop.ini`, `~$` locks, `.icloud` placeholders.
+    public static func isProviderJunk(_ name: String) -> Bool {
+        let n = name.lowercased()
+        return n.contains(" (conflicted copy") || n.contains("(case conflict") || n.hasSuffix(".odtmp") || n.hasSuffix(".icloud")
+            || n.contains(".tmp.drive") || n == "desktop.ini" || n.hasPrefix("icon\r") || n.hasPrefix(".dropbox") || n.hasPrefix("~$") || n.hasPrefix("~wrl")
+    }
+
+    /// Is `dir` (an absolute hidden folder) one the user listed?
+    func isIncluded(_ dir: String) -> Bool { includeDirs.contains { Self.under(dir, $0) } }
+
+    /// In scope, no hidden folder (unless it is a git repo, listed in `[recent] include`, or inside one that is), no noise folder,
+    /// not a package, not an editor temp file, not a cloud provider's scratch file, `$TMPDIR` only for documents, not in the
+    /// ignore list (`ignored: false` skips that last rule: Spotlight search "everything changed today").
+    public func keep(_ p: String, ignored: Bool = true) -> Bool {
         guard inScope(p) else { return false }
         let comps = (p as NSString).pathComponents
-        for c in comps.dropFirst() {
-            if c.hasPrefix(".") || Self.noiseDirs.contains(c) || c == "Photo Booth Library" { return false }
-            if Self.packageExts.contains((c as NSString).pathExtension.lowercased()) { return false }
+        var cur = ""
+        var inDot = false
+        let listed = isIncluded(p)   // under a folder `[recent] include` names: its hidden folders (`~/.config/nvim`) are fine
+        for (i, c) in comps.enumerated().dropFirst() {
+            cur += "/" + c
+            if c.hasPrefix(".") {
+                if i == comps.count - 1 || Self.hiddenNoise.contains(c) { return false }   // a dotfile itself never shows
+                guard inDot || listed || repoCheck(cur) else { return false }
+                inDot = true
+            } else if Self.noiseDirs.contains(c) || c == "Photo Booth Library" || Self.packageExts.contains((c as NSString).pathExtension.lowercased()) {
+                return false
+            }
         }
         if p.hasPrefix(home + "/Music/Music/") { return false }
         let name = comps.last ?? ""
-        if Self.noiseExts.contains((name as NSString).pathExtension.lowercased()) || name.hasSuffix("~") || name == "4913" { return false }
+        let ext = (name as NSString).pathExtension.lowercased()
+        if Self.noiseExts.contains(ext) || name.hasSuffix("~") || name == "4913" { return false }
+        if cloudRoots.contains(where: { Self.under(p, $0) }), Self.isProviderJunk(name) { return false }
+        if !tmpDir.isEmpty, p.hasPrefix(tmpDir + "/") {
+            guard Self.tmpDocTypes.contains(ext) else { return false }
+            let top = (p.dropFirst(tmpDir.count + 1)).split(separator: "/").first.map(String.init) ?? ""
+            if ["com.apple", "claude", "TemporaryItems", "NSIRD", "lens", "cvm"].contains(where: top.hasPrefix) { return false }
+        }
         if p.hasPrefix("/private/tmp/"), !p.hasPrefix(home + "/") {
             let top = comps.count > 3 ? comps[3] : ""
             if ["com.apple", "claude", "tmp", "ws-", "bansho", "lens", "jira-poll"].contains(where: top.hasPrefix) { return false }
         }
-        return !ignore.ignores(p)
+        return !ignored || !ignore.ignores(p)
     }
 
     /// `/tmp/x` → `/private/tmp/x` (FSEvents reports the short form).
@@ -178,9 +252,10 @@ public struct RecentLedger: Sendable {
             let created = f.contains(.created), renamed = f.contains(.renamed), modified = f.contains(.modified)
             guard (isFile && (created || renamed || modified)) || (isDir && (created || renamed)),
                   keep(p), env.present(p) else { continue }
-            var item = items[p] ?? Item(at: now, why: .created, source: nil)
+            let at = ev.replay ? min(now, env.stamp(p) ?? now) : now   // a replayed event happened when the file changed, not now
+            var item = items[p] ?? Item(at: at, why: .created, source: nil)
             let existing = items[p]
-            item.at = now
+            item.at = max(at, existing?.at ?? 0)
             var origin: String?
             if created || renamed { origin = env.origin(p) }   // quarantine is set at creation or the download's rename: no syscalls on plain edits
             var movedIn = false
@@ -194,7 +269,7 @@ public struct RecentLedger: Sendable {
             }
             if let o = origin { item.source = o }
             let derived = Self.why(path: p, created: created, renamed: renamed && carried?.items[""] == nil, origin: origin,
-                                   existing: existing ?? carried?.items[""], movedIn: movedIn, screenshotDirs: screenshotDirs, now: now)
+                                   existing: existing ?? carried?.items[""], movedIn: movedIn, screenshotDirs: screenshotDirs, now: at)
             // a paired rename of something we know keeps its why (renaming a download is still a download)
             item.why = (carried?.items[""] != nil && origin == nil) ? carried!.items[""]!.why : derived
             items[p] = item
@@ -225,7 +300,30 @@ public struct RecentLedger: Sendable {
         return nil
     }
 
-    public mutating func forget(_ path: String) { _ = take(Self.real(path)) }
+    /// ⌘⌫ Forget: gone from the list, and the Spotlight cross-check does not bring it back.
+    public mutating func forget(_ path: String) {
+        let p = Self.real(path)
+        _ = take(p)
+        forgotten.append(p)
+        if forgotten.count > 300 { forgotten.removeFirst(forgotten.count - 300) }
+    }
+
+    /// Files Spotlight found that the ledger does not have (the cross-check, a gap fill). Returns the paths that were new
+    /// (not forgotten, kept by the rules, not yet known); known ones only take a newer date.
+    @discardableResult
+    public mutating func addFound(_ found: [RecentEntry]) -> [RecentEntry] {
+        var added: [RecentEntry] = []
+        for e in found where keep(e.path) && !forgotten.contains(e.path) {
+            if let have = items[e.path] {
+                if e.at > have.at { items[e.path]?.at = e.at }
+                continue
+            }
+            items[e.path] = Item(at: e.at, why: e.why, source: e.source)
+            added.append(e)
+        }
+        if !added.isEmpty { trim() }
+        return added
+    }
 
     mutating func take(_ p: String) -> [String: Item] {
         var gone: [String: Item] = [:]
@@ -265,18 +363,32 @@ public struct RecentLedger: Sendable {
 
     public var all: [RecentEntry] { items.map { RecentEntry(path: $0.key, at: $0.value.at, why: $0.value.why, source: $0.value.source) } }
 
-    struct Stored: Codable { var version = 1; var entries: [RecentEntry] }
+    struct Stored: Codable {
+        var version = 1
+        var entries: [RecentEntry]
+        var lastEventId: UInt64?
+        var aliveAt: Double?
+        var lastCheck: Double?
+        var misses: Int?
+        var coverageSince: Double?
+        var gap: RecentGap?
+        var volume: String?
+        var forgotten: [String]?
+    }
 
     public func encoded() -> Data? {
         let top = items.sorted { $0.value.at > $1.value.at }.prefix(limit).map { RecentEntry(path: $0.key, at: $0.value.at, why: $0.value.why, source: $0.value.source) }
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-        return try? enc.encode(Stored(entries: Array(top)))
+        return try? enc.encode(Stored(entries: Array(top), lastEventId: lastEventId, aliveAt: aliveAt, lastCheck: lastCheck, misses: misses,
+                                      coverageSince: coverageSince, gap: gap, volume: volume, forgotten: forgotten))
     }
 
     /// Loads what `encoded()` wrote; entries older than `days` or no longer kept are dropped; unknown whys become `modified`.
     public mutating func load(_ data: Data, now: Double, days: Int = 14) {
         guard let s = try? JSONDecoder().decode(Stored.self, from: data) else { return }
+        lastEventId = s.lastEventId; aliveAt = s.aliveAt; lastCheck = s.lastCheck; misses = s.misses ?? 0
+        coverageSince = s.coverageSince; gap = s.gap; volume = s.volume; forgotten = s.forgotten ?? []
         let since = now - Double(max(1, days)) * 86400
         for e in s.entries where e.at >= since {
             let p = Self.real(e.path)
@@ -285,80 +397,241 @@ public struct RecentLedger: Sendable {
     }
 }
 
-/// The running half: FSEvents over `~` and `/private/tmp` (flags FileEvents, IgnoreSelf, UseExtendedData), a start-up
-/// scan, and `recent.json`. Thread-safe: events and saving happen on its own queue, `entries()` reads a snapshot.
+/// The running half: FSEvents over `~`, `/private/tmp`, `$TMPDIR` and the watched extras (flags FileEvents, IgnoreSelf,
+/// UseExtendedData), started `sinceWhen` the last event id saved in `recent.json` (files made while Lens was off are replayed),
+/// a start-up scan, a Spotlight fill for any gap (journal reset, dropped events), a Spotlight cross-check every 5 minutes, and
+/// `recent.json`. Everything runs on its own queue; `entries()` reads a snapshot, so the palette never waits for it.
 /// Usage: `let w = RecentFilesWatch(home: home, store: url); w.start(); w.entries()`
 public final class RecentFilesWatch: @unchecked Sendable {
     public static let defaultStore = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support/lens/recent.json")
+    /// the cross-check runs every 5 minutes (the heartbeat that saves `aliveAt` ticks every minute)
+    static let checkEvery = 5
+    static let heartbeat: TimeInterval = 60
 
     private let queue = DispatchQueue(label: "lens.recent-files")
     private let lock = NSLock()
     private var ledger: RecentLedger
     private let store: URL
     private let env: RecentEnv
+    private let spotlight: @Sendable (Date, [String]) -> [String]
     private var days: Int
     private var stream: FSEventStreamRef?
+    private var started = false
+    private var replaying = false
+    private var timer: DispatchSourceTimer?
+    private var ticks = 0
     private var saveWork: DispatchWorkItem?
     private var notifyWork: DispatchWorkItem?
     private var snapshot: [RecentEntry] = []
+    private var coverageSnapshot = RecentCoverage(watching: ["~", "/tmp"], since: Date().timeIntervalSince1970)
+    private var missCount = 0
     /// Called on the main queue (debounced 0.3 s) when the list changed.
     public var onChange: (@Sendable () -> Void)?
+    /// Called (on the watcher's queue) with the path of every file the Spotlight cross-check found that the watcher had missed.
+    public var onMiss: (@Sendable (String) -> Void)?
+    /// Called (on the watcher's queue) with a line for the log.
+    public var onLog: (@Sendable (String) -> Void)?
 
     public init(home: String = NSHomeDirectory(), store: URL = RecentFilesWatch.defaultStore, ignore: RecentIgnore = RecentIgnore(),
-                screenshotDirs: [String] = [], days: Int = 14, limit: Int = 200, env: RecentEnv = .live) {
-        ledger = RecentLedger(home: home, ignore: ignore, screenshotDirs: screenshotDirs, limit: limit)
-        self.store = store; self.days = max(1, days); self.env = env
+                screenshotDirs: [String] = [], days: Int = 14, limit: Int = 200, include: [String] = [], tmpDir: String? = nil,
+                env: RecentEnv = .live,
+                spotlight: @escaping @Sendable (Date, [String]) -> [String] = { RecentSpotlight.find(since: $0, roots: $1) }) {
+        ledger = RecentLedger(home: home, ignore: ignore, screenshotDirs: screenshotDirs, limit: limit, tmpDir: tmpDir)
+        ledger.includeDirs = Self.expand(include)
+        self.store = store; self.days = max(1, days); self.env = env; self.spotlight = spotlight
+    }
+
+    static func expand(_ dirs: [String]) -> [String] {
+        dirs.map { var d = ($0 as NSString).expandingTildeInPath; while d.count > 1, d.hasSuffix("/") { d.removeLast() }; return d }
     }
 
     public var isRunning: Bool { lock.lock(); defer { lock.unlock() }; return stream != nil }
 
     public func entries() -> [RecentEntry] { lock.lock(); defer { lock.unlock() }; return snapshot }
+    /// The line under the Recent list.
+    public var coverage: RecentCoverage { lock.lock(); defer { lock.unlock() }; return coverageSnapshot }
+    /// How many files the Spotlight cross-check found that the watcher had missed (since the first run).
+    public var misses: Int { lock.lock(); defer { lock.unlock() }; return missCount }
 
-    public func configure(ignore: RecentIgnore, screenshotDirs: [String], days: Int, limit: Int) {
+    public func configure(ignore: RecentIgnore, screenshotDirs: [String], days: Int, limit: Int, include: [String] = []) {
         queue.sync {
             ledger.ignore = ignore; ledger.screenshotDirs = screenshotDirs; ledger.limit = max(20, limit); self.days = max(1, days)
+            ledger.includeDirs = Self.expand(include)
         }
         queue.async { [self] in publish() }
     }
 
+    /// Starts on the watcher's own queue (the caller, the main thread at launch, never waits for the journal or the disk).
     public func start() {
-        guard !isRunning else { return }
-        queue.async { [self] in
-            if let data = try? Data(contentsOf: store) { ledger.load(data, now: Date().timeIntervalSince1970, days: days) }
-            ledger.merge(found: Self.seed(home: ledger.home, days: days, env: env))
-            publish()
+        lock.lock(); let go = !started; started = true; lock.unlock()
+        guard go else { return }
+        queue.async { [self] in startOnQueue() }
+    }
+
+    /// Where the stream watches: `~` (covers ~/Library/CloudStorage and Mobile Documents too), `/private/tmp`, `$TMPDIR`, and
+    /// screenshot / included folders outside `~`.
+    static func watchedPaths(_ l: RecentLedger) -> [String] {
+        var out = [l.home, "/private/tmp"]
+        for p in [l.tmpDir] + l.screenshotDirs + l.includeDirs where !p.isEmpty && !out.contains(where: { RecentLedger.under(p, $0) }) { out.append(p) }
+        return out.filter { FileManager.default.fileExists(atPath: $0) }
+    }
+
+    private func startOnQueue() {
+        let now = Date().timeIntervalSince1970
+        if let data = try? Data(contentsOf: store) { ledger.load(data, now: now, days: days) }
+        let vol = Self.volumeUUID(ledger.home)
+        let current = FSEventsGetCurrentEventId()
+        let how = RecentReplay.start(stored: ledger.lastEventId, savedAt: ledger.aliveAt, currentID: current,
+                                     volumeChanged: ledger.volume != nil && vol != nil && ledger.volume != vol, now: now)
+        ledger.volume = vol
+        var since = FSEventStreamEventId(kFSEventStreamEventIdSinceNow)
+        switch how {
+        case .sinceNow:
+            ledger.coverageSince = ledger.coverageSince ?? now
+            onLog?("first run: watching from now")
+        case .since(let id):
+            since = id
+            replaying = true
+            ledger.coverageSince = ledger.coverageSince ?? now
+            onLog?("replaying the journal after event \(id)")
+        case .sinceNowFill(let from):
+            ledger.gap = RecentGap(from: from, to: now)
+            ledger.coverageSince = now
+            onLog?("journal reset (stored \(ledger.lastEventId.map(String.init) ?? "-"), now \(current)): filling \(Self.clock(from))–\(Self.clock(now)) from Spotlight")
+            fill(since: Date(timeIntervalSince1970: from), asMiss: false)
         }
+        if case .since = how {} else { ledger.lastEventId = current }   // saved at once: a quit seconds later still replays from here
+        ledger.merge(found: Self.seed(ledger: ledger, days: days, env: env))
+        startStream(since: since)
+        refreshCoverage()
+        publish()
+        startTimer()
+        // the first cross-check soon after start: anything made between the last save and now that neither the journal nor the scan had
+        queue.asyncAfter(deadline: .now() + 20) { [self] in crossCheck() }
+    }
+
+    private func startStream(since: FSEventStreamEventId) {
         let ctx = Unmanaged.passUnretained(self).toOpaque()
         var context = FSEventStreamContext(version: 0, info: ctx, retain: nil, release: nil, copyDescription: nil)
         let flags = UInt32(kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagUseCFTypes
                            | kFSEventStreamCreateFlagUseExtendedData | kFSEventStreamCreateFlagIgnoreSelf)
-        let callback: FSEventStreamCallback = { _, info, count, paths, flags, _ in
+        let callback: FSEventStreamCallback = { _, info, count, paths, flags, ids in
             guard let info else { return }
             let me = Unmanaged<RecentFilesWatch>.fromOpaque(info).takeUnretainedValue()
             let arr = unsafeBitCast(paths, to: NSArray.self) as? [NSDictionary] ?? []
-            var events: [RecentLedger.Event] = []
+            var batch: [(RecentLedger.Event, UInt32)] = []
+            var maxID: UInt64 = 0
             for (i, d) in arr.enumerated() where i < count {
-                events.append(.init(path: d["path"] as? String ?? "", flags: RecentFlags(rawValue: flags[i]), id: (d["fileID"] as? NSNumber)?.uint64Value))
+                maxID = max(maxID, ids[i])
+                batch.append((.init(path: d["path"] as? String ?? "", flags: RecentFlags(rawValue: flags[i]), id: (d["fileID"] as? NSNumber)?.uint64Value), flags[i]))
             }
-            me.handle(events)
+            me.handle(batch, lastID: maxID)
         }
-        let home = queue.sync { ledger.home }
-        guard let s = FSEventStreamCreate(nil, callback, &context, [home, "/private/tmp"] as CFArray,
-                                          FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 1.0, FSEventStreamCreateFlags(flags)) else { return }
+        guard let s = FSEventStreamCreate(nil, callback, &context, Self.watchedPaths(ledger) as CFArray, since, 1.0, FSEventStreamCreateFlags(flags)) else {
+            onLog?("FSEventStreamCreate failed")
+            return
+        }
         FSEventStreamSetDispatchQueue(s, queue)
         FSEventStreamStart(s)
         lock.lock(); stream = s; lock.unlock()
     }
 
-    public func stop() {
-        lock.lock(); let s = stream; stream = nil; lock.unlock()
-        guard let s else { return }
-        FSEventStreamStop(s); FSEventStreamInvalidate(s); FSEventStreamRelease(s)
-        queue.sync { save() }
+    private func startTimer() {
+        let t = DispatchSource.makeTimerSource(queue: queue)
+        t.schedule(deadline: .now() + Self.heartbeat, repeating: Self.heartbeat)
+        t.setEventHandler { [weak self] in
+            guard let self else { return }
+            self.ticks += 1
+            self.ledger.aliveAt = Date().timeIntervalSince1970
+            self.save()
+            if self.ticks % Self.checkEvery == 0 { self.crossCheck() }
+        }
+        timer = t
+        t.resume()
     }
 
-    func handle(_ events: [RecentLedger.Event]) {
-        if ledger.handle(events, now: Date().timeIntervalSince1970, env: env) { publish() }
+    public func stop() {
+        lock.lock(); let s = stream; stream = nil; started = false; lock.unlock()
+        timer?.cancel(); timer = nil
+        guard let s else { return }
+        FSEventStreamStop(s); FSEventStreamInvalidate(s); FSEventStreamRelease(s)
+        queue.sync { ledger.aliveAt = Date().timeIntervalSince1970; save() }
+    }
+
+    /// One FSEvents batch (on the watcher's queue). Journal-replay events carry the file's own date; events that say "events
+    /// were lost" start a Spotlight fill of the time since the last event.
+    func handle(_ batch: [(RecentLedger.Event, UInt32)], lastID: UInt64) {
+        let now = Date().timeIntervalSince1970
+        var events: [RecentLedger.Event] = []
+        var lost = false
+        for (var ev, raw) in batch {
+            if RecentReplay.needsFill(raw) { lost = true }
+            ev.replay = replaying
+            if RecentReplay.isHistoryDone(raw) { replaying = false; onLog?("journal replay done"); continue }
+            if !ev.path.isEmpty { events.append(ev) }
+        }
+        if lastID > 0 { ledger.lastEventId = max(ledger.lastEventId ?? 0, lastID) }
+        let from = ledger.aliveAt ?? now - 3600
+        ledger.aliveAt = now
+        var changed = ledger.handle(events, now: now, env: env)
+        if lost {
+            ledger.gap = RecentGap(from: from, to: now)
+            ledger.coverageSince = now
+            onLog?("FSEvents lost events: filling \(Self.clock(from))–\(Self.clock(now)) from Spotlight")
+            fill(since: Date(timeIntervalSince1970: from), asMiss: false)
+            refreshCoverage()
+            changed = true
+        }
+        if changed { publish() }
+    }
+
+    /// Spotlight roots: the watched folders.
+    private var roots: [String] { Self.watchedPaths(ledger) + ledger.cloudRoots }
+
+    /// Spotlight (on a global queue, never the watcher's) for files changed since `since`; what the ledger lacks is added.
+    private func fill(since: Date, asMiss: Bool) {
+        let roots = self.roots
+        let spotlight = self.spotlight
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let paths = spotlight(since, roots)
+            self?.queue.async { self?.absorb(paths, asMiss: asMiss) }
+        }
+    }
+
+    private func absorb(_ paths: [String], asMiss: Bool) {
+        let found = paths.compactMap { Self.entry(for: RecentLedger.real($0), env: env) }
+        let added = ledger.addFound(found)
+        if asMiss, !added.isEmpty {
+            ledger.misses += added.count
+            for e in added { onMiss?(e.path) }
+        }
+        lock.lock(); missCount = ledger.misses; lock.unlock()
+        if !added.isEmpty { publish() }
+    }
+
+    /// The 5-minute Spotlight cross-check: files changed since the last check (10 minutes of overlap, Spotlight indexes late)
+    /// that the ledger does not have are added and counted as misses.
+    func crossCheck() {
+        let now = Date().timeIntervalSince1970
+        let since = (ledger.lastCheck ?? ledger.aliveAt ?? now - 1800) - 600
+        ledger.lastCheck = now
+        fill(since: Date(timeIntervalSince1970: since), asMiss: true)
+    }
+
+    /// ⌘F "Search all files changed today": Spotlight with the same filter text; the results come back newest first (at most 200) on the main queue.
+    public func searchToday(query: String, completion: @escaping @Sendable ([RecentEntry]) -> Void) {
+        let (l, roots, spotlight, env) = queue.sync { (ledger, self.roots, self.spotlight, self.env) }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let f = FileFilter.parse(query)
+            let paths = spotlight(RecentSpotlight.startOfDay(Date()), roots)
+            let found = paths.compactMap { p -> RecentEntry? in
+                let r = RecentLedger.real(p)
+                guard l.keep(r, ignored: false), f.isEmpty || f.matches(PathDisplay(r, home: l.home).full) else { return nil }
+                return Self.entry(for: r, env: env)
+            }
+            let top = Array(found.sorted { $0.at != $1.at ? $0.at > $1.at : $0.path < $1.path }.prefix(200))
+            DispatchQueue.main.async { completion(top) }
+        }
     }
 
     /// A file Lens made or renamed itself (the stream ignores it).
@@ -376,7 +649,17 @@ public final class RecentFilesWatch: @unchecked Sendable {
     /// Blocks until queued work is done (tests, `Lens recent`).
     public func flush() { queue.sync {} }
 
+    private func refreshCoverage() {
+        let fm = FileManager.default
+        let cloud = (try? fm.contentsOfDirectory(atPath: ledger.home + "/Library/CloudStorage")) ?? []
+        let c = RecentCoverage(watching: RecentCoverage.labels(cloudFolders: cloud, hasICloud: fm.fileExists(atPath: ledger.home + "/Library/Mobile Documents"),
+                                                              includes: ledger.includeDirs.filter { !$0.hasPrefix(ledger.home + "/Library/") }),
+                               since: ledger.coverageSince ?? Date().timeIntervalSince1970, gap: ledger.gap)
+        lock.lock(); coverageSnapshot = c; missCount = ledger.misses; lock.unlock()
+    }
+
     private func publish() {
+        refreshCoverage()
         let snap = ledger.entries(now: Date().timeIntervalSince1970, days: days, exists: { Self.present($0) })
         lock.lock(); snapshot = snap; lock.unlock()
         notifyWork?.cancel()
@@ -393,6 +676,15 @@ public final class RecentFilesWatch: @unchecked Sendable {
         guard let data = ledger.encoded() else { return }
         try? FileManager.default.createDirectory(at: store.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? data.write(to: store, options: .atomic)
+    }
+
+    static func clock(_ t: Double) -> String { RecentCoverage.clock(t, .current) }
+
+    /// The volume UUID of `path`'s disk (a changed one means the event ids of the old disk mean nothing).
+    static func volumeUUID(_ path: String) -> String? {
+        var st = Darwin.stat()
+        guard stat(path, &st) == 0, let u = FSEventsCopyUUIDForDevice(st.st_dev) else { return nil }
+        return CFUUIDCreateString(nil, u) as String?
     }
 
     // MARK: disk helpers
@@ -441,12 +733,31 @@ public final class RecentFilesWatch: @unchecked Sendable {
         return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
     }
 
-    /// Files from the last `days` in Downloads / Desktop / Documents and the top of `~` (two levels), plus
-    /// `/private/tmp`: so the list is not empty after the first start. Birth time ≥ modified time = created.
-    static func seed(home: String, days: Int, env: RecentEnv) -> [RecentEntry] {
+    /// When the file last changed: the newest of its modified and created time (nil = gone, a folder or a link).
+    public static func stamp(_ p: String) -> Double? {
+        var st = Darwin.stat()
+        guard lstat(p, &st) == 0, st.st_mode & S_IFMT == S_IFREG else { return nil }
+        return max(Double(st.st_mtimespec.tv_sec), Double(st.st_birthtimespec.tv_sec))
+    }
+
+    /// A ledger entry for a file on disk (Spotlight results, the start-up scan): when it changed, and why: downloaded (quarantine),
+    /// created (born after it was last written), else modified. Folders and links are nil.
+    static func entry(for p: String, env: RecentEnv) -> RecentEntry? {
+        var st = Darwin.stat()
+        guard lstat(p, &st) == 0, st.st_mode & S_IFMT == S_IFREG else { return nil }
+        let mtime = Double(st.st_mtimespec.tv_sec), birth = Double(st.st_birthtimespec.tv_sec)
+        let origin = env.origin(p)
+        return RecentEntry(path: p, at: max(mtime, birth), why: origin != nil ? .downloaded : (birth >= mtime - 60 ? .created : .modified), source: origin)
+    }
+
+    /// Files from the last `days` in Downloads / Desktop / Documents and the top of `~` (two levels), the cloud folders
+    /// (OneDrive, Dropbox, iCloud Drive), git-repo dot folders and `[recent] include`, Lens's screenshot folder, `/private/tmp`
+    /// and `$TMPDIR`: so the list is not empty after the first start. Birth time ≥ modified time = created.
+    static func seed(ledger l: RecentLedger, days: Int, env: RecentEnv) -> [RecentEntry] {
         let since = Date().timeIntervalSince1970 - Double(days) * 86400
         var out: [RecentEntry] = []
         let fm = FileManager.default
+        let home = l.home
         func scan(_ dir: String, depth: Int) {
             for n in (try? fm.contentsOfDirectory(atPath: dir)) ?? [] where !n.hasPrefix(".") {
                 let p = (dir as NSString).appendingPathComponent(n)
@@ -454,16 +765,24 @@ public final class RecentFilesWatch: @unchecked Sendable {
                 guard lstat(p, &st) == 0, st.st_mode & S_IFMT != S_IFLNK else { continue }
                 let isDir = st.st_mode & S_IFMT == S_IFDIR
                 let mtime = Double(st.st_mtimespec.tv_sec), birth = Double(st.st_birthtimespec.tv_sec)
-                if !isDir, max(mtime, birth) >= since {
+                if !isDir, max(mtime, birth) >= since, l.keep(p) {
                     let origin = env.origin(p)
                     out.append(RecentEntry(path: p, at: max(mtime, birth), why: origin != nil ? .downloaded : (birth >= mtime - 60 ? .created : .modified), source: origin))
                 }
-                if isDir, depth > 0, !["Library", "Files"].contains(n) { scan(p, depth: depth - 1) }
+                if isDir, depth > 0, !["Library", "Files"].contains(n), !RecentLedger.noiseDirs.contains(n) { scan(p, depth: depth - 1) }
             }
         }
         for d in ["Downloads", "Desktop", "Documents"] { scan(home + "/" + d, depth: 2) }
         scan(home, depth: 0)
         scan("/private/tmp", depth: 1)
+        if !l.tmpDir.isEmpty { scan(l.tmpDir, depth: 1) }
+        for c in (try? fm.contentsOfDirectory(atPath: l.cloudRoots[0])) ?? [] where !c.hasPrefix(".") { scan(l.cloudRoots[0] + "/" + c, depth: 3) }
+        scan(l.cloudRoots[1], depth: 4)   // Mobile Documents/com~apple~CloudDocs/…
+        for d in l.screenshotDirs where !d.isEmpty { scan(d, depth: 0) }
+        for d in l.includeDirs { scan(d, depth: 2) }
+        for n in (try? fm.contentsOfDirectory(atPath: home)) ?? [] where n.hasPrefix(".") && !RecentLedger.hiddenNoise.contains(n) && l.repoCheck(home + "/" + n) {
+            scan(home + "/" + n, depth: 2)   // ~/.dotfiles and other repos kept in a dot folder
+        }
         return out
     }
 }

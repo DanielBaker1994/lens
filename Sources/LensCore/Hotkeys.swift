@@ -5,7 +5,7 @@ import Foundation
 public enum HotkeySlot: String, CaseIterable, Sendable {
     case palette, screenshot, here, recent, shots, tools, keys
 
-    /// Defaults: Hyper+S opens on Recent, Hyper+X screenshots, Hyper+Space opens on Here, Hyper+/ the key sheet; the pill keys are off.
+    /// Defaults: Hyper+S opens on Tools, Hyper+X screenshots, Hyper+Space opens on Here, Hyper+/ the key sheet; the pill keys are off.
     public var defaultSpec: String {
         switch self {
         case .palette: "hyper+s"
@@ -19,10 +19,10 @@ public enum HotkeySlot: String, CaseIterable, Sendable {
     /// The pill this key opens on (nil: the screenshot key).
     public var pill: Pill? {
         switch self {
-        case .palette, .recent: .recent
+        case .palette, .tools: .tools
+        case .recent: .recent
         case .here: .here
         case .shots: .shots
-        case .tools: .tools
         case .screenshot, .keys: nil
         }
     }

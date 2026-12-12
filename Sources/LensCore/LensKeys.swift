@@ -10,12 +10,13 @@ public struct KeyRow: Codable, Equatable, Sendable {
 
 /// Where a key sheet is asked for: the step of the palette (or the other Lens panel) in front.
 public enum KeyScope: String, CaseIterable, Sendable {
-    case global, palette, here, recent, shots, mark, fileSet, form, grammarFast, tool, review, activity, toast, overlay
+    case global, palette, tools, here, recent, shots, mark, fileSet, form, grammarFast, tool, review, activity, toast, overlay
 
     public var title: String {
         switch self {
         case .global: "Everywhere on the Mac"
         case .palette: "Every palette step"
+        case .tools: "Tools pill"
         case .here: "Here pill"
         case .recent: "Recent pill"
         case .shots: "Shots pill"
@@ -50,21 +51,24 @@ public enum LensKeys {
     /// Global keys come from the user's `[hotkeys]` (a key turned off is not listed).
     public static func globalRows(plan: HotkeyPlan) -> [KeyRow] {
         let what: [HotkeySlot: String] = [
-            .palette: "Open Lens on Recent (again: next pill)", .here: "Open Lens on Here", .screenshot: "Screenshot (Hyper+X again stops a recording)",
+            .palette: "Open Lens on Tools (again: next pill)", .here: "Open Lens on Here", .screenshot: "Screenshot (Hyper+X again stops a recording)",
             .recent: "Open Lens on Recent", .shots: "Open Lens on Shots", .tools: "Open Lens on Tools", .keys: "Every Lens key (this sheet)",
         ]
         return plan.entries.compactMap { e in what[e.slot].map { r(.global, HotkeyFormat.display(e.spec), $0) } }
     }
 
     public static let table: [KeyRow] = [
-        r(.palette, "↑ ↓  ⌃N ⌃P", "Move"), r(.palette, "Tab  ⇧Tab", "Next / previous row"), r(.palette, "⌘↑ ⌘↓  Home End", "First / last row"),
-        r(.palette, "⏎", "Run the row"), r(.palette, "⌘1–⌘9", "Run row 1–9"), r(.palette, "1–9", "Run row 1–9 while the filter is empty"),
+        r(.palette, "↑ ↓  ⌃N ⌃P", "Move"), r(.palette, "Tab  ⇧Tab", "Next / previous control: filter → list → filter (Tools row 1–2 with the list focused: opens that list)"), r(.palette, "⌘↑ ⌘↓  Home End", "First / last row"),
+        r(.palette, "⏎", "Run the row"), r(.palette, "⌘1–⌘9", "Run row 1–9 (also with a filter typed; every pill)"), r(.palette, "1–9", "Run row 1–9 while the filter is empty"),
         r(.palette, "Esc", "Clear the filter, then back one step, then close"), r(.palette, "⌘W", "Close at once"),
         r(.palette, "⌘K", "The row menu (Recent, Shots, sets) or the ⚙ menu (Here)"), r(.palette, "⌘,", "Open settings.toml"), r(.palette, "⌘L", "Focus the filter"),
         r(.palette, "⌃Tab  ⌃⇧Tab  ← →", "Switch pill (← → while the filter is empty)"), r(.palette, "⌘/", "The keys of this step"),
         r(.palette, "⌘C ⌘X ⌘V ⌘A ⌘Z ⇧⌘Z", "Edit keys, in every field"), r(.palette, "⌃W", "Delete the word before the cursor"),
+        r(.tools, "⏎", "Open the list (rows 1–2) or run the tool"), r(.tools, "1–9  ⌘1–⌘9", "Run row 1–9 at once: 1 Recent Files, 2 Recent Screenshots, 3 Screenshot …"),
+        r(.tools, "Tab", "Into the list; on row 1 or 2 again: open that list"), r(.tools, "Esc", "From a list Tools opened: back to Tools"),
         r(.here, "⌘Y", "Activity"), r(.here, "⌃C  ⌘C", "Copy the full path of a path row (⌘C with an empty filter)"),
-        r(.recent, "Space", "Mark the row"), r(.recent, "Tab", "Mark and step down"), r(.recent, "⌃A", "Mark every row shown"),
+        r(.recent, "Space", "Mark the row (with a filter typed: after Tab put the keyboard in the list)"), r(.recent, "⌃A", "Mark every row shown"),
+        r(.recent, "⌘F", "Not here? Search all files changed today (Spotlight, same filter, same rows)"),
         r(.recent, "⇧Space", "Quick Look"), r(.recent, "⌘O", "Open"), r(.recent, "⌘⇧R", "Reveal in Finder"), r(.recent, "⌘R", "Rename…"),
         r(.recent, "⌘⇧C", "Copy the file itself"), r(.recent, "⌃C  ⌘C", "Copy the path"), r(.recent, "⌘⌫", "Forget"), r(.recent, "⌃U", "Upload the marked files (in a terminal)"),
         r(.shots, "Space", "Mark the row"), r(.shots, "⇧Space", "Quick Look"), r(.shots, "⌘E", "Open in the screenshot editor"), r(.shots, "⌘M", "Merge the marked pictures"),
