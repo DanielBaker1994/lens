@@ -12,7 +12,7 @@ public enum ToolRows {
         public let icon: String
         /// the one-line detail shown under / beside the title
         public var detail = ""
-        /// the pill a ⏎ / Tab on this row opens (Recent Files, Recent Screenshots)
+        /// the pill ⏎ on this row opens (Recent Files)
         public var opens: Pill?
         public var needsRex = false
         /// the screenshot rows go to lens-shot (Lens's own helper)
@@ -21,11 +21,10 @@ public enum ToolRows {
         public var tool: PasteTool?
     }
 
-    /// The flat Tools list (option A): rows 1–9 are what bare `1`–`9` / `⌘1`–`⌘9` run. Recent Files and Recent Screenshots open
-    /// their pill (⏎ or Tab); `Screenshot Recents` (the overlay's own grid) is row 10, and ⌘G / the Shots row menu open it too.
+    /// The flat Tools list (option A): rows 1–9 are what bare `1`–`9` / `⌘1`–`⌘9` run. Recent Files opens
+    /// its pill (⏎); `Screenshot Recents` (the overlay's own grid) is row 9 (row 8 without Rex).
     public static let rows: [Row] = [
         Row(pill: .tools, id: recentFilesID, title: "Recent Files", command: "recent", icon: "clock.arrow.circlepath", detail: "files you made, downloaded or copied", opens: .recent),
-        Row(pill: .tools, id: recentShotsID, title: "Recent Screenshots", command: "shots", icon: "photo.stack", detail: "the screenshot history", opens: .shots),
         Row(pill: .tools, id: "shot-screenshot", title: "Screenshot", command: "screenshot", icon: "camera.viewfinder", detail: "area, window or recording", toShotHelper: true),
         Row(pill: .tools, id: "bansho-filefast", title: "Create File", command: "filefast", icon: "doc.badge.plus", detail: "paste text, save it as a file", tool: .createFile),
         Row(pill: .tools, id: GrammarFast.actionID, title: GrammarFast.title, command: "grammar-fast", icon: "wand.and.sparkles", detail: "polish text → clipboard"),
@@ -37,22 +36,21 @@ public enum ToolRows {
     ]
 
     public static let recentFilesID = "tools-recent-files"
-    public static let recentShotsID = "tools-recent-shots"
-    /// The run of the two rows that open a pill (`lens:pill:recent`, `lens:pill:shots`).
+    /// The run of the row that opens a pill (`lens:pill:recent`).
     public static let pillRunPrefix = "lens:pill:"
 
-    /// The pill a Tools row opens (Recent Files, Recent Screenshots), from its run.
+    /// The pill a Tools row opens (Recent Files), from its run.
     public static func pill(ofRun run: String) -> Pill? {
         guard run.hasPrefix(pillRunPrefix) else { return nil }
         return Pill(rawValue: String(run.dropFirst(pillRunPrefix.count)))
     }
 
-    /// The one-line detail of a row (live ones come from `recentFilesDetail` / `recentShotsDetail`); `hint` is the global key shown beside it.
+    /// The one-line detail of a row (Recent Files' comes from `recentFilesDetail`); `hint` is the global key shown beside it.
     /// `id` is the palette row's action id (`Row.tool?.rowID ?? Row.id`).
     public static func detail(id: String) -> String { rows.first { ($0.tool?.rowID ?? $0.id) == id }?.detail ?? "" }
     public static func hint(id: String, screenshotKey: String?) -> String? { id == "shot-screenshot" ? screenshotKey : nil }
 
-    /// The action id of the Tools rows that open a pill instead of running (⏎ and Tab open them).
+    /// The action id of the Tools rows that open a pill instead of running (⏎ opens it).
     public static func opens(id: String) -> Pill? { rows.first { ($0.tool?.rowID ?? $0.id) == id }?.opens }
 
     /// "48 in 14 days · newest report-q4.xlsx, 3 m" (the Recent Files row).
@@ -61,14 +59,7 @@ public enum ToolRows {
         return "\(entries.count) in \(days) days · newest \((first.path as NSString).lastPathComponent), \(RecentFiles.shortAge(first.date, now: now))"
     }
 
-    /// "6 today · newest 3 m" (the Recent Screenshots row; `files` newest first).
-    public static func recentShotsDetail(_ files: [ShotList.File], now: Date, calendar: Calendar = .current) -> String {
-        guard let first = files.first else { return "no screenshots yet" }
-        let today = files.filter { calendar.isDate($0.modified, inSameDayAs: now) }.count
-        return "\(today == 0 ? "none" : "\(today)") today · newest \(RecentFiles.shortAge(first.modified, now: now))"
-    }
-
-    /// The rows of one pill as palette actions (only Tools has any; Recent / Shots are native file lists, `RecentPillView`).
+    /// The rows of one pill as palette actions (only Tools has any; Recent is a native file list, `RecentPillView`).
     public static func actions(for pill: Pill, rex: Bool) -> [Action] {
         rows.filter { $0.pill == pill && (rex || !$0.needsRex) }.map { r in
             let run: String

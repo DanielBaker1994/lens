@@ -26,7 +26,9 @@ import Foundation
         let l = ledger()
         #expect(l.keep("\(home)/Library/CloudStorage/OneDrive-Test/Budget.docx"))
         #expect(l.keep("\(home)/Library/CloudStorage/Dropbox/a/b.pdf"))
-        #expect(l.keep("\(home)/Library/Mobile Documents/com~apple~CloudDocs/Notes/x.md"))
+        #expect(!l.keep("\(home)/Library/Mobile Documents/com~apple~CloudDocs/Notes/x.md"), "nothing is used from iCloud Drive")
+        #expect(!l.inScope("\(home)/Library/Mobile Documents") && !l.cloudRoots.contains { $0.contains("Mobile Documents") })
+        #expect(l.keep("\(home)/Desktop/x.md") && l.keep("\(home)/Documents/x.md"))
         #expect(!l.keep("\(home)/Library/Application Support/Foo/x.pdf"))
         #expect(!l.keep("\(home)/Library/Caches/x.pdf"))
         #expect(!l.keep("\(home)/Files/server/x.pdf"), "the sshfs mount stays out")
@@ -157,11 +159,11 @@ import Foundation
     @Test func coverageLine() {
         var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "UTC")!
         let at = { (h: Int, m: Int) in Double(h * 3600 + m * 60) + 1_800_000_000 - 8 * 3600 }   // 08:00 UTC is 1_800_000_000
-        let labels = RecentCoverage.labels(cloudFolders: ["OneDrive-Test", "Dropbox", "GoogleDrive-me@x.com", ".hidden"], hasICloud: true, includes: [])
-        #expect(labels == ["~", "/tmp", "Dropbox", "Google Drive", "OneDrive", "iCloud"])
-        let ok = RecentCoverage(watching: ["~", "/tmp", "OneDrive", "iCloud"], since: at(9, 14))
+        let labels = RecentCoverage.labels(cloudFolders: ["OneDrive-Test", "Dropbox", "GoogleDrive-me@x.com", ".hidden"], includes: [])
+        #expect(labels == ["~", "/tmp", "Dropbox", "Google Drive", "OneDrive"], "no iCloud on the coverage line")
+        let ok = RecentCoverage(watching: ["~", "/tmp", "OneDrive"], since: at(9, 14))
         let t = ok.text(now: Date(timeIntervalSince1970: at(10, 0)), calendar: cal)
-        #expect(t.line == "Watching ~, /tmp, OneDrive, iCloud · no gap since 09:14" && !t.isGap)
+        #expect(t.line == "Watching ~, /tmp, OneDrive · no gap since 09:14" && !t.isGap)
         let gap = RecentCoverage(watching: ["~"], since: at(9, 14), gap: RecentGap(from: at(8, 10), to: at(9, 14)))
         let g = gap.text(now: Date(timeIntervalSince1970: at(10, 0)), calendar: cal)
         #expect(g.line == "Gap 08:10–09:14, filled from Spotlight" && g.isGap)
@@ -189,11 +191,11 @@ import Foundation
 
     @Test func toolsRowsAreOneNumberedList() {
         let a = ToolRows.actions(for: .tools, rex: true)
-        #expect(a.prefix(9).map(\.title) == ["Recent Files", "Recent Screenshots", "Screenshot", "Create File", "Grammar fast…", "Pretty Print", "Text to Table", "Find Window", "Pane Shot"])
-        #expect(a.count == 10 && a[9].title == "Screenshot Recents")
-        #expect(ToolRows.actions(for: .tools, rex: false).map(\.title).count == 9, "no rex: Pane Shot is gone, nothing else moves")
-        #expect(ToolRows.pill(ofRun: a[0].run) == .recent && ToolRows.pill(ofRun: a[1].run) == .shots && ToolRows.pill(ofRun: a[2].run) == nil)
-        #expect(ToolRows.opens(id: a[0].id) == .recent && ToolRows.opens(id: a[3].id) == nil)
+        #expect(a.prefix(9).map(\.title) == ["Recent Files", "Screenshot", "Create File", "Grammar fast…", "Pretty Print", "Text to Table", "Find Window", "Pane Shot", "Screenshot Recents"])
+        #expect(a.count == 9 && a[8].title == "Screenshot Recents")
+        #expect(ToolRows.actions(for: .tools, rex: false).map(\.title).count == 8, "no rex: Pane Shot is gone, nothing else moves")
+        #expect(ToolRows.pill(ofRun: a[0].run) == .recent && ToolRows.pill(ofRun: a[1].run) == nil && ToolRows.pill(ofRun: "lens:pill:shots") == nil)
+        #expect(ToolRows.opens(id: a[0].id) == .recent && ToolRows.opens(id: a[2].id) == nil)
         #expect(a.allSatisfy { !ToolRows.detail(id: $0.id).isEmpty }, "every row has a one-line detail")
         #expect(ToolRows.hint(id: "shot-screenshot", screenshotKey: "Hyper+X") == "Hyper+X" && ToolRows.hint(id: "bansho-filefast", screenshotKey: "Hyper+X") == nil)
     }
@@ -203,27 +205,21 @@ import Foundation
         let es = [RecentEntry(path: "/Users/t/Documents/report-q4.xlsx", at: now.timeIntervalSince1970 - 180, why: .created)] + (1..<48).map { RecentEntry(path: "/Users/t/f\($0)", at: 1, why: .created) }
         #expect(ToolRows.recentFilesDetail(es, days: 14, now: now) == "48 in 14 days · newest report-q4.xlsx, 3 m")
         #expect(ToolRows.recentFilesDetail([], days: 14, now: now) == "nothing yet in 14 days")
-        var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "UTC")!
-        let shots = [ShotList.File(path: "/s/b.png", modified: now.addingTimeInterval(-180), size: 1), ShotList.File(path: "/s/a.png", modified: now.addingTimeInterval(-3600), size: 1),
-                     ShotList.File(path: "/s/old.png", modified: now.addingTimeInterval(-3 * 86400), size: 1)]
-        #expect(ToolRows.recentShotsDetail(shots, now: now, calendar: cal) == "2 today · newest 3 m")
-        #expect(ToolRows.recentShotsDetail(Array(shots.suffix(1)), now: now, calendar: cal) == "none today · newest 3 d")
-        #expect(ToolRows.recentShotsDetail([], now: now) == "no screenshots yet")
         #expect(RecentFiles.shortAge(now, now: now) == "now" && RecentFiles.shortAge(now.addingTimeInterval(-7200), now: now) == "2 h" && RecentFiles.shortAge(now.addingTimeInterval(-86400 * 2), now: now) == "2 d")
     }
 
     // MARK: Tab
 
-    @Test func tabIsTheNextControlOnly() {
-        #expect(TabKey.resolve(focus: .filter, shift: false, pill: .recent, selectedOpens: nil) == .focus(.list))
-        #expect(TabKey.resolve(focus: .list, shift: false, pill: .recent, selectedOpens: nil) == .focus(.filter))
-        #expect(TabKey.resolve(focus: .list, shift: true, pill: .shots, selectedOpens: nil) == .focus(.filter))
-        #expect(TabKey.resolve(focus: .filter, shift: false, pill: .tools, selectedOpens: .recent) == .focus(.list), "from the filter Tab goes into the list first")
-        #expect(TabKey.resolve(focus: .list, shift: false, pill: .tools, selectedOpens: .recent) == .openPill(.recent))
-        #expect(TabKey.resolve(focus: .list, shift: false, pill: .tools, selectedOpens: .shots) == .openPill(.shots))
-        #expect(TabKey.resolve(focus: .list, shift: false, pill: .tools, selectedOpens: nil) == .focus(.filter), "row 3 and below: back to the filter")
-        #expect(TabKey.resolve(focus: .list, shift: true, pill: .tools, selectedOpens: .recent) == .focus(.filter), "⇧Tab is previous control, never opens")
-        #expect(TabKey.resolve(focus: .list, shift: false, pill: .here, selectedOpens: .recent) == .focus(.filter))
+    @Test func tabIsAPillKeyNotAControlWalk() {
+        // Tab / ⇧Tab = next / previous pill, wrapping, from every pill, with or without a filter (the palette's list steps)
+        func mv(_ shift: Bool, empty: Bool) -> Pill? {
+            PillKeys.move(keyCode: NavigationKey.Code.tab, ctrl: false, shift: shift, otherModifiers: false, queryEmpty: empty, rightOpensRow: false)
+                .map { $0 == .next ? Pill.tools : Pill.here }
+        }
+        for empty in [true, false] { #expect(mv(false, empty: empty) == .tools && mv(true, empty: empty) == .here) }
+        var p = Pill.tools; var seen: [Pill] = []
+        for _ in 0..<4 { p = p.next; seen.append(p) }
+        #expect(seen == [.recent, .here, .tools, .recent], "one press, one pill: Tools → Recent → Here → Tools")
     }
 
     @Test func tabNoLongerCyclesRowsOrMarks() {
@@ -236,7 +232,7 @@ import Foundation
         let all = LensKeys.table.map { "\($0.scope) \($0.keys) \($0.does)" }.joined(separator: "\n")
         #expect(!LensKeys.rows(for: .recent).contains { $0.keys == "Tab" }, "Recent has no Tab mark row any more")
         #expect(LensKeys.rows(for: .recent).contains { $0.keys == "⌘F" })
-        #expect(LensKeys.rows(for: .tools).count >= 3 && all.contains("control"))
+        #expect(LensKeys.rows(for: .tools).count >= 2 && all.contains("Next / previous pill"))
         #expect(KeyScope.tools.sheet == [.tools, .palette, .global])
         let plan = HotkeyPlan.resolve(top: [:], table: [:])
         #expect(LensKeys.globalRows(plan: plan).first { $0.keys.lowercased().contains("s") && $0.does.hasPrefix("Open Lens on Tools") } != nil)

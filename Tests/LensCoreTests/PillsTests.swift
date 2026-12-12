@@ -17,8 +17,8 @@ import Foundation
         #expect(q.spec(.here) == nil && q.spec(.palette) == "hyper+p")
     }
     @Test func pillKeysAreOffUntilSet() {
-        let p = HotkeyPlan.resolve(top: [:], table: ["shots": .string("hyper+r"), "tools": .string("hyper+t")])
-        #expect(p.spec(.shots) == "hyper+r" && p.spec(.tools) == "hyper+t" && p.spec(.recent) == nil)
+        let p = HotkeyPlan.resolve(top: [:], table: ["recent": .string("hyper+r"), "tools": .string("hyper+t")])
+        #expect(p.spec(.recent) == "hyper+r" && p.spec(.tools) == "hyper+t")
     }
     @Test func badAndDuplicateKeysGetOwnProblemLines() {
         let p = HotkeyPlan.resolve(top: [:], table: ["screenshot": .string("nonsense+x"), "recent": .string("hyper+s"), "tools": .string("space")])
@@ -28,16 +28,24 @@ import Foundation
         #expect(p.spec(.palette) == "hyper+s" && p.spec(.screenshot) == nil)
     }
     @Test func loadsTheTableFromSettingsText() {
-        let l = ActionConfig.load(user: "hotkey = \"hyper+l\"\n[hotkeys]\nshots = \"hyper+r\"\n")
+        let l = ActionConfig.load(user: "hotkey = \"hyper+l\"\n[hotkeys]\nrecent = \"hyper+r\"\n")
         let p = HotkeyPlan.resolve(top: l.settings, table: l.hotkeys)
-        #expect(p.spec(.here) == "hyper+l" && p.spec(.shots) == "hyper+r" && l.errors.isEmpty)
+        #expect(p.spec(.here) == "hyper+l" && p.spec(.recent) == "hyper+r" && l.errors.isEmpty)
+    }
+    /// The Shots pill is gone: an old `shots = …` line is ignored, no error, no problem line, no key.
+    @Test func oldShotsLineIsIgnored() {
+        let l = ActionConfig.load(user: "[hotkeys]\nshots = \"hyper+r\"\n")
+        let p = HotkeyPlan.resolve(top: l.settings, table: l.hotkeys)
+        #expect(l.errors.isEmpty && p.problems.isEmpty && p.entries.map(\.slot) == [.palette, .screenshot, .here, .keys])
     }
 }
 
 @Suite struct PillTests {
     @Test func cycleWraps() {
-        #expect(Pill.allCases == [.tools, .recent, .shots, .here])
-        #expect(Pill.tools.next == .recent && Pill.recent.next == .shots && Pill.shots.next == .here && Pill.here.next == .tools)
+        #expect(Pill.allCases == [.tools, .recent, .here])
+        #expect(Pill.tools.next == .recent && Pill.recent.next == .here && Pill.here.next == .tools)
+        #expect(Pill.here.previous == .recent && Pill.tools.previous == .here)
+        #expect(Pill(rawValue: "shots") == nil)
         #expect(Pill.tools.previous == .here && Pill.recent.previous == .tools)
     }
     @Test func eachPillKeepsItsFilterAndSelectionUntilClose() {
@@ -56,13 +64,12 @@ import Foundation
     @Test func hotkeys() {
         #expect(PillKeys.press(.palette, open: false, current: .here) == .open(.tools), "Hyper+S opens on Tools")
         #expect(PillKeys.press(.recent, open: false, current: .here) == .open(.recent))
-        #expect(PillKeys.press(.palette, open: true, current: .recent) == .switchTo(.shots))
+        #expect(PillKeys.press(.palette, open: true, current: .recent) == .switchTo(.here))
         #expect(PillKeys.press(.palette, open: true, current: .tools) == .switchTo(.recent))
         #expect(PillKeys.press(.palette, open: true, current: .here) == .switchTo(.tools))
         #expect(PillKeys.press(.here, open: false, current: .tools) == .open(.here))
         #expect(PillKeys.press(.here, open: true, current: .recent) == .switchTo(.here))
         #expect(PillKeys.press(.here, open: true, current: .here) == .close)
-        #expect(PillKeys.press(.shots, open: false, current: .here) == .open(.shots))
         #expect(PillKeys.press(.tools, open: true, current: .tools) == .close)
         #expect(PillKeys.press(.screenshot, open: false, current: .here) == nil)
     }
@@ -73,7 +80,10 @@ import Foundation
         }
         #expect(mv(tab, ctrl: true) == .next && mv(tab, ctrl: true, shift: true) == .previous)
         #expect(mv(tab, ctrl: true, empty: false) == .next)       // ⌃Tab works with a filter typed
-        #expect(mv(tab) == nil)                                    // bare Tab is the list's own
+        // bare Tab / ⇧Tab: one press, one pill, with or without a filter
+        #expect(mv(tab) == .next && mv(tab, shift: true) == .previous)
+        #expect(mv(tab, empty: false) == .next && mv(tab, shift: true, empty: false) == .previous)
+        #expect(mv(tab, other: true) == nil)                       // ⌘Tab / ⌥Tab are not ours
         #expect(mv(right) == .next && mv(left) == .previous)
         #expect(mv(right, empty: false) == nil && mv(left, empty: false) == nil)   // the caret needs them
         #expect(mv(right, opens: true) == nil)
@@ -86,11 +96,14 @@ import Foundation
         func ids(_ p: Pill, rex: Bool = true) -> [String] { ToolRows.actions(for: p, rex: rex).map(\.title) }
         #expect(ids(.here).isEmpty)
         #expect(ids(.recent).isEmpty, "Recent is the native list, no forwarded row")
-        #expect(ids(.shots).isEmpty, "Shots is the native thumbnail list, no forwarded row")
-        #expect(ids(.tools) == ["Recent Files", "Recent Screenshots", "Screenshot", "Create File", "Grammar fast…", "Pretty Print", "Text to Table", "Find Window", "Pane Shot", "Screenshot Recents"])
+        #expect(ids(.tools) == ["Recent Files", "Screenshot", "Create File", "Grammar fast…", "Pretty Print", "Text to Table", "Find Window", "Pane Shot", "Screenshot Recents"])
         #expect(!ids(.tools, rex: false).contains("Pane Shot"))
         let all = ToolRows.rows.map(\.command)
-        #expect(Set(all) == ["recent", "shots", "screenshot-recents", "filefast", "grammar-fast", "text-table", "prettyprint", "find-window", "pane-shot", "screenshot"])
+        #expect(Set(all) == ["recent", "screenshot-recents", "filefast", "grammar-fast", "text-table", "prettyprint", "find-window", "pane-shot", "screenshot"])
+    }
+    /// The Tab key's two meanings: a pill key on every list step; filter ↔ list only in the palette opened from the Review Drawer.
+    @Test func tabInTheDrawerPaletteTogglesTheControl() {
+        #expect(TabKey.next(focus: .filter) == .list && TabKey.next(focus: .list) == .filter)
     }
     @Test func runStringsGoToLensOwnSteps() {
         let a = ToolRows.actions(for: .tools, rex: false)

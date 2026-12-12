@@ -43,30 +43,19 @@ final class LensPanel: LensMovablePanel {
     var dragOutContent: NSRect?
     var dragOutCaretX: CGFloat?
 
-    /// Top-right corner anchor beside the right-edge Lens button (Cocoa coordinates).
-    private var anchorRight = NSPoint.zero
-    private var window: CGRect?
+    /// The screen the popup is centred on: the one with the mouse when it opened (kept for the later steps).
+    private var home: NSRect = .zero
 
-    /// Over the app in front: anchored near the Lens pill (just below it for in-compose email pills, or to its left on right-edge pills),
-    /// always kept inside the window and screen.
-    func place(window axFrame: CGRect?, pill: NSRect? = nil, size: NSSize) {
+    /// A fresh open: centred on the screen that has the mouse (its visibleFrame), however the palette was opened (hotkey or Lens
+    /// button). Drag-out steps (mark, file set) still sit beside the drop target, and a popup the owner dragged stays put.
+    func place(size: NSSize) {
         markPlaced()
-        window = axFrame.map { GrammarBadge.cocoa($0) }
-        if let pill, let w = window, pill.maxX < w.maxX - 40 {
-            // Email compose pill sits right under the subject box: open the popup directly below it, right-aligned to it
-            anchorRight = NSPoint(x: pill.maxX, y: pill.minY - 8)
-        } else if let w = window {
-            anchorRight = NSPoint(x: w.maxX - 56, y: w.maxY - w.height * 0.38 + 120)
-        } else {
-            let mouse = NSEvent.mouseLocation
-            let v = (NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main)?.visibleFrame ?? .zero
-            anchorRight = NSPoint(x: v.midX + size.width / 2, y: v.maxY - v.height / 5)
-        }
+        let mouse = NSEvent.mouseLocation
+        home = (NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main)?.visibleFrame ?? .zero
         resize(to: size)
     }
 
-    /// Resize anchored to the right edge (beside the Lens button), moved only as far as needed to stay inside the window & screen.
-    /// Once the user dragged the popup, it keeps its top-right corner where they put it instead.
+    /// Resize for the next step: stays centred on `home` (unless a drag-out step places it, or the owner dragged it: then it keeps its top-right corner).
     func resize(to size: NSSize) {
         if !userMoved, let c = dragOutContent {
             // a step you drag files out of: beside the field / window you drop into, never over it (UI audit F1)
@@ -82,31 +71,25 @@ final class LensPanel: LensMovablePanel {
             invalidateShadow()
             return
         }
-        var f = NSRect(x: anchorRight.x - size.width, y: anchorRight.y - size.height, width: size.width, height: size.height)
-        if let w = window?.insetBy(dx: 8, dy: 8), w.width >= f.width, w.height >= f.height {
-            f.origin.x = max(w.minX, min(f.origin.x, w.maxX - f.width))
-            f.origin.y = max(w.minY, min(f.origin.y, w.maxY - f.height))
-        }
-        let screen = NSScreen.screens.first { $0.frame.contains(NSPoint(x: anchorRight.x - 1, y: anchorRight.y - 1)) } ?? NSScreen.main
-        if let v = screen?.visibleFrame {
-            f.origin.x = max(v.minX + 8, min(f.origin.x, v.maxX - f.width - 8))
-            f.origin.y = max(v.minY + 8, min(f.origin.y, v.maxY - f.height - 8))
-        }
+        let v = home
+        var f = NSRect(x: v.midX - size.width / 2, y: v.midY - size.height / 2, width: size.width, height: size.height)
+        f.origin.x = max(v.minX + 8, min(f.origin.x, v.maxX - f.width - 8))
+        f.origin.y = max(v.minY + 8, min(f.origin.y, v.maxY - f.height - 8))
         setFrameProgrammatically(f)
         invalidateShadow()
     }
 
     /// The size each mode wants: list fits its rows; preview takes most of the window so a whole reply fits.
     private static let sectionHeaderStepMark: CGFloat = PaletteView.sectionHeaderStep
+    /// The list step's one size, on Tools, Recent and Here: the largest list, Recent with 10 rows (header and strip 120, rows,
+    /// the coverage line 24), whatever the row count, filter or empty state.
+    static let listSize = NSSize(width: RecentPillState.width, height: 120 + 10 * RecentPillState.rowHeight + 8 + 24)
     @MainActor static func size(for model: PaletteModel, window axFrame: CGRect?) -> NSSize {
         let w: CGFloat = 600, chrome: CGFloat = 120
         let row: CGFloat = model.pill == .tools ? 37 : 33   // Tools rows carry a number badge
         switch model.mode {
         case .list:
-            if model.showsRecentList {
-                let n = model.recentRows.count
-                return NSSize(width: RecentPillState.width, height: n == 0 ? 240 : chrome + CGFloat(min(n, model.pill == .shots ? 7 : 10)) * model.listRowHeight + 8 + (model.pill == .recent ? 24 : 0))
-            }
+            if !model.fromDrawer { return listSize }   // one size on every pill: switching pills never moves or resizes the window
             let sections = model.sections
             let n = sections.reduce(0) { $0 + $1.items.count }
             let headers = CGFloat(PaletteSections.headerCount(sections, within: 10)) * PaletteView.sectionHeaderStep
@@ -655,11 +638,11 @@ final class PaletteModel {
         return false
     }
 
-    /// The pill strip: Tools (the flat numbered home) · Recent · Shots · Here (today's rows).
+    /// The pill strip: Tools (the flat numbered home) · Recent · Here (today's rows).
     var pills = PillState()
     /// Which control has the keyboard (Tab / ⇧Tab move it): the filter, or the list (Space marks while a filter is typed).
     var listFocus: ListFocus = .filter
-    /// Esc on a list that Tools opened (Recent Files, Recent Screenshots) goes back to Tools before it closes.
+    /// Esc on the list that Tools opened (Recent Files) goes back to Tools before it closes.
     var pillBack: Pill?
     var pill: Pill { pills.current }
     /// rex found (Pane Shot only shows then); read when the palette opens
@@ -679,12 +662,11 @@ final class PaletteModel {
         onLayout?()
     }
 
-    /// The Tools row's one-line detail: live for the two list rows, fixed text for the rest.
+    /// The Tools row's one-line detail: live for Recent Files, fixed text for the rest.
     func toolDetail(_ item: PaletteItem) -> String {
-        _ = recent.tick   // re-read when the watcher or the screenshot listing changed
+        _ = recent.tick   // re-read when the watcher changed
         switch item.action.id {
         case ToolRows.recentFilesID: return ToolRows.recentFilesDetail(RecentService.shared.entries, days: config.recent.days, now: Date())
-        case ToolRows.recentShotsID: return ToolRows.recentShotsDetail(ShotsService.shared.lastFiles, now: Date())
         default: return ToolRows.detail(id: item.action.id)
         }
     }
@@ -695,7 +677,7 @@ final class PaletteModel {
     }
 
     var allItems: [PaletteItem] {
-        if pills.current == .recent || pills.current == .shots { return [] }   // those pills are their own lists (`recentRows`)
+        if pills.current == .recent { return [] }   // that pill is its own list (`recentRows`)
         if pills.current != .here {
             return ToolRows.actions(for: pills.current, rex: rexFound).map { PaletteItem(action: $0, entity: nil, score: 0) }
         }
@@ -874,7 +856,7 @@ struct PaletteView: View {
         return false
     }
 
-    /// `Tools · Recent · Shots · Here`: click one, or ⌃Tab / ← →.
+    /// `Tools · Recent · Here`: click one, or Tab / ⇧Tab / ⌃Tab / ← →.
     private var pillStrip: some View {
         HStack(spacing: 2) {
             ForEach(Pill.allCases, id: \.self) { p in
@@ -892,7 +874,8 @@ struct PaletteView: View {
                 }
                 .buttonStyle(.plain)
                 .focusEffectDisabled()
-                .help("\(p.title) (⌃Tab)")
+                .help("\(p.title) (Tab)")
+                .focusable(false)
                 .accessibilityLabel("\(p.title) pill")
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
@@ -1497,18 +1480,20 @@ struct PaletteView: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 
+    /// The pill strip's key (the palette opened from the Review Drawer has no pills).
+    private var pillHint: String { model.fromDrawer ? "" : "Tab Next pill   " }
+
     private var footerText: String {
         let esc = "Esc \(model.escapeWord)"   // Back while a step is behind, Close only when none is
         switch model.mode {
         case .list where model.showsRecentList:
             return model.recentFooter(esc: esc)
         case .list where model.pill == .tools && !model.fromDrawer:
-            let tab = model.listFocus == .filter ? "Into list" : ToolRows.opens(id: model.selectedItem?.action.id ?? "") != nil ? "Open list" : "Back to filter"
-            return "⏎ Open   1–9 Run   Tab \(tab)   ⌃Tab Next pill   ⌘/ Keys"
+            return "⏎ Open   1–9 Run   Tab Next pill   ⌘/ Keys"
         case .list:
             return model.selectedItem?.entity?.kind == .path
-                ? "⏎ \(model.acceptVerb)   ⌃C Copy path   ↑↓ Select   ⌃Tab Next pill   ⌘Y Activity   \(esc)"
-                : "⏎ \(model.acceptVerb)   ↑↓ Select   ⌃Tab Next pill   ⌘Y Activity   \(esc)"
+                ? "⏎ \(model.acceptVerb)   ⌃C Copy path   ↑↓ Select   \(pillHint)⌘Y Activity   \(esc)"
+                : "⏎ \(model.acceptVerb)   ↑↓ Select   \(pillHint)⌘Y Activity   \(esc)"
         case .pick: return "⏎ \(model.acceptVerb)   Type to filter   \(esc)"
         case .ask(let item, _, _, _, let suggestions):
             return "⏎ \(model.acceptVerb)\(item.action.askOptional || !suggestions.isEmpty ? "   ↑↓ Recent" : "")   \(esc)"
@@ -1557,7 +1542,6 @@ struct PaletteView: View {
         case .fileSet(let name): "Filter \(name)…"
         case .saveTo: "New set name"
         case .ask(let item, _, _, let prompt, _): item.action.askPlaceholder ?? prompt
-        case .list where model.showsShots: "Filter screenshots:  shot-2026   *.png   !draft"
         case .list where model.showsRecentList: "Filter:  *.png   **.pdf   !draft"
         default: "Filter actions…"
         }

@@ -134,7 +134,7 @@ public enum ActionConfig {
         public var actions: [Action]
         public var settings: [String: TOMLValue]
         public var errors: [String]
-        /// the `[hotkeys]` table (palette, screenshot, here, recent, shots, tools)
+        /// the `[hotkeys]` table (palette, screenshot, here, recent, tools)
         public var hotkeys: [String: TOMLValue] = [:]
         /// the `[screenshot]` / `[pane-shot]` tables (lens-shot's settings, Bansho's keys)
         public var shot: [String: [String: TOMLValue]] = [:]

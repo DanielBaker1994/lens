@@ -121,7 +121,7 @@ public enum ShotHelper {
         }
     }
 
-    // MARK: palette rows (Tools `Screenshot`, Shots `Screenshot Recents`, Tools `Pane Shot`)
+    // MARK: palette rows (Tools `Screenshot`, Tools `Screenshot Recents`, Tools `Pane Shot`)
 
     public static let runPrefix = "lens:shot:"
 

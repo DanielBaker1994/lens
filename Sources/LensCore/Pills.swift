@@ -1,9 +1,9 @@
 import Foundation
 
-/// The palette's pill strip: `Tools · Recent · Shots · Here`. Tools is the flat numbered home (Hyper+S opens on it); Here is
-/// today's list (rows tied to the app in front); Recent and Shots are the file lists the first two Tools rows open.
+/// The palette's pill strip: `Tools · Recent · Here`. Tools is the flat numbered home (Hyper+S opens on it); Here is
+/// today's list (rows tied to the app in front); Recent is the file list the first Tools row opens.
 public enum Pill: String, CaseIterable, Sendable {
-    case tools, recent, shots, here
+    case tools, recent, here
     public var title: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
     /// Next in the strip, wrapping (Here → Tools).
     public var next: Pill { let a = Pill.allCases; return a[(a.firstIndex(of: self)! + 1) % a.count] }
@@ -36,11 +36,11 @@ public struct PillState: Equatable, Sendable {
 public enum PillKeys {
     public enum Move: Equatable, Sendable { case next, previous }
 
-    /// ⌃Tab / ⌃⇧Tab always; bare ← / → only when the filter is empty and the step gives → no row to open.
+    /// Tab / ⇧Tab and ⌃Tab / ⌃⇧Tab always (one press, one pill); bare ← / → only when the filter is empty and the step gives → no row to open.
     /// Usage: `PillKeys.move(keyCode: 124, ctrl: false, shift: false, otherModifiers: false, queryEmpty: true, rightOpensRow: false)` → `.next`
     public static func move(keyCode: UInt16, ctrl: Bool, shift: Bool, otherModifiers: Bool, queryEmpty: Bool, rightOpensRow: Bool) -> Move? {
         guard !otherModifiers else { return nil }
-        if keyCode == NavigationKey.Code.tab { return ctrl ? (shift ? .previous : .next) : nil }
+        if keyCode == NavigationKey.Code.tab { return shift ? .previous : .next }
         guard !ctrl, !shift, queryEmpty, !rightOpensRow else { return nil }
         if keyCode == NavigationKey.Code.right { return .next }
         if keyCode == NavigationKey.Code.left { return .previous }
@@ -62,14 +62,9 @@ public enum PillKeys {
 /// Which control of a list step has the keyboard: the filter (typing) or the list (Space marks while a filter is typed).
 public enum ListFocus: Equatable, Sendable { case filter, list }
 
-/// Tab / ⇧Tab = next / previous control, nothing else (filter → list → filter). On a Tools list that has the focus, Tab on
-/// row 1 or 2 opens that list (Recent Files, Recent Screenshots) instead of going back to the filter.
-/// Usage: `TabKey.resolve(focus: .filter, shift: false, pill: .tools, selectedOpens: .recent)` → `.focus(.list)`
+/// Tab / ⇧Tab in the palette opened from the Review Drawer (it has no pills): next / previous control (filter → list → filter).
+/// On every other list step Tab is `PillKeys.move` (next / previous pill).
+/// Usage: `TabKey.next(focus: .filter)` → `.list`
 public enum TabKey {
-    public enum Result: Equatable, Sendable { case focus(ListFocus), openPill(Pill) }
-
-    public static func resolve(focus: ListFocus, shift: Bool, pill: Pill, selectedOpens: Pill?) -> Result {
-        if focus == .list, !shift, pill == .tools, let p = selectedOpens { return .openPill(p) }
-        return .focus(focus == .filter ? .list : .filter)
-    }
+    public static func next(focus: ListFocus) -> ListFocus { focus == .filter ? .list : .filter }
 }

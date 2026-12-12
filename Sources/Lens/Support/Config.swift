@@ -25,7 +25,7 @@ struct Config: Sendable {
     var recent: RecentSettings { RecentSettings.parse(recentTable) }
 
     /// Every global key: palette (Hyper+S, opens on Tools), screenshot (Hyper+X), here (Hyper+Space, opens on Here),
-    /// and recent / shots / tools (off until set). The old top-level `hotkey = …` means `here`.
+    /// and recent / tools (off until set; an old `shots = …` line is ignored). The old top-level `hotkey = …` means `here`.
     var hotkeys: HotkeyPlan { HotkeyPlan.resolve(top: settings, table: hotkeyTable) }
     /// the key that opens Lens on Here (the orb's), or "" when off
     var hotkey: String { hotkeys.spec(.here) ?? "" }
@@ -81,12 +81,11 @@ struct Config: Sendable {
 # Global keys (modifiers: hyper cmd ctrl opt shift; keys: a-z 0-9 space return f1-f12 / , . ; ' [ ] - =). "" = off.
 # An old top-level `hotkey = "…"` still works and means `here`.
 [hotkeys]
-palette = "hyper+s"        # opens the palette on Tools; pressed again while open: the next pill (Tools → Recent → Shots → Here)
+palette = "hyper+s"        # opens the palette on Tools; pressed again while open: the next pill (Tools → Recent → Here)
 screenshot = "hyper+x"     # the screenshot overlay (lens-shot, Lens's own helper)
 here = "hyper+space"       # opens the palette on Here (the rows for the app in front)
 keys = "hyper+/"           # every Lens key on one sheet (⌘/ in a panel shows that step's keys)
-# recent = "hyper+r"       # open straight on Recent / Shots / Tools (off by default)
-# shots = ""
+# recent = "hyper+r"       # open straight on Recent / Tools (off by default)
 # tools = ""
 # (keep top-level settings above [hotkeys]: a key below it belongs to the table)
 

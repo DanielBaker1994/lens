@@ -30,7 +30,6 @@ extension LensApp {
     func wireRecent() {
         model.recent.enter = { [weak self] in self?.recentEnter() }
         model.recent.menu = { [weak self] in self?.recentMenu() }
-        model.recent.edit = { [weak self] in self?.recentRun(.editScreenshot) }
         RecentService.shared.onChange = { [weak self] in self?.model.recent.tick += 1 }
     }
 
@@ -42,7 +41,7 @@ extension LensApp {
     func handleRecent(_ k: KeyStroke) -> Bool {
         let empty = model.query.isEmpty
         let rows = model.recentRows
-        if let key = RecentKey.classify(k, queryEmpty: empty, shots: model.showsShots, listFocus: model.listFocus == .list) {
+        if let key = RecentKey.classify(k, queryEmpty: empty, listFocus: model.listFocus == .list) {
             switch key {
             case .mark:
                 if rows.indices.contains(model.selected), !rows[model.selected].isSearch {
@@ -67,7 +66,6 @@ extension LensApp {
             case .merge: recentRun(.mergeScreenshots)
             case .copyText: recentRun(.copyText)
             case .copyMarkdown: recentRun(.copyMarkdown)
-            case .recentsGrid: if model.showsShots { recentRun(.recentsGrid) }
             }
             return true
         }
@@ -82,7 +80,11 @@ extension LensApp {
         case .accept: recentEnter(); return true
         case .backOnEmpty: return false
         case let i?:
-            if let t = ListCursor.index(for: i, from: model.selected, count: rows.count) { model.selected = t; model.recent.note = nil; return true }
+            if let t = ListCursor.index(for: i, from: model.selected, count: rows.count) {
+                model.selected = t; model.recent.note = nil
+                if !empty { model.listFocus = .list }   // ↑ ↓ with a filter typed: the list has the keyboard, so Space marks (typing returns it to the filter)
+                return true
+            }
             return handleCommon(i)
         case nil: return false
         }
@@ -181,11 +183,11 @@ extension LensApp {
         let t = model.recentTargets
         guard !t.isEmpty else { return nil }
         let images = t.allSatisfy { Self.isImageFile($0.path) }
-        let cmds = RecentCommand.menu(count: t.count, allImages: images, helper: ShotHelperService.shared.usable, shots: model.showsShots)
+        let cmds = RecentCommand.menu(count: t.count, allImages: images, helper: ShotHelperService.shared.usable)
         Log.info("recent", "row menu: \(cmds.count) commands for \(t.count) file(s)\(images ? ", pictures" : "")")
         let m = NSMenu()
         for c in cmds {
-            if c == .editScreenshot || c == .recentsGrid || c == .rename || c == .forget { m.addItem(.separator()) }
+            if c == .editScreenshot || c == .rename || c == .forget { m.addItem(.separator()) }
             let item = ClosureMenuItem(c.title, symbol: c.symbol) { [weak self] in self?.recentRun(c) }
             if let h = c.hint {
                 let s = NSMutableAttributedString(string: c.title + "    ")
@@ -252,9 +254,6 @@ extension LensApp {
             model.uploadFiles = paths
             model.uploadSubfolder = nil
             openSCPLine(.upload, send: paths, sendLabel: Self.sendLabel(paths, set: nil))
-        case .recentsGrid:
-            hide()
-            sendToShotHelper(.screenshot(["--recents"]), what: "screenshot recents")
         case .editScreenshot, .copyText, .mergeScreenshots:
             guard paths.allSatisfy({ Self.isImageFile($0) }) else { model.recent.note = "Not a picture: \(c.title) needs images"; return }
             guard let r = c.shotRequest(paths: paths) else { model.recent.note = "Mark two or more pictures to merge them"; return }

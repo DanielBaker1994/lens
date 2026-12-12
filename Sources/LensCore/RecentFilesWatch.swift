@@ -136,8 +136,11 @@ public struct RecentLedger: Sendable {
 
     // MARK: scope and rules
 
-    /// The folders under `~/Library` that are kept: the cloud providers (OneDrive, Dropbox, Google Drive …) and iCloud Drive.
-    public var cloudRoots: [String] { [home + "/Library/CloudStorage", home + "/Library/Mobile Documents"] }
+    /// The folder under `~/Library` that is kept: the cloud providers (OneDrive, Dropbox, Google Drive …). iCloud Drive
+    /// (`~/Library/Mobile Documents`) is not: nothing from it is used, so it is never scanned, listed or cross-checked.
+    public var cloudRoots: [String] { [home + "/Library/CloudStorage"] }
+    /// iCloud Drive: excluded from the FSEvents stream and dropped from the callback before anything else looks at it.
+    public var iCloudRoot: String { home + "/Library/Mobile Documents" }
 
     /// Folders outside the plain `~` rule that are watched on purpose: the cloud roots, the screenshot folders (Lens's history
     /// folder lives in `~/Library`), `[recent] include`.
@@ -415,6 +418,8 @@ public final class RecentFilesWatch: @unchecked Sendable {
     private let env: RecentEnv
     private let spotlight: @Sendable (Date, [String]) -> [String]
     private var days: Int
+    /// `~/Library/Mobile Documents/` (what the stream callback compares paths with, off the queue: set once at init)
+    let iCloudPrefix: String
     private var stream: FSEventStreamRef?
     private var started = false
     private var replaying = false
@@ -438,7 +443,7 @@ public final class RecentFilesWatch: @unchecked Sendable {
                 spotlight: @escaping @Sendable (Date, [String]) -> [String] = { RecentSpotlight.find(since: $0, roots: $1) }) {
         ledger = RecentLedger(home: home, ignore: ignore, screenshotDirs: screenshotDirs, limit: limit, tmpDir: tmpDir)
         ledger.includeDirs = Self.expand(include)
-        self.store = store; self.days = max(1, days); self.env = env; self.spotlight = spotlight
+        self.store = store; self.iCloudPrefix = home + "/Library/Mobile Documents/"; self.days = max(1, days); self.env = env; self.spotlight = spotlight
     }
 
     static func expand(_ dirs: [String]) -> [String] {
@@ -468,7 +473,7 @@ public final class RecentFilesWatch: @unchecked Sendable {
         queue.async { [self] in startOnQueue() }
     }
 
-    /// Where the stream watches: `~` (covers ~/Library/CloudStorage and Mobile Documents too), `/private/tmp`, `$TMPDIR`, and
+    /// Where the stream watches: `~` (covers ~/Library/CloudStorage; iCloud Drive is excluded), `/private/tmp`, `$TMPDIR`, and
     /// screenshot / included folders outside `~`.
     static func watchedPaths(_ l: RecentLedger) -> [String] {
         var out = [l.home, "/private/tmp"]
@@ -521,8 +526,10 @@ public final class RecentFilesWatch: @unchecked Sendable {
             let arr = unsafeBitCast(paths, to: NSArray.self) as? [NSDictionary] ?? []
             var batch: [(RecentLedger.Event, UInt32)] = []
             var maxID: UInt64 = 0
+            let icloud = me.iCloudPrefix
             for (i, d) in arr.enumerated() where i < count {
                 maxID = max(maxID, ids[i])
+                if let p = d["path"] as? String, p.hasPrefix(icloud) { continue }   // iCloud Drive: dropped at once (the stream excludes it too)
                 batch.append((.init(path: d["path"] as? String ?? "", flags: RecentFlags(rawValue: flags[i]), id: (d["fileID"] as? NSNumber)?.uint64Value), flags[i]))
             }
             me.handle(batch, lastID: maxID)
@@ -531,6 +538,7 @@ public final class RecentFilesWatch: @unchecked Sendable {
             onLog?("FSEventStreamCreate failed")
             return
         }
+        FSEventStreamSetExclusionPaths(s, [ledger.iCloudRoot] as CFArray)
         FSEventStreamSetDispatchQueue(s, queue)
         FSEventStreamStart(s)
         lock.lock(); stream = s; lock.unlock()
@@ -652,7 +660,7 @@ public final class RecentFilesWatch: @unchecked Sendable {
     private func refreshCoverage() {
         let fm = FileManager.default
         let cloud = (try? fm.contentsOfDirectory(atPath: ledger.home + "/Library/CloudStorage")) ?? []
-        let c = RecentCoverage(watching: RecentCoverage.labels(cloudFolders: cloud, hasICloud: fm.fileExists(atPath: ledger.home + "/Library/Mobile Documents"),
+        let c = RecentCoverage(watching: RecentCoverage.labels(cloudFolders: cloud,
                                                               includes: ledger.includeDirs.filter { !$0.hasPrefix(ledger.home + "/Library/") }),
                                since: ledger.coverageSince ?? Date().timeIntervalSince1970, gap: ledger.gap)
         lock.lock(); coverageSnapshot = c; missCount = ledger.misses; lock.unlock()
@@ -751,7 +759,7 @@ public final class RecentFilesWatch: @unchecked Sendable {
     }
 
     /// Files from the last `days` in Downloads / Desktop / Documents and the top of `~` (two levels), the cloud folders
-    /// (OneDrive, Dropbox, iCloud Drive), git-repo dot folders and `[recent] include`, Lens's screenshot folder, `/private/tmp`
+    /// (OneDrive, Dropbox, Google Drive; not iCloud Drive), git-repo dot folders and `[recent] include`, Lens's screenshot folder, `/private/tmp`
     /// and `$TMPDIR`: so the list is not empty after the first start. Birth time ≥ modified time = created.
     static func seed(ledger l: RecentLedger, days: Int, env: RecentEnv) -> [RecentEntry] {
         let since = Date().timeIntervalSince1970 - Double(days) * 86400
@@ -777,7 +785,6 @@ public final class RecentFilesWatch: @unchecked Sendable {
         scan("/private/tmp", depth: 1)
         if !l.tmpDir.isEmpty { scan(l.tmpDir, depth: 1) }
         for c in (try? fm.contentsOfDirectory(atPath: l.cloudRoots[0])) ?? [] where !c.hasPrefix(".") { scan(l.cloudRoots[0] + "/" + c, depth: 3) }
-        scan(l.cloudRoots[1], depth: 4)   // Mobile Documents/com~apple~CloudDocs/…
         for d in l.screenshotDirs where !d.isEmpty { scan(d, depth: 0) }
         for d in l.includeDirs { scan(d, depth: 2) }
         for n in (try? fm.contentsOfDirectory(atPath: home)) ?? [] where n.hasPrefix(".") && !RecentLedger.hiddenNoise.contains(n) && l.repoCheck(home + "/" + n) {

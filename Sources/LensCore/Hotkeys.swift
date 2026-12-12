@@ -3,7 +3,7 @@ import Foundation
 /// The global keys Lens owns. `[hotkeys]` in settings.toml; an empty value turns a key off.
 /// Usage: `let plan = HotkeyPlan.resolve(top: cfg.top, table: cfg.hotkeys); plan.entries` → what to register.
 public enum HotkeySlot: String, CaseIterable, Sendable {
-    case palette, screenshot, here, recent, shots, tools, keys
+    case palette, screenshot, here, recent, tools, keys
 
     /// Defaults: Hyper+S opens on Tools, Hyper+X screenshots, Hyper+Space opens on Here, Hyper+/ the key sheet; the pill keys are off.
     public var defaultSpec: String {
@@ -12,7 +12,7 @@ public enum HotkeySlot: String, CaseIterable, Sendable {
         case .screenshot: "hyper+x"
         case .here: "hyper+space"
         case .keys: "hyper+/"
-        case .recent, .shots, .tools: ""
+        case .recent, .tools: ""
         }
     }
 
@@ -22,7 +22,6 @@ public enum HotkeySlot: String, CaseIterable, Sendable {
         case .palette, .tools: .tools
         case .recent: .recent
         case .here: .here
-        case .shots: .shots
         case .screenshot, .keys: nil
         }
     }

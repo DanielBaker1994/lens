@@ -26,9 +26,12 @@ struct LensKeysTests {
         #expect(LensKeys.everything(plan: plan).count > rows.count)
     }
 
-    @Test func shotsHasNoForgetButRecentHas() {
+    @Test func noShotsScopeAndTabIsAPillKey() {
+        #expect(KeyScope(rawValue: "shots") == nil)
         #expect(LensKeys.rows(for: .recent).contains { $0.keys == "⌘⌫" })
-        #expect(!LensKeys.rows(for: .shots).contains { $0.keys.contains("⌘⌫") })
+        #expect(LensKeys.rows(for: .palette).contains { $0.keys == "Tab  ⇧Tab" && $0.does.contains("pill") })
+        let g = LensKeys.globalRows(plan: HotkeyPlan.resolve(top: [:], table: ["shots": .string("hyper+r")]))
+        #expect(!g.contains { $0.does.contains("Shots") })
     }
 
     @Test func jsonRoundTrips() throws {
@@ -51,20 +54,11 @@ struct LensKeysTests {
             #expect(RecentKey.classify(k, queryEmpty: true) == want)
             #expect(has(.recent, label), "\(label) is not on the Recent sheet")
         }
-        let shots: [(KeyStroke, RecentKey, String)] = [
-            (cmd(14, "e", false), .edit, "⌘E"), (cmd(46, "m", false), .merge, "⌘M"), (cmd(17, "t", false), .copyText, "⌘T"),
-            (cmd(46, "m", true), .copyMarkdown, "⌘⇧M"), (cmd(5, "g", false), .recentsGrid, "⌘G"),
-        ]
-        for (k, want, label) in shots {
-            #expect(RecentKey.classify(k, queryEmpty: false, shots: true) == want)
-            #expect(has(.shots, label), "\(label) is not on the Shots sheet")
-        }
-        #expect(RecentKey.classify(cmd(C.delete, "", false), queryEmpty: true, shots: true) == nil, "⌘⌫ must not forget on Shots")
         #expect(has(.palette, "⌘W") && has(.palette, "⌘/") && has(.palette, "⌃W") && has(.palette, "1–9"))
     }
 
     @Test func systemClashesAreNamed() {
-        let bad = HotkeyPlan.resolve(top: [:], table: ["here": .string("cmd+space"), "shots": .string("shift+cmd+4")])
+        let bad = HotkeyPlan.resolve(top: [:], table: ["here": .string("cmd+space"), "recent": .string("shift+cmd+4")])
         let c = SystemShortcuts.clashes(bad)
         #expect(c.count == 2 && c[0].contains("Spotlight") && c[1].contains("screenshot of an area"))
         #expect(SystemShortcuts.clashes(plan).isEmpty, "Lens's own defaults must not clash with macOS")

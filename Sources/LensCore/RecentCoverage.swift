@@ -61,15 +61,14 @@ public struct RecentCoverage: Equatable, Sendable {
         return String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0)
     }
 
-    /// `~`, `/tmp`, one name per cloud provider folder (`OneDrive-Test` → OneDrive, `GoogleDrive-me@x.com` → Google Drive, `Dropbox`), iCloud.
-    public static func labels(cloudFolders: [String], hasICloud: Bool, includes: [String]) -> [String] {
+    /// `~`, `/tmp`, one name per cloud provider folder (`OneDrive-Test` → OneDrive, `GoogleDrive-me@x.com` → Google Drive, `Dropbox`); never iCloud Drive.
+    public static func labels(cloudFolders: [String], includes: [String]) -> [String] {
         var out = ["~", "/tmp"]
         for f in cloudFolders.sorted() where !f.hasPrefix(".") {
             let base = f.split(separator: "-", maxSplits: 1).first.map(String.init) ?? f
             let name = base == "GoogleDrive" ? "Google Drive" : base
             if !out.contains(name) { out.append(name) }
         }
-        if hasICloud { out.append("iCloud") }
         for i in includes { out.append((i as NSString).lastPathComponent) }
         return out
     }

@@ -511,7 +511,6 @@ struct UIConsistencyGuardTests {
         let handle = Self.body(of: "handle", in: app)
         #expect(Body.has(".closeNow", in: handle) && Body.has(".showKeys", in: handle) && Body.has(".deleteWordBack", in: handle), "LensApp.handle lost ⌘W / ⌘/ / ⌃W: \(section)")
         #expect(Body.has("allowBareDigits: true", in: handle), "bare 1–9 are gone from Here / pick lists: \(section)")
-        #expect(Self.read("Sources/Lens/App/LensApp+Recent.swift").contains("shots: model.showsShots"), "Shots offers ⌘⌫ Forget again: \(section)")
         // every surface that lists the sheet
         #expect(Self.body(of: "buildSettingsFiles", in: app)?.contains("Keyboard Shortcuts…") == true, "menu bar lost Keyboard Shortcuts…: \(section)")
         #expect(Self.body(of: "showActionSettingsMenu", in: app)?.contains("Keyboard Shortcuts…") == true, "header ⚙ lost Keyboard Shortcuts…: \(section)")
@@ -523,7 +522,7 @@ struct UIConsistencyGuardTests {
         for needle in ["KeySheet.swift", "LensKeys", "Keyboard Shortcuts…", "SystemShortcuts", "keys.sh", "recv->shown", "hiddenMainMenu"] {
             #expect(Self.doc.contains(needle), "docs/UI-SURFACES.md lost `\(needle)`: \(section)")
         }
-        // every key the sheet lists for the Shots / Recent scopes has a handler case
+        // every key the sheet lists for the Recent scope has a handler case
         for k in ["case .quickLook", "case .copyFile", "case .open", "case .reveal", "case .rename", "case .forget"] {
             #expect(Self.read("Sources/Lens/App/LensApp+Recent.swift").contains(k), "no handler for `\(k)`: \(section)")
         }
@@ -532,8 +531,8 @@ struct UIConsistencyGuardTests {
     @Test func pillsHotkeysAndForwardedRowsStayInStep() {
         let palette = Self.read("Sources/Lens/UI/Palette.swift")
         let section = "docs/UI-SURFACES.md §2.7 Pills, Tools rows and global hotkeys"
-        Self.expectOrder(["Tools", "Recent", "Shots", "Here"], in: Pill.allCases.map(\.title).joined(separator: " "), surface: "Pill order", section: section)
-        #expect(palette.contains("pillStrip") && palette.contains("⌃Tab Next pill"), "Palette header / footer lost the pill strip: \(section)")
+        Self.expectOrder(["Tools", "Recent", "Here"], in: Pill.allCases.map(\.title).joined(separator: " "), surface: "Pill order", section: section)
+        #expect(palette.contains("pillStrip") && palette.contains("Tab Next pill"), "Palette header / footer lost the pill strip: \(section)")
         #expect(Self.lensApp.contains("PillKeys.move") && Self.lensApp.contains("hotkeyPressed"), "palette keys / hotkeys: \(section)")
         Self.expectOrder(["addOpenLens(to: m)", "addScreenshot(to: m)"], in: Self.lensApp, surface: "Menu bar group B", section: section)
         #expect(Body.has("Hotkey Not Registered", in: Self.body(of: "addHealth", in: Self.lensApp)), "menu bar health group lost the per-key hotkey rows: \(section)")
@@ -576,29 +575,31 @@ struct UIConsistencyGuardTests {
         #expect(ActionConfig.load(user: nil).actions.allSatisfy { !$0.id.hasPrefix("recent") }, "no generic Recent row in Here (CLAUDE.md): \(section)")
     }
 
-    /// Bansho merge Phase 3b: the Shots pill (thumbnail list over the history folder, editor / merge / text keys, doctor line) on every surface.
-    @Test func shotsPillStaysInStep() {
-        let section = "docs/UI-SURFACES.md §2.7 Pills (Shots pill)"
-        let recentApp = Self.read("Sources/Lens/App/LensApp+Recent.swift")
+    /// Tab pills, one fixed centred size, no Shots pill (owner, 2026-12-12): on every surface.
+    @Test func tabPillsFixedSizeCentredAndNoShotsStayInStep() {
+        let section = "docs/UI-SURFACES.md §2.7 Pills"
         let palette = Self.read("Sources/Lens/UI/Palette.swift")
-        #expect(palette.contains("showsShots") && Self.read("Sources/Lens/UI/RecentPillView.swift").contains("ShotThumbView"), "Palette lost the Shots list: \(section)")
-        #expect(Self.read("Sources/Lens/Core/ShotsService.swift").contains("CGImageSourceCreateThumbnailAtIndex"), "thumbnails must come from ImageIO: \(section)")
-        for k in ["case .edit", "case .merge", "case .copyText", "case .copyMarkdown", "case .recentsGrid"] {
+        let recentApp = Self.read("Sources/Lens/App/LensApp+Recent.swift")
+        #expect(Pill.allCases.map(\.rawValue) == ["tools", "recent", "here"], "the Shots pill is gone: \(section)")
+        #expect(!HotkeySlot.allCases.map(\.rawValue).contains("shots"), "no `shots` hotkey slot: \(section)")
+        for gone in ["ShotsService", "ShotList", "showsShots", "ShotThumbView", "shotHistory"] {
+            for f in ["Sources/Lens/UI/Palette.swift", "Sources/Lens/UI/RecentPillView.swift", "Sources/Lens/App/LensApp.swift", "Sources/Lens/App/LensApp+Recent.swift", "Sources/Lens/Support/Doctor.swift"] {
+                #expect(!Self.read(f).contains(gone), "`\(gone)` is back in \(f): \(section)")
+            }
+        }
+        #expect(ToolRows.rows.allSatisfy { $0.pill != .recent && $0.id != "tools-recent-shots" }, "no Recent Screenshots row: \(section)")
+        #expect(ToolRows.rows.contains { $0.id == "shot-screenshot-recents" && $0.pill == .tools }, "the overlay's Recents grid must stay reachable: \(section)")
+        for k in ["case .edit", "case .merge", "case .copyText", "case .copyMarkdown"] {
             #expect(recentApp.contains(k), "LensApp+Recent.swift does not handle `\(k)`: \(section)")
         }
-        #expect(Self.read("Sources/Lens/Support/Doctor.swift").contains("shotHistory"), "`Lens doctor` lost the Screenshot history line: \(section)")
-        #expect({ () -> String in
-            var r = DoctorReport(accessibility: true, ai: .init(usable: true, status: ""), mdgenPath: nil, rexPath: nil,
-                                 settings: .init(exists: false, actionCount: 0), dictionaryWords: 0,
-                                 ssh: .init(iniExists: false, iniHosts: 0, iniFolders: 0, sshConfigHosts: 0), hotkey: "x")
-            r.shotHistory = ShotHistoryStatus(folder: "~/s", exists: true, count: 2)
-            return DoctorReport.formatText(r)
-        }().contains("Screenshot history"), "Doctor text lost the Screenshot history line: \(section)")
-        for needle in ["Shots pill", "ShotList", "ShotThumbs", "⌘E", "⌘M", "⌘T", "⌘⇧M", "⌘G", "Screenshot history", "Merge into One Screenshot", "shots.sh"] {
+        // Tab = next pill (drawer palette excepted), one size, centred on the mouse's screen
+        #expect(Self.lensApp.contains("handleDrawerTab") && Self.lensApp.contains("PillKeys.move"), "Tab / ⇧Tab must switch pills: \(section)")
+        #expect(palette.contains("listSize") && palette.contains("func place(size:") && palette.contains("v.midX"), "fixed size / centring: \(section)")
+        #expect(recentApp.contains("model.listFocus = .list"), "↑ ↓ must give the Recent list the keyboard (Space marks): \(section)")
+        for needle in ["Tools · Recent · Here", "Tab / ⇧Tab", "centred", "No Shots pill", "Hyper+X"] {
             #expect(Self.doc.contains(needle), "docs/UI-SURFACES.md lost `\(needle)`: \(section)")
         }
-        #expect(ToolRows.rows.allSatisfy { $0.pill != .shots }, "Shots is native now; no Tools row: \(section)")
-        #expect(ToolRows.rows.contains { $0.id == "shot-screenshot-recents" && $0.pill == .tools }, "the overlay's Recents grid must stay reachable: \(section)")
+        #expect(!Self.doc.contains("Tools · Recent · Shots"), "docs still name the Shots pill: \(section)")
     }
 
     /// Bansho merge Phase 2: Hyper+X, the Shots / Tools screenshot rows and the doctor line go to lens-shot, on every surface.

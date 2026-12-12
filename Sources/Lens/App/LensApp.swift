@@ -304,7 +304,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         navStack.removeAll()
         readyJobID = id
         model.mode = .result(text: text, note: note, safetyWarning: warn, original: original, html: html, replace: replace)
-        panel.place(window: ready.ctx.windowFrame, pill: button.currentFrame, size: LensPanel.size(for: model, window: ready.ctx.windowFrame))
+        panel.place(size: LensPanel.size(for: model, window: ready.ctx.windowFrame))
         ignoreResignUntil = Date().addingTimeInterval(0.45)
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
@@ -415,7 +415,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if activity.isVisible && !panel.isKeyWindow { return .activity }
         if reviewDrawer.isVisible && !panel.isKeyWindow { return .review }
         switch model.mode {
-        case .list: return model.showsShots ? .shots : model.showsRecentList ? .recent : model.pill == .tools && !model.fromDrawer ? .tools : .here
+        case .list: return model.showsRecentList ? .recent : model.pill == .tools && !model.fromDrawer ? .tools : .here
         case .mark: return .mark
         case .fileSet: return .fileSet
         case .sshForm, .scpLine: return .form
@@ -456,7 +456,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// Opens the palette on `pill` over the app in front (Hyper+S: Tools, Hyper+Space: Here); closes it when it is up.
-    func toggle(anchorOverride: NSRect? = nil, pill: Pill = .here) {
+    func toggle(pill: Pill = .here) {
         if !grammar.isWorking, grammar.phase != .idle { grammar.used(); syncGrammarOrb(); grammarSeen() }   // you used Lens: the outcome is acknowledged
         changeToast.hide()
         reviewDrawer.hide(restoreFocus: false)
@@ -485,12 +485,10 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.recent.reset()
         model.listFocus = .filter
         model.pillBack = nil
-        if model.showsRecentList { ShotsService.shared.refresh(config: model.config) }
-        else { ShotsService.shared.warm(config: model.config) { [weak self] in self?.model.recent.tick += 1 } }   // the Tools row's count, read off the main thread
-        if model.showsRecentList { Log.info(model.showsShots ? "shots" : "recent", "palette: \(model.recentRows.count) rows, first \(model.recentRows.prefix(3).map(\.name).joined(separator: ", ")); ⏎ \(model.recentEnter.verb)") }
+        if model.showsRecentList { Log.info("recent", "palette: \(model.recentRows.count) rows, first \(model.recentRows.prefix(3).map(\.name).joined(separator: ", ")); ⏎ \(model.recentEnter.verb)") }
         Log.info("show", "\(model.ctx.summary)\(model.ctx.capabilities.isEmpty ? "" : " [\(model.ctx.capabilities.joined(separator: ","))]") → \(model.items.map(\.action.id).joined(separator: " "))")
         model.focusTick += 1
-        panel.place(window: model.ctx.windowFrame, pill: anchorOverride ?? button.currentFrame, size: LensPanel.size(for: model, window: model.ctx.windowFrame))
+        panel.place(size: LensPanel.size(for: model, window: model.ctx.windowFrame))
         ignoreResignUntil = Date().addingTimeInterval(0.45)
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
@@ -621,23 +619,17 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// The one Esc rule (docs/UI-SURFACES.md §2.3), after the caller cleared a typed filter: back one step, and
     /// close only when there is no step behind. A palette opened from the Review Drawer (Tab) has the drawer behind it.
-    /// Tab / ⇧Tab: filter → list → filter; on a Tools list with the keyboard, Tab on row 1 or 2 opens that list.
-    func handleTab(shift: Bool) {
-        let opens = model.pill == .tools ? model.selectedItem.flatMap { ToolRows.opens(id: $0.action.id) } : nil
-        switch TabKey.resolve(focus: model.listFocus, shift: shift, pill: model.pill, selectedOpens: opens) {
-        case .focus(let f):
-            model.listFocus = f
-            if f == .filter { model.focusTick += 1 }
-            Log.info("keys", "Tab → \(f == .list ? "list" : "filter")")
-        case .openPill(let p): openPillFromTools(p)
-        }
+    /// Tab / ⇧Tab in the palette opened from the Review Drawer (no pills there): filter ↔ list. Everywhere else Tab is a pill key (`PillKeys.move`).
+    func handleDrawerTab() {
+        model.listFocus = TabKey.next(focus: model.listFocus)
+        if model.listFocus == .filter { model.focusTick += 1 }
+        Log.info("keys", "Tab → \(model.listFocus == .list ? "list" : "filter")")
     }
 
-    /// Recent Files / Recent Screenshots (⏎, Tab, a click, bare 1 / 2): that pill, with Esc leading back to Tools.
+    /// Recent Files (⏎, a click, bare 1): the Recent pill, with Esc leading back to Tools.
     func openPillFromTools(_ p: Pill) {
         model.switchPill(to: p)
         model.pillBack = .tools
-        if p == .shots { ShotsService.shared.refresh(config: model.config) }
         model.focusTick += 1
         Log.info("pill", "Tools row opened \(p.rawValue)")
     }
@@ -808,7 +800,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 model.switchPill(to: move == .next ? model.pill.next : model.pill.previous)
                 return true
             }
-            if k.keyCode == NavigationKey.Code.tab, !k.cmd, !k.ctrl, !k.opt { handleTab(shift: k.shift); return true }   // Tab: next control, never a mark or a row step
+            if k.keyCode == NavigationKey.Code.tab, !k.cmd, !k.ctrl, !k.opt { handleDrawerTab(); return true }   // (only the palette from the drawer gets here: elsewhere Tab is a pill key)
             if model.showsRecentList { return handleRecent(k) }   // the Recent pill's own keys (LensApp+Recent.swift)
             let intent = NavigationKey.classify(k, isQueryEmpty: queryEmpty, allowBareDigits: true)
             switch intent {
@@ -2230,7 +2222,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.mode = .list
         let dir = TransferPaths.cleanRemote(directory)
         openSCPLine(.download, server: host, path: dir == "/" ? "/" : dir + "/")
-        panel.place(window: model.ctx.windowFrame, size: LensPanel.size(for: model, window: model.ctx.windowFrame))
+        panel.place(size: LensPanel.size(for: model, window: model.ctx.windowFrame))
         ignoreResignUntil = Date().addingTimeInterval(0.45)
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
@@ -2251,7 +2243,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             model.query = ""
             model.selected = 0
             model.mode = .message("\"\(fallbackTitle)\" isn't available in \(model.ctx.appName.isEmpty ? "this app" : model.ctx.appName) right now.\n\(hint)", error: false)
-            panel.place(window: model.ctx.windowFrame, pill: anchor ?? button.currentFrame, size: LensPanel.size(for: model, window: model.ctx.windowFrame))
+            panel.place(size: LensPanel.size(for: model, window: model.ctx.windowFrame))
             NSApp.activate()
             panel.makeKeyAndOrderFront(nil)
             installKeyMonitor()
@@ -2261,7 +2253,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         navStack.removeAll()
         model.query = ""
         model.selected = 0
-        panel.place(window: model.ctx.windowFrame, pill: anchor ?? button.currentFrame, size: LensPanel.size(for: model, window: model.ctx.windowFrame))
+        panel.place(size: LensPanel.size(for: model, window: model.ctx.windowFrame))
         ignoreResignUntil = Date().addingTimeInterval(0.45)
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
@@ -2569,7 +2561,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func openPaletteFromDrawer() {
         let behind = (reviewTarget ?? button.activeTarget).map { ($0, reviewDrawer.model.issues) }
         leaveDrawer { [weak self] anchor in
-            self?.toggle(anchorOverride: anchor)
+            self?.toggle()
             self?.model.fromDrawer = true   // Esc on the list goes back to the drawer ("Review › Actions")
             self?.drawerBehind = behind
         }

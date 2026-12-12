@@ -31,18 +31,6 @@ public struct RecentStatus: Encodable, Sendable, Equatable {
     }
 }
 
-/// What `Lens doctor` says about the Shots pill: the screenshot history folder it lists.
-public struct ShotHistoryStatus: Encodable, Sendable, Equatable {
-    public var folder: String
-    public var exists: Bool
-    public var count: Int
-    public init(folder: String, exists: Bool, count: Int) { self.folder = folder; self.exists = exists; self.count = count }
-    public var doctorLine: (mark: String, text: String) {
-        guard exists else { return ("--", "\(folder) does not exist yet (the first Hyper+X screenshot creates it); the Shots pill is empty") }
-        return ("ok", "\(count) picture\(count == 1 ? "" : "s") in \(folder) (the Shots pill lists the newest \(ShotList.limit))")
-    }
-}
-
 public struct DoctorReport: Encodable, Sendable, Equatable {
     public struct Benchmark: Encodable, Sendable, Equatable {
         public var seconds: Double
@@ -121,8 +109,6 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
     public var shotHelper: ShotHelper.Status?
     /// The Recent pill's file list (nil = not checked)
     public var recent: RecentStatus?
-    /// The Shots pill's history folder (nil = not checked)
-    public var shotHistory: ShotHistoryStatus?
     /// `claude` on PATH (Grammar fast runs `claude -p`)
     public var claudePath: String?
     /// LENS_GRAMMAR_AGENT test stub in effect
@@ -199,7 +185,6 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
         for c in r.hotkeyClashes { line("!!", "Hotkey", c) }
         if r.keyCount > 0 { line("ok", "Keys", "\(r.keyCount) keys on the ⌘/ sheet (Hyper+/: all; `Lens keys` or `Lens keys --json` prints them)") }
         if let rc = r.recent { let d = rc.doctorLine; line(d.mark, "Recent files", d.text) }
-        if let sh = r.shotHistory { let d = sh.doctorLine; line(d.mark, "Screenshot history", d.text) }
         if let h = r.shotHelper {
             let d = h.doctorLine
             line(d.mark, "Screenshot helper", d.text)

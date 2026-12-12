@@ -132,14 +132,14 @@ public enum RecentEnter: Equatable, Sendable {
 /// The keys of the Recent pill (D7, D8, K2–K5). Tab is not here: it is the next control (`TabKey`), never a mark. Typing into the filter is never taken: bare keys need an empty filter.
 public enum RecentKey: Equatable, Sendable {
     case mark, markAll, quickLook, menu, copyFile, copyPath, open, reveal, rename, forget
-    /// Shots (§4.2): ⌘E editor, ⌘M merge (2+ marked), ⌘T Copy Text, ⌘⇧M Copy as Markdown, ⌘G the overlay's Recents grid
-    case edit, merge, copyText, copyMarkdown, recentsGrid
+    /// Pictures (§4.2): ⌘E editor, ⌘M merge (2+ marked), ⌘T Copy Text, ⌘⇧M Copy as Markdown
+    case edit, merge, copyText, copyMarkdown
     /// ⌘F: Spotlight for every file changed today, with the filter typed
     case searchAll
     /// bare 1–9 on an empty filter, ⌘1–⌘9 always: row 0–8
     case row(Int)
 
-    public static func classify(_ k: KeyStroke, queryEmpty: Bool, shots: Bool = false, listFocus: Bool = false) -> RecentKey? {
+    public static func classify(_ k: KeyStroke, queryEmpty: Bool, listFocus: Bool = false) -> RecentKey? {
         let c = k.characters.lowercased()
         switch k.keyCode {
         case 49 where queryEmpty || listFocus:                      // Space (with a filter typed: only when the list has the focus)
@@ -147,7 +147,7 @@ public enum RecentKey: Equatable, Sendable {
             if k.shift && !k.cmd && !k.ctrl && !k.opt { return .quickLook }
             return nil
         case NavigationKey.Code.delete:
-            return k.cmdOnly && !shots ? .forget : nil
+            return k.cmdOnly ? .forget : nil
         default: break
         }
         if k.ctrlOnly, NavigationKey.key(k, "a", 0, control: "\u{01}") { return .markAll }
@@ -159,7 +159,6 @@ public enum RecentKey: Equatable, Sendable {
             if NavigationKey.key(k, "e", 14) { return .edit }
             if NavigationKey.key(k, "m", 46) { return .merge }
             if NavigationKey.key(k, "t", 17) { return .copyText }
-            if NavigationKey.key(k, "g", 5) { return .recentsGrid }
             if NavigationKey.key(k, "f", 3) { return .searchAll }
             if let d = NavigationKey.digit(k) { return .row(d) }
             if queryEmpty, NavigationKey.key(k, "a", 0) { return .markAll }
@@ -177,7 +176,7 @@ public enum RecentKey: Equatable, Sendable {
 
 /// One entry of the row menu (⌘K and right-click): the same list in both, with its key.
 public enum RecentCommand: String, CaseIterable, Sendable {
-    case open, reveal, copyPath, copyFile, quickLook, addToSet, upload, copyMarkdown, editScreenshot, mergeScreenshots, copyText, recentsGrid, rename, forget
+    case open, reveal, copyPath, copyFile, quickLook, addToSet, upload, copyMarkdown, editScreenshot, mergeScreenshots, copyText, rename, forget
 
     public var title: String {
         switch self {
@@ -192,7 +191,6 @@ public enum RecentCommand: String, CaseIterable, Sendable {
         case .editScreenshot: "Open in Screenshot Editor"
         case .mergeScreenshots: "Merge into One Screenshot"
         case .copyText: "Copy Text from Picture"
-        case .recentsGrid: "Screenshot Recents Grid"
         case .rename: "Rename…"
         case .forget: "Forget"
         }
@@ -212,7 +210,6 @@ public enum RecentCommand: String, CaseIterable, Sendable {
         case .mergeScreenshots: "⌘M"
         case .copyText: "⌘T"
         case .copyMarkdown: "⌘⇧M"
-        case .recentsGrid: "⌘G"
         default: nil
         }
     }
@@ -230,28 +227,21 @@ public enum RecentCommand: String, CaseIterable, Sendable {
         case .editScreenshot: "pencil.and.outline"
         case .mergeScreenshots: "square.on.square"
         case .copyText: "text.viewfinder"
-        case .recentsGrid: "square.grid.2x2"
         case .rename: "pencil"
         case .forget: "xmark.circle"
         }
     }
 
     public var imageOnly: Bool { self == .editScreenshot || self == .copyText || self == .mergeScreenshots }
-    /// Only on the Shots pill (it opens the overlay's grid, a view of the same folder).
-    public var shotsOnly: Bool { self == .recentsGrid }
     /// Works on one file only (the viewer, the rename box).
     public var singleOnly: Bool { self == .rename }
-    /// Not on Shots: that list is the screenshot folder, so "forget" would do nothing there.
-    public var notOnShots: Bool { self == .forget }
 
     /// The menu for `count` targets: image rows only when every target is a picture and the screenshot helper can take them.
-    public static func menu(count: Int, allImages: Bool, helper: Bool, shots: Bool = false) -> [RecentCommand] {
+    public static func menu(count: Int, allImages: Bool, helper: Bool) -> [RecentCommand] {
         allCases.filter { c in
             if c.imageOnly && !(allImages && helper) { return false }
             if c == .mergeScreenshots && count < 2 { return false }
-            if c.shotsOnly && !(shots && helper) { return false }
             if c.singleOnly && count != 1 { return false }
-            if c.notOnShots && shots { return false }
             return true
         }
     }
@@ -261,7 +251,6 @@ public enum RecentCommand: String, CaseIterable, Sendable {
         switch self {
         case .editScreenshot: paths.first.map { .edit($0) }
         case .mergeScreenshots: paths.count >= 2 ? .merge(paths) : nil
-        case .recentsGrid: .screenshot(["--recents"])
         case .copyText: .copyText(paths)
         default: nil
         }

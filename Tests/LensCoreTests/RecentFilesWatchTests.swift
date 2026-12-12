@@ -159,6 +159,12 @@ import CoreServices
         #expect(n.all.isEmpty)
         var o = RecentLedger(home: home, ignore: RecentIgnore(patterns: ["*.txt"])); o.load(data, now: 600, days: 14)
         #expect(o.all.isEmpty, "a new ignore rule also hides what was saved")
+        // iCloud Drive rows saved by an older Lens are dropped on load
+        var old = ledger()
+        old.items["\(home)/Library/Mobile Documents/com~apple~CloudDocs/n.md"] = .init(at: 500, why: .modified, source: nil)
+        old.items["\(home)/Library/CloudStorage/OneDrive-X/b.docx"] = .init(at: 500, why: .modified, source: nil)
+        var q = ledger(); q.load(old.encoded()!, now: 600, days: 14)
+        #expect(q.all.map(\.path) == ["\(home)/Library/CloudStorage/OneDrive-X/b.docx"], "no iCloud rows, OneDrive stays")
         var bad = ledger(); bad.load(Data("nope".utf8), now: 1)
         #expect(bad.all.isEmpty)
     }
