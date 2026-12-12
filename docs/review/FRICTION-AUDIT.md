@@ -79,16 +79,16 @@ Format per change: **Problem** · **Friction removed** · **Why this way / alter
   web text markers; the quoted thread was intact (screenshots `pasted.png`; log `select: character range refused;
   web text markers selected`, `paste: done`).
 
-### A3. The agent pipeline: `mdgen polish` (herdr "email" agent) + `mdgen email` HTML
+### A3. The agent pipeline: `mdgen polish` (Rex "email" agent) + `mdgen email` HTML
 - **Problem:** good rewrites in the user's voice, Outlook-friendly output, reusing an existing pipeline.
 - **Friction removed:** no copy → chat → paste round trip, which saves about 6 actions and 2 app switches.
-- **Why / alternatives:** the chain is Lens → bash → `mdgen polish` (Python) → `herdr agent prompt` → a Claude Code
-  **TUI** session in a herdr pane, using Read and Edit tools → mdgen scrapes the pane for the reply → Lens reads the
+- **Why / alternatives:** the chain is Lens → bash → `mdgen polish` (Python) → `Rex agent prompt` → a Claude Code
+  **TUI** session in a Rex pane, using Read and Edit tools → mdgen scrapes the pane for the reply → Lens reads the
   file (**verified**: `mdgen.py:922-1000`, `DefaultActions.swift:17-22`). Then a second process: pandoc + node + a
   warm Chrome worker for HTML (`mdgen.py:295-381`). Alternatives not taken: a direct Messages API call (text in, text
   out, streamable), `claude -p` headless, or the on-device spell checker for spelling.
 - **Assumptions:** that 6–9 s is acceptable for "fast grammar". **Not justified:** measured **9.1 s** for 378 chars
-  (**verified**, `lens.log` 23:25:47 → 23:25:56). Another assumption is that herdr is running with a healthy agent on
+  (**verified**, `lens.log` 23:25:47 → 23:25:56). Another assumption is that Rex is running with a healthy agent on
   the work Mac; mdgen's own error text says "If claude is stuck there: prefix+a → email, ctrl+c twice" (`mdgen.py:946`).
 - **New friction:** a 9 s spinner, and the agent's chatty note fills three lines of the preview (screenshot
   `preview2.png`). Most important: `mdgen email` wraps the output in a 720 px table with Helvetica Neue 16 px
@@ -188,7 +188,7 @@ Format per change: **Problem** · **Friction removed** · **Why this way / alter
 - **Problem:** a hotkey has to be remembered; the button makes Lens discoverable.
 - **Friction removed:** none for a hotkey user. One mouse click for a mouse user.
 - **Why this way:** bottom-right of the focused window, polled every 0.6 s (`AppButton.swift:30,47-49`, **verified**).
-- **Assumptions:** that the bottom-right corner is free. In Ghostty it covers the last screen line (prompt or herdr
+- **Assumptions:** that the bottom-right corner is free. In Ghostty it covers the last screen line (prompt or Rex
   status). In Outlook Web it sits over the reading pane or scrollbar (screenshot `button.png`, **verified**: 40×40 at
   1638,1034 in a 1690×1042 window).
 - **New friction:** the × is always drawn (`GrammarBadge.swift:185-186`). The button is promised even when the popup
@@ -221,8 +221,8 @@ Format per change: **Problem** · **Friction removed** · **Why this way / alter
 
 ### A14. Make Outlook draft from Markdown (Finder `.md` → `.eml`)
 - **Friction removed:** a terminal trip to run `mdgen email --open`.
-- **Assumption:** the user's Markdown is selected in Finder. The user writes Markdown in **nvim**. herdr reports the
-  focused pane's foreground process as `["nvim", "<file>"]` with its cwd (**verified**, `herdr pane process-info`),
+- **Assumption:** the user's Markdown is selected in Finder. The user writes Markdown in **nvim**. Rex reports the
+  focused pane's foreground process as `["nvim", "<file>"]` with its cwd (**verified**, `Rex pane process-info`),
   so the row could appear in Ghostty for the file being edited. Not built.
 
 ### A15. Logs, dev hooks, CLI (`Log`, `dev-run`, `probe`, `items`)
@@ -260,9 +260,9 @@ both Outlooks are open, and Draft reply on a reply that is already written.
 
 ## C. Missed opportunities (specific)
 
-### C1. Terminal context from herdr: the biggest unlock (**verified data source**, not built)
-`herdr pane list` gives the focused pane's `foreground_cwd` and `terminal_title`. `herdr pane process-info --pane ID`
-gives the foreground argv (e.g. `["nvim","."]`, or `["ssh","pihole"]` when ssh'd). Lens already depends on herdr. With it:
+### C1. Terminal context from Rex: the biggest unlock (**verified data source**, not built)
+`Rex pane list` gives the focused pane's `foreground_cwd` and `terminal_title`. `Rex pane process-info --pane ID`
+gives the foreground argv (e.g. `["nvim","."]`, or `["ssh","pihole"]` when ssh'd). Lens already depends on Rex. With it:
 - bare file names resolve against the pane's cwd (`ls` output → full path);
 - **when the foreground process is `ssh HOST`, Lens knows the host.** The remote folder comes from the terminal title,
   which Debian/Proxmox bash sets to `user@host: dir` (**hypothesis**: default `.bashrc`, not checked on these hosts);
@@ -277,7 +277,7 @@ That turns the scp flows into:
 | Finder selection → server | 6 actions + typing | hotkey → ⏎ → (host MRU) ⏎ → (folder MRU) ⏎ (4, no typing) |
 
 ### C2. Remote folders and hosts: critical design (the user asked to "really think critically")
-What fails today: three host sources (`~/.ssh/config`, Lens's `ssh_config`, herdr's `machine` list, which is empty
+What fails today: three host sources (`~/.ssh/config`, Lens's `ssh_config`, Rex's `machine` list, which is empty
 here), no recency, and the folder is typed every time. What **not** to build: a "favourite folders" manager window.
 It is one more thing to maintain, and the user already rejected adding rows that need upkeep. Proposal:
 
@@ -297,7 +297,7 @@ It is one more thing to maintain, and the user already rejected adding rows that
    This brings Lens level with zsh's remote completion. Without it, a typed path is worse than the terminal.
 5. **Optional pins, only if asked:** `[hosts.media-stack] dirs = ["/opt/stack"]` in settings.toml, shown above the
    MRU. Not needed on day one.
-6. **Local side of downloads:** offer the pane's local cwd (herdr) and the front Finder window's folder above
+6. **Local side of downloads:** offer the pane's local cwd (Rex) and the front Finder window's folder above
    `~/Downloads`. Remember the last choice per host.
 7. **Auth and speed:** run ssh/scp with `SSH_ASKPASS` pointing at a Lens-owned askpass mode (the Home Files app
    already uses this pattern) and `SSH_ASKPASS_REQUIRE=force`. Pass
@@ -370,7 +370,7 @@ It is one more thing to maintain, and the user already rejected adding rows that
 |---|---|---|---|
 | D1 | **Remove the Servers window + `~/external/lens/ssh_config` + the Include step** | zero hosts on this Mac; a second source of truth; replaced by C2 ordering + MRU | verified empty file; `Servers.swift` 171 lines, `setup.sh:57-64` |
 | D2 | **Remove "Download file via scp…" (type a path anywhere)** | the shell does it faster with completion; keep only inferred-host download | A10 |
-| D3 | **Remove OCR + Screen Recording** once Ghostty uses AX line bounds + herdr | OCR's only user is terminals (Webex blocks it); removes a permission and the recurring macOS dialog | A13 |
+| D3 | **Remove OCR + Screen Recording** once Ghostty uses AX line bounds + Rex | OCR's only user is terminals (Webex blocks it); removes a permission and the recurring macOS dialog | A13 |
 | D4 | **Merge button and grammar badge into one element**, Liquid-Glass styled (`docs/review/lens-button-concept.svg`): left edge, about 42 % down, half tucked, 60 % opacity at rest; slides out on hover; × only on hover; a small mark shows the state (typo count, ✓, ↑ for a transfer target) | two floating panels, two timers; the badge is off and the button is noise | `GrammarBadge.swift`, `AppButton.swift` |
 | D5 | **Event-driven button**: AXObserver for focused window, move and resize, plus `NSWorkspace` app activation, instead of a 0.6 s timer; enable Chrome web AX only when Lens is opened over Chrome | removes lag and the always-on `AXEnhancedUserInterface` | `AppButton.swift:30,41` |
 | D6 | **Collapse the 5 web/desktop row pairs** into one row each (match `url` only when the app is a browser) | about 80 lines of TOML and two copies of every prompt | `DefaultActions.swift:84-200` |
@@ -391,7 +391,7 @@ Cost: S = under a day, M = 1–3 days, L = more than 3 days or blocked on others
 | **1** | **Grammar fidelity**: plain or minimal HTML for non-Markdown input; keep line breaks; never rewrite the signature (C4, D8) | every grammar fix stops changing the font, width and signature | S | — |
 | **2** | **scp works on real hosts**: Lens askpass + ControlMaster flags; background transfers with menu-bar progress; no 90 s cap (C2.7–8) | the scp rows fail today on pve hosts (verified: pihole, 0.4 s, passphrase can't be asked); the fix itself still needs one live test with a human at the PIN prompt | S | — |
 | **3** | **Popup placement and size per mode** (C6), button left-middle with × on hover (D4 position part) | stops covering the draft; whole diff visible; no empty box | S–M | — |
-| **4** | **Terminal context from herdr + Ghostty AX line bounds** (C1, A13) | file under the mouse works full-screen; relative names; inferred host and remote cwd; Screen Recording no longer needed | M | herdr (already a dependency) |
+| **4** | **Terminal context from Rex + Ghostty AX line bounds** (C1, A13) | file under the mouse works full-screen; relative names; inferred host and remote cwd; Screen Recording no longer needed | M | Rex (already a dependency) |
 | **5** | **Per-host folder MRU + picker + remote Tab completion; host ordering by session and recency; retire the Servers window** (C2, D1, D2) | scp in 2 actions with no typing for repeat destinations | M | 4 for inference; MRU stands alone |
 | 6 | **On-device instant typo fix + button-as-badge** (C4, D4) | typos fixed in < 0.1 s, proactively, nothing leaves the Mac | M | 1 |
 | 7 | **Webex attach to the current chat without the token; preselect the active room; chat-identity check** (C3, D7) | Webex upload in 2–3 actions on every day, including token-less days | S–M | a signed-in Webex to test |
@@ -408,7 +408,7 @@ the real product step for "fast scp in and out".
 
 ## F. Hard questions
 
-1. **Is the engine acceptable for the #1 job?** A Claude Code TUI session in a herdr pane, driven by screen scraping,
+1. **Is the engine acceptable for the #1 job?** A Claude Code TUI session in a Rex pane, driven by screen scraping,
    takes 9 s to fix 9 typos. It also sends corporate email, and with Draft reply other people's quoted mail, to a
    model. Is that pipeline approved on the work Mac? If not, what can run there: an on-device checker only, a
    company-approved endpoint, or nothing?
@@ -438,7 +438,7 @@ the real product step for "fast scp in and out".
 | Button CPU | `ps -o time` over 30 s, Chrome in front | 0.08 s CPU in 30 s |
 | Ghostty AX | small hit-test tool (`AXUIElementCopyElementAtPosition`) at two points | one `AXTextArea`, 9,789 chars; group offers `AXBoundsForRange`, `AXRangeForLine`; `Lens probe`: `underMouse: "Ghostty"`, no entities |
 | Ghostty title | System Events | `Daniels-MacBook-Air.local: lens` |
-| herdr context | `herdr pane list`, `herdr pane process-info --pane …` | `foreground_cwd`, `terminal_title`, foreground argv available |
+| Rex context | `Rex pane list`, `Rex pane process-info --pane …` | `foreground_cwd`, `terminal_title`, foreground argv available |
 | ssh auth model | `ssh-add -l`, `~/.ssh/config`, `proxmox.conf`, grep of `Sources` | agent empty; FIDO2 keys with passphrase via `yk-select`; Lens sets no `SSH_ASKPASS` |
 | Hosts offered | `Lens servers`, `~/external/lens/ssh_config` | 14 hosts from `~/.ssh/config`; Lens's own file empty |
 | Lens restored | `pkill -x Lens; open ~/Library/Caches/LensBuild/Lens.app` | running with `~/external/lens/settings.toml` |
@@ -478,7 +478,7 @@ a human to answer the PIN dialog.
 - *Show "Paste as Outlook HTML" for any clipboard text:* no. Plain text pastes fine with ⌘V, so the row would be
   noise. Widen the detector instead.
 - *Infer host and folder from the window title alone:* partly. The local title only carries the folder's basename
-  (`Daniels-MacBook-Air.local: lens`, verified). herdr's `foreground_cwd` and the ssh argv are more reliable (C1);
+  (`Daniels-MacBook-Air.local: lens`, verified). Rex's `foreground_cwd` and the ssh argv are more reliable (C1);
   the title is the fallback for the remote folder.
 - *Replace the image Viewer with Quick Look:* reasonable, low priority.
 

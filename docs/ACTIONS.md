@@ -28,7 +28,7 @@ Goal: **draft and fix text in place, and handle app-specific file chores without
 
 | When | Row | Does | Output |
 |---|---|---|---|
-| Local path selected, under mouse (AX line), or cwd-resolved via `herdr` | **Upload `{entity}` to server…** | Pick SSH host (active `ssh` host + MRU first from `~/.ssh/config`) → destination folder (MRU pre-filled) | Background `scp` upload |
+| Local path selected, under mouse (AX line), or cwd-resolved via `rex` | **Upload `{entity}` to server…** | Pick SSH host (active `ssh` host + MRU first from `~/.ssh/config`) → destination folder (MRU pre-filled) | Background `scp` upload |
 | Remote path selected or under mouse | **Download `{entity}` from server…** | Pick SSH host (active `ssh` host + MRU first) → `~/Downloads` (never overwrites) | Background `scp` download |
 
 ## Finder (files selected)

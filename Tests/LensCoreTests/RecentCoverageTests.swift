@@ -188,10 +188,10 @@ import Foundation
     // MARK: Tools home
 
     @Test func toolsRowsAreOneNumberedList() {
-        let a = ToolRows.actions(for: .tools, herdr: true)
+        let a = ToolRows.actions(for: .tools, rex: true)
         #expect(a.prefix(9).map(\.title) == ["Recent Files", "Recent Screenshots", "Screenshot", "Create File", "Grammar fast…", "Pretty Print", "Text to Table", "Find Window", "Pane Shot"])
         #expect(a.count == 10 && a[9].title == "Screenshot Recents")
-        #expect(ToolRows.actions(for: .tools, herdr: false).map(\.title).count == 9, "no herdr: Pane Shot is gone, nothing else moves")
+        #expect(ToolRows.actions(for: .tools, rex: false).map(\.title).count == 9, "no rex: Pane Shot is gone, nothing else moves")
         #expect(ToolRows.pill(ofRun: a[0].run) == .recent && ToolRows.pill(ofRun: a[1].run) == .shots && ToolRows.pill(ofRun: a[2].run) == nil)
         #expect(ToolRows.opens(id: a[0].id) == .recent && ToolRows.opens(id: a[3].id) == nil)
         #expect(a.allSatisfy { !ToolRows.detail(id: $0.id).isEmpty }, "every row has a one-line detail")

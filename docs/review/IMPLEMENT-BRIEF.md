@@ -29,8 +29,8 @@ down every decision in the hand-off.
   row when tab listing fails, profile label on bookmarks, README/PRD/Palette comments match behaviour.
 - Also (found by Claude): the Outlook Web URL match must include `outlook.cloud.microsoft` (new corporate URL)
   and `outlook.office365.us`.
-- Health check: `Resources/setup.sh check` reports `mdgen`, `herdr`, Webex token present; Lens shows a clear
-  message when `mdgen`/`herdr` is missing.
+- Health check: `Resources/setup.sh check` reports `mdgen`, `Rex`, Webex token present; Lens shows a clear
+  message when `mdgen`/`Rex` is missing.
 - Unit tests in `Tests/` for everything testable in `LensCore` (EmailSplit cases incl. Outlook/Gmail/forward
   headers and selections crossing a header, matching gates, fuzzy filter, title lengths).
 

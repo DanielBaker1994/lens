@@ -5,7 +5,7 @@ import Foundation
 /// file paths in a pane's recent output (absolute, `~`, or relative to the folder the prompt showed at that point).
 /// Usage: `TerminalText.recentPaths(paneText, cwd: "/Users/me/src/lens", fileExists: fm.fileExists)`
 public enum TerminalText {
-    /// Characters terminal multiplexers (herdr, tmux, zellij) draw between split panes.
+    /// Characters terminal multiplexers (Rex, tmux, zellij) draw between split panes.
     static let borders: Set<Character> = ["│", "┃", "║", "▕", "▏", "╎", "╏", "┆", "┇", "┊", "┋"]
 
     public static func lines(_ text: String) -> [String] {

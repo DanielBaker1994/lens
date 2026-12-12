@@ -2,7 +2,7 @@
 
 ## Problem
 
-The user (a developer at a corporate employer: Outlook, Webex, Jira/Confluence Cloud, Chrome, Ghostty + herdr + nvim,
+The user (a developer at a corporate employer: Outlook, Webex, Jira/Confluence Cloud, Chrome, Ghostty + Rex + nvim,
 macOS, admin rights but possibly MDM) loses time switching apps to do small things: clean up an email's grammar,
 grab a file someone shared in Webex, attach a file from the terminal to a chat, find a Chrome tab, scp a file.
 Existing helpers were bound to one app each (nvim mappings, bansho's palette, a Ghostty command palette that types
@@ -21,7 +21,7 @@ window management; actions are config (`~/external/lens/settings.toml`) running 
 2. **Lean list.** Every default action was explicitly approved by the user (list below).
 3. **Never send on the user's behalf.** Webex: attach only; the user presses Enter.
 4. **Email edits touch only the user's own message**, never the quoted reply thread.
-5. **Outlook-friendly output**: reuse the user's existing `mdgen` pipeline (herdr "email" agent = Claude Sonnet, low
+5. **Outlook-friendly output**: reuse the user's existing `mdgen` pipeline (Rex "email" agent = Claude Sonnet, low
    effort, for polish; `mdgen email` for Outlook HTML / .eml).
 6. **Never tell the user to open System Settings.** Missing permissions: the app raises the macOS prompt itself.
 7. **Transparent**: every step logged (`~/Library/Logs/lens/lens.log`): context, inputs, exact command, exit, timing.

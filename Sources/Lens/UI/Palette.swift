@@ -455,7 +455,7 @@ final class PaletteModel {
     /// How many files ⏎ would save (the marks, or the row under the cursor).
     var saveCount: Int { marks.markedFiles.isEmpty ? (marks.current == nil ? 0 : 1) : marks.markedFiles.count }
 
-    /// The files an "Upload to server" run sends (marks or set files), kept apart from `ctx` so a late herdr refresh of
+    /// The files an "Upload to server" run sends (marks or set files), kept apart from `ctx` so a late Rex refresh of
     /// the terminal context can't drop them.
     var uploadFiles: [String] = []
     /// The upload is one whole set: its name, the subfolder the folder box offers (made on the server first).
@@ -662,8 +662,8 @@ final class PaletteModel {
     /// Esc on a list that Tools opened (Recent Files, Recent Screenshots) goes back to Tools before it closes.
     var pillBack: Pill?
     var pill: Pill { pills.current }
-    /// herdr on PATH (Pane Shot only shows then); read when the palette opens
-    var herdrFound = false
+    /// rex found (Pane Shot only shows then); read when the palette opens
+    var rexFound = false
     /// The Recent pill's marks, notes and callbacks (`RecentPillView.swift`).
     var recent = RecentPillState()
 
@@ -697,7 +697,7 @@ final class PaletteModel {
     var allItems: [PaletteItem] {
         if pills.current == .recent || pills.current == .shots { return [] }   // those pills are their own lists (`recentRows`)
         if pills.current != .here {
-            return ToolRows.actions(for: pills.current, herdr: herdrFound).map { PaletteItem(action: $0, entity: nil, score: 0) }
+            return ToolRows.actions(for: pills.current, rex: rexFound).map { PaletteItem(action: $0, entity: nil, score: 0) }
         }
         return ActionMatcher.items(config.actions, for: ctx).map { item in
             if item.action.run == DefaultActions.sshSpaceRun, !sshHostKeywords.isEmpty {   // a server's name finds the row

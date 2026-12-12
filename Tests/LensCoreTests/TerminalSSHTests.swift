@@ -73,35 +73,54 @@ import Testing
     }
 }
 
-@Suite struct HerdrTests {
-    static let list = #"""
-    {"id":"cli:pane:list","result":{"panes":[
-      {"cwd":"/Users/me/src/lens","focused":false,"foreground_cwd":"/Users/me/src/lens","pane_id":"w2W:p2"},
-      {"cwd":"/Users/me","focused":true,"foreground_cwd":"/Users/me/src/home_server","pane_id":"wG:p14"}
-    ],"type":"pane_list"}}
-    """#
-
-    @Test func focusedPaneFromCurrentJSON() {
-        #expect(Herdr.focusedPane(Self.list) == Herdr.Pane(id: "wG:p14", cwd: "/Users/me/src/home_server"))
+@Suite struct RexTests {
+    @Test func focusedBlockIsTheActiveWindowsFocusedBlock() throws {
+        let f = Rex.focusedBlock(try fixture("rex-session-inspect.json"))
+        #expect(f?.session == "session:01a26a9e-fa41-7b9c-8cbe-cf6b8ffee4c0")
+        #expect(f?.label == "probe1")
+        #expect(f?.block == "block:01a26aa0-70e7-7c9a-938e-c43d5a5661aa")
+        #expect(Rex.focusedBlock("unknown option: --json") == nil)
+        #expect(Rex.focusedBlock(#"{"session_id":"s","active_window_id":"w2","windows":[{"window_id":"w1","focused_block_id":"b"}]}"#) == nil)
+        let two = #"{"session_id":"s","label":"L","active_window_id":"w2","windows":[{"window_id":"w1","focused_block_id":"a"},{"window_id":"w2","focused_block_id":"b"}]}"#
+        #expect(Rex.focusedBlock(two)?.block == "b", "the active window, not the first")
     }
 
-    @Test func focusedPaneFromOlderArray() {
-        let old = #"[{"id":1,"is_active":true,"cwd":"/tmp"},{"id":2}]"#
-        #expect(Herdr.focusedPane(old) == Herdr.Pane(id: "1", cwd: "/tmp"))
-        #expect(Herdr.focusedPane("unknown option: --json") == nil)
-        #expect(Herdr.focusedPane(#"{"result":{"panes":[{"pane_id":"a","focused":false}]}}"#) == nil)
+    @Test func foregroundAndCwdFromProcess() throws {
+        let sh = Rex.foreground(try fixture("rex-process-shell.json"))
+        #expect(sh?.name == "zsh" && sh?.cwd == "/private/tmp" && sh?.pid == 57513)
+        let ssh = Rex.foreground(try fixture("rex-process-ssh.json"))
+        #expect(ssh?.name == "ssh" && ssh?.path == "/usr/bin/ssh" && ssh?.pid == 57749)
+        #expect(Rex.foreground("not json") == nil)
     }
 
-    @Test func sshHostFromProcessInfo() {
-        let info = #"""
-        {"id":"cli:pane:process_info","result":{"process_info":{"foreground_processes":[
-          {"argv":["caffeinate","-i"],"pid":1},{"argv":["ssh","-p","22","root@mediaserver"],"pid":2}
-        ],"pane_id":"w2W:p9"},"type":"pane_process_info"}}
-        """#
-        #expect(Herdr.sshHost(info) == "mediaserver")
-        let local = #"{"result":{"process_info":{"foreground_processes":[{"argv":["claude"]}]}}}"#
-        #expect(Herdr.sshHost(local) == nil)
-        #expect(Herdr.sshHost(#"{"argv":["ssh","pihole"]}"#) == "pihole")
+    @Test func sshHostFromTheForegroundCommandLine() throws {
+        let ssh = try fixture("rex-process-ssh.json")
+        let ps = try fixture("rex-ps-ssh.txt")
+        #expect(Rex.sshHost(processJSON: ssh, args: ps) == "pihole")
+        #expect(Rex.sshHost(processJSON: ssh, args: "/usr/bin/ssh -p 22 root@mediaserver") == "mediaserver")
+        #expect(Rex.sshHost(processJSON: ssh, args: nil) == nil)
+        #expect(Rex.sshHost(processJSON: try fixture("rex-process-shell.json"), args: "-zsh") == nil, "the local shell has no host")
+    }
+
+    @Test func appClientIsTheConnectedApp() {
+        let json = #"{"clients":[{"client_id":"c1","info":{"kind":"cli"},"connection_state":"connected"},{"client_id":"c2","info":{"kind":"app"},"connection_state":"lost"},{"client_id":"c3","info":{"kind":"app"},"connection_state":"connected"}]}"#
+        #expect(Rex.appClient(json) == "c3")
+        #expect(Rex.appClient(#"{"clients":[]}"#) == nil)
+    }
+
+    @Test func windowTitleNamesTheSession() {
+        let a = Rex.Candidate(session: "s1", label: "probe1", block: "b1")
+        let b = Rex.Candidate(session: "s2", label: "Onboarding", block: "b2")
+        let o = Rex.ordered([a, b], windowTitle: "Onboarding — Welcome")
+        #expect(o.list == [b, a] && o.titled)
+        let n = Rex.ordered([a, b], windowTitle: "Terminal")
+        #expect(n.list == [a, b] && !n.titled)
+        #expect(!Rex.ordered([a], windowTitle: nil).titled)
+    }
+
+    @Test func rexIsATerminal() {
+        #expect(DefaultActions.terminalIDs.contains(Rex.bundleID))
+        #expect(Rex.bundleID == "com.superlogical.rex")
     }
 }
 
@@ -195,7 +214,7 @@ import Testing
         return c
     }
 
-    @Test func relativeNameUnderMouseResolvesAgainstPromptWithoutHerdr() {
+    @Test func relativeNameUnderMouseResolvesAgainstPromptWithoutRex() {
         var c = ghostty()
         c.underMouse = "CLAUDE.md"
         c.terminalRecent = "~/src/lens   main\n❯ ls\nCLAUDE.md  README.md\n~/src/lens   main\n❯ "
@@ -203,7 +222,7 @@ import Testing
         #expect(c.entities.first == Entity(.path, "/Users/me/src/lens/CLAUDE.md"))
     }
 
-    @Test func herdrCwdWinsOverPrompt() {
+    @Test func rexCwdWinsOverPrompt() {
         var c = ghostty()
         c.underMouse = "a.md"
         c.terminalCwd = "/Users/me/other"

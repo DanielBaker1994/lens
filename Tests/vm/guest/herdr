@@ -1,3 +1,0 @@
-#!/bin/sh
-# Test stand-in so Lens's dependency check passes in the VM (the mdgen stub never calls it).
-exit 0

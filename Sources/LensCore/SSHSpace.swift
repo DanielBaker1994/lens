@@ -88,7 +88,7 @@ public struct SSHRules: Sendable, Equatable {
         run.first { SSHHostPattern.matches($0.patterns, host: host) }?.value
     }
 
-    /// The regex herdr waits for before typing (`[run] prompt =`, else the default).
+    /// The regex Lens waits for on the cursor line before typing (`[run] prompt =`, else the default).
     public var promptRegex: String { runPrompt.flatMap { $0.isEmpty ? nil : $0 } ?? SSHRun.defaultPrompt }
 
     /// The `[ssh]` line for `host` (first match): its patterns, words, and problems. A line with a problem is used
@@ -173,8 +173,8 @@ public struct SSHRules: Sendable, Equatable {
     }
 }
 
-/// "SSH to server…": one herdr space per server, its panes stacked, each running `Lens ssh HOST`.
-/// Usage: `SSHSpace.splitRatios(3)` → [1/3, 1/2]; `SSHSpace.sshArguments(host: "prod", rc: text, pam: false)`
+/// "SSH to server…": one Rex session per server, its blocks stacked, each running `Lens ssh HOST`.
+/// Usage: `Rex.splitPercents(3)` → [67, 50]; `SSHSpace.sshArguments(host: "prod", rc: text, pam: false)`
 public enum SSHSpace {
     public static let defaultPanes = 2
     public static let maxPanes = 8
@@ -185,13 +185,6 @@ public enum SSHSpace {
         if t.isEmpty { return defaultPanes }
         guard let n = Int(t), (1...maxPanes).contains(n) else { return nil }
         return n
-    }
-
-    /// `--ratio` of each `herdr pane split --direction down`, splitting the newest (bottom) pane each time: the pane
-    /// that is split keeps the ratio, so 1/(rows left) gives rows of equal height. 3 panes → [1/3, 1/2].
-    public static func splitRatios(_ panes: Int) -> [Double] {
-        guard panes > 1 else { return [] }
-        return (0..<(panes - 1)).map { 1.0 / Double(panes - $0) }
     }
 
     /// A server name Lens passes on as one word: an ssh alias, `host`, `user@host`, `host.domain`, IPv4/IPv6.
@@ -233,41 +226,6 @@ public enum SSHSpace {
     public static func paneCommand(lens: String, host: String, handoff: String?) -> String {
         ([Template.quote(lens), "ssh", Template.quote(host)] + (handoff.map { ["--handoff", Template.quote($0)] } ?? []))
             .joined(separator: " ")
-    }
-
-    // MARK: herdr's JSON
-
-    private static func json(_ text: String) -> [String: Any]? {
-        text.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
-    }
-
-    /// Ids of the workspaces labelled `label` in `herdr workspace list` (case-sensitive, as herdr shows it).
-    public static func workspaceIDs(labelled label: String, in listJSON: String) -> [String] {
-        let list = (json(listJSON)?["result"] as? [String: Any])?["workspaces"] as? [[String: Any]] ?? []
-        return list.filter { ($0["label"] as? String) == label }.compactMap { $0["workspace_id"] as? String }
-    }
-
-    /// `herdr workspace create` → (workspace id, root pane id).
-    public static func created(_ createJSON: String) -> (workspace: String, pane: String)? {
-        guard let r = json(createJSON)?["result"] as? [String: Any],
-              let w = (r["workspace"] as? [String: Any])?["workspace_id"] as? String,
-              let p = (r["root_pane"] as? [String: Any])?["pane_id"] as? String else { return nil }
-        return (w, p)
-    }
-
-    /// `herdr pane split` → the new pane's id.
-    public static func splitPane(_ splitJSON: String) -> String? {
-        ((json(splitJSON)?["result"] as? [String: Any])?["pane"] as? [String: Any])?["pane_id"] as? String
-    }
-
-    /// `herdr pane layout` → the panes' (id, y, height), top to bottom.
-    public static func paneRows(_ layoutJSON: String) -> [(id: String, y: Int, height: Int, x: Int)] {
-        let panes = ((json(layoutJSON)?["result"] as? [String: Any])?["layout"] as? [String: Any])?["panes"] as? [[String: Any]] ?? []
-        return panes.compactMap { p in
-            guard let id = p["pane_id"] as? String, let r = p["rect"] as? [String: Any],
-                  let y = r["y"] as? Int, let h = r["height"] as? Int else { return nil }
-            return (id, y, h, r["x"] as? Int ?? 0)
-        }.sorted { $0.y < $1.y }
     }
 }
 

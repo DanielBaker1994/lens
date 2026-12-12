@@ -47,14 +47,14 @@
 - **Recommendation:** Fetch file metadata concurrently (bounded concurrency with a short per-request timeout), track picker loads in `runTask` so `Esc` genuinely cancels them, and show progress/count while loading.
 
 ### 6. Work-Mac environment assumptions and silent permission/dependency failures
-- **What:** Lens silently depends on `mdgen`, `herdr` (and Claude API/SSO access), Chrome Apple Events Automation permission, and AeroSpace — none of which are verified by `setup.sh check` or surfaced cleanly in Lens.
+- **What:** Lens silently depends on `mdgen`, `Rex` (and Claude API/SSO access), Chrome Apple Events Automation permission, and AeroSpace — none of which are verified by `setup.sh check` or surfaced cleanly in Lens.
   - If Chrome Automation permission is denied or blocked by MDM, `Switch to a tab or bookmark…` silently drops all open tabs and only shows bookmarks, with no explanation.
   - Bookmark scanning merges every Chrome profile with no profile label, and opening a bookmark launches whichever profile was last active.
   - Opening Lens over Chrome blocks the main thread for up to 1.5 s the first time `AXEnhancedUserInterface` is enabled (which then stays on permanently and degrades Chrome window animations).
-  - Sending corporate Outlook emails and Webex messages to Claude via `herdr` raises a corporate AI/DLP compliance question that isn't addressed anywhere in the PRD.
+  - Sending corporate Outlook emails and Webex messages to Claude via `Rex` raises a corporate AI/DLP compliance question that isn't addressed anywhere in the PRD.
 - **Why it matters to this user:** Principle 8 targets a corporate work Mac (potentially MDM-managed) with no repo clones. Silent partial failures waste more time than the app switching Lens is meant to eliminate.
 - **Evidence:** [Chrome.swift](file:///Users/danielbaker/src/lens/Sources/Lens/Core/Chrome.swift#L15-L70), [ContextCapture.swift](file:///Users/danielbaker/src/lens/Sources/Lens/Core/ContextCapture.swift#L29-L36), [Resources/setup.sh](file:///Users/danielbaker/src/lens/Resources/setup.sh#L66-L72), [PRD.md](file:///Users/danielbaker/src/lens/docs/review/PRD.md#L73-L78).
-- **Recommendation:** Add a preflight check (`mdgen`, Chrome Automation, Webex token validity) in `setup.sh check` and the menu bar; show an explicit error in the Chrome picker when Automation fails; and confirm with the user that `herdr`'s backend is approved for corporate email/chat text.
+- **Recommendation:** Add a preflight check (`mdgen`, Chrome Automation, Webex token validity) in `setup.sh check` and the menu bar; show an explicit error in the Chrome picker when Automation fails; and confirm with the user that `Rex`'s backend is approved for corporate email/chat text.
 
 ---
 

@@ -12442,7 +12442,7 @@ pub struct PaneShotImage {
     pub pane: Option<String>,
 }
 
-/// `ScreenshotController.paneShotImage`: read the pane through herdr (or
+/// `ScreenshotController.paneShotImage`: read the pane through rex (or
 /// `--file`), parse the ANSI, render it with the Ghostty theme. Safe off the
 /// main thread (CoreGraphics only).
 #[cfg(target_os = "macos")]
@@ -12452,7 +12452,7 @@ pub fn pane_shot_image(
     scale: f64,
 ) -> Result<PaneShotImage, crate::engines::pane_shot::Failure> {
     use crate::engines::ansi_render::{AnsiGrid, AnsiRGB, AnsiRender, AnsiTheme};
-    use crate::engines::pane_shot::{self as ps, Failure, Herdr};
+    use crate::engines::pane_shot::{self as ps, Failure, Rex};
     let (text, title, pane) = if let Some(file) = &args.file {
         let p = ps::expand_tilde(file);
         let t = std::fs::read_to_string(&p).map_err(|_| Failure::new(format!("can't read {file}")))?;
@@ -12462,9 +12462,10 @@ pub fn pane_shot_image(
             .unwrap_or_else(|| p.clone());
         (t, name, None)
     } else {
-        let p = Herdr::pane(&cfg.herdr_bin, args.pane.as_deref())?;
-        let n = Herdr::lines(p.viewport_rows, args.lines.unwrap_or(cfg.lines), args.all);
-        let t = Herdr::read(&cfg.herdr_bin, &p.id, n)?;
+        let bin = Rex::find(cfg).ok_or_else(|| Failure::new("rex not found (install Rex.app, or set [pane-shot] rex-bin)"))?;
+        let p = Rex::pane(&bin, args.pane.as_deref())?;
+        let n = Rex::lines(p.viewport_rows, args.lines.unwrap_or(cfg.lines), args.all);
+        let t = Rex::read(&bin, &p.id, n)?;
         (t, p.title, Some(p.id))
     };
     let grid = AnsiGrid::parse(&text);
@@ -12623,10 +12624,10 @@ pub fn pin_fit(iw: f64, ih: f64, sw: f64, sh: f64) -> (f64, f64) {
     ((iw * k).round(), (ih * k).round())
 }
 
-/// Palette gate for Pane Shot (both palettes): herdr is installed.
+/// Palette gate for Pane Shot (both palettes): rex is installed.
 pub fn pane_shot_listed(sections: &HashMap<String, HashMap<String, String>>) -> bool {
     let cfg = crate::engines::pane_shot::PaneShotConfig::from_entries(&sections.get("pane-shot").cloned().unwrap_or_default());
-    crate::engines::pane_shot::Herdr::available(&cfg)
+    crate::engines::pane_shot::Rex::available(&cfg)
 }
 
 /// `[pane-shot]` from a commands.toml text (pure scan; both processes).

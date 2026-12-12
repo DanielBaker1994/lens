@@ -113,7 +113,7 @@ enum ContextCapture {
         if DefaultActions.terminalIDs.contains(ctx.bundleID), let f = focused, AX.role(f) == "AXTextArea",
            let screen = AX.string(f, kAXValueAttribute) {
             lastTerminalScreen = screen
-            // without herdr: the focused text area's rows (split at pane borders), for paths in recent output
+            // without rex: the focused text area's rows (split at pane borders), for paths in recent output
             ctx.terminalRecent = TerminalText.splitPanes(screen).suffix(80).joined(separator: "\n")
         }
 
@@ -550,7 +550,7 @@ enum ContextCapture {
     }
 
     /// Terminals whose text area has no position queries (Ghostty: only AXStringForRange/AXLineForIndex): the row and
-    /// column under the mouse from the element's frame, then the split pane at that column (herdr/tmux borders) and the
+    /// column under the mouse from the element's frame, then the split pane at that column (Rex/tmux borders) and the
     /// word there when it reads like a path; a path wrapped onto the next row is joined.
     private static func cellUnderMouse(in el: AXUIElement, text: String, at point: CGPoint) -> String? {
         var text = text
@@ -574,40 +574,58 @@ enum ContextCapture {
         return seg.isEmpty ? nil : seg
     }
 
-    /// The terminal's visible screen (focused text area), kept to check that herdr's focused pane is what is on screen.
+    /// The terminal's visible screen (focused text area), kept to check that the Rex block we read is what is on screen.
     static var lastTerminalScreen: String?
 
-    /// Asks `herdr` (when installed and a terminal is in front) for the focused pane's folder, its ssh host and its recent
-    /// output. Skipped when that pane's text is not on the screen in front (herdr running in another window or app).
+    /// Asks `rex` (when installed and a terminal is in front) for the focused block's folder, its ssh host and its recent
+    /// output: the focused block of each session's front window, the session named in the window title first. A block
+    /// whose text is not on the screen in front (Rex running in another window or app) is ignored.
     static func enrichTerminal(_ ctx: AppContext, env: [String: String]) async -> AppContext {
-        guard DefaultActions.terminalIDs.contains(ctx.bundleID),
-              let herdr = Executor.findExecutable("herdr") else { return ctx }
-        let h = Template.quote(herdr)
-        let list = await Runner.run("\(h) pane list", env: env, timeout: 1.5)
-        guard list.status == 0, let pane = Herdr.focusedPane(list.stdout) else {
-            Log.info("terminal", "herdr pane list: exit \(list.status), no focused pane")
+        guard DefaultActions.terminalIDs.contains(ctx.bundleID), let rex = Executor.findRex() else { return ctx }
+        let r = Template.quote(rex)
+        // never starts a server: a Mac without Rex running has nothing to ask
+        let list = await Runner.run("\(r) --autostart=false ls --json", env: env, timeout: 1.5)
+        let sessions = list.status == 0 ? Rex.sessions(list.stdout) : []
+        guard !sessions.isEmpty else {
+            Log.info("terminal", "rex ls: exit \(list.status), no sessions")
             return ctx
         }
-        let id = Template.quote(pane.id)
-        async let readRun = Runner.run("\(h) pane read \(id) --source recent --lines 80", env: env, timeout: 1.5)
-        async let infoRun = Runner.run("\(h) pane process-info --pane \(id)", env: env, timeout: 1.5)
-        let (read, info) = await (readRun, infoRun)
-        let recent = read.status == 0 ? read.stdout : ""
-        if let screen = lastTerminalScreen, !recent.isEmpty, !onScreen(recent, screen: screen) {
-            Log.info("terminal", "herdr pane \(pane.id) is not the screen in front: ignored")
-            return ctx
+        var found: [Rex.Candidate] = []
+        await withTaskGroup(of: Rex.Candidate?.self) { group in
+            for s in sessions {
+                group.addTask {
+                    let i = await Runner.run("\(r) session inspect \(Template.quote(s.id)) --json", env: env, timeout: 1.5)
+                    guard i.status == 0, let f = Rex.focusedBlock(i.stdout) else { return nil }
+                    return Rex.Candidate(session: f.session, label: f.label, block: f.block)
+                }
+            }
+            for await c in group { if let c { found.append(c) } }
         }
-        var updated = ctx
-        if let cwd = pane.cwd { updated.terminalCwd = cwd }
-        if info.status == 0, let host = Herdr.sshHost(info.stdout) { updated.terminalSSHHost = host }
-        if !recent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { updated.terminalRecent = recent }
-        updated.notes.append("herdr pane \(pane.id)")
-        updated.refreshEntities()
-        Log.info("terminal", "herdr pane=\(pane.id) cwd=\(updated.terminalCwd ?? "-") ssh=\(updated.terminalSSHHost ?? "-") paths=\(updated.entities.filter { $0.kind == .path }.count)")
-        return updated
+        let (candidates, titled) = Rex.ordered(found.sorted { $0.session < $1.session }, windowTitle: ctx.windowTitle)
+        for c in candidates {
+            let cap = await RexCLI.capture(rex: rex, block: c.block, env: env, timeout: 2)
+            let recent = cap.status == 0 ? TerminalText.lines(cap.stdout).suffix(80).joined(separator: "\n") : ""
+            if let screen = lastTerminalScreen {
+                if !recent.isEmpty, !onScreen(recent, screen: screen) { continue }
+            } else if !(titled && c == candidates.first) && candidates.count > 1 {
+                continue   // no screen text to check and no window title to go by: which block is in front is unknown
+            }
+            let info = await RexCLI.processInfo(rex: rex, block: c.block, env: env, timeout: 1.5)
+            var updated = ctx
+            if let cwd = Rex.foreground(info.json)?.cwd { updated.terminalCwd = cwd }
+            if let host = Rex.sshHost(processJSON: info.json, args: info.args) { updated.terminalSSHHost = host }
+            if !recent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { updated.terminalRecent = recent }
+            updated.terminalBlock = c.block
+            updated.notes.append("rex block \(c.block)")
+            updated.refreshEntities()
+            Log.info("terminal", "rex session=\(c.label) block=\(c.block) cwd=\(updated.terminalCwd ?? "-") ssh=\(updated.terminalSSHHost ?? "-") paths=\(updated.entities.filter { $0.kind == .path }.count)")
+            return updated
+        }
+        Log.info("terminal", "rex: none of \(candidates.count) focused block(s) is the screen in front: ignored")
+        return ctx
     }
 
-    /// True when one of the pane's longer recent lines appears on `screen` (whitespace squashed).
+    /// True when one of the block's longer recent lines appears on `screen` (whitespace squashed).
     static func onScreen(_ paneText: String, screen: String) -> Bool {
         let squash = { (t: String) in t.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
         let flat = squash(screen)

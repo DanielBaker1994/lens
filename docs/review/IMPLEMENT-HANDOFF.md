@@ -31,10 +31,10 @@
 | **§1.4** `scp` fail fast (`-o ConnectTimeout=10`, shorter timeout, clear errors, no `BatchMode=yes`) | **done** | `Sources/Lens/Core/Executor.swift`, `Sources/LensCore/DefaultActions.swift` | Implemented `lens:scp-down` and `lens:scp-up` with `-o ConnectTimeout=10`, 90 s timeout, clear error hints, and **no `BatchMode=yes`** (keeps YubiKey FIDO2 PIN/touch working). |
 | **§1.5** Bounded concurrent Webex `HEAD` requests + timeout + logged failures | **done** | `Sources/Lens/Core/PickSources.swift`, `Sources/Lens/Core/Webex.swift` | `PickSources` fetches up to 40 file metadata rows with `withTaskGroup` (max concurrency 6, cancellation-aware); `Webex.info` uses 5 s timeout and logs failures. |
 | **§1.5** Track `loadPick` in `runTask` so `Esc` cancels picker loads cleanly | **done** | `Sources/Lens/App/LensApp.swift` | `loadPick` assigns `runTask`, cancels prior task, and guards `!Task.isCancelled` before mutating `model.mode`. |
-| **§1.6** `setup.sh check` health check (`mdgen`, `herdr`, Webex token) + in-app warning | **done** | `Resources/setup.sh`, `Sources/Lens/Core/Executor.swift`, `Sources/Lens/App/LensApp.swift` | `setup.sh check` reports `mdgen`, `herdr`, and Keychain Webex token; `Executor` fails with a clear message when `mdgen`/`herdr` is missing; menu bar flags missing tools. |
+| **§1.6** `setup.sh check` health check (`mdgen`, `Rex`, Webex token) + in-app warning | **done** | `Resources/setup.sh`, `Sources/Lens/Core/Executor.swift`, `Sources/Lens/App/LensApp.swift` | `setup.sh check` reports `mdgen`, `Rex`, and Keychain Webex token; `Executor` fails with a clear message when `mdgen`/`Rex` is missing; menu bar flags missing tools. |
 | **§1.6** Chrome picker shows error row when tab listing fails | **done** | `Sources/Lens/Core/Chrome.swift`, `Sources/Lens/UI/Palette.swift`, `Sources/Lens/Core/PickSources.swift` | Prepends a non-actionable orange warning row (`lens:error`) when `osascript` fails instead of silently dropping tabs. |
 | **§1.6** Chrome profile label on bookmarks + tab reuse | **done** | `Sources/Lens/Core/Chrome.swift` | Reads Chrome `Local State` profile display names and appends `· <profile>` to bookmarks; `Chrome.open` checks open tabs (normalized URL) to reuse before opening. |
-| **§1.6** Corporate AI/DLP approval for `herdr` | **skipped: user decision** | — | Per `IMPLEMENT-BRIEF.md`: user's call, not a Lens code change. |
+| **§1.6** Corporate AI/DLP approval for `Rex` | **skipped: user decision** | — | Per `IMPLEMENT-BRIEF.md`: user's call, not a Lens code change. |
 | **§2** Undo / original-text recovery | **done** | `Sources/Lens/App/LensApp.swift`, `Sources/Lens/Core/Executor.swift` | Saves pre-edit text in `lastOriginalText` on accept and exposes `"Copy last pre-edit text (Undo)"` in the menu bar. |
 | **§2** Request both missing permissions at launch (no `else if`, don't force pane when prompt suffices) | **done** | `Sources/Lens/Support/Permissions.swift`, `Sources/Lens/App/LensApp.swift` | Prompts both Accessibility and Screen Recording; launch uses `openPane: false`, explicit triggers (`Lens permissions`, menu bar, badge) use `openPane: true`. |
 | **§2** Create `~/external/lens/settings.toml` on first run | **skipped: user decision** | — | Per `IMPLEMENT-BRIEF.md`: defaults work without it. |
@@ -109,13 +109,13 @@ Because `make test` and `make app` invoke `xcrun` / SwiftPM's inner `sandbox-exe
 5. **Grammar badge (multi-monitor):**
    - Enable `grammar_badge = true`, test in Outlook Web / Mail on both primary and secondary displays (confirm badge and underlines align and never show in Slack/Teams/Webex/non-mail Chrome tabs).
 6. **First-run & work-Mac clean install:**
-   - Run `Resources/setup.sh check` (confirm `mdgen`, `herdr`, and Webex token lines).
+   - Run `Resources/setup.sh check` (confirm `mdgen`, `Rex`, and Webex token lines).
    - Clean install from a GitHub release via `~/.dotfiles/setup.sh apps lens` on a Mac with no repo clone; verify both permissions prompt at launch without yanking System Settings open, and clicking `"Accessibility off"` opens the Accessibility pane in front.
 
 ### Open user decisions
 
 - **Webex OAuth integration:** Decide whether to register a Webex OAuth integration (eliminating 12-hour personal token expiry) or stay with personal tokens + 401 auto-reconnect (also confirm whether corporate Webex tenant allows personal/OAuth REST tokens).
-- **Corporate AI / DLP approval:** Confirm `herdr`'s Claude backend is approved for corporate Outlook emails and Webex messages.
+- **Corporate AI / DLP approval:** Confirm `Rex`'s Claude backend is approved for corporate Outlook emails and Webex messages.
 - **`AXEnhancedUserInterface` in Chrome:** Known trade-off (Chrome keeps it enabled once set, which can slow window animations); decide if acceptable or if Lens should offer a setting/workaround.
 
 ---
@@ -126,4 +126,4 @@ Because `make test` and `make app` invoke `xcrun` / SwiftPM's inner `sandbox-exe
 2. **Finder AX selection (`ContextCapture.selectedFinderFiles`):** Relies on `AXSelectedChildren`/`AXSelectedRows`/`AXSelectedCells` exposing `AXURL` within 2 child levels. If a Finder view (e.g. Desktop icons or a future macOS change) does not expose `AXURL`, `finder-eml` will stay hidden (safe direction) while `finder-scp`/`finder-webex` fall back to `⌘C` if `selectedFilesReliable == false`. Needs live Finder check across List, Column, and Icon views.
 3. **Webex compose AX detection (`TextIO.attach`):** Assumes Webex exposes `editable == true` (and `role != "AXSearchField"`) via Accessibility when its message box is focused. If Webex hides its compose element from AX on some builds, `TextIO.attach` will safely refuse blind `⌘V` and leave the file URLs on the clipboard for manual `⌘V` rather than pasting into the wrong target.
 4. **Pre-paste snapshot check (`LensApp.accept`):** Compares `ContextCapture.focusedValue(pid:)` before and after the LLM runs. If an email client dynamically mutates `AXValue` (e.g. autosave whitespace normalization or cursor-driven DOM updates) during the 4–7 s run, Lens will conservatively abort to clipboard instead of pasting. Needs live verification on Outlook Web and New Outlook desktop.
-5. **Process-tree termination (`Runner`):** Uses `/usr/bin/pkill -TERM -P <pid>` (then `-KILL`) on direct children of `bash`. Grandchild processes (e.g. `mdgen → herdr → claude`) that detach into their own session could outlive `bash` if `mdgen` doesn't propagate `SIGTERM`; verify live with `Esc` during `mdgen polish`.
+5. **Process-tree termination (`Runner`):** Uses `/usr/bin/pkill -TERM -P <pid>` (then `-KILL`) on direct children of `bash`. Grandchild processes (e.g. `mdgen → Rex → claude`) that detach into their own session could outlive `bash` if `mdgen` doesn't propagate `SIGTERM`; verify live with `Esc` during `mdgen polish`.

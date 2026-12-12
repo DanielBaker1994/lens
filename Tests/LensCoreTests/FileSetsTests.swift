@@ -32,7 +32,7 @@ import Testing
         #expect(f[4].source == "git status --short")
     }
 
-    @Test func herdrCwdIsUsedWhenThePromptShowsNoFolder() {
+    @Test func rexCwdIsUsedWhenThePromptShowsNoFolder() {
         let f = ScreenFiles.find("$ ls\nMakefile README.md\n$ ", cwd: "/Users/me/src/lens", home: home, kind: kind)
         #expect(f.map(\.path) == ["/Users/me/src/lens/Makefile", "/Users/me/src/lens/README.md"])
     }

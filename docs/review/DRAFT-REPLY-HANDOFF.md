@@ -65,5 +65,5 @@ Verified inside the sandbox using `DEVELOPER_DIR=/Library/Developer/CommandLineT
    - Check the menu bar item **"Copy last pre-edit text (Undo)"** copies the original rough notes (not the `# MY NOTES`/`# THREAD` file).
 3. **Edge cases:**
    - Delete all text above the quoted thread on a reply and run `draft-reply`: confirm Lens shows `"Nothing found above the quoted reply thread — type rough notes at the top first."` without calling the agent.
-   - Press `Esc` mid-run: confirm the `mdgen`/`herdr` child process group is terminated cleanly and Outlook's compose pane stays open.
+   - Press `Esc` mid-run: confirm the `mdgen`/`Rex` child process group is terminated cleanly and Outlook's compose pane stays open.
    - Test on Outlook desktop and/or Apple Mail when available (confirm `draft-reply-desktop` offers on reply, hides on new compose, and preserves the quoted thread on replace).

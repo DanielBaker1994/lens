@@ -65,7 +65,7 @@ cat docs/review/WORK-PLAN.md      # this file: what I do, what is done, what I n
   - **Verified (VM, this clone):** `make test` (Swift 644 + cargo 254 + `UIConsistencyGuard`), `Tests/vm/cases/screenshot.sh` 22 checks
     PASS twice, `pills.sh` still PASS (edited: Hyper+X no longer reaches the stub). Not verified: a real Developer-ID-signed build
     (VM signs ad hoc), Screen Recording prompt text naming Lens (VM's grant comes from sshd), recording (V) start / stop, pin, Pane
-    Shot against real herdr + Ghostty, the history move in `setup.sh install` (written, `bash -n` only), `make release` / `make zip`
+    Shot against real Rex + Ghostty, the history move in `setup.sh install` (written, `bash -n` only), `make release` / `make zip`
     with the helper (the recipes depend on `app`, not run), accurate-OCR first compile on the owner's Mac.
 
 - 2026-12-11 (Bansho merge Phase 1, worker in `lens-jobs`): Bansho's `open` verb had to be added to `socket.rs` `RAW_VERBS` too
@@ -95,8 +95,8 @@ cat docs/review/WORK-PLAN.md      # this file: what I do, what is done, what I n
   counts as an extra prompt (OTP), so `Lens ssh` re-runs plain interactive ssh.
 - 2026-12-09: pane commands start 0.4 s apart. utm's port forward resets several logins that open in the same instant
   (kex reset); real servers don't, but the delay is short.
-- 2026-12-09: panes inherit herdr's environment, not Lens's, so `LENS_SSH_INI` (the test override) goes through
-  `--env` on the space and on every split, the same way `HERDR_ENV=1` does. In normal use it isn't set.
+- 2026-12-09: panes inherit Rex's environment, not Lens's, so `LENS_SSH_INI` (the test override) goes through
+  `--env` on the space and on every split, the same way `LENS_SSH_INI=1` does. In normal use it isn't set.
 - 2026-12-09: for Upload / Download to a [pam] server, the Password box shows right after the Server step. The shared
   connection opens with the password via `Lens pam-run --handoff ID -- ssh …` (sshpass -e, SSHPASS only in that
   process). If the connection is already open (10 min), nothing is asked.
@@ -106,7 +106,7 @@ cat docs/review/WORK-PLAN.md      # this file: what I do, what is done, what I n
   a visible error; leave it out of [rc].
 - 2026-12-09: sshpass sits between the pane and ssh, so a window resize reaches ssh through sshpass's pty (sshpass
   ≥1.06 forwards SIGWINCH). Ctrl-C goes to the remote shell; `Lens ssh` ignores SIGINT/SIGQUIT while sshpass runs.
-- 2026-12-09: VM `g.sh install_stubs` no longer overwrites a real herdr binary with the stub (`herdr` is now in
+- 2026-12-09: VM `g.sh install_stubs` no longer overwrites a real Rex binary with the stub (`Rex` is now in
   ~/.local/bin).
 - 2026-12-09: utm-ubuntu test setup: a `pamtest` user (password set by the case, random each run, special
   characters), and a `Match User pamtest` block in sshd_config allowing password + keyboard-interactive logins for
@@ -116,14 +116,14 @@ cat docs/review/WORK-PLAN.md      # this file: what I do, what is done, what I n
   so when `base64 -d` hasn't written yet it loads an empty rc (VM sshd: about 1 pane in 3). bash ≥4 (every Linux
   server, utm-ubuntu) reads to EOF. Not worth a different command for macOS servers.
 - 2026-12-09: VM cases ssh-space / upload-sets: `check` runs its test in a subshell (an `exit 1` inside a check used
-  to end the whole case without a FAIL line); ssh-space wipes its own herdr session folder first (herdr restores a
+  to end the whole case without a FAIL line); ssh-space wipes its own Rex session folder first (Rex restores a
   session's workspaces on restart, so an old "utm" space came back with bare shells); a 0.6 s pause after a step
   opens before typing into it (the log line comes before the box is on screen and focused).
 - 2026-12-09: utm-ubuntu's port forward (192.168.64.1:2222) refused connections all through this run (the host
   answers, nothing listens on 2222; it is outside this VM). While waiting, both cases ran against the VM's own sshd
   (`selftest`, 127.0.0.1, the existing test alias; a temporary `selftest-pam` alias with the VM login password) by
   swapping the host name in a /tmp copy: upload-sets fully PASS; ssh-space CLI + palette, [pam] login, wrong password,
-  stacked panes, replace, HERDR_ENV all PASS (rc prompt checks limited by bash 3.2, above). These runs don't replace
+  stacked panes, replace, LENS_SSH_INI all PASS (rc prompt checks limited by bash 3.2, above). These runs don't replace
   the utm runs.
 - 2026-12-11 (SCP lines, design A): the approved artifact (claude.ai, board "Prototype") needs a claude.ai login the VM
   doesn't have; built from the brief's summary of it. Anything the summary didn't fix is decided below.
@@ -194,7 +194,7 @@ cat docs/review/WORK-PLAN.md      # this file: what I do, what is done, what I n
   Typing waits for ssh to be the pane's foreground, then the prompt regex on the cursor line, then re-checks ssh is still in front.
   - Tested against `selftest` (the VM's own sshd) because utm refused port 2222 again: `Lens ssh-space selftest 2` with `[rc]`,
     `[run] cd /tmp | echo lens-run-ok`, `[ssh] -o ServerAliveInterval=30`: PASS pane 1 ran `cd /tmp`, pane 2 printed
-    `lens-run-ok`, `herdr pane process-info` argv `ssh -o ServerAliveInterval=30 -t selftest exec bash --rcfile …`.
+    `lens-run-ok`, `Rex pane process-info` argv `ssh -o ServerAliveInterval=30 -t selftest exec bash --rcfile …`.
   - PASS timeout path (CLI): my rc prompt `lensrc admin ❯` does not match the default regex, so after 60 s: "Didn't see a
     prompt on selftest: nothing typed (pane 2: no prompt in 60 s)", exit 3, nothing typed. Adding `prompt = [$#%>❯] ?$` fixed it.
   - PASS form: Then run box shows after Panes with the remembered value (`docs/review/ssh-run/1-form-prefilled.png`).
@@ -235,7 +235,7 @@ Commits (on main, not pushed; the WIP `7c5b565` was finished and split into one 
 
 | Commit | What |
 |---|---|
-| `0026b4c` | SSH to server…: herdr space of stacked ssh panes, `[rc]` per server, `[pam]` passwords via the handoff socket, `[pam]` Upload / Download, `Lens ssh-space` / `Lens ssh` / `Lens pam-run`, doctor line, unit tests, `ssh-space.sh` |
+| `0026b4c` | SSH to server…: Rex space of stacked ssh panes, `[rc]` per server, `[pam]` passwords via the handoff socket, `[pam]` Upload / Download, `Lens ssh-space` / `Lens ssh` / `Lens pam-run`, doctor line, unit tests, `ssh-space.sh` |
 | `92dbffe` | Upload files: FILE SETS section, → / ← into sets and folders, one upload from every source, `<folder>/NAME` subfolder (mkdir -p), File Sets menu bar / window / `Lens sets upload`, unit tests, `upload-sets.sh` |
 | `0aa0840` | Sonnet → Haiku on every surface (palette titles + `rewritePlaceholder`, menu bar rows + readout, drawer chip, `Lens doctor`, `setup.sh`, UI-SURFACES §2.1, README, SHOWCASE, tests) |
 
@@ -243,7 +243,7 @@ Tested:
 - `make test`: 563 tests green on the final tree (554 on the SSH-only commit, which also builds on its own).
 - Against the VM's own sshd (`selftest`; utm was down, see §4): `upload-sets.sh` all PASS (CLI, a set opened with →
   plus a folder opened with →, a whole set into its offered subfolder, missing file left out). `ssh-space.sh` parts:
-  CLI 3 panes stacked in equal rows, replace on re-run, HERDR_ENV=1 in split panes, rc file + quote-hostile env var
+  CLI 3 panes stacked in equal rows, replace on re-run, LENS_SSH_INI=1 in split panes, rc file + quote-hostile env var
   read back, [pam] login with 2 panes, wrong-password message, palette Server · Tab · Panes · ⏎ and the [pam]
   password pasted with ⌘V (3 rounds), Terminal back in front, password in no pane and no log: PASS.
 - Regression VM cases: kept-marks, crumbs, set-menus, esc PASS. popup.sh: 3 FAIL that predate this work (its
@@ -267,7 +267,7 @@ Decisions (logged, nobody asked):
 - The row sits last in the palette in every app; browsers show it on every page (the brief's "browser rows' apps"; same reach as `browser-file-set`). Tests that expected empty lists now expect `grammar-fast`.
 - Orb: three new `WidgetVisualState`s (working spinner / green ✓ / red ✕) override the field state through `AppButton.grammarOrb`; the pip and menu bar icon come from the job (done = green ✓, failed = red ✕). Where the orb is hidden (Slack, Notes, …) the pip and toast still show. `GrammarFast.State` (LensCore, tested) expires the orb after 120 s or when Lens is next opened.
 - settings.json carries `__FOLDER__`, filled in when copied to Application Support, so Read/Edit are allowed only on that folder; Bash/WebFetch/WebSearch denied; `claudeMdExcludes` covers the user-level CLAUDE.md paths.
-- Failure of herdr (not installed, server not running) falls through to `claude -p` in the same folder with the same file contract. First use needs the folder trusted once (`claude` asks in an interactive session, or `hasTrustDialogAccepted` in ~/.claude.json); I set it by hand for the test.
+- Failure of Rex (not installed, server not running) falls through to `claude -p` in the same folder with the same file contract. First use needs the folder trusted once (`claude` asks in an interactive session, or `hasTrustDialogAccepted` in ~/.claude.json); I set it by hand for the test.
 - Undo puts the user's original text on the clipboard (toast: "Original copied to clipboard").
 
 Tested here (stub agent, TextEdit in front, screenshots in docs/review/grammar-fast/):
@@ -276,13 +276,13 @@ Tested here (stub agent, TextEdit in front, screenshots in docs/review/grammar-f
 - PASS polish: palette closed at once, job in Activity, `pbpaste` gives "the quick / brown fox / (blank) / receive the mail" with line breaks intact; menu bar icon green ✓, toast "Polished text copied" with Undo + diff (`green-toast.png`).
 - PASS guard: `stub-preface` refused ("starts with a preface"), clipboard keeps the original, job failed with the agent's file path in Activity.
 - PASS failure path with the real `claude -p` (no login in this VM): job failed, original kept, reason shown.
-- Time ⌘⏎ → clipboard: stub 0.3 s agent + ~0.7 s for the hook round-trip = about 1 s. Warm real Haiku and cold real Haiku NOT measured (no Claude login, herdr server not running here); expectation only: warm a few seconds, cold adds herdr workspace + agent start.
-- NOT tested: real Haiku polish, herdr warm agent (`agent start`/`agent prompt --wait` syntax written from the brief, never run), the Undo click, orb ✓/✕ drawn on the orb itself (Accessibility is off in this VM, so no orb), Slack/Teams/Messages, red orb visual, `/clear` between requests.
+- Time ⌘⏎ → clipboard: stub 0.3 s agent + ~0.7 s for the hook round-trip = about 1 s. Warm real Haiku and cold real Haiku NOT measured (no Claude login, Rex server not running here); expectation only: warm a few seconds, cold adds Rex workspace + agent start.
+- NOT tested: real Haiku polish, Rex warm agent (`agent start`/`agent prompt --wait` syntax written from the brief, never run), the Undo click, orb ✓/✕ drawn on the orb itself (Accessibility is off in this VM, so no orb), Slack/Teams/Messages, red orb visual, `/clear` between requests.
 - 2026-12-11 host review of Grammar fast (Opus, on the Mac, headless `claude -p` only, no GUI): real Haiku with the
   rules polished well in 6.8 s cold, but in 2 of 3 runs dropped a line ("new line here") and moved blank lines; the
   length guard passed it (72 %). Fixed: rules "Never remove anything", guard on line shape (count + blank lines) and
   one retry naming the shape (4/4 right). Also fixed the warm path: folder trust, workspace --cwd, 1.5 s settle,
-  start --timeout/--model. Still untested: the warm herdr agent end to end, the orb drawn green/red, Slack/Teams.
+  start --timeout/--model. Still untested: the warm Rex agent end to end, the orb drawn green/red, Slack/Teams.
 
 ## 7. Phase 3a: the native Recent pill (2026-12-11, Sonnet 5.5 worker, own clone; logged decisions, nobody asked)
 

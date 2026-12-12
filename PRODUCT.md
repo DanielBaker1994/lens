@@ -1,7 +1,7 @@
 # Lens: product notes
 
 Raycast is the model. Lens keeps the part that matters for this workflow (a popup that knows where you are and
-acts on it) and drops the rest. Everything Lens runs is a shell command or an existing tool (mdgen, herdr,
+acts on it) and drops the rest. Everything Lens runs is a shell command or an existing tool (mdgen, rex,
 worktree.sh); Lens itself is only the eyes and the popup.
 
 ## Raycast, feature by feature
@@ -13,7 +13,7 @@ worktree.sh); Lens itself is only the eyes and the popup.
 | Selected text into commands (`getSelectedText`) | Accessibility first, simulated ⌘C fallback | **Keep**: same strategy, plus web text-marker ranges |
 | Frontmost-app awareness | Commands can read the active app / browser tab | **Keep, and go further**: actions match on bundle id + URL regex, ranked first |
 | Context under the mouse | (not a Raycast feature) | **Lens-specific**: Accessibility hit-test, OCR fallback, entity detection |
-| AI commands on selection | Rewrite / fix grammar with an LLM, paste back | **Keep**: via `mdgen polish` (your herdr email agent), preview then replace |
+| AI commands on selection | Rewrite / fix grammar with an LLM, paste back | **Keep**: via `mdgen polish` (your mdgen email agent), preview then replace |
 | Script commands | Shell scripts with a metadata header become commands | **Keep, as config**: `[[action]]` in `~/external/lens.toml` |
 | Per-command hotkeys and aliases | A direct key or short alias per command | Later (one hotkey + typing is enough so far) |
 | Quicklinks | URL templates with a query (`jira {q}`) | Later: an `input = "query"` action type |

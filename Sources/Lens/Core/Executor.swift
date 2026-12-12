@@ -66,9 +66,9 @@ enum Executor {
 
     static let cache = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Caches/lens")
 
-    /// True when the local `mdgen` + `herdr` pipeline backing Haiku writing actions is installed.
+    /// True when the local `mdgen` + `rex` pipeline backing Haiku writing actions is installed.
     static var isHaikuAvailable: Bool {
-        findExecutable("mdgen") != nil && findExecutable("herdr") != nil
+        findExecutable("mdgen") != nil && findRex() != nil
     }
 
     /// Human-readable reason an action should be greyed out in UI, or nil when available.
@@ -83,10 +83,17 @@ enum Executor {
         if action.run == "lens:paste-md-outlook", findExecutable("mdgen") == nil {
             return "mdgen is not installed on PATH."
         }
-        if action.run == DefaultActions.sshSpaceRun, findExecutable("herdr") == nil {
-            return "Needs herdr"   // the row's badge says it as is; the row does nothing
+        if action.run == DefaultActions.sshSpaceRun, findRex() == nil {
+            return "Needs Rex"   // the row's badge says it as is; the row does nothing
         }
         return nil
+    }
+
+    /// `rex` on Lens's search PATH, else where Rex.app keeps it (`Rex.fallbackPaths`).
+    static func findRex() -> String? {
+        if let p = findExecutable("rex") { return p }
+        let fm = FileManager.default
+        return Rex.fallbackPaths.map { ($0 as NSString).expandingTildeInPath }.first { fm.isExecutableFile(atPath: $0) }
     }
 
     /// Finds an executable on Lens's search PATH (~/.local/bin, Homebrew, /usr/local/bin, $PATH).
@@ -336,8 +343,8 @@ enum Executor {
         if usesMdgen && findExecutable("mdgen") == nil {
             return "mdgen is not installed on PATH (~/.local/bin or Homebrew)."
         }
-        if run.contains("mdgen polish") && findExecutable("herdr") == nil {
-            return "herdr is not installed on PATH (required for AI writing actions)."
+        if run.contains("mdgen polish") && findRex() == nil {
+            return "rex is not installed (Rex.app; required for AI writing actions)."
         }
         return nil
     }

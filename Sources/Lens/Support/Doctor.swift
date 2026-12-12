@@ -29,7 +29,7 @@ enum Doctor {
             accessibility: Permissions.accessibility,
             ai: .init(usable: status.isUsable, status: status.summary, benchmark: benchmark),
             mdgenPath: Executor.findExecutable("mdgen"),
-            herdrPath: Executor.findExecutable("herdr"),
+            rexPath: Executor.findRex(),
             settings: .init(exists: settingsExists, actionCount: config.actions.count, errors: config.errors),
             dictionaryWords: dict.words.count,
             ssh: .init(iniExists: fm.fileExists(atPath: History.serversINI.path), iniHosts: ini.hosts.count,
@@ -60,6 +60,7 @@ enum Doctor {
         report.shotHistory = ShotHistoryStatus(folder: hist.replacingOccurrences(of: NSHomeDirectory(), with: "~"),
                                                exists: FileManager.default.fileExists(atPath: hist), count: ShotList.scan(dir: hist, limit: 100_000).count)
         report.claudePath = Executor.findExecutable("claude")
+        if let rex = report.rexPath { report.rexServer = await RexCLI.serverAnswers(rex: rex, env: ProcessInfo.processInfo.environment) }
         report.grammarStub = GrammarAgent.stubMode
         return report
     }

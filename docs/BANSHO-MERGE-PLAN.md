@@ -63,14 +63,14 @@ Two readings of your message, in case they are wrong:
 | Find Recent Files (FSEvents recents, compact Files view) | `engines/recent_files.rs` (1.7k), `engines/path_shelf.rs`, `views/files*.rs` | Lens **Recent** pill | Swift: port the engine (Swift original 383 lines in history + Rust fixes since: inode rename pairing, `recent.json`, `config/paths.ignore`); list in the palette | L |
 | Screenshot Recents (palette row) | `screenshot --recents` on the quick socket | Lens **Shots** pill | Swift list of the history folder; ⏎ / Shift-click merge open the Rust editor | M |
 | Hyper+X overlay, editor, OCR (Copy Text), QR, colour grab, pin, record, merge, retake, recents grid | `views/screenshot.rs` (14.9k), `engines/screenshot_annotations.rs` (2.5k), `engines/screenshot_text.rs` (1k) | `lens-shot` helper inside `Lens.app` | **stays Rust**, moved into the Lens repo | L (move, not rewrite) |
-| Pane Shot (herdr pane + scrollback as a picture) | `engines/pane_shot.rs` | `lens-shot` verb; a **Here** row in terminals | Rust stays; Lens row calls the verb | S |
+| Pane Shot (Rex pane + scrollback as a picture) | `engines/pane_shot.rs` | `lens-shot` verb; a **Here** row in terminals | Rust stays; Lens row calls the verb | S |
 | Copy Text from Picture, Copy as Markdown, Open in Screenshot Editor, Merge N Photos | file-list right-click menus | right-click / ⌘K on Recent and Shots rows (and Finder **Here** rows on images) | verbs on the helper socket | S |
 | Create File (filefast) | `views/tools.rs` | Tools pill → a paste box (same step as Grammar fast…) | Swift | S |
 | Pretty Print (jq / xmllint + highlighting) | `views/tools.rs`, `ui/syntax_text.rs` | Tools pill → paste box with a formatted preview | Swift (shells out to `jq` / `xmllint` as today) | S–M |
 | Text to Table (OCR text → Outlook table / Markdown) | `pylib/text_table` (~650 lines Python) + `bin/text-table` | Tools pill, and a **Here** row in Outlook / Outlook Web: "Paste clipboard as table" | Swift port into `LensCore` (pure, unit-tested; Lens must not need Python on the work Mac) | M |
 | Find Window PID (point at a stray window, kill it) | `app/find_window.rs` + `bin/winwatch.swift` (156 lines, already Swift) | Tools pill | Swift (move winwatch in) | S |
 | Unread counts row (Outlook / Messages dock badges) | `notify/notify_poll.py`, `ws-helpers/dock_badges.rs` | **dropped** (D6) | none | none |
-| `ws-settings` (Hyper+/: every shortcut across app, aerospace, herdr, ghostty, vim; clash check) | `settings_hub/` (Python TUI) | **retired** (D5). Hyper+/ opens Lens's own key sheet (K7); the clash check against macOS shortcuts moves into `Lens doctor` (`system_shortcuts.toml` becomes data in `LensCore`) | Swift, small | S |
+| `ws-settings` (Hyper+/: every shortcut across app, aerospace, Rex, ghostty, vim; clash check) | `settings_hub/` (Python TUI) | **retired** (D5). Hyper+/ opens Lens's own key sheet (K7); the clash check against macOS shortcuts moves into `Lens doctor` (`system_shortcuts.toml` becomes data in `LensCore`) | Swift, small | S |
 | Permissions panel | `ToolKind::Permissions` | dropped: `Lens permissions` / `Lens doctor` already cover it | none | none |
 | AI view (Polish, Open in Outlook) | `ws-rs/src/views/ai*.rs` | **retire** (D4): Lens has Fix & polish · Haiku, Grammar fast…, Paste Markdown as formatted email, Open Markdown as Outlook draft | delete after a parity check (Phase 6) | S |
 | Files view (full browser in the shared window) | `views/files.rs` (3.9k) + friends | **retire** (D3) | delete | S |
@@ -182,7 +182,7 @@ Every new path goes in the Lens README "Paths" table in the same commit (CONVENT
 | **Here** | today's Lens rows for the app in front (unchanged; the rule "every row tied to the app in front" stays here) | run the row |
 | **Recent** | Find Recent Files: newest first, with why each one is here (`created`, `downloaded`, `copied`, `screenshot`, `filefast`: Bansho's `path_shelf::Why`) and its folder; filter accepts Lens globs (`*.png`, `**.pdf`, `!draft`) | depends on the app in front (§4.3) |
 | **Shots** | Hyper+X history: thumbnail, time, size; Shift-click or marks + `⌘M` merge | depends on the app in front (§4.3); `⌘E` opens it in the screenshot editor |
-| **Tools** | Screenshot · Create File · Pretty Print · Text to Table · Find Window · Pane Shot (only with herdr) · Grammar fast… · Keys | open the tool step |
+| **Tools** | Screenshot · Create File · Pretty Print · Text to Table · Find Window · Pane Shot (only with Rex) · Grammar fast… · Keys | open the tool step |
 
 - **Hyper+S opens on Recent** (D1). Here sits one step left of it (`⌃⇧Tab` or `←`). Pressing Hyper+S again while
   the palette is open goes to the next pill (Recent → Shots → Tools → Here) instead of closing it. Esc closes, as today.
@@ -289,7 +289,7 @@ Confluence parts of `pylib/`, the headless socket + `ks-mcp`, the menu bar icon.
 | Bansho AI view (`views/ai*.rs`, `[ai]`) | Lens row | Parity |
 |---|---|---|
 | Left pane "Markdown": editable text box | Grammar fast… paste box (prefilled from the clipboard, `⌘⏎`) | same shape; Lens has no live side-by-side editor |
-| ✦ Polish ⌃↩ (`mdgen polish` → herdr agent `email`; replaces text, ⌘Z undoes) | Fix & polish writing · Haiku (`mdgen polish`, diff preview, undo); Grammar fast… (headless Haiku, guard) | covered, and Lens works in place in the app the text lives in |
+| ✦ Polish ⌃↩ (`mdgen polish` → mdgen email agent; replaces text, ⌘Z undoes) | Fix & polish writing · Haiku (`mdgen polish`, diff preview, undo); Grammar fast… (headless Haiku, guard) | covered, and Lens works in place in the app the text lives in |
 | Right pane "Changes" (diff of the last polish) | Diff preview before apply; Show changes in the Grammar fast toast | covered |
 | Right pane "Outlook" (pandoc-rendered preview) | none (Lens pastes the render, it does not preview it) | **gap (minor)** |
 | ✉ Open in Outlook (`mdgen email --open`) | Open Markdown as Outlook draft (Finder `.md` selection); Paste Markdown as formatted email | covered for files and clipboard; **gap:** no "open the text I just typed as a draft" without saving a `.md` first |
@@ -438,7 +438,7 @@ quick agent** (`$TMPDIR/ks-quick.sock`: `paths`, `screenshot-recents`, `filefast
   history folder, Copy Text over a rendered "LENS SHOT 4721" returns it, `edit` opens the editor, `kill -9` → new pid, Lens's child, logged,
   Hyper+X logs `recv->shown`, Esc closes, helper exits with Lens; `pills.sh` PASS.
 - **Not verified:** Developer-ID build (VM is ad hoc) and the Screen Recording prompt naming Lens; recording, pin, Pane Shot with real
-  herdr; `setup.sh install`'s history move (`bash -n` only); `make zip` / `make release` with the helper; first accurate-OCR compile
+  Rex; `setup.sh install`'s history move (`bash -n` only); `make zip` / `make release` with the helper; first accurate-OCR compile
   for Lens's bundle id on the owner's Mac (~45 s); Bansho's quick agent still has its own copy of these keys until Phase 6.
 
 ### Phase 3: the Swift tools (1–2 weeks, M–L, two or three VM workers in parallel)
@@ -567,7 +567,7 @@ Lens after Phase 2 (week 2).
 | D2 | Hyper+Space | **kept for now**, opens on Here; retired later (empty `[hotkeys] here`) |
 | D3 | Bansho's full Files view | **retired** (owner's "yes" to every §5 row, D11) |
 | D4 | Bansho's AI view | **retired** after Lens's writing rows are checked against it (Phase 6) |
-| D5 | ws-settings (Hyper+/) | **retired** (owner: "move or retire, you decide"). Why: what it adds over Lens is a search across aerospace / herdr / ghostty / vim configs that live in dotfiles and are read there, and moving a Python TUI costs a phase. Hyper+/ becomes Lens's key sheet; the clash check moves into `Lens doctor` (K7) |
+| D5 | ws-settings (Hyper+/) | **retired** (owner: "move or retire, you decide"). Why: what it adds over Lens is a search across aerospace / Rex / ghostty / vim configs that live in dotfiles and are read there, and moving a Python TUI costs a phase. Hyper+/ becomes Lens's key sheet; the clash check moves into `Lens doctor` (K7) |
 | D6 | Unread counts (MAIL / MESSAGES) | **dropped** |
 | D7 | `Space` on file rows | **mark**, everywhere; Quick Look = `⇧Space` + the ⌘K menu |
 | D8 | `⌘K` | **actions for the selected row** where rows have a menu; ⚙ on Here (the recommendation; the answer was left blank, so say if you want ⚙ everywhere) |

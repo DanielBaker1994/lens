@@ -8,7 +8,7 @@ import Foundation
 ///     uat    = cd /srv/app                                  # one command = every pane
 ///     prompt = [$#%>❯] ?$                                    # "logged in" (the default)
 public enum SSHRun {
-    /// The prompt regex (herdr's Rust regex, matched against the cursor line only): ends in `$ # % >`, maybe a space.
+    /// The prompt regex (an ICU regex, matched against the cursor line only): ends in `$ # % >`, maybe a space.
     public static let defaultPrompt = "[$#%>❯] ?$"
     /// How long a pane may take to show the prompt (a [pam] password, a one-time code): then nothing is typed.
     public static let timeout: TimeInterval = 60

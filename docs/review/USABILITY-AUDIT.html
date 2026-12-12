@@ -803,7 +803,7 @@ match</strong> because <code>Entities.path</code> requires
 <li><strong>Fix direction:</strong> Stop using full-buffer AX
 <code>AXValue</code> + OCR for Ghostty. Use Ghostty&#39;s
 <code>AXRangeForLine</code> / <code>AXBoundsForRange</code> (already
-noted in <code>FRICTION-AUDIT.md</code> A13) + <code>herdr</code> pane
+noted in <code>FRICTION-AUDIT.md</code> A13) + <code>Rex</code> pane
 <code>foreground_cwd</code> to resolve both full and relative paths
 cleanly without OCR misreads. Also, if a detected path matches a suffix
 of <code>cwd</code> or starts with <code>/src/...</code> when a local
@@ -1440,7 +1440,7 @@ bar.</td>
 <tr>
 <td><code>LensApp.swift:603-604</code></td>
 <td><code>&quot;Missing: mdgen (needed for email/Webex polish)&quot;</code>,
-<code>&quot;Missing: herdr (needed for mdgen polish)&quot;</code></td>
+<code>&quot;Missing: Rex (needed for mdgen polish)&quot;</code></td>
 <td>Disabled, unactionable menu items referencing internal tool
 names.</td>
 </tr>
@@ -1539,7 +1539,7 @@ and fix stale reload/unsaved warning in <code>ServersWindow</code>
 <li><strong>PR 3 — Terminal Context &amp; Writing Symmetry</strong>
 <ul>
 <li>Replace Ghostty full-buffer AX + OCR path detection with Ghostty AX
-line bounds + <code>herdr</code> cwd/argv resolution (P0.1 +
+line bounds + <code>Rex</code> cwd/argv resolution (P0.1 +
 <code>FRICTION-AUDIT.md</code> C1).</li>
 <li>Add <code>fix-grammar-webex</code> (or unify grammar fix across
 Email &amp; Webex) and surface instant-vs-preview clearly (P1.2).</li>

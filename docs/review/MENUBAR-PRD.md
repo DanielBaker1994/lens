@@ -16,7 +16,7 @@ Today's `populate(menu:)` (`LensApp.swift:1281-1468`) builds, top to bottom:
 | # | Row(s) today | Problem |
 |---|---|---|
 | 1 | `Open Lens (⌃⌥⇧⌘Space)` | Hotkey is part of the title instead of right-aligned like every other macOS shortcut. |
-| 2 | `Hotkey error: …`, up to 5× `Settings error: …`, `Missing optional CLI tools: mdgen, herdr` | Raw error text in disabled rows. Nothing to click. The CLI-tools row stays on screen **forever** for anyone without Sonnet, so a normal setup looks broken. |
+| 2 | `Hotkey error: …`, up to 5× `Settings error: …`, `Missing optional CLI tools: mdgen, Rex` | Raw error text in disabled rows. Nothing to click. The CLI-tools row stays on screen **forever** for anyone without Sonnet, so a normal setup looks broken. |
 | 3 | `Quick Actions (front app)` + 5 rows | Says "front app" but **ignores the front app**: the five email actions show in Ghostty and Finder too and fail with "isn't available in Ghostty". The heading is a disabled row that looks like a broken item, not a header. The engine is written three ways: `(Apple FM — unavailable)`, `(Sonnet — not set up)`, `(Sonnet not set up)`. |
 | 4 | `All Features by App ▸ Email ▸ …` | **Nested sub-submenus** (2 levels). Grey, disabled rows of `name — long hint` text: a cheat sheet built from menu items. |
 | 5 | `Writing & Checking ▸` | Mixes settings (live checking, Apple AI) with **actions on the last edit** (Undo, Diff, Copy), which you only find by digging. It also carries grey placeholder rows (`Show Last Diff Card (none yet)`, `Copy Last Pre-Edit Text (none yet)`). |
@@ -106,7 +106,7 @@ bar extra stays a menu (HIG: "Display a menu — not a popover — when people c
 | `liveOn` | `model.config.grammarBadge` | |
 | `fm` | `LocalAI.status(config: model.config)` | |
 | `sonnetReady` | `Executor.isSonnetAvailable` | |
-| `missingTools` | `["mdgen","herdr"].filter { Executor.findExecutable($0) == nil }` | |
+| `missingTools` | `["mdgen","Rex"].filter { Executor.findExecutable($0) == nil }` | |
 | `hotkeyError`, `model.config.errors` | existing | |
 | `running` | `JobCenter.shared.backgroundActive` | |
 | `unseen` | `jobs.store.records.filter { $0.state.isFinished && !$0.seen && $0.kind != .edit && !$0.foreground }` | Same filter as today. |
@@ -132,7 +132,7 @@ Rules:
 - The banner never says "System Settings", "Privacy & Security" or "drag". The Accessibility row calls
   `Permissions.request(openPane: true)` and nothing else. After it, `menuNeedsUpdate` rebuilds the menu, so the
   `status?.menu = menu()` in `menuPermissions` (and in `menuButtonApp`) can be deleted.
-- `Missing optional CLI tools` is **not** a banner row any more. Missing mdgen/herdr only disables Sonnet rows; that
+- `Missing optional CLI tools` is **not** a banner row any more. Missing mdgen/Rex only disables Sonnet rows; that
   status moves to `Writing & AI ▸` (§3.3).
 - Format `HH:mm` with `DateFormatter` `timeStyle = .short` (follows the user's locale).
 
@@ -159,7 +159,7 @@ First row: `NSMenuItem.sectionHeader(title: frontName)` (e.g. `Microsoft Outlook
 | Title (available) | Title (unavailable, disabled) | Symbol | Handler |
 |---|---|---|---|
 | `Fix Grammar & Spelling · Apple FM` | `Fix Grammar & Spelling · Apple FM — Unavailable` (tooltip `fm.summary`) | `checkmark.circle` | `menuQuickFixGrammar` |
-| `Fix & Polish Writing · Sonnet` | `Fix & Polish Writing · Sonnet — Not Set Up` (tooltip `mdgen / herdr not installed on PATH`) | `sparkles` | `menuQuickRewrite` |
+| `Fix & Polish Writing · Sonnet` | `Fix & Polish Writing · Sonnet — Not Set Up` (tooltip `mdgen / Rex not installed on PATH`) | `sparkles` | `menuQuickRewrite` |
 | `Draft Reply from Notes · Sonnet` | `Draft Reply from Notes · Sonnet — Not Set Up` (same tooltip) | `arrowshape.turn.up.left` | `menuQuickDraftReply` |
 | `Paste Markdown as Formatted Email` | — | `doc.richtext` | `menuQuickPasteMarkdown` |
 | `Strip Formatting` | — | `eraser` | `menuQuickStripFormatting` |
@@ -554,7 +554,7 @@ Capture and check:
 | `menubar-after-edit` | then `L dev-run fix-grammar-email; waitlog "paste: done"` | Undo Last Edit ⌘Z + Show Last Diff Card enabled |
 | `menubar-activity` | `cases/activity.sh` setup (selftest upload) | `[H] Activity`, running row with progress, `Show All Activity…`; with ⌥ held the row reads `Cancel …` |
 | `menubar-paused` | right-click orb → Pause for 1 Hour | top banner `Live Checking Paused Until … — Resume` |
-| `menubar-writing-ai` | open `Writing & AI` | both engine readouts; the stub has no herdr, so `Sonnet: Not Set Up` |
+| `menubar-writing-ai` | open `Writing & AI` | both engine readouts; the stub has no Rex, so `Sonnet: Not Set Up` |
 | `menubar-features` | open `Features by App` | 5 section headers, one level, subtitles, nothing nested |
 | `menubar-orb` | right-click orb in webmail compose | ≤ 7 rows, §3.5 labels |
 
