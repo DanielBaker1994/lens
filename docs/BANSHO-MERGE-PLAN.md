@@ -444,9 +444,7 @@ quick agent** (`$TMPDIR/ks-quick.sock`: `paths`, `screenshot-recents`, `filefast
 ### Phase 3: the Swift tools (1–2 weeks, M–L, two or three VM workers in parallel)
 
 - 3a Recent pill: engine + list + row menu + context ⏎ (§4.1, §4.3). L. — **done 2026-12-11** (VM worker; not pushed). Verified: engine rules, list, filter, marks, ⏎ copy / reveal / paste path, Quick Look, row menu, rename, forget, doctor (`recent.sh`, 26 checks). Unverified: Attach in Outlook / Outlook Web / Gmail / Webex, drag-out, screenshot-editor / OCR menu rows, ⌃U SCP. See WORK-PLAN §7.
-- 3b Shots pill: thumbnails, editor / merge / OCR verbs (§4.2). M. — **partly done, not marked finished.** Done: the helper verbs `edit` / `merge` /
-  `copy-text` exist in lens-shot and the Recent row menu uses `edit` and `copy-text` on pictures (`recent.sh`, `screenshot.sh`: OCR returned the text of a
-  test image). Not done: the Shots pill is still the single row `Screenshot Recents` (no thumbnail grid, no merge verb in the UI).
+- 3b Shots pill: thumbnails, editor / merge / OCR verbs (§4.2). M. — **done 2026-12-12** (VM worker `p3b`; not pushed). Verified: thumbnail list of the history folder (newest first, filter, empty state), ⌘E editor, two marked + ⌘M merge, ⌘T Copy Text (OCR of a known image), ⌘⇧M Markdown, ⇧Space Quick Look, ⏎ Copy in TextEdit, ⌘K menu, ⌘G Recents grid, doctor line (`Tests/vm/cases/shots.sh`, 17 checks, real keys; `make test` 717 green, guard included; picture `docs/review/look/shots-pill.png`). Unverified: double-click = editor (no synthetic double-click run), ⏎ Attach / Paste path / Reveal on a shot (same code as Recent, only Copy and menu run here), drag-out of a shot, thumbnail speed on a 200-picture folder (not timed), a merge's result pixels (only that lens-shot opened 2 pictures). See WORK-PLAN §10.
 - 3c Paste-box tools: Create File, Pretty Print, Text to Table (Swift port of `pylib/text_table` with its tests),
   Outlook table paste (§4.4). M.
   **Done 2026-12-11 (VM worker 3c; not pushed).** Verified: `TextTable` port + tests (same cases as `test_text_table.py`), `PasteTools` tests, guard,

@@ -325,3 +325,16 @@ Not verified: Attach in Outlook desktop / Outlook Web / Gmail and Attach to this
   fails on macOS 27 accurate model ("CRImageReaderError error 1", ~45 s load); second-display check of `lens-shot`; `screenshot:recents*` verbs;
   a "No results" row when the palette filter matches nothing; Cmd+K per-row action picker.
 - Phase 7 follow-ups from the AI parity table are in plan §7 Phase 7.
+
+## 10. Phase 3b: the Shots pill (2026-12-12, Sonnet 5.5 worker, `~/p3b-lens`; decisions logged, nobody asked)
+
+- Shots reuses the Recent pill's list, ⏎, marks, menu and drag-out (`showsRecentList` is true for both; `recentRows` switches source). Rows are
+  `RecentList.Row` built by `ShotList.rows`, so nothing is copied.
+- Source = the history folder (`[screenshot] history-dir`), by extension (the folder is Lens's own), newest 200; listing re-read when the
+  folder's mtime moves and at each palette open.
+- Keys work on both pills (same classifier): `⌘E` edit, `⌘M` merge (2+ marked, else a note), `⌘T` Copy Text, `⌘⇧M` Copy as Markdown. They
+  say "Not a picture" on non-image Recent rows. `⌘G` (Shots only) = the overlay's Recents grid; `⌘R` stays rename (§6.3).
+- The forwarded row `Screenshot Recents` moved from Shots to Tools (the Rust grid stays reachable there, on `⌘G` and in the row menu).
+- Double-click = editor on Shots (Recent keeps ⏎).
+- Thumbnails 240 px max, `NSCache` (300), first 12 warmed at palette open. Row height 60, ≤ 7 rows tall.
+- Shots does not log per-thumbnail timing; "opens immediately" was judged by eye in `shots-pill.png`, not measured.
