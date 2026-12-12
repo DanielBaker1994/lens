@@ -306,3 +306,14 @@ Not verified: Attach in Outlook desktop / Outlook Web / Gmail and Attach to this
 - 2026-12-11 merge worker: merged 3c into 3a. Decisions: `RecentService` observes `lens.recent.add` → `RecentFilesWatch.ownChange(old: nil, new:, why:)` (why `filefast`);
   `BanshoQuick.rows` forwards nothing now (client kept); `pills.sh` step 5 / 7 (Find Recent Files, Needs Bansho) removed, Esc ×2 closes; `LensApp.panel` / `button`
   are non-private (extensions need them). Real bug fixed: palette filter lost typing right after a tool step (focus reset in `focusField`). Run order: pills, recent, tools, screenshot, one build, no parallel runs.
+
+## 8. Phase 6: Bansho shrinks (2026-12-12, worker, `~/p6-bansho`)
+
+- Decisions (nobody asked): screenshot + Files + path shelf went in one Bansho commit (they call each other); `bin/ks-ocr` and
+  `Tests/tools/ks_ocr.swift` stay (VM test helper, not product); `pylib/paths.json` stays (it is Jira's path table, not the shelf);
+  `NEXT-TEARDOWN.md` deleted (its "never remove a feature unless the owner says yes" rule is satisfied by D11); the old Bansho
+  stash `stash@{0}` (on 850129e) left alone.
+- From Bansho BACKLOG (still wanted, now Lens items): screenshot font-family picker (Flameshot G3); `.fast` OCR drops lone short cells and
+  fails on macOS 27 accurate model ("CRImageReaderError error 1", ~45 s load); second-display check of `lens-shot`; `screenshot:recents*` verbs;
+  a "No results" row when the palette filter matches nothing; Cmd+K per-row action picker.
+- Phase 7 follow-ups from the AI parity table are in plan §7 Phase 7.

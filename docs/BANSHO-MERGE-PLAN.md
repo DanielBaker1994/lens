@@ -491,6 +491,17 @@ are no longer "the product"), `AGENTS.md`, `rule.md` (rule 6's quick agent half 
 `dev.danielbaker.bansho.quick` once, drop the Screen Recording request), `commands.toml`, `BACKLOG.md` (close palette /
 screenshot items or move them to Lens's WORK-PLAN). `make release`.
 
+**Done 2026-12-12 (worker, in `~/p6-bansho`, not pushed, no `make release`).** One commit per theme: quick agent, palette, tool panels,
+AI view, then screenshot + Files + path shelf in one (`files_actions` called into `views::screenshot`, so neither compiled alone), then
+`settings_hub` / `ws-settings`, `notify/` + `ws-helpers`, pylib helpers, packaging (Info.plist mic/speech/NSServices, entitlements
+audio-input, Screen Recording pane, `ks-livetext`), `commands.toml`, docs, AGENTS.md. ~44k Rust lines removed.
+- Verified: `cargo test --workspace` ks-core 238 ok, ws-rs 155 ok + 1 fail; Python `test_helper` 26, `test_jsonmgr` 28, `test_config_text`,
+  all `test_jira_*`, `test_confluence*` ok; `bansho headless` in `bin/ks-mcp-sandbox.sh`: `state` answers, `do:open:jira` -> `views.jira.shown = true`.
+- Not verified / known: `jira_poll_on_headless_reenables_config` fails in the sandbox (also at the parent commit; writes commands.toml);
+  `Tests/test_mcp_verbs.py` still fails (was failing before; verb table trimmed of screenshot/paths but cycle/back/esc-hides/jira-poll-off rows need a fresh look);
+  no GUI run of the shared window, no `make install`/DMG build, `bin/linux-check` n/a; `setup.sh install` boot-out of the quick LaunchAgent only read, not run;
+  `ks-core/src/app/socket.rs` / `config.rs` still mention `screenshot` verbs / `[screenshot]` as generic test fixtures; `bin/ks-mcp.py` verb list not touched.
+
 ### Phase 7: settings hub and docs (2 days, S–M)
 
 - ws-settings is retired (D5); Bansho deletes `settings_hub/` and `bin/ws-settings` in Phase 6. Lens's Hyper+/ sheet
