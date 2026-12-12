@@ -84,6 +84,7 @@ struct Config: Sendable {
 palette = "hyper+s"        # opens the palette on Recent; pressed again while open: the next pill (Recent → Shots → Tools → Here)
 screenshot = "hyper+x"     # the screenshot overlay (lens-shot, Lens's own helper)
 here = "hyper+space"       # opens the palette on Here (the rows for the app in front)
+keys = "hyper+/"           # every Lens key on one sheet (⌘/ in a panel shows that step's keys)
 # recent = "hyper+r"       # open straight on Recent / Shots / Tools (off by default)
 # shots = ""
 # tools = ""

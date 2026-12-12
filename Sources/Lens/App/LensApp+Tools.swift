@@ -47,8 +47,6 @@ extension LensApp {
             return true
         }
         if s.tool == .findWindow { return handleFindWindow(k, s) }
-        if k.cmdOnly && NavigationKey.key(k, "v", 9) { NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: nil); return true }
-        if k.cmdOnly && NavigationKey.key(k, "a", 0) { selectAllInField(); return true }
         if k.keyCode == 48 && k.noModifiers, s.tool == .createFile {   // Tab: Name ↔ Text
             s.field = s.field == .name ? .box : .name
             return true

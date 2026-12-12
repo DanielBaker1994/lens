@@ -75,6 +75,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var grammarUndo: (() -> Void)?
     private var grammarTimer: Timer?
     private let reviewDrawer = ReviewDrawer()
+    private let keySheet = KeySheet()
     /// Snapshot of target captured right when opening the Review Drawer.
     private var reviewTarget: WritingTargetSnapshot?
     /// Background jobs: the Activity panel, the orb's activity segment, the job the popup is running now, and the
@@ -86,6 +87,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ note: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        NSApp.mainMenu = hiddenMainMenu()   // Edit keys (⌘C ⌘V ⌘X ⌘A ⌘Z) work in every field of every Lens panel
         Log.info("app", "start \(AppVersion.display) ax=\(Permissions.accessibility)")
         let host = NSHostingView(rootView: PaletteView(
             model: model,
@@ -114,7 +116,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.panel.resize(to: LensPanel.size(for: self.model, window: self.model.ctx.windowFrame))
         }
         panel.onResignKey = { [weak self] in
-            guard let self, !self.busyHidden, !self.isPresentingMenu, self.panel.isVisible else { return }
+            guard let self, !self.busyHidden, !self.isPresentingMenu, !self.keySheet.isVisible, self.panel.isVisible else { return }   // the key sheet sits on top: the palette stays
             if case .running = self.model.mode { return }   // keep a running action visible
             if Date() < self.ignoreResignUntil {
                 NSApp.activate(ignoringOtherApps: true)
@@ -122,6 +124,12 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 return
             }
             self.hide()
+        }
+        keySheet.onHide = { [weak self] in   // back to the palette that was under it
+            guard let self, self.panel.isVisible else { return false }
+            NSApp.activate(ignoringOtherApps: true)
+            self.panel.makeKeyAndOrderFront(nil)
+            return true
         }
         reload()   // also starts lens-shot
         setupStatusItem()
@@ -131,6 +139,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         button.configProvider = { [weak self] in self?.model.config ?? Config.load() }
         button.fmUsableProvider = { [weak self] in LocalAI.status(config: self?.model.config ?? Config.load()).isUsable }
         button.onClick = { [weak self] in self?.toggle() }
+        button.onShowKeys = { [weak self] in self?.menuKeys() }
         button.onOpenReview = { [weak self] in self?.openReviewDrawer() }
         button.onGrammarFast = { [weak self] in self?.menuGrammarFast() }
         button.onFixGrammar = { [weak self] in self?.runActionDirectly(ids: ["fix-grammar-email", "webex-fix-grammar"], fallbackTitle: "Fix spelling & grammar") }
@@ -367,6 +376,9 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// A global key: the pill keys open the palette on their pill (or move / close it while it is open); Hyper+X screenshots.
     private func hotkeyPressed(_ slot: HotkeySlot) {
+        let t0 = CFAbsoluteTimeGetCurrent()   // K10: press → shown, per key, in the log
+        defer { if slot == .screenshot || slot == .keys { logLatency(slot, since: t0) } else { logLatency(slot, since: t0, afterTurn: true) } }
+        guard slot != .keys else { return toggleKeySheet() }
         guard slot != .screenshot else { return screenshotKey() }
         let open = panel.isVisible
         if open, case .list = model.mode, !model.fromDrawer {} else if open { return hide() }   // a later step: the key closes, as before
@@ -375,6 +387,41 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .open(let p): toggle(pill: p)
         case .switchTo(let p): model.switchPill(to: p)
         case .close: hide()
+        }
+    }
+
+    /// `hotkey: palette recv->shown 41 ms`: from the key press to the panel being up (the next run-loop turn: what you see).
+    private func logLatency(_ slot: HotkeySlot, since t0: CFAbsoluteTime, afterTurn: Bool = false) {
+        func line() {
+            let shown = slot == .screenshot ? "sent" : (slot == .keys ? keySheet.isVisible : panel.isVisible) ? "shown" : "closed"
+            Log.info("hotkey", "\(slot.rawValue) recv->\(shown) \(Int((CFAbsoluteTimeGetCurrent() - t0) * 1000)) ms")
+        }
+        if afterTurn { DispatchQueue.main.async { line() } } else { line() }
+    }
+
+    /// Hyper+/ : every Lens key; again closes it.
+    private func toggleKeySheet() {
+        if keySheet.isVisible { keySheet.hide(); return }
+        showKeySheet(scope: nil)
+    }
+
+    /// ⌘/ shows the keys of the step in front; `nil` shows every key (Hyper+/).
+    func showKeySheet(scope: KeyScope?) {
+        keySheet.show(scope: scope, plan: model.config.hotkeys)
+    }
+
+    /// The key-sheet scope of what is on screen: the palette's step (and pill), else the panel that is key.
+    func currentKeyScope() -> KeyScope {
+        if activity.isVisible && !panel.isKeyWindow { return .activity }
+        if reviewDrawer.isVisible && !panel.isKeyWindow { return .review }
+        switch model.mode {
+        case .list: return model.showsShots ? .shots : model.showsRecentList ? .recent : .here
+        case .mark: return .mark
+        case .fileSet: return .fileSet
+        case .sshForm, .scpLine: return .form
+        case .grammarFast: return .grammarFast
+        case .tool: return .tool
+        default: return .palette
         }
     }
 
@@ -661,12 +708,55 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: keys
 
+    /// K1: a main menu nobody sees (Lens is an accessory app) so the standard Edit key equivalents reach the field
+    /// editor of any Lens panel, plus ⌘W (close the panel in front) and ⌘/ (its key sheet). No Quit item: ⌘Q stays unclaimed.
+    private func hiddenMainMenu() -> NSMenu {
+        let main = NSMenu()
+        func submenu(_ title: String, _ items: [(String, Selector, String, NSEvent.ModifierFlags)]) {
+            let host = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            let sub = NSMenu(title: title)
+            for (t, sel, key, mods) in items {
+                let i = NSMenuItem(title: t, action: sel, keyEquivalent: key)
+                i.keyEquivalentModifierMask = mods
+                if sel == #selector(menuCloseFront) || sel == #selector(menuKeysFront) { i.target = self }
+                sub.addItem(i)
+            }
+            host.submenu = sub
+            main.addItem(host)
+        }
+        submenu("Edit", [
+            ("Undo", Selector(("undo:")), "z", .command), ("Redo", Selector(("redo:")), "z", [.command, .shift]),
+            ("Cut", #selector(NSText.cut(_:)), "x", .command), ("Copy", #selector(NSText.copy(_:)), "c", .command),
+            ("Paste", #selector(NSText.paste(_:)), "v", .command), ("Select All", #selector(NSText.selectAll(_:)), "a", .command),
+        ])
+        submenu("Window", [("Close", #selector(menuCloseFront), "w", .command), ("Keys", #selector(menuKeysFront), "/", .command)])
+        return main
+    }
+
+    /// ⌘W in a Lens panel that has no key monitor of its own (Activity, Review Drawer, File Sets window, key sheet).
+    @objc private func menuCloseFront() {
+        if keySheet.isVisible { keySheet.hide() }
+        else if panel.isKeyWindow { hide() }
+        else if activity.isVisible { activity.hide() }
+        else if reviewDrawer.isVisible { reviewDrawer.hide(restoreFocus: true) }
+        else { NSApp.keyWindow?.performClose(nil) }
+    }
+
+    /// Menu bar, orb menu, ⚙ menu: the sheet of every key (the Hyper+/ one).
+    @objc func menuKeys() { DispatchQueue.main.async { [weak self] in self?.showKeySheet(scope: nil) } }
+
+    @objc private func menuKeysHere() { DispatchQueue.main.async { [weak self] in self.map { $0.showKeySheet(scope: $0.currentKeyScope()) } } }
+
+    @objc private func menuKeysFront() {
+        if keySheet.isVisible { keySheet.hide() } else { showKeySheet(scope: currentKeyScope()) }
+    }
+
     private func installKeyMonitor() {
         if keyMonitor != nil { return }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
             let key = KeyStroke(e)
             let consumed = MainActor.assumeIsolated { () -> Bool in
-                guard let self, self.panel.isKeyWindow, !self.isPresentingMenu else { return false }
+                guard let self, self.panel.isKeyWindow, !self.keySheet.isVisible, !self.isPresentingMenu else { return false }
                 return self.handle(key)
             }
             return consumed ? nil : e
@@ -697,6 +787,12 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func handle(_ k: KeyStroke) -> Bool {
         let chars = k.characters.lowercased()
         let queryEmpty = model.query.isEmpty
+        switch NavigationKey.classify(k) {   // keys of every step: ⌘W closes at once, ⌘/ the key sheet, ⌃W deletes a word (K8, K9, K7)
+        case .closeNow: hide(); return true
+        case .showKeys: showKeySheet(scope: currentKeyScope()); return true
+        case .deleteWordBack: NSApp.sendAction(#selector(NSResponder.deleteWordBackward(_:)), to: nil, from: nil); return true
+        default: break
+        }
         switch model.mode {
         case .list:
             if k.cmdOnly && chars == "y" { showActivity(nil); return true }   // ⌘Y: Activity
@@ -713,7 +809,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 return true
             }
             if model.showsRecentList { return handleRecent(k) }   // the Recent pill's own keys (LensApp+Recent.swift)
-            let intent = NavigationKey.classify(k, allowTabCycle: true, isQueryEmpty: queryEmpty)
+            let intent = NavigationKey.classify(k, allowTabCycle: true, isQueryEmpty: queryEmpty, allowBareDigits: true)
             switch intent {
             case .escape:
                 if !queryEmpty { model.query = "" } else { escapeBack() }
@@ -751,7 +847,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if k.cmd && chars == "." { cancelRunning(); return true }                      // ⌘.: cancel
             return true
         case .pick:
-            let intent = NavigationKey.classify(k, allowTabCycle: true, isQueryEmpty: queryEmpty)
+            let intent = NavigationKey.classify(k, allowTabCycle: true, isQueryEmpty: queryEmpty, allowBareDigits: true)
             switch intent {
             case .escape:
                 if !queryEmpty { model.query = "" } else { escapeBack() }
@@ -775,7 +871,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             case nil: return false
             }
         case .ask(let item, let pick, let pick2, _, _):
-            if k.cmdOnly && NavigationKey.key(k, "a", 0) { selectAllInField(); return true }   // ⌘A: the whole field (no Edit menu)
             let intent = NavigationKey.classify(k, allowTabCycle: !model.askSuggestions.isEmpty, isQueryEmpty: queryEmpty)
             switch intent {
             case .escape:
@@ -831,8 +926,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// ⏎ is a new line (the box gets it), ⌘⏎ polishes, ⌘V pastes, ⌘A selects all, Esc closes.
     private func handleGrammarFast(_ k: KeyStroke) -> Bool {
-        if k.cmdOnly && NavigationKey.key(k, "v", 9) { NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: nil); return true }
-        if k.cmdOnly && NavigationKey.key(k, "a", 0) { selectAllInField(); return true }
         if k.cmdOnly && (k.keyCode == 36 || k.keyCode == 76) { polishGrammar(); return true }
         if NavigationKey.classify(k) == .escape { escapeBack(); return true }
         return false
@@ -971,10 +1064,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// ⌃Y completes (ghost, else the list; again = next row), Tab / ⇧Tab next / previous part, ↑↓ step the list,
     /// → at the end takes the ghost, ⏎ copies (in Server: on to Remote path), ⌃R swaps, ⌫ on a highlighted history
-    /// row forgets it, Esc closes the list, then the one Esc rule. ⌘V pastes, ⌘A selects the part (no Edit menu).
+    /// row forgets it, Esc closes the list, then the one Esc rule. ⌘V / ⌘A come from the Edit menu.
     private func handleSCPLine(_ k: KeyStroke) -> Bool {
-        if k.cmdOnly && NavigationKey.key(k, "v", 9) { NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: nil); return true }
-        if k.cmdOnly && NavigationKey.key(k, "a", 0) { selectAllInField(); return true }
         let part = model.scp.part
         if k.ctrlOnly && NavigationKey.key(k, "y", 16, control: "\u{19}") {   // ⌃Y: complete
             if part == .send { return markFilesToSend() }
@@ -1219,10 +1310,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// Tab / ⇧Tab move between the boxes (a highlighted completion fills Server first), ↑↓ pick a completion, ⏎
-    /// connects, ⌘V pastes into the box (the password too; Lens has no Edit menu), Esc clears Server, then goes back.
+    /// connects, ⌘V pastes into the box (the password too: the Edit menu), Esc clears Server, then goes back.
     private func handleSSHForm(_ k: KeyStroke) -> Bool {
-        if k.cmdOnly && NavigationKey.key(k, "v", 9) { NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: nil); return true }
-        if k.cmdOnly && NavigationKey.key(k, "a", 0) { selectAllInField(); return true }
         let boxes: [PaletteModel.SSHField] = model.ssh.transfer ? [.password]
             : model.sshNeedsPassword ? [.host, .panes, .run, .password] : [.host, .panes, .run]
         let intent = NavigationKey.classify(k, allowTabCycle: true, isQueryEmpty: false)
@@ -1535,8 +1624,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         selectAllInField()   // typing replaces the old name
     }
 
-    /// Selects everything in the palette's text field (next turn, once focus landed): Lens has no Edit menu, so ⌘A
-    /// never arrives as a menu action.
+    /// Selects everything in the palette's text field (next turn, once focus landed): the Edit menu's Select All
+    /// does it for a key press; this is for "select it now".
     func selectAllInField() {
         DispatchQueue.main.async { NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil) }
     }
@@ -3298,6 +3387,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else {
             addItem("Allow Accessibility Access…", #selector(menuPermissions), to: sub)
         }
+        addItem("Keyboard Shortcuts…", #selector(menuKeys), to: sub, tip: "Every Lens key (\(model.config.hotkeys.spec(.keys).map(HotkeyFormat.display) ?? "Hyper+/ is off"))")
         addItem("Open Log", #selector(menuLog), to: sub, tip: Log.url.path)
         if ProcessInfo.processInfo.environment["LENS_DEV"] == "1" {
             sub.addItem(.sectionHeader(title: "Developer"))
@@ -3324,6 +3414,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                                                        : reviewDrawer.isVisible ? (reviewTarget?.isEmail ?? false) : false)
         case .general: addSettingsFile(to: m); addServersINI(to: m)   // ssh.ini in every app's ⚙ (owner, 2026-12-11)
         }
+        if m.items.last?.isSeparatorItem == false { m.addItem(.separator()) }
+        addItem("Keyboard Shortcuts…", #selector(menuKeysHere), to: m, symbol: "keyboard", tip: "The keys of this step (⌘/); Hyper+/ lists every key")
         whilePresenting { _ = m.popUp(positioning: nil, at: point ?? NSEvent.mouseLocation, in: nil) }
         // a pin, a clear or an ssh.ini edit can add or remove "Download from saved folder…"
         syncSavedRemoteDirs()

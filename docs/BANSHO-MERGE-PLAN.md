@@ -484,6 +484,12 @@ quick agent** (`$TMPDIR/ks-quick.sock`: `paths`, `screenshot-recents`, `filefast
 
 K1–K11 and the clash decisions in §6.3; `LensKeys` table + `⌘/` sheet + `Lens keys --json`; guard extended.
 
+**Done (2026-12-12, worker `~/p5-lens`).** Verified (`make test` 727 green; `Tests/vm/cases/keys.sh` 18 checks with real keys; `pills.sh`, `recent.sh`, `shots.sh` re-run PASS):
+K1 hidden Edit menu (⌘A ⌘C in a filter), K2 bare digits (Here, pick lists, Recent; not Ask), K7 `⌘/` + Hyper+/ sheet, `LensKeys`, `Lens keys [--json]`,
+K8 ⌃W, K9 ⌘W (palette), K10 latency lines, K11 guard (`keysStayInStep`), doctor `Keys` line + `SystemShortcuts` clash check, no `Forget` on Shots.
+Unverified: K3/K4/K5 row keys were already in from 3a/3b (checked there); ⌘W and ⌘/ in the Review Drawer / Activity / File Sets window
+(through the hidden menu, no VM case); the orb-menu and ⚙-menu `Keyboard Shortcuts…` rows (guard-tested, not clicked); K6 ⌘S exists for the tools (3c).
+
 ### Phase 6: Bansho shrinks (3–5 days, M, in the bansho repo)
 
 Remove the §5 list, item by item (all approved, D11). Update Bansho's `README.md`, `PRODUCT.md` (Hyper+S / Hyper+X

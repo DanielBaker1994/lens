@@ -24,6 +24,7 @@ struct WritingTargetSnapshot {
 final class AppButton {
     var onClick: (() -> Void)?
     var onOpenReview: (() -> Void)?
+    var onShowKeys: (() -> Void)?
     var onFixGrammar: (() -> Void)?
     var onGrammarFast: (() -> Void)?
     var onStripFormatting: (() -> Void)?
@@ -616,11 +617,14 @@ final class AppButton {
         if !currentBundleID.isEmpty {
             add("Hide Orb in \(currentAppName)", #selector(ctxHideInApp))
         }
+        m.addItem(.separator())
+        add("Keyboard Shortcuts…", #selector(ctxShowKeys))
         return m
     }
 
     @objc private func ctxOpenReview() { onOpenReview?() }
     @objc private func ctxOpen() { onClick?() }
+    @objc private func ctxShowKeys() { onShowKeys?() }
     @objc private func ctxFixGrammar() { onFixGrammar?() }
     @objc private func ctxGrammarFast() { onGrammarFast?() }
     @objc private func ctxStripFormatting() { onStripFormatting?() }

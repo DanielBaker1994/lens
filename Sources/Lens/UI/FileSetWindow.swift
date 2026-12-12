@@ -389,7 +389,7 @@ final class FileSetWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NS
             removeSelected(); return true
         }
         if k.cmdOnly && k.characters.lowercased() == "z" { undo(); return true }
-        // Lens has no Edit menu, so ⌘A / ⌘C never arrive as menu actions: handle them here
+        // a table, not a text field: the Edit menu's Copy / Select All would not reach it, so ⌘A / ⌘C are handled here
         if (k.cmdOnly && NavigationKey.key(k, "a", 0)) || (k.ctrlOnly && NavigationKey.key(k, "a", 0, control: "\u{01}")) {   // ⌃A as in the palette
             itemsTable.selectAll(nil); updateLabels(); return true
         }

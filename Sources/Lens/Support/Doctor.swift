@@ -47,6 +47,8 @@ enum Doctor {
             hotkey: config.hotkeys.summary
         )
         report.hotkeyProblems = config.hotkeys.problems
+        report.hotkeyClashes = SystemShortcuts.clashes(config.hotkeys)
+        report.keyCount = LensKeys.everything(plan: config.hotkeys).count
         report.banshoQuick = await BanshoQuickClient.ping()
         report.toolJQ = PrettyFormatter.find(["jq"]) != nil
         report.toolXmllint = PrettyFormatter.find(["xmllint"]) != nil

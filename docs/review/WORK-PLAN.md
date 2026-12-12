@@ -338,3 +338,14 @@ Not verified: Attach in Outlook desktop / Outlook Web / Gmail and Attach to this
 - Double-click = editor on Shots (Recent keeps ⏎).
 - Thumbnails 240 px max, `NSCache` (300), first 12 warmed at palette open. Row height 60, ≤ 7 rows tall.
 - Shots does not log per-thumbnail timing; "opens immediately" was judged by eye in `shots-pill.png`, not measured.
+
+## 11. Phase 5: shortcuts (2026-12-12, Sonnet 5.5 worker, `~/p5-lens`; decisions logged, nobody asked)
+
+- Key sheet = its own non-activating panel (`KeySheet`), not a palette step: no new `PaletteMode`, works from Activity / drawer too. While it is up the palette
+  stays (resign ignored) and takes the focus back when it closes.
+- `⌘/` and `⌘W` also live in a hidden main menu (Window menu) for panels without a key monitor; the palette handles them first in `LensApp.handle`.
+- Bare digits are on in Here and pick lists (`allowBareDigits`), off in Ask (digits are text) and the boxes; Recent had them already.
+- ⌃W is now claimed by `NavigationKey` (`.deleteWordBack`) and sent as `deleteWordBackward:`; the "emacs keys never hijacked" test lost ⌃W.
+- New `[hotkeys] keys = "hyper+/"` slot. `SystemShortcuts.table` is a short list (Spotlight, screenshots, Mission Control, …); clashes are `!!` lines in doctor.
+- Shots: `RecentCommand.notOnShots` and `RecentKey.classify(shots:)` drop Forget / ⌘⌫. `shots.sh` expects 12 menu commands now (was 13).
+- VM: the screen-capture consent dialog steals the keys; `keys.sh` kills `UserNotificationCenter` before each hotkey.
