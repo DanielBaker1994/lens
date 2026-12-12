@@ -183,7 +183,7 @@ private final class ToastHost: NSHostingView<ChangeToastView> {
 }
 
 private struct ChangeToastView: View {
-    @Environment(\.colorScheme) private var colorScheme
+    private let colorScheme = ColorScheme.dark   // cards are always dark (lensCard)
     let title: String
     let subtitle: String?
     let changes: [ChangeDiff.Pair]
@@ -270,7 +270,7 @@ private struct ChangeToastView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .lensGlass(cornerRadius: LensRadius.card)
+        .lensCard(cornerRadius: LensRadius.card)
         .shadow(color: .black.opacity(0.16), radius: 5.5, y: 2)
         .padding(14)
         .background(Color.clear)

@@ -93,6 +93,8 @@ final class FileSetWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NS
                          styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView], backing: .buffered, defer: false)
         w.title = "File Sets"
         w.titlebarAppearsTransparent = true
+        w.appearance = NSAppearance(named: .darkAqua)   // Bansho card: dark on any page
+        w.backgroundColor = LensInk.nsColor(ThemeStore.current.background)
         w.isReleasedWhenClosed = false
         w.level = .floating   // over Outlook while you drag into it; normal over other apps (`updateLevel`, UI audit F17)
         w.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
@@ -124,9 +126,11 @@ final class FileSetWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NS
         sideScroll.hasVerticalScroller = true
         let newButton = NSButton(title: "New Set…", target: self, action: #selector(newSet))
         newButton.bezelStyle = .accessoryBarAction
-        let side = NSVisualEffectView()
-        side.material = .sidebar
-        side.blendingMode = .behindWindow
+        let side = NSView()   // opaque header-colour sidebar (no vibrancy)
+        side.wantsLayer = true
+        side.layer?.backgroundColor = LensInk.nsColor(ThemeStore.current.header).cgColor
+        setsTable.backgroundColor = .clear
+        itemsTable.backgroundColor = .clear
         let sideHeader = NSTextField(labelWithString: "FILE SETS")
         sideHeader.font = .systemFont(ofSize: 10.5, weight: .semibold)
         sideHeader.textColor = .secondaryLabelColor
@@ -145,7 +149,7 @@ final class FileSetWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NS
         itemsTable.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
         itemsTable.rowHeight = 28
         itemsTable.allowsMultipleSelection = true
-        itemsTable.usesAlternatingRowBackgroundColors = true
+        itemsTable.usesAlternatingRowBackgroundColors = false
         itemsTable.style = .inset
         itemsTable.dataSource = self
         itemsTable.delegate = self
@@ -159,6 +163,7 @@ final class FileSetWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NS
         let scroll = NSScrollView()
         scroll.documentView = itemsTable
         scroll.hasVerticalScroller = true
+        scroll.drawsBackground = false
 
         titleLabel.font = .systemFont(ofSize: 15, weight: .semibold)
         countLabel.textColor = .secondaryLabelColor

@@ -1,0 +1,52 @@
+import Foundation
+import Testing
+@testable import LensCore
+
+@Suite("Lens theme")
+struct LensThemeTests {
+    @Test func defaultsAreBanshosLiveTheme() {
+        let t = LensTheme.standard
+        #expect(t.background == RGB(hex: "192330"))
+        #expect(t.header == RGB(hex: "0F141C"))
+        #expect(t.highlight == RGB(hex: "2B3B51"))
+        #expect(t.danger == RGB(hex: "C94F6D"))
+        #expect(t.info == RGB(hex: "63CDCF"))
+    }
+
+    @Test func parsesKeysAndIgnoresBadValues() throws {
+        let doc = try MiniTOML.parse("[theme]\nbackground = \"#000000\"\ntext = \"nope\"\naccent = \"ff0000\"\n")
+        let t = LensTheme.parse(doc.tables["theme"]?.first ?? [:])
+        #expect(t.background == RGB(hex: "000000"))
+        #expect(t.text == LensTheme.standard.text)
+        #expect(t.accent == RGB(r: 1, g: 0, b: 0))
+        #expect(RGB(hex: "12345") == nil)
+        #expect(RGB(hex: "GGGGGG") == nil)
+    }
+
+    @Test func contrastMath() {
+        #expect(abs(RGB(hex: "000000")!.contrast(with: .white) - 21) < 0.01)
+        #expect(abs(RGB.white.contrast(with: .white) - 1) < 0.001)
+        #expect(RGB(hex: "192330")!.contrast(with: RGB(hex: "CDCECF")!) > 9.5)
+    }
+
+    @Test func dangerIsBelowTextContrastSoItIsNotATextPair() {
+        let t = LensTheme.standard
+        #expect(t.danger.contrast(with: t.background) < 4.5)
+        #expect(!t.pairs.contains { $0.foreground == t.danger })
+    }
+
+    @Test func everyTextPairIsAtLeast4_5() {
+        for t in [LensTheme.standard] {
+            for p in t.pairs {
+                let c = p.foreground.contrast(with: p.background)
+                #expect(c >= 4.5, "\(p.name) is \(String(format: "%.2f", c)):1")
+            }
+        }
+    }
+
+    @Test func selectedRowUsesTextNotAccent() {
+        let t = LensTheme.standard
+        #expect(t.text.contrast(with: t.highlight) >= 4.5)
+        #expect(t.accent.contrast(with: t.highlight) < 4.5)   // why the selected row must not use accent
+    }
+}

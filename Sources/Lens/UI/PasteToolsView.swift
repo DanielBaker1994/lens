@@ -234,9 +234,9 @@ struct PasteToolsView: View {
                             }
                             Spacer()
                         }
-                        .foregroundStyle(on ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+                        .foregroundStyle(on ? AnyShapeStyle(LensInk.text) : AnyShapeStyle(.primary))
                         .padding(.horizontal, 10).frame(height: Self.rowHeight)
-                        .background(on ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 8))
+                        .background(on ? LensInk.highlight : .clear, in: RoundedRectangle(cornerRadius: 8))
                         .contentShape(Rectangle())
                         .onTapGesture { session.selected = i }
                     }

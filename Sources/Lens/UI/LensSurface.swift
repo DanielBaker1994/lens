@@ -1,7 +1,10 @@
 import AppKit
+import LensCore
 import SwiftUI
 
-/// One Tahoe Liquid Glass system for every floating Lens surface: semantic ink, glass tint, specular rim, radii.
+/// Panels (Palette, Review Drawer, Activity, toast, issue popover, File Sets) are opaque Bansho cards (`lensCard`, `LensInk`);
+/// Liquid Glass stays on the orb and the activity pip (`lensGlassCapsule`).
+/// One Tahoe Liquid Glass system for the orb and pip: semantic ink, glass tint, specular rim, radii.
 /// Usage: `.lensGlass(cornerRadius: LensRadius.panel)` · `.lensGlassCapsule()` · `.foregroundStyle(DiffInk.added(colorScheme))`
 
 /// Corner radius scale: panels (Palette, Activity, Review drawer), compact cards (toast, issue popover), inner cards.
@@ -41,7 +44,7 @@ enum DiffInk {
     static let correctnessBadge = Color(red: 0.90, green: 0.26, blue: 0.24)
     static let clarityBadge = Color(red: 0.16, green: 0.48, blue: 0.92)
     /// Solid fill of the primary "apply this fix" pill (white text on it).
-    static let fixGreen = Color(red: 0.12, green: 0.62, blue: 0.38)
+    static let fixGreen = Color(red: LensTheme.fixGreen.r, green: LensTheme.fixGreen.g, blue: LensTheme.fixGreen.b)
     /// Confirmation glyphs (checkmarks): the same green family as added text.
     static func confirm(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? Color(red: 0.40, green: 0.88, blue: 0.56) : Color(red: 0.11, green: 0.64, blue: 0.40)
@@ -53,11 +56,48 @@ enum DiffInk {
     }
 }
 
+/// The current `[theme]` (read when settings load; panels pick it up the next time they open).
+enum ThemeStore {
+    nonisolated(unsafe) static var current = LensTheme.standard
+}
+
+/// The theme as SwiftUI colours. Usage: `.foregroundStyle(LensInk.text)`, `.background(LensInk.highlight)`.
+/// Danger is for icons and borders only; red text is `DiffInk.removed(.dark)`.
+enum LensInk {
+    private static func c(_ v: RGB) -> Color { Color(red: v.r, green: v.g, blue: v.b) }
+    static func nsColor(_ v: RGB) -> NSColor { NSColor(srgbRed: v.r, green: v.g, blue: v.b, alpha: 1) }
+    static var background: Color { c(ThemeStore.current.background) }
+    static var header: Color { c(ThemeStore.current.header) }
+    static var highlight: Color { c(ThemeStore.current.highlight) }
+    static var text: Color { c(ThemeStore.current.text) }
+    static var dim: Color { c(ThemeStore.current.dim) }
+    static var accent: Color { c(ThemeStore.current.accent) }
+    static var accent2: Color { c(ThemeStore.current.accent2) }
+    static var success: Color { c(ThemeStore.current.success) }
+    static var warning: Color { c(ThemeStore.current.warning) }
+    static var danger: Color { c(ThemeStore.current.danger) }
+    static var info: Color { c(ThemeStore.current.info) }
+}
+
+/// Opaque Bansho card: theme background, hairline border, always dark (also over light pages).
+struct LensCardSurface<S: InsettableShape>: ViewModifier {
+    let shape: S
+    func body(content: Content) -> some View {
+        content
+            .foregroundStyle(LensInk.text)
+            .tint(LensInk.accent)
+            .environment(\.colorScheme, .dark)
+            .background(LensInk.background, in: shape)
+            .overlay(shape.strokeBorder(Color.white.opacity(0.10), lineWidth: 0.75))
+            .clipShape(shape)
+    }
+}
+
 /// Specular rim + quiet chip fills shared by all surfaces.
 enum LensGlass {
     /// Interactive glass: only for real controls (orb, activity pip) that should flex and highlight on press.
     static func surface(_ scheme: ColorScheme) -> Glass { DiffInk.glass(scheme) }
-    /// Regular, non-interactive glass for panels and cards (Palette, Activity, Review drawer, toast, issue popover).
+    /// Regular glass, kept for any surface that opts back in; the panels use `lensCard`.
     static func panel(_ scheme: ColorScheme) -> Glass {
         scheme == .dark ? .regular.tint(.black.opacity(0.30)) : .regular
     }
@@ -94,6 +134,14 @@ extension View {
     func lensGlass(cornerRadius: CGFloat) -> some View {
         modifier(LensGlassSurface(shape: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)))
     }
+
+    /// Opaque Bansho card with the theme's background (Palette, Review Drawer, Activity, toast, issue popover).
+    func lensCard(cornerRadius: CGFloat) -> some View {
+        modifier(LensCardSurface(shape: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)))
+    }
+
+    /// The darker strip across the top of a card (title / filter row).
+    func lensHeaderStrip() -> some View { background(LensInk.header) }
 
     /// Liquid Glass capsule (orb, activity segment); `boost` brightens the rim (hover).
     func lensGlassCapsule(boost: Bool = false) -> some View {

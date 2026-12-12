@@ -808,7 +808,7 @@ struct PaletteView: View {
     @FocusState private var sshFocus: PaletteModel.SSHField?
     @FocusState private var scpFocus: SCPPart?
     @FocusState private var grammarFocused: Bool
-    @Environment(\.colorScheme) private var colorScheme
+    private let colorScheme = ColorScheme.dark   // cards are always dark (lensCard)
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -821,7 +821,7 @@ struct PaletteView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipShape(RoundedRectangle(cornerRadius: LensRadius.panel, style: .continuous))
-        .lensGlass(cornerRadius: LensRadius.panel)
+        .lensCard(cornerRadius: LensRadius.panel)
         .onAppear { focusField() }
         .onChange(of: model.focusTick) { focusField() }
         .onChange(of: model.ssh.field) { _, f in if case .sshForm = model.mode { sshFocus = f } }
@@ -929,6 +929,7 @@ struct PaletteView: View {
             }
         }
         .padding(.horizontal, 16).padding(.vertical, 12)
+        .lensHeaderStrip()
         .windowDragArea()
     }
 
@@ -1020,13 +1021,13 @@ struct PaletteView: View {
                             Button { submitAsk(s) } label: {
                                 HStack(spacing: 8) {
                                     Image(systemName: "clock.arrow.circlepath").font(.system(size: 11))
-                                        .foregroundStyle(on ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
+                                        .foregroundStyle(on ? AnyShapeStyle(LensInk.text) : AnyShapeStyle(.secondary))
                                     Text(s).font(.system(size: 13)).lineLimit(1)
                                     Spacer()
                                 }
-                                .foregroundStyle(on ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+                                .foregroundStyle(on ? AnyShapeStyle(LensInk.text) : AnyShapeStyle(.primary))
                                 .padding(.horizontal, 8).padding(.vertical, 4)
-                                .background(on ? Color.accentColor : Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
+                                .background(on ? LensInk.highlight : Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
                             }
                             .buttonStyle(.plain)
                             .accessibilityAddTraits(on ? .isSelected : [])
@@ -1222,7 +1223,7 @@ struct PaletteView: View {
             Button { model.toggleHunk(hunk.id) } label: {
                 Image(systemName: hunk.accepted ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 15))
-                    .foregroundStyle(hunk.accepted ? Color.accentColor : Color.secondary)
+                    .foregroundStyle(hunk.accepted ? LensInk.accent : Color.secondary)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -1241,11 +1242,11 @@ struct PaletteView: View {
         .padding(.horizontal, 10).padding(.vertical, 7)
         .background(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(hunk.accepted ? Color.accentColor.opacity(0.06) : Color.primary.opacity(0.03))
+                .fill(hunk.accepted ? LensInk.accent.opacity(0.06) : Color.primary.opacity(0.03))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(hunk.accepted ? Color.accentColor.opacity(0.22) : Color.primary.opacity(0.08), lineWidth: 0.8)
+                .strokeBorder(hunk.accepted ? LensInk.accent.opacity(0.22) : Color.primary.opacity(0.08), lineWidth: 0.8)
         )
         .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hunk.accepted)
     }
@@ -1313,14 +1314,14 @@ struct PaletteView: View {
         return HStack(spacing: 10) {
             Image(systemName: icon)
                 .frame(width: 18)
-                .foregroundStyle(isError ? .orange : (selected ? .white : .secondary))
+                .foregroundStyle(isError ? .orange : (selected ? LensInk.text : .secondary))
             Text(option.title).lineLimit(1).truncationMode(.middle)
             Spacer()
         }
         .font(.system(size: 14))
-        .foregroundStyle(isError ? .orange : (selected ? .white : .primary))
+        .foregroundStyle(isError ? .orange : (selected ? LensInk.text : .primary))
         .padding(.horizontal, 10).padding(.vertical, 7)
-        .background((!isError && selected) ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 7))
+        .background((!isError && selected) ? LensInk.highlight : .clear, in: RoundedRectangle(cornerRadius: 7))
         .contentShape(Rectangle())
     }
 
@@ -1354,7 +1355,7 @@ struct PaletteView: View {
                 if !path.directory.isEmpty {
                     Text(path.directory)
                         .font(.system(size: 12.5))
-                        .foregroundStyle(disabled ? AnyShapeStyle(.tertiary) : selected ? AnyShapeStyle(.white.opacity(0.78)) : AnyShapeStyle(.secondary))
+                        .foregroundStyle(disabled ? AnyShapeStyle(.tertiary) : selected ? AnyShapeStyle(LensInk.dim) : AnyShapeStyle(.secondary))
                         .lineLimit(1).truncationMode(.head)
                 }
             }
@@ -1368,7 +1369,7 @@ struct PaletteView: View {
         let fullPath = item.path?.full
         return HStack(spacing: 10) {
             Image(systemName: symbol(item)).frame(width: 18)
-                .foregroundStyle(disabled ? AnyShapeStyle(.tertiary) : (selected ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary)))
+                .foregroundStyle(disabled ? AnyShapeStyle(.tertiary) : (selected ? AnyShapeStyle(LensInk.text) : AnyShapeStyle(.secondary)))
             rowLabel(item, selected: selected, disabled: disabled, grouped: grouped)
             Spacer(minLength: 8)
             if let reason = disabledReason {
@@ -1381,16 +1382,16 @@ struct PaletteView: View {
             } else if let badge = rowBadge(item) {
                 Text(badge)
                     .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(selected ? .white.opacity(0.85) : .secondary)
+                    .foregroundStyle(selected ? LensInk.dim : .secondary)
                     .padding(.horizontal, 6).padding(.vertical, 2)
                     .background((selected ? Color.white.opacity(0.18) : Color.primary.opacity(0.06)), in: Capsule())
             }
         }
         .font(.system(size: 14))
         // one dimming step only (secondary ink), so a disabled row reads as disabled without vanishing
-        .foregroundStyle(disabled ? AnyShapeStyle(.secondary) : (selected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary)))
+        .foregroundStyle(disabled ? AnyShapeStyle(.secondary) : (selected ? AnyShapeStyle(LensInk.text) : AnyShapeStyle(.primary)))
         .padding(.horizontal, 10).padding(.vertical, 7)
-        .background((!disabled && selected) ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 7))
+        .background((!disabled && selected) ? LensInk.highlight : .clear, in: RoundedRectangle(cornerRadius: 7))
         .contentShape(Rectangle())
         .help([disabledReason, fullPath].compactMap { $0 }.joined(separator: "\n"))
     }
@@ -1555,9 +1556,9 @@ struct PaletteView: View {
                             if model.ssh.rules.isPAM(suggestions[i]) { Text("password").font(.system(size: 10, weight: .medium)).opacity(0.7) }
                             Spacer()
                         }
-                        .foregroundStyle(on ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
+                        .foregroundStyle(on ? AnyShapeStyle(LensInk.text) : AnyShapeStyle(.secondary))
                         .padding(.horizontal, 8).frame(height: 26)
-                        .background(on ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 6))
+                        .background(on ? LensInk.highlight : .clear, in: RoundedRectangle(cornerRadius: 6))
                         .contentShape(Rectangle())
                         .onTapGesture { model.ssh.host = suggestions[i]; model.ssh.highlighted = nil; model.ssh.field = .panes }
                     }
@@ -1656,7 +1657,7 @@ struct PaletteView: View {
         let width = Self.scpPartWidth[p]
         VStack(alignment: .leading, spacing: 4) {
             Text(p.label).font(.system(size: 9.5, weight: .semibold)).tracking(0.6)
-                .foregroundStyle(active ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.tertiary))
+                .foregroundStyle(active ? AnyShapeStyle(LensInk.accent) : AnyShapeStyle(.tertiary))
             ZStack(alignment: .leading) {
                 if p == .send {
                     HStack(spacing: 6) {
@@ -1683,7 +1684,7 @@ struct PaletteView: View {
             .font(.system(size: 14, design: p == .server ? .default : .monospaced))
             .padding(.horizontal, 9).frame(height: 34)
             .background(Color.primary.opacity(active ? 0.08 : 0.05), in: RoundedRectangle(cornerRadius: 7))
-            .overlay(RoundedRectangle(cornerRadius: 7).stroke(active ? Color.accentColor : Color.primary.opacity(0.10), lineWidth: active ? 2 : 1))
+            .overlay(RoundedRectangle(cornerRadius: 7).stroke(active ? LensInk.accent : Color.primary.opacity(0.10), lineWidth: active ? 2 : 1))
         }
         .frame(width: width)
         .frame(maxWidth: width == nil ? .infinity : width)
@@ -1730,11 +1731,11 @@ struct PaletteView: View {
                                 if let b = r.badge { Text(b).font(.system(size: 10, weight: .medium)).opacity(0.75) }
                                 Spacer(minLength: 12)
                                 Text(r.meta).font(.system(size: 11)).lineLimit(1)
-                                    .foregroundStyle(on ? AnyShapeStyle(.white.opacity(0.85)) : AnyShapeStyle(.tertiary))
+                                    .foregroundStyle(on ? AnyShapeStyle(LensInk.dim) : AnyShapeStyle(.tertiary))
                             }
-                            .foregroundStyle(on ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+                            .foregroundStyle(on ? AnyShapeStyle(LensInk.text) : AnyShapeStyle(.primary))
                             .padding(.horizontal, 8).frame(height: Self.scpRowHeight)
-                            .background(on ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 6))
+                            .background(on ? LensInk.highlight : .clear, in: RoundedRectangle(cornerRadius: 6))
                             .contentShape(Rectangle())
                             .id(i)
                         }
@@ -1851,12 +1852,12 @@ struct PaletteView: View {
     }
 
     private func fileRow(_ item: FileSetItem, present: Bool, cursor: Bool, picked: Bool, home: String) -> some View {
-        let ink: AnyShapeStyle = cursor ? AnyShapeStyle(.white) : AnyShapeStyle(.primary)
-        let dim: AnyShapeStyle = cursor ? AnyShapeStyle(.white.opacity(0.78)) : AnyShapeStyle(.secondary)
+        let ink: AnyShapeStyle = cursor ? AnyShapeStyle(LensInk.text) : AnyShapeStyle(.primary)
+        let dim: AnyShapeStyle = cursor ? AnyShapeStyle(LensInk.dim) : AnyShapeStyle(.secondary)
         return HStack(spacing: 10) {
             Image(systemName: picked ? "checkmark.square.fill" : "square")   // one grammar: the marking list's square checkbox
                 .font(.system(size: 14))
-                .foregroundStyle(picked ? AnyShapeStyle(Color.orange) : cursor ? AnyShapeStyle(.white.opacity(0.6)) : AnyShapeStyle(.quaternary))
+                .foregroundStyle(picked ? AnyShapeStyle(Color.orange) : cursor ? AnyShapeStyle(LensInk.dim) : AnyShapeStyle(.quaternary))
                 .frame(width: 16)
             ZStack {
                 if item.host != nil {
@@ -1884,7 +1885,7 @@ struct PaletteView: View {
         .font(.system(size: 14))
         .padding(.horizontal, 10)
         .frame(height: Self.fileRowHeight)
-        .background(cursor ? Color.accentColor : picked ? Color.orange.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 7))
+        .background(cursor ? LensInk.highlight : picked ? Color.orange.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 7))
         .contentShape(Rectangle())
         .opacity(present ? 1 : 0.75)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: present)
@@ -1936,21 +1937,21 @@ struct PaletteView: View {
         let full = !r.isNew && r.new == 0
         return HStack(spacing: 10) {
             Image(systemName: first ? (r.isNew ? "plus.circle.fill" : "arrow.turn.down.right") : "folder")
-                .foregroundStyle(selected ? AnyShapeStyle(.white) : AnyShapeStyle(first ? Color.accentColor : .secondary))
+                .foregroundStyle(selected ? AnyShapeStyle(LensInk.text) : AnyShapeStyle(first ? LensInk.accent : .secondary))
                 .frame(width: 18)
             Text(label).fontWeight(first ? .semibold : .regular).lineLimit(1).truncationMode(.middle)
-            if !first { Text("\(r.total) files").font(.system(size: 12)).foregroundStyle(selected ? AnyShapeStyle(.white.opacity(0.75)) : AnyShapeStyle(.secondary)) }
+            if !first { Text("\(r.total) files").font(.system(size: 12)).foregroundStyle(selected ? AnyShapeStyle(LensInk.dim) : AnyShapeStyle(.secondary)) }
             Spacer(minLength: 8)
             Text(pill).font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(selected ? AnyShapeStyle(.white) : r.new > 0 && !r.isNew ? AnyShapeStyle(Color.green) : AnyShapeStyle(.secondary))
+                .foregroundStyle(selected ? AnyShapeStyle(LensInk.text) : r.new > 0 && !r.isNew ? AnyShapeStyle(LensInk.success) : AnyShapeStyle(.secondary))
                 .padding(.horizontal, 7).padding(.vertical, 2)
                 .background(selected ? Color.white.opacity(0.2) : Color.primary.opacity(0.06), in: Capsule())
         }
         .font(.system(size: 14))
-        .foregroundStyle(selected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+        .foregroundStyle(selected ? AnyShapeStyle(LensInk.text) : AnyShapeStyle(.primary))
         .padding(.horizontal, 10)
         .frame(height: first ? 46 : 38)
-        .background(selected ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 7))
+        .background(selected ? LensInk.highlight : .clear, in: RoundedRectangle(cornerRadius: 7))
         .opacity(full && !selected ? 0.55 : 1)
         .contentShape(Rectangle())
     }
@@ -1976,9 +1977,9 @@ struct PaletteView: View {
                         if i == 0 { Text("⏎").font(.system(size: 11, weight: .medium)).opacity(0.7) }
                     }
                     .font(.system(size: 14))
-                    .foregroundStyle(i == model.selected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+                    .foregroundStyle(i == model.selected ? AnyShapeStyle(LensInk.text) : AnyShapeStyle(.primary))
                     .padding(.horizontal, 10).frame(height: 38)
-                    .background(i == model.selected ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 7))
+                    .background(i == model.selected ? LensInk.highlight : .clear, in: RoundedRectangle(cornerRadius: 7))
                     .contentShape(Rectangle())
                     .onTapGesture { model.selected = i; chooseSaved(i) }
                 }
@@ -2069,11 +2070,11 @@ struct PaletteView: View {
         return HStack(spacing: 10) {
             Image(systemName: state == .on ? "checkmark.square.fill" : state == .partial ? "minus.square.fill" : state == .missing ? "xmark.square" : "square")
                 .font(.system(size: 15))
-                .foregroundStyle(marked ? AnyShapeStyle(Color.orange) : selected ? AnyShapeStyle(.white.opacity(0.85)) : AnyShapeStyle(.tertiary))
+                .foregroundStyle(marked ? AnyShapeStyle(Color.orange) : selected ? AnyShapeStyle(LensInk.dim) : AnyShapeStyle(.tertiary))
                 .frame(width: 18)
                 .accessibilityHidden(true)
             Image(systemName: f.fileSet != nil ? "tray.full" : f.isFolder ? "folder" : "doc")
-                .foregroundStyle(selected ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary)).frame(width: 16)
+                .foregroundStyle(selected ? AnyShapeStyle(LensInk.text) : AnyShapeStyle(.secondary)).frame(width: 16)
             Text(f.display).font(.system(size: 13, design: .monospaced)).lineLimit(1).truncationMode(.middle)
                 .strikethrough(state == .missing).opacity(state == .missing ? 0.55 : 1)
             Spacer(minLength: 8)
@@ -2081,23 +2082,23 @@ struct PaletteView: View {
                 let files = model.setFiles(set)
                 let gone = files.filter(\.missing).count
                 Text("\(files.count) file\(files.count == 1 ? "" : "s")" + (gone > 0 ? " · \(gone) missing" : "") + "  →")
-                    .font(.system(size: 10.5)).foregroundStyle(selected ? .white.opacity(0.85) : .secondary)
+                    .font(.system(size: 10.5)).foregroundStyle(selected ? LensInk.dim : .secondary)
             } else if state == .missing {
-                Text("missing · left out").font(.system(size: 10.5)).foregroundStyle(selected ? .white.opacity(0.85) : .secondary)
+                Text("missing · left out").font(.system(size: 10.5)).foregroundStyle(selected ? LensInk.dim : .secondary)
             } else if f.isFolder && model.markUpload && model.markLevels.isEmpty && f.host == nil {
-                Text("→").font(.system(size: 10.5)).foregroundStyle(selected ? .white.opacity(0.85) : .secondary)
+                Text("→").font(.system(size: 10.5)).foregroundStyle(selected ? LensInk.dim : .secondary)
             }
             if let inSet {
                 Text("in \(inSet)").font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(selected ? .white.opacity(0.85) : .secondary)
+                    .foregroundStyle(selected ? LensInk.dim : .secondary)
                     .padding(.horizontal, 6).padding(.vertical, 2)
                     .background((selected ? Color.white.opacity(0.18) : Color.primary.opacity(0.06)), in: Capsule())
             }
         }
-        .foregroundStyle(selected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+        .foregroundStyle(selected ? AnyShapeStyle(LensInk.text) : AnyShapeStyle(.primary))
         .padding(.horizontal, 10)
         .frame(height: Self.markRowHeight)
-        .background(selected ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 7))
+        .background(selected ? LensInk.highlight : .clear, in: RoundedRectangle(cornerRadius: 7))
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(f.display)\(state == .on ? ", marked" : state == .partial ? ", partly marked" : state == .missing ? ", missing" : "")")

@@ -147,7 +147,7 @@ private final class IssuePopoverHost: NSHostingView<IssuePopoverView> {
 }
 
 private struct IssuePopoverView: View {
-    @Environment(\.colorScheme) private var colorScheme
+    private let colorScheme = ColorScheme.dark   // cards are always dark (lensCard)
     let issue: WritingIssue
     let onFix: (String) -> Void
     let onDismiss: () -> Void
@@ -222,7 +222,7 @@ private struct IssuePopoverView: View {
         .padding(.horizontal, 11)
         .padding(.vertical, 9)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .lensGlass(cornerRadius: LensRadius.card)
+        .lensCard(cornerRadius: LensRadius.card)
     }
 
     private func secondaryPill(_ title: String) -> some View {

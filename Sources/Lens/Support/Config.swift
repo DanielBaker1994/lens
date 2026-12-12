@@ -19,6 +19,9 @@ struct Config: Sendable {
     var shotSections: [String: [String: TOMLValue]] = [:]
     /// the `[recent]` table (Recent pill: `ignore`, `days`, `limit`)
     var recentTable: [String: TOMLValue] = [:]
+    /// the `[theme]` table (panel colours)
+    var themeTable: [String: TOMLValue] = [:]
+    var theme: LensTheme { LensTheme.parse(themeTable) }
     var recent: RecentSettings { RecentSettings.parse(recentTable) }
 
     /// Every global key: palette (Hyper+S, opens on Recent), screenshot (Hyper+X), here (Hyper+Space, opens on Here),
@@ -56,7 +59,8 @@ struct Config: Sendable {
         let text = try? String(contentsOf: url, encoding: .utf8)
         let l = ActionConfig.load(user: text)
         for e in l.errors { Log.error("config", e) }
-        return Config(actions: l.actions, settings: l.settings, errors: l.errors, hotkeyTable: l.hotkeys, shotSections: l.shot, recentTable: l.recent)
+        ThemeStore.current = LensTheme.parse(l.theme)
+        return Config(actions: l.actions, settings: l.settings, errors: l.errors, hotkeyTable: l.hotkeys, shotSections: l.shot, recentTable: l.recent, themeTable: l.theme)
     }
 
     /// Creates ~/external/lens/settings.toml with commented examples when it does not exist yet.

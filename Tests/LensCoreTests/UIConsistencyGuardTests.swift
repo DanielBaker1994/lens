@@ -586,3 +586,22 @@ struct UIConsistencyGuardTests {
         #expect(plan.entries.map(\.slot) == [.palette, .screenshot, .here] && plan.problems.isEmpty)
     }
 }
+
+@Suite("Look guard")
+struct LookGuardTests {
+    @Test func cardSurfacesUseTheOpaqueCardAndTheOrbKeepsGlass() {
+        for f in ["Palette", "ReviewDrawer", "ActivityPanel", "ChangeToast", "IssuePopover"] {
+            let src = UIConsistencyGuardTests.read("Sources/Lens/UI/\(f).swift")
+            #expect(src.contains(".lensCard(cornerRadius:"), "\(f) must draw the opaque Bansho card (docs/UI-SURFACES.md §2.5)")
+            #expect(!src.contains(".lensGlass(cornerRadius:"), "\(f) went back to glass: only the orb and pip are glass")
+            #expect(!src.contains("Color.accentColor"), "\(f): the selection / accent uses LensInk, not the system accent")
+        }
+        #expect(UIConsistencyGuardTests.read("Sources/Lens/UI/GrammarBadge.swift").contains(".lensGlassCapsule("))
+        #expect(UIConsistencyGuardTests.read("Sources/Lens/UI/ActivityPip.swift").contains(".lensGlassCapsule("))
+    }
+
+    @Test func removedTextConstantMatchesDiffInk() {
+        let src = UIConsistencyGuardTests.read("Sources/Lens/UI/LensSurface.swift")
+        #expect(src.contains("Color(red: 1.00, green: 0.66, blue: 0.64)"))   // DiffInk.removed(.dark) = LensTheme.removedText
+    }
+}

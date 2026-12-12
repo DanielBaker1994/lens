@@ -321,7 +321,7 @@ private final class ReviewDrawerHost: NSHostingView<ReviewDrawerView> {
 }
 
 private struct ReviewDrawerView: View {
-    @Environment(\.colorScheme) private var colorScheme
+    private let colorScheme = ColorScheme.dark   // cards are always dark (lensCard)
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let model: ReviewDrawerModel
     let onFix: (WritingIssue, String) -> Void
@@ -385,6 +385,7 @@ private struct ReviewDrawerView: View {
                 .focusEffectDisabled()
                 .help("Close (Esc)")
             }
+            .lensHeaderStrip()
             .windowDragArea()
 
             // Primary local Batch Fix CTA (keeps dy + 69 stable)
@@ -410,13 +411,13 @@ private struct ReviewDrawerView: View {
                     .padding(.vertical, 7)
                     .background {
                         let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        shape.fill(Color.accentColor)
+                        shape.fill(DiffInk.fixGreen)
                             // top specular highlight: lit from above like the glass around it
                             .overlay(shape.fill(LinearGradient(colors: [.white.opacity(0.22), .white.opacity(0)],
                                                                startPoint: .top, endPoint: .center)))
                             .overlay(shape.strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5))
                     }
-                    .shadow(color: Color.accentColor.opacity(0.28), radius: 3, y: 1)
+                    .shadow(color: DiffInk.fixGreen.opacity(0.28), radius: 3, y: 1)
                 }
                 .buttonStyle(.plain)
                 .focusEffectDisabled()
@@ -511,7 +512,7 @@ private struct ReviewDrawerView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 11)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .lensGlass(cornerRadius: LensRadius.panel)
+        .lensCard(cornerRadius: LensRadius.panel)
         .shadow(color: .black.opacity(0.16), radius: 5.5, y: 2)
         .padding(14)
         .background(Color.clear)
@@ -559,7 +560,7 @@ private struct ReviewDrawerView: View {
 }
 
 private struct IssueCardRow: View {
-    @Environment(\.colorScheme) private var colorScheme
+    private let colorScheme = ColorScheme.dark   // cards are always dark (lensCard)
     let issue: WritingIssue
     let selected: Bool
     let disabled: Bool
@@ -654,11 +655,11 @@ private struct IssueCardRow: View {
         .padding(.vertical, 7)
         .background(
             RoundedRectangle(cornerRadius: LensRadius.row, style: .continuous)
-                .fill(selected ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.05))
+                .fill(selected ? LensInk.accent.opacity(0.14) : Color.primary.opacity(0.05))
         )
         .overlay(
             RoundedRectangle(cornerRadius: LensRadius.row, style: .continuous)
-                .strokeBorder(selected ? Color.accentColor.opacity(0.50) : Color.primary.opacity(0.08), lineWidth: 0.8)
+                .strokeBorder(selected ? LensInk.accent.opacity(0.50) : Color.primary.opacity(0.08), lineWidth: 0.8)
         )
         .contentShape(Rectangle())
         .onTapGesture(perform: onSelect)
