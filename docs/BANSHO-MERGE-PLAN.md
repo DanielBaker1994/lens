@@ -520,6 +520,10 @@ audio-input, Screen Recording pane, `ks-livetext`), `commands.toml`, docs, AGENT
 - Follow-ups from the Phase 6 AI parity check (§5.1): (a) an Outlook-rendered preview of Markdown text, or accept its absence;
   (b) "Open this text as an Outlook draft" from a Tools paste box (clipboard Markdown → `mdgen email --open`) so no `.md` file is needed.
 
+**Done 2026-12-12 (worker `~/p7-lens`, not pushed).** Verified: `make test` 725 green (incl. `UIConsistencyGuardTests`); app built (`make app`, ad-hoc signed) and `pills.sh`, `tools.sh` (now with a ⌘E check), `keys.sh` all PASS in the VM with real keys.
+Done: docs (README pills / keys / known limits, SHOWCASE pills, PRODUCT rows); quick-agent client, ping, doctor line and "Needs Bansho" deleted (`BanshoQuick` → `ToolRows`, `BanshoQuickClient` → `UnixSocket`); ⌘W closes the key window first; ⌘E Open as Outlook draft (§5.1 b); (a) accepted. 
+Unverified: ⌘W with File Sets key while Activity is visible (no VM case; code path only); ⌘E in Grammar fast… (same code as Text to Table's, checked only there); a real `mdgen email --open` into Outlook (the VM's mdgen is a stand-in); the `CONVENTIONS.md` lines (outside this repo).
+
 ### Dependencies
 
 ```
