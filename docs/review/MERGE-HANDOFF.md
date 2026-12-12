@@ -18,7 +18,8 @@ or drive apps on this Mac, never `make install`, never delete VMs.
   restarts both from their commits):
   - `p4` (Phase 4, the look) in `~/p4-lens`: 2 commits so far (LensTheme, opaque panels + S4 fixes).
   - `p6` (Phase 6, Bansho shrink) in `~/p6-bansho` (4 removal commits) + `~/p6-lens` (plan §5.1 AI-view parity table).
-- Check: `Tests/vm/lens-vm ssh 'tail -3 ~/retry.log; pgrep -fl "claude -p" | cut -c1-30'`. If retry2.sh is not
+- First: `Tests/vm/lens-vm up` (the VM may have stopped; booting is safe), then
+  check: `Tests/vm/lens-vm ssh 'tail -3 ~/retry.log; pgrep -fl "claude -p" | cut -c1-30'`. If retry2.sh is not
   running and the jobs did not finish, start it again: `Tests/vm/lens-vm ssh '(nohup ~/retry2.sh </dev/null >/dev/null 2>&1 &)'`.
 
 ## Your steps
