@@ -60,6 +60,8 @@ import Foundation
         #expect(two.contains(.mergeScreenshots) && !two.contains(.rename))
         #expect(!RecentCommand.menu(count: 2, allImages: true, helper: true).contains(.recentsGrid), "the grid row is Shots only")
         #expect(!RecentCommand.menu(count: 2, allImages: false, helper: true, shots: true).contains(.mergeScreenshots))
+        #expect(!one.contains(.forget) && !two.contains(.forget), "Forget does nothing on Shots: the list is the folder")
+        #expect(RecentCommand.menu(count: 1, allImages: false, helper: true).contains(.forget), "Recent keeps Forget")
         #expect(RecentCommand.mergeScreenshots.shotRequest(paths: ["/a", "/b"]) == .merge(["/a", "/b"]))
         #expect(RecentCommand.mergeScreenshots.shotRequest(paths: ["/a"]) == nil)
         #expect(RecentCommand.recentsGrid.shotRequest(paths: []) == .screenshot(["--recents"]))

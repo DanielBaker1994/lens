@@ -118,7 +118,7 @@ public enum RecentKey: Equatable, Sendable {
     /// bare 1–9 on an empty filter: row 0–8
     case row(Int)
 
-    public static func classify(_ k: KeyStroke, queryEmpty: Bool) -> RecentKey? {
+    public static func classify(_ k: KeyStroke, queryEmpty: Bool, shots: Bool = false) -> RecentKey? {
         let c = k.characters.lowercased()
         switch k.keyCode {
         case 49 where queryEmpty:                                   // Space
@@ -128,7 +128,7 @@ public enum RecentKey: Equatable, Sendable {
         case NavigationKey.Code.tab:
             return k.noModifiers ? .markAndStep : nil
         case NavigationKey.Code.delete:
-            return k.cmdOnly ? .forget : nil
+            return k.cmdOnly && !shots ? .forget : nil
         default: break
         }
         if k.ctrlOnly, NavigationKey.key(k, "a", 0, control: "\u{01}") { return .markAll }
@@ -220,6 +220,8 @@ public enum RecentCommand: String, CaseIterable, Sendable {
     public var shotsOnly: Bool { self == .recentsGrid }
     /// Works on one file only (the viewer, the rename box).
     public var singleOnly: Bool { self == .rename }
+    /// Not on Shots: that list is the screenshot folder, so "forget" would do nothing there.
+    public var notOnShots: Bool { self == .forget }
 
     /// The menu for `count` targets: image rows only when every target is a picture and the screenshot helper can take them.
     public static func menu(count: Int, allImages: Bool, helper: Bool, shots: Bool = false) -> [RecentCommand] {
@@ -228,6 +230,7 @@ public enum RecentCommand: String, CaseIterable, Sendable {
             if c == .mergeScreenshots && count < 2 { return false }
             if c.shotsOnly && !(shots && helper) { return false }
             if c.singleOnly && count != 1 { return false }
+            if c.notOnShots && shots { return false }
             return true
         }
     }

@@ -41,7 +41,7 @@ extension LensApp {
     func handleRecent(_ k: KeyStroke) -> Bool {
         let empty = model.query.isEmpty
         let rows = model.recentRows
-        if let key = RecentKey.classify(k, queryEmpty: empty) {
+        if let key = RecentKey.classify(k, queryEmpty: empty, shots: model.showsShots) {
             switch key {
             case .mark, .markAndStep:
                 if rows.indices.contains(model.selected) {

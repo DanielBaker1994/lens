@@ -500,6 +500,35 @@ struct UIConsistencyGuardTests {
     /// Bansho merge Phase 1: the pill strip, the hotkeys and the forwarded rows reach every surface of docs/UI-SURFACES.md §2.7.
     private enum Body { static func has(_ s: String, in b: String?) -> Bool { b?.contains(s) ?? false } }
 
+    /// Bansho merge Phase 5: one key table, the sheet, Edit keys without per-box patches, on every surface.
+    @Test func keysStayInStep() {
+        let section = "docs/UI-SURFACES.md §2.8 Keys"
+        let app = Self.lensApp
+        #expect(app.contains("hiddenMainMenu()") && app.contains("NSApp.mainMenu ="), "the hidden Edit menu is gone: \(section)")
+        for patch in ["NSText.paste(_:)), to: nil, from: nil); return true", "{ selectAllInField(); return true }"] {
+            #expect(!app.contains(patch) && !Self.read("Sources/Lens/App/LensApp+Tools.swift").contains(patch), "a per-box ⌘V / ⌘A patch came back (`\(patch)`): \(section)")
+        }
+        let handle = Self.body(of: "handle", in: app)
+        #expect(Body.has(".closeNow", in: handle) && Body.has(".showKeys", in: handle) && Body.has(".deleteWordBack", in: handle), "LensApp.handle lost ⌘W / ⌘/ / ⌃W: \(section)")
+        #expect(Body.has("allowBareDigits: true", in: handle), "bare 1–9 are gone from Here / pick lists: \(section)")
+        #expect(Self.read("Sources/Lens/App/LensApp+Recent.swift").contains("shots: model.showsShots"), "Shots offers ⌘⌫ Forget again: \(section)")
+        // every surface that lists the sheet
+        #expect(Self.body(of: "buildSettingsFiles", in: app)?.contains("Keyboard Shortcuts…") == true, "menu bar lost Keyboard Shortcuts…: \(section)")
+        #expect(Self.body(of: "showActionSettingsMenu", in: app)?.contains("Keyboard Shortcuts…") == true, "header ⚙ lost Keyboard Shortcuts…: \(section)")
+        #expect(Self.appButton.contains("Keyboard Shortcuts…") && Self.appButton.contains("onShowKeys"), "orb menu lost Keyboard Shortcuts…: \(section)")
+        #expect(Self.read("Sources/Lens/main.swift").contains("case \"keys\""), "`Lens keys` is gone: \(section)")
+        let doctor = Self.read("Sources/Lens/Support/Doctor.swift")
+        #expect(doctor.contains("SystemShortcuts.clashes") && doctor.contains("keyCount"), "`Lens doctor` lost the key checks: \(section)")
+        #expect(HotkeySlot.allCases.contains(.keys) && HotkeySlot.keys.defaultSpec == "hyper+/", "Hyper+/ is not the default key sheet key: \(section)")
+        for needle in ["KeySheet.swift", "LensKeys", "Keyboard Shortcuts…", "SystemShortcuts", "keys.sh", "recv->shown", "hiddenMainMenu"] {
+            #expect(Self.doc.contains(needle), "docs/UI-SURFACES.md lost `\(needle)`: \(section)")
+        }
+        // every key the sheet lists for the Shots / Recent scopes has a handler case
+        for k in ["case .quickLook", "case .copyFile", "case .open", "case .reveal", "case .rename", "case .forget"] {
+            #expect(Self.read("Sources/Lens/App/LensApp+Recent.swift").contains(k), "no handler for `\(k)`: \(section)")
+        }
+    }
+
     @Test func pillsHotkeysAndForwardedRowsStayInStep() {
         let palette = Self.read("Sources/Lens/UI/Palette.swift")
         let section = "docs/UI-SURFACES.md §2.7 Pills, forwarded rows and global hotkeys"
@@ -608,7 +637,7 @@ struct UIConsistencyGuardTests {
         #expect(doc.tables["action"]?.count == 1)
         #expect(doc.tables["hotkeys"]?.first?["palette"]?.string == "hyper+s")
         let plan = HotkeyPlan.resolve(top: doc.top, table: doc.tables["hotkeys"]?.first ?? [:])
-        #expect(plan.entries.map(\.slot) == [.palette, .screenshot, .here] && plan.problems.isEmpty)
+        #expect(plan.entries.map(\.slot) == [.palette, .screenshot, .here, .keys] && plan.problems.isEmpty)
     }
 }
 

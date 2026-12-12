@@ -8,6 +8,7 @@ import LensCore
 //   Lens show                                                  toggle the popup of the running app
 //   Lens jobs [--json]                                         background jobs and recent activity (history)
 //   Lens activity                                              open the running app's Activity panel
+//   Lens keys [--json]                                         every Lens key, as the ⌘/ and Hyper+/ sheets list them
 //   Lens doctor [--bench] [--json]                             check permissions, Apple FM, tools, settings & SSH
 //   Lens check-ai [--bench]                                    is Apple FM usable (exit 0/1); --bench adds warm latency
 //   Lens servers                                               hosts from ~/.ssh/config (MRU first)
@@ -25,6 +26,7 @@ Lens: app-aware popup (~/external/lens/settings.toml). No arguments = the menu b
   Lens show
   Lens jobs [--json]                                     (background jobs + recent activity)
   Lens activity                                          (open the Activity panel of the running app)
+  Lens keys [--json]                                     (every Lens key, as the ⌘/ and Hyper+/ sheets list them)
   Lens doctor [--bench] [--json]                         (diagnostics: permissions, Apple FM, tools, config, SSH)
   Lens servers                                           (hosts from ~/.ssh/config, MRU first)
   Lens sets [open NAME | attach NAME | zip NAME [--folders] [--to FILE] | upload NAME --to HOST:/path]  (file sets: list, window, palette over the front app, zip, upload; a [pam] password from stdin)
@@ -214,6 +216,9 @@ case "doctor":
     let report = await Doctor.run(config: Config.load(), benchmarkAI: bench)
     if json { printJSON(report) } else { print(Doctor.formatText(report)) }
     exit(report.accessibility ? 0 : 1)
+case "keys":   // every Lens key, from the one table the ⌘/ sheet uses (--json for scripts)
+    let rows = LensKeys.everything(plan: Config.load().hotkeys)
+    print(flag("--json") ? LensKeys.json(rows) : LensKeys.text(rows))
 case "servers":
     for h in History.shared.sshHosts() { print(h) }
 case "ssh-space":

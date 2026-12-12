@@ -5,7 +5,7 @@ import Foundation
 @Suite struct HotkeyPlanTests {
     @Test func defaults() {
         let p = HotkeyPlan.resolve(top: [:], table: [:])
-        #expect(p.entries.map(\.slot) == [.palette, .screenshot, .here])
+        #expect(p.entries.map(\.slot) == [.palette, .screenshot, .here, .keys])
         #expect(p.spec(.palette) == "hyper+s" && p.spec(.screenshot) == "hyper+x" && p.spec(.here) == "hyper+space")
         #expect(p.problems.isEmpty)
     }

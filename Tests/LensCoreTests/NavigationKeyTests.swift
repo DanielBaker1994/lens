@@ -158,10 +158,10 @@ struct NavigationKeyTests {
     // MARK: Emacs text editing stays native
 
     @Test func emacsEditingKeysAreNeverHijacked() {
-        // ⌃A ⌃E ⌃B ⌃F ⌃D ⌃H ⌃K ⌃W ⌃U ⌃C, with printed letters and as control characters + ANSI keyCode
+        // ⌃A ⌃E ⌃B ⌃F ⌃D ⌃H ⌃K ⌃U ⌃C (⌃W is `.deleteWordBack`: Lens routes it to the field, K8), with printed letters and as control characters + ANSI keyCode
         let keys: [(String, UInt16, String)] = [("a", 0, "\u{01}"), ("e", 14, "\u{05}"), ("b", 11, "\u{02}"),
                                                 ("f", 3, "\u{06}"), ("d", 2, "\u{04}"), ("h", 4, "\u{08}"),
-                                                ("k", 40, "\u{0B}"), ("w", 13, "\u{17}"), ("u", 32, "\u{15}"),
+                                                ("k", 40, "\u{0B}"), ("u", 32, "\u{15}"),
                                                 ("c", 8, "\u{03}")]
         for (ch, code, control) in keys {
             for vim in [false, true] {

@@ -101,6 +101,9 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
     public var hotkey: String
     /// one line per `[hotkeys]` key that cannot be used (bad spec, same key twice)
     public var hotkeyProblems: [String] = []
+    /// Lens global keys that equal a macOS shortcut (`SystemShortcuts.clashes`) and how many keys the `⌘/` sheet lists
+    public var hotkeyClashes: [String] = []
+    public var keyCount: Int = 0
     /// does Bansho's quick agent answer `ping` on `$TMPDIR/ks-quick.sock`? (nil = not checked)
     public var banshoQuick: Bool?
     /// Create File / Pretty Print / Text to Table / Find Window: which helpers are on this Mac (`jq`, `xmllint`)
@@ -180,6 +183,8 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
         line(g.mark, "Grammar fast", g.text)
         line(r.hotkey == "none" ? "--" : "ok", "Hotkeys", r.hotkey)
         for p in r.hotkeyProblems { line("!!", "Hotkey", p) }
+        for c in r.hotkeyClashes { line("!!", "Hotkey", c) }
+        if r.keyCount > 0 { line("ok", "Keys", "\(r.keyCount) keys on the ⌘/ sheet (Hyper+/: all; `Lens keys` or `Lens keys --json` prints them)") }
         if let rc = r.recent { let d = rc.doctorLine; line(d.mark, "Recent files", d.text) }
         if let sh = r.shotHistory { let d = sh.doctorLine; line(d.mark, "Screenshot history", d.text) }
         if let h = r.shotHelper {

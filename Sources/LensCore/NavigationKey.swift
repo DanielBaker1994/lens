@@ -54,6 +54,12 @@ public enum NavigationIntent: Sendable, Equatable {
     case openRow
     /// ← back out of what → opened
     case closeRow
+    /// ⌘W: close the panel at once, whatever is on the stack
+    case closeNow
+    /// ⌘/: the key sheet for this step
+    case showKeys
+    /// ⌃W: delete the word before the cursor (in a field)
+    case deleteWordBack
 }
 
 /// Classifies a key press. Text-editing keys of macOS fields (⌃A ⌃E ⌃B ⌃F ⌃D ⌃H ⌃K ⌃W ⌃U, ⌃C) are never claimed.
@@ -65,7 +71,7 @@ public enum NavigationKey {
         public static let down: UInt16 = 125, up: UInt16 = 126, left: UInt16 = 123, right: UInt16 = 124
         public static let pageUp: UInt16 = 116, pageDown: UInt16 = 121, home: UInt16 = 115, end: UInt16 = 119
         public static let n: UInt16 = 45, p: UInt16 = 35, j: UInt16 = 38, k: UInt16 = 40, m: UInt16 = 46
-        public static let l: UInt16 = 37, leftBracket: UInt16 = 33, comma: UInt16 = 43
+        public static let l: UInt16 = 37, leftBracket: UInt16 = 33, comma: UInt16 = 43, w: UInt16 = 13, slash: UInt16 = 44
         /// ANSI keyCodes of 1…9
         public static let digits: [UInt16] = [18, 19, 20, 21, 23, 22, 26, 28, 25]
     }
@@ -74,8 +80,9 @@ public enum NavigationKey {
     /// - allowTabCycle: Tab / ⇧Tab wrap-move (off where Tab means something else, e.g. the Review drawer).
     /// - isQueryEmpty: ⌫ steps back only when there is nothing left to delete.
     /// - allowHorizontal: bare → / ← open and close rows (only where no text caret needs them).
+    /// - allowBareDigits: bare 1–9 run row 1–9 while the filter is empty (K2; off where digits are text, e.g. Ask).
     public static func classify(_ k: KeyStroke, allowBareVimKeys: Bool = false, allowTabCycle: Bool = false,
-                                isQueryEmpty: Bool = false, allowHorizontal: Bool = false) -> NavigationIntent? {
+                                isQueryEmpty: Bool = false, allowHorizontal: Bool = false, allowBareDigits: Bool = false) -> NavigationIntent? {
         switch k.keyCode {
         case Code.left, Code.right:
             guard allowHorizontal, !k.cmd && !k.ctrl && !k.opt && !k.shift else { return nil }
@@ -112,15 +119,19 @@ public enum NavigationKey {
             if key(k, "p", Code.p, control: "\u{10}") { return .moveUp }
             if key(k, "j", Code.j, control: "\n") || key(k, "m", Code.m, control: "\r") { return .accept }
             if key(k, "[", Code.leftBracket, control: "\u{1B}") { return .escape }
+            if key(k, "w", Code.w, control: "\u{17}") { return .deleteWordBack }
             return nil
         }
         if k.cmdOnly {
             if key(k, "k", Code.k) { return .actionMenu }
             if key(k, "l", Code.l) { return .focusSearch }
             if key(k, ",", Code.comma) { return .openSettings }
+            if key(k, "w", Code.w) { return .closeNow }
+            if key(k, "/", Code.slash) { return .showKeys }
             if let d = digit(k) { return .quickSelect(d) }
             return nil
         }
+        if allowBareDigits, isQueryEmpty, k.noModifiers, let d = digit(k) { return .quickSelect(d) }
         if allowBareVimKeys, k.noModifiers {
             if key(k, "j", Code.j) { return .moveDown }
             if key(k, "k", Code.k) { return .moveUp }

@@ -1,0 +1,150 @@
+import Foundation
+
+/// One line of the key sheet: `keys` does `does` in `scope`.
+public struct KeyRow: Codable, Equatable, Sendable {
+    public var scope: String
+    public var keys: String
+    public var does: String
+    public init(scope: String, keys: String, does: String) { self.scope = scope; self.keys = keys; self.does = does }
+}
+
+/// Where a key sheet is asked for: the step of the palette (or the other Lens panel) in front.
+public enum KeyScope: String, CaseIterable, Sendable {
+    case global, palette, here, recent, shots, mark, fileSet, form, grammarFast, tool, review, activity, toast, overlay
+
+    public var title: String {
+        switch self {
+        case .global: "Everywhere on the Mac"
+        case .palette: "Every palette step"
+        case .here: "Here pill"
+        case .recent: "Recent pill"
+        case .shots: "Shots pill"
+        case .mark: "Marking files"
+        case .fileSet: "A set's files"
+        case .form: "SSH / SCP boxes"
+        case .grammarFast: "Grammar fast"
+        case .tool: "Tools (paste boxes)"
+        case .review: "Review Drawer"
+        case .activity: "Activity"
+        case .toast: "Change toast"
+        case .overlay: "Screenshot overlay"
+        }
+    }
+
+    /// The scopes a sheet for this step shows, most specific first (`palette` keys are always last).
+    public var sheet: [KeyScope] {
+        switch self {
+        case .global, .palette: [.palette, .global]
+        case .recent, .shots: [self, .palette, .global]
+        default: [self, .palette, .global]
+        }
+    }
+}
+
+/// The one table of Lens's keys: feeds the `⌘/` sheet (this step), the Hyper+/ sheet (everything), `Lens keys --json`
+/// and the guard (`UIConsistencyGuardTests`). A key that exists in code but not here is a bug the guard names.
+/// Usage: `LensKeys.rows(for: .recent).map(\.keys)` → ["Space", "Tab", …]
+public enum LensKeys {
+    private static func r(_ s: KeyScope, _ keys: String, _ does: String) -> KeyRow { KeyRow(scope: s.rawValue, keys: keys, does: does) }
+
+    /// Global keys come from the user's `[hotkeys]` (a key turned off is not listed).
+    public static func globalRows(plan: HotkeyPlan) -> [KeyRow] {
+        let what: [HotkeySlot: String] = [
+            .palette: "Open Lens on Recent (again: next pill)", .here: "Open Lens on Here", .screenshot: "Screenshot (Hyper+X again stops a recording)",
+            .recent: "Open Lens on Recent", .shots: "Open Lens on Shots", .tools: "Open Lens on Tools", .keys: "Every Lens key (this sheet)",
+        ]
+        return plan.entries.compactMap { e in what[e.slot].map { r(.global, HotkeyFormat.display(e.spec), $0) } }
+    }
+
+    public static let table: [KeyRow] = [
+        r(.palette, "↑ ↓  ⌃N ⌃P", "Move"), r(.palette, "Tab  ⇧Tab", "Next / previous row"), r(.palette, "⌘↑ ⌘↓  Home End", "First / last row"),
+        r(.palette, "⏎", "Run the row"), r(.palette, "⌘1–⌘9", "Run row 1–9"), r(.palette, "1–9", "Run row 1–9 while the filter is empty"),
+        r(.palette, "Esc", "Clear the filter, then back one step, then close"), r(.palette, "⌘W", "Close at once"),
+        r(.palette, "⌘K", "The row menu (Recent, Shots, sets) or the ⚙ menu (Here)"), r(.palette, "⌘,", "Open settings.toml"), r(.palette, "⌘L", "Focus the filter"),
+        r(.palette, "⌃Tab  ⌃⇧Tab  ← →", "Switch pill (← → while the filter is empty)"), r(.palette, "⌘/", "The keys of this step"),
+        r(.palette, "⌘C ⌘X ⌘V ⌘A ⌘Z ⇧⌘Z", "Edit keys, in every field"), r(.palette, "⌃W", "Delete the word before the cursor"),
+        r(.here, "⌘Y", "Activity"), r(.here, "⌃C  ⌘C", "Copy the full path of a path row (⌘C with an empty filter)"),
+        r(.recent, "Space", "Mark the row"), r(.recent, "Tab", "Mark and step down"), r(.recent, "⌃A", "Mark every row shown"),
+        r(.recent, "⇧Space", "Quick Look"), r(.recent, "⌘O", "Open"), r(.recent, "⌘⇧R", "Reveal in Finder"), r(.recent, "⌘R", "Rename…"),
+        r(.recent, "⌘⇧C", "Copy the file itself"), r(.recent, "⌃C  ⌘C", "Copy the path"), r(.recent, "⌘⌫", "Forget"), r(.recent, "⌃U", "Upload the marked files (in a terminal)"),
+        r(.shots, "Space", "Mark the row"), r(.shots, "⇧Space", "Quick Look"), r(.shots, "⌘E", "Open in the screenshot editor"), r(.shots, "⌘M", "Merge the marked pictures"),
+        r(.shots, "⌘T", "Copy the text from the picture"), r(.shots, "⌘⇧M", "Copy as Markdown"), r(.shots, "⌘G", "The overlay's Recents grid"),
+        r(.shots, "⌘O  ⌘⇧R  ⌘R  ⌘⇧C", "Open · Reveal · Rename · Copy file (no Forget: the list is the folder)"),
+        r(.mark, "Space  Tab", "Mark and step (⇧ steps up)"), r(.mark, "⌃A", "Mark every row shown"), r(.mark, "⏎", "Add the marks to the set"),
+        r(.mark, "⌃U", "Upload the marks"), r(.mark, "→ ←", "Open / close a folder (Upload)"),
+        r(.fileSet, "Space", "Mark the row"), r(.fileSet, "⌫", "Take out of the set (the files stay)"), r(.fileSet, "⌘Z", "Undo"), r(.fileSet, "⌃A", "Mark every row shown"),
+        r(.fileSet, "⌘C", "Copy the paths"),
+        r(.form, "⏎", "Connect / run"), r(.form, "Tab", "Next part"), r(.form, "⌃Y", "Complete (SCP line)"), r(.form, "⌃R", "Swap direction (SCP line)"),
+        r(.form, "⌫", "Forget the highlighted remembered path (SCP line)"),
+        r(.grammarFast, "⌘⏎", "Polish → clipboard"), r(.grammarFast, "⌘V", "Paste"),
+        r(.tool, "⌘⏎", "The tool's main action"), r(.tool, "⌘S", "Save the box to a file"), r(.tool, "⌘⇧C", "Copy the result"),
+        r(.tool, "⌘⇧⏎", "Save as Markdown (Text to Table)"), r(.tool, "Tab", "Name ↔ Text (Create File)"),
+        r(.review, "⏎", "Fix this issue"), r(.review, "⇧⏎", "Fix all safe issues"), r(.review, "D  ⌫", "Dismiss"), r(.review, "A", "Add the word to the dictionary"),
+        r(.review, "J K  ↑ ↓", "Move"), r(.review, "Tab", "Back to the palette"),
+        r(.activity, "J K  ↑ ↓", "Move"), r(.activity, "⌘.", "Cancel the job"), r(.activity, "C", "Copy the result"), r(.activity, "R", "Retry"),
+        r(.activity, "Z", "Undo"), r(.activity, "⌘,", "Settings"),
+        r(.toast, "⌘Z", "Undo the change"), r(.toast, "Esc", "Dismiss"),
+        r(.overlay, "Esc", "Cancel the screenshot"), r(.overlay, "⌘R", "Recents grid (the overlay is its own process, so ⌘R does not clash with Rename)"),
+    ]
+
+    /// The rows of one scope, in table order (the global ones from `plan`).
+    public static func rows(for scope: KeyScope, plan: HotkeyPlan = HotkeyPlan.resolve(top: [:], table: [:])) -> [KeyRow] {
+        scope == .global ? globalRows(plan: plan) : table.filter { $0.scope == scope.rawValue }
+    }
+
+    /// What `⌘/` shows for a step: its own keys, then the palette's, then the global ones.
+    public static func sheet(for scope: KeyScope, plan: HotkeyPlan = HotkeyPlan.resolve(top: [:], table: [:])) -> [KeyRow] {
+        scope.sheet.flatMap { rows(for: $0, plan: plan) }
+    }
+
+    /// What Hyper+/ shows: every scope.
+    public static func everything(plan: HotkeyPlan = HotkeyPlan.resolve(top: [:], table: [:])) -> [KeyRow] {
+        KeyScope.allCases.flatMap { rows(for: $0, plan: plan) }
+    }
+
+    /// `Lens keys` as plain text: a heading per scope, one line per key.
+    public static func text(_ rows: [KeyRow]) -> String {
+        var out: [String] = [], last = ""
+        let w = min(24, (rows.map { $0.keys.count }.max() ?? 0))
+        for row in rows {
+            if row.scope != last {
+                last = row.scope
+                if !out.isEmpty { out.append("") }
+                out.append(KeyScope(rawValue: row.scope)?.title ?? row.scope)
+            }
+            out.append("  " + row.keys.padding(toLength: w, withPad: " ", startingAt: 0) + "  " + row.does)
+        }
+        return out.joined(separator: "\n")
+    }
+
+    public static func json(_ rows: [KeyRow]) -> String {
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        return (try? String(data: enc.encode(rows), encoding: .utf8)) ?? "[]"
+    }
+}
+
+/// macOS's own shortcuts that a Lens global key could shadow (a short table: the ones people hit with Hyper / ⌃⌥⌘ chords
+/// are rare, but the bare-⌘ and ⌃ ones are not). `Lens doctor` checks every `[hotkeys]` key against it.
+/// Usage: `SystemShortcuts.clashes(plan)` → ["palette ⌘Space is Spotlight"]
+public enum SystemShortcuts {
+    public static let table: [(spec: String, name: String)] = [
+        ("cmd+space", "Spotlight"), ("cmd+opt+space", "Finder search"), ("ctrl+space", "the input source switch"),
+        ("cmd+tab", "the app switcher"), ("cmd+shift+3", "a screenshot of the screen"), ("cmd+shift+4", "a screenshot of an area"),
+        ("cmd+shift+5", "the screenshot toolbar"), ("cmd+shift+6", "the Touch Bar screenshot"), ("cmd+q", "Quit"), ("cmd+h", "Hide"),
+        ("cmd+opt+esc", "Force Quit"), ("cmd+ctrl+q", "Lock Screen"), ("cmd+ctrl+f", "Full Screen"), ("cmd+ctrl+space", "the Emoji picker"),
+        ("ctrl+up", "Mission Control"), ("ctrl+down", "App Exposé"), ("ctrl+left", "the Space to the left"), ("ctrl+right", "the Space to the right"),
+        ("cmd+`", "the next window of the app"), ("cmd+shift+/", "Help search"), ("cmd+opt+d", "the Dock hide key"), ("cmd+opt+h", "Hide Others"),
+    ]
+
+    /// One line per Lens global key that equals a system shortcut (modifiers and key compared as parsed, so `cmd+shift+4` = `shift+cmd+4`).
+    public static func clashes(_ plan: HotkeyPlan) -> [String] {
+        let system: [String: String] = Dictionary(table.compactMap { t in
+            (try? HotkeySpec.parse(t.spec)).map { ("\($0.code)/\($0.mods)", t.name) }
+        }, uniquingKeysWith: { a, _ in a })
+        return plan.entries.compactMap { e in
+            guard let p = try? HotkeySpec.parse(e.spec), let name = system["\(p.code)/\(p.mods)"] else { return nil }
+            return "Hotkey \(e.slot.rawValue): \(HotkeyFormat.display(e.spec)) is \(name) in macOS"
+        }
+    }
+}
