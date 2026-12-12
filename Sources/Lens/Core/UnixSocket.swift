@@ -2,20 +2,13 @@ import Foundation
 import LensCore
 import Darwin
 
-/// Lens → Bansho's quick agent over `$TMPDIR/ks-quick.sock`. Blocking IO with a 1 s limit: call it off the main thread.
-/// Usage: `let r = BanshoQuickClient.send(.open("filefast"))`; `nil` = nobody answered (Bansho not running).
-enum BanshoQuickClient {
+/// One-line request / reply over a unix socket (lens-shot's). Blocking IO with a limit: call it off the main thread.
+/// Usage: `UnixSocket.exchange("state\n", path: p)`; nil = could not connect or write.
+enum UnixSocket {
     static let timeout: Int = 1   // seconds, connect + write + read
 
-    static func path() -> String { ProcessInfo.processInfo.environment["LENS_BANSHO_SOCK"] ?? BanshoQuick.socketPath() }
-
-    /// The agent's reply, or nil when it could not be reached.
-    static func send(_ request: BanshoQuick.Request, path: String = path()) -> BanshoQuick.Reply? {
-        exchange(BanshoQuick.line(request), path: path).map(BanshoQuick.parse)
-    }
-
     /// Connects to the unix socket at `path`, writes `line` and reads until the peer closes or sends a newline
-    /// (`seconds` limit per step). nil = could not connect or write. Shared with `ShotHelperClient`.
+    /// (`seconds` limit per step). nil = could not connect or write.
     static func exchange(_ line: String, path: String, seconds: Int = timeout) -> String? {
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { return nil }
@@ -41,17 +34,12 @@ enum BanshoQuickClient {
         guard write(fd, out, out.count) == out.count else { return nil }
         var reply = Data()
         var buf = [UInt8](repeating: 0, count: 512)
-        while true {   // until the agent closes (ping and screenshot close with no reply)
+        while true {   // until the peer closes
             let n = read(fd, &buf, buf.count)
             if n <= 0 { break }
             reply.append(contentsOf: buf[0..<n])
             if reply.count > 16384 || reply.last == 10 { break }
         }
         return String(decoding: reply, as: UTF8.self)
-    }
-
-    /// Does the quick agent answer `ping`? (off the main thread)
-    static func ping() async -> Bool {
-        await Task.detached { send(.ping) != nil }.value
     }
 }

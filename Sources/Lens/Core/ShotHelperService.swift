@@ -7,11 +7,11 @@ enum ShotHelperClient {
     static func path() -> String { ProcessInfo.processInfo.environment["LENS_SHOT_SOCK"] ?? ShotHelper.socketPath() }
 
     static func send(_ request: ShotHelper.Request, path: String = path(), seconds: Int = 1) -> ShotHelper.Reply? {
-        BanshoQuickClient.exchange(ShotHelper.line(request), path: path, seconds: seconds).map(ShotHelper.parse)
+        UnixSocket.exchange(ShotHelper.line(request), path: path, seconds: seconds).map(ShotHelper.parse)
     }
 
     static func state(path: String = path()) -> ShotHelper.State? {
-        BanshoQuickClient.exchange(ShotHelper.line(.state), path: path).flatMap(ShotHelper.parseState)
+        UnixSocket.exchange(ShotHelper.line(.state), path: path).flatMap(ShotHelper.parseState)
     }
 }
 

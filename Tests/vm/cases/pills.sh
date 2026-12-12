@@ -1,19 +1,14 @@
-# pills: the palette's pill strip (Here · Recent · Shots · Tools), the Hyper keys, and the rows that forward to Bansho's
-# quick agent ($TMPDIR/ks-quick.sock, here a python3 stub that logs request lines and answers ok / pong).
-# Hyper+S opens on Recent, ← → switch (⌃Tab is eaten by macOS for synthetic keys in the VM: unit-tested only), Hyper+S while open = next pill; nothing forwards to Bansho any more (Recent: recent.sh; Tools: tools.sh);
+# pills: the palette's pill strip (Here · Recent · Shots · Tools) and the Hyper keys. Nothing in Lens talks to Bansho any more.
+# Hyper+S opens on Recent, ← → switch (⌃Tab is eaten by macOS for synthetic keys in the VM: unit-tested only), Hyper+S while open = next pill; (Recent: recent.sh; Tools: tools.sh);
 # Hyper+X goes to lens-shot now (screenshot.sh covers it).
 # Screenshots of each pill: ~/lens/runs/pills-*.png.  Usage: Tests/vm/lens-vm run pills 150
 . ~/lens/bin/g.sh
 mkdir -p ~/lens/runs
-STUB_LOG=/tmp/ks-quick-stub.log; SOCK="${TMPDIR:-/tmp}/ks-quick.sock"
 fails=0
 check() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; fails=$((fails+1)); fi; }
 lens_palette() { ~/lens/bin/wins Lens | awk -F'\t' '$6>=560 {print $4,$5,$6,$7; exit}'; }
 snap() { screencapture -x ~/lens/runs/pills-$1.png; }
 hyper() { ~/lens/bin/keytap "$1" hyper; sleep 1; }
-start_stub() { rm -f $STUB_LOG; (nohup python3 ~/lens/bin/ks-quick-stub.py "$SOCK" $STUB_LOG >/tmp/ks-stub.out 2>&1 &); for i in $(seq 1 20); do [ -S "$SOCK" ] && return 0; sleep 0.25; done; }
-stop_stub() { pkill -f ks-quick-stub.py; sleep 0.5; rm -f "$SOCK"; }
-stop_stub; start_stub
 relaunch; osascript -e 'tell application "Finder" to activate'; sleep 1
 START=$(wc -l < $LOG)
 new() { tail -n +$((START+1)) $LOG; }
@@ -41,16 +36,11 @@ check "Hyper+S while open moves to the next pill" 'new | grep "pill: →" | tail
 snap 5-tools-filtered
 hyper 1; hyper 1; hyper 1; hyper 1                    # Hyper+S ×4 with a filter typed: Tools → Here → Recent → Shots → Tools
 snap 6-tools-kept
-# 5. Recent is native since Phase 3a: Esc closes, and nothing is forwarded to Bansho's agent (the stub's log stays empty)
-rm -f $STUB_LOG
+# 5. Esc clears the typed filter, then closes
 ~/lens/bin/keytap 53; sleep 0.6; ~/lens/bin/keytap 53; sleep 1   # Esc clears the typed filter first, then closes
-check "no palette row forwards to Bansho's agent" '[ ! -s $STUB_LOG ]'
 check "the palette closed" '[ -z "$(lens_palette)" ]'
-# 6. Hyper+X no longer goes to Bansho's agent (Phase 2: lens-shot); the stub sees nothing
-rm -f $STUB_LOG
+# 6. Hyper+X goes to lens-shot
 hyper 7                                       # X
-check "Hyper+X does not reach Bansho's agent" '! grep -q "^screenshot" $STUB_LOG'
 check "Hyper+X goes to lens-shot" 'new | grep -qE "shot: screenshot: (ok|no answer)"'
 ~/lens/bin/keytap 53; sleep 0.5
-stop_stub
 [ $fails = 0 ] && echo PASS || echo "FAIL ($fails)"
