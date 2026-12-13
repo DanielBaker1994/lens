@@ -235,6 +235,7 @@ extension LensApp {
         Log.info("recent", "row menu: \(cmds.count) commands for \(t.count) file(s)\(images ? ", pictures" : "")")
         let m = NSMenu()
         for c in cmds {
+            if c == .useHere, model.recentEnter.verb == "Reveal" { continue }   // Finder in front: "Reveal" would sit beside "Reveal in Finder" and do the same
             if c == .editScreenshot || c == .rename || c == .forget { m.addItem(.separator()) }
             let title = c.title(verb: model.recentEnter.verb)
             let item = ClosureMenuItem(title, symbol: c.symbol) { [weak self] in self?.recentRun(c) }
@@ -286,7 +287,7 @@ extension LensApp {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(RecentList.markdown(paths), forType: .string)
             hide()
-            recentToast("Markdown copied", subtitle: paths.count == 1 ? "![](\(paths[0]))" : "\(paths.count) image links", pid: pid)
+            recentToast("Markdown copied", subtitle: paths.count == 1 ? RecentList.markdown(paths) : "\(paths.count) image links", pid: pid)
         case .quickLook:
             RecentQuickLook.open(paths)
         case .addToSet:
