@@ -193,7 +193,19 @@ mod appkit {
     /// The picture only: an unloadable file shows nothing (and never opens the Preview app).
     pub fn show_picture(path: &str) -> bool {
         let Some(img) = load_image(path) else { return false };
+        // lens-shot is an accessory app that is never active on its own: a popup ordered front without the app
+        // active stays off screen.
+        if let Some(mtm) = MainThreadMarker::new() {
+            #[allow(deprecated)]
+            objc2_app_kit::NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
+        }
         show_image(img, None, path);
+        // Above Lens's palette (status-bar level +1), which stays up behind the preview.
+        LIVE.with(|l| {
+            if let Some(p) = l.borrow().as_ref() {
+                p.panel.setLevel(102);
+            }
+        });
         is_live()
     }
 

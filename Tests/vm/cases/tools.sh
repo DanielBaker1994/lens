@@ -1,4 +1,4 @@
-# tools: the Tools-pill steps that were Bansho's (Phase 3c / 3d): Create File, Pretty Print, Text to Table, Find Window.
+# tools: the Tools-tab steps that were Bansho's (Phase 3c / 3d): Create File, Pretty Print, Text to Table, Find Window.
 # Each one end to end through the real palette: Hyper+S → → → (Tools) → type the row's name → ⏎ → keys → clipboard / file out.
 # The clipboard goes in with pbcopy (the steps prefill from it); settings.toml gets [filefast] / [prettyprint] / [text-table] save-dirs under /tmp/lens-tools.
 # Screenshots: ~/lens/runs/tools-*.png.  Usage: Tests/vm/lens-vm run tools 200
@@ -21,9 +21,9 @@ open_tool() { ~/lens/bin/keytap 1 hyper; sleep 2; ~/lens/bin/typekeys "$1"; slee
 close_palette() { key 53; key 53; key 53; }
 html_on_clipboard() { osascript -e 'clipboard info' | grep -q "HTML"; }
 
-# 0. the rows are on the Tools pill and nothing says Needs Bansho (no stub is running)
+# 0. the rows are on the Tools tab and nothing says Needs Bansho (no stub is running)
 ~/lens/bin/keytap 1 hyper; sleep 1; snap 0-tools
-check "Hyper+S opens on the Tools pill, rows 1–9" 'new | grep "show:" | tail -1 | grep -q "tools-recent-files shot-screenshot tool-create-file grammar-fast tool-pretty-print tool-text-table tool-find-window"'
+check "Hyper+S opens on the Tools tab: Create File … Find Window, no Recent Files / Screenshot rows" 'new | grep "show:" | tail -1 | grep -q "→ tool-create-file grammar-fast tool-pretty-print tool-text-table tool-find-window" && ! new | grep "show:" | tail -1 | grep -qE "recent|shot-screenshot"'
 close_palette
 
 # 1. Create File: name + box, ⏎ in the name saves, the path is copied
@@ -88,7 +88,7 @@ if [ -d "/Applications/Google Chrome.app" ]; then
   serve; owa new; focusbody
   printf 'Name\tPoints\nAda\t5\nBob\t12\n' | pbcopy
   ~/lens/bin/keytap 49 hyper; sleep 1.5; snap 4-outlook-here
-  ~/lens/bin/typetext "table"; sleep 0.6; snap 4b-outlook-filtered
+  ~/lens/bin/typekeys "table"; sleep 0.6; snap 4b-outlook-filtered
   key 36; sleep 3; snap 4c-outlook-pasted
   check "Paste clipboard as table pasted an HTML table into the mail" 'new | grep -q "paste: done"'
   close_palette

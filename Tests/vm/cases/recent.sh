@@ -1,4 +1,4 @@
-# recent: the native Recent pill (Bansho merge Phase 3a). Files created / downloaded (quarantine + rename) / renamed / moved in /
+# recent: the native Recent Files tab (Bansho merge Phase 3a). Files created / downloaded (quarantine + rename) / renamed / moved in /
 # screenshot / ignored show up in recent.json with the right why; the palette lists them (Hyper+R opens on Recent), the Lens glob
 # filter narrows the list, Space marks, ⏎ in TextEdit copies the file(s), ⇧Space opens Quick Look, ⌘K shows the row menu,
 # ⌘R renames (the entry keeps its why), ⌘⌫ forgets, ⏎ in Finder reveals, in Terminal pastes the quoted path.
@@ -50,17 +50,17 @@ check "renamed file keeps its entry and why"    'waitwhy new-name.txt created &&
 check "Screenshot… name → screenshot"           'waitwhy "Screenshot 2026-12-11 at 10.00.00.png" screenshot'
 check "[recent] ignore, *.pyc and dotfiles are not listed" '[ -z "$(why x.skipme)$(why a.pyc)$(why .hidden)" ]'
 check "recent.json is the test store, not the real one" '[ ! -s ~/Library/Application\ Support/lens/recent.json ] || ! grep -q lens-recent-case ~/Library/Application\ Support/lens/recent.json'
-check "Lens doctor has the Recent files line"   'LENS_CONFIG=~/lens/recent.toml lrun 20 doctor | grep -E "^ok +Recent files .*[0-9]+ files? in .*recent-test.json.*1 own ignore rule"'
+check "Lens doctor has the Recent Files line"   'LENS_CONFIG=~/lens/recent.toml lrun 20 doctor | grep -E "^ok +Recent Files .*[0-9]+ files? in .*recent-test.json.*1 own ignore rule"'
 
 # 2. TextEdit in front: Hyper+R opens on Recent, newest first (the screenshot), ⏎ = Copy
 osascript -e 'tell application "TextEdit" to activate' -e 'tell application "TextEdit" to make new document'; sleep 1.5
 hyper 15
-check "Hyper+R opens on Recent with the footer verb Copy" 'new | grep "recent: palette:" | tail -1 | grep -q "first Screenshot 2026-12-11 at 10.00.00.png.*⏎ Copy"'
+check "Hyper+R opens on Recent Files; ⏎ on the first row (a picture) is Preview" 'new | grep "recent: palette:" | tail -1 | grep -q "first Screenshot 2026-12-11 at 10.00.00.png.*⏎ Preview"'
 H_ALL=$(palette_h); G_ALL=$(lens_palette); snap 1-list
 check "the palette is up" '[ -n "$(lens_palette)" ]'
 ~/lens/bin/typekeys "*.pdf"; sleep 0.8; snap 2-filter
 H_PDF=$(palette_h)
-check "a Lens glob (*.pdf) narrows the list but the palette keeps its size (one fixed size on every pill)" '[ -n "$H_ALL" ] && [ "$H_PDF" = "$H_ALL" ]'
+check "a Lens glob (*.pdf) narrows the list but the palette keeps its size (one fixed size on every tab)" '[ -n "$H_ALL" ] && [ "$H_PDF" = "$H_ALL" ]'
 check "…and its whole frame (x y w h) is unchanged" '[ "$(lens_palette)" = "$G_ALL" ]'
 ~/lens/bin/keytap 36; sleep 1.5
 check "⏎ on report.pdf copies the file (file URL on the clipboard)" '[ "$(clipfiles)" = "$HOME/lens-recent-case/report.pdf" ]'
@@ -76,18 +76,18 @@ snap 4-marked
 ~/lens/bin/keytap 36; sleep 1.5
 check "two marked rows → two files copied together" '[ "$(clipfiles | wc -l | tr -d " ")" = 2 ]'
 
-# 3b. Tab on Recent = the next pill, in one press, with rows marked and with a filter typed; ↑↓ give the list the keyboard (Space marks)
+# 3b. Tab on Recent Files = the next tab (Recent Screenshots), in one press, with rows marked and with a filter typed; ↑↓ give the list the keyboard (Space marks)
 osascript -e 'tell application "TextEdit" to activate'; sleep 0.8
 hyper 15
 M0=$(new | grep -c "pill: →")
 ~/lens/bin/keytap 49; sleep 0.3                     # mark row 0
 ~/lens/bin/keytap 48; sleep 0.8
-check "Tab on Recent with a row marked: one press goes to Here (no control walk, no mark)" '[ "$(new | grep -c "pill: →")" = "$((M0+1))" ] && new | grep "pill: →" | tail -1 | grep -q here && ! new | grep -q "keys: Tab → "'
+check "Tab on Recent Files with a row marked: one press goes to Recent Screenshots (no control walk, no mark)" '[ "$(new | grep -c "pill: →")" = "$((M0+1))" ] && new | grep "pill: →" | tail -1 | grep -q screenshots && ! new | grep -q "keys: Tab → "'
 ~/lens/bin/keytap 48 shift; sleep 0.8
 check "⇧Tab goes back to Recent" 'new | grep "pill: →" | tail -1 | grep -q recent'
 ~/lens/bin/typekeys "txt"; sleep 0.6
 ~/lens/bin/keytap 48; sleep 0.8
-check "Tab on Recent with a filter typed: one press, Here" 'new | grep "pill: →" | tail -1 | grep -q here'
+check "Tab on Recent Files with a filter typed: one press, Recent Screenshots" 'new | grep "pill: →" | tail -1 | grep -q screenshots'
 ~/lens/bin/keytap 48 shift; sleep 0.8
 check "back on Recent, the filter is still there" 'new | grep "pill: →" | tail -1 | grep -q recent'
 # filter "txt": rows new-name.txt, moved.txt, created.txt. ↓ gives the list the keyboard, Space marks moved.txt (a filter is typed), ↑, ⏎ acts on the mark
@@ -108,7 +108,7 @@ pkill -x qlmanage; sleep 0.8
 [ -z "$(lens_palette)" ] && hyper 15
 ~/lens/bin/keytap 40 cmd; sleep 1
 snap 6-menu
-check "⌘K shows the row menu (10 commands for a picture-less file, 12 for a picture)" 'new | grep -q "recent: row menu: 1[0-2] commands"'
+check "⌘K shows the row menu (10 commands for a picture-less file, more for a picture)" 'new | grep -q "recent: row menu: 1[0-9] commands"'
 ~/lens/bin/keytap 53; sleep 0.6
 ~/lens/bin/keytap 53; sleep 0.8; ~/lens/bin/keytap 53; sleep 0.6
 
@@ -129,12 +129,12 @@ check "⌘⌫ forgets: gone from recent.json, file still on disk" 'waitwhy renam
 # 6. the app in front decides ⏎: Finder = Reveal, a terminal = Paste path
 osascript -e 'tell application "Finder" to activate'; sleep 1
 hyper 15
-check "Finder: the verb is Reveal" 'new | grep "recent: palette:" | tail -1 | grep -q "⏎ Reveal"'
+check "Finder: the app verb is Reveal" 'new | grep "recent: palette:" | tail -1 | grep -q "app verb Reveal"'
 snap 9-finder
 ~/lens/bin/keytap 53; sleep 0.8
 term_setup
 hyper 15
-check "Terminal: the verb is Paste path" 'new | grep "recent: palette:" | tail -1 | grep -q "⏎ Paste path"'
+check "Terminal: the verb is Paste path" 'new | grep "recent: palette:" | tail -1 | grep -q "app verb Paste path"'
 snap 10-terminal
 ~/lens/bin/keytap 36; sleep 3
 snap 10b-terminal-pasted   # the path is on the prompt line (read it in the screenshot: no Automation prompt for Terminal)
@@ -145,7 +145,7 @@ pkill -x Terminal
 if [ ! -d "/Applications/Google Chrome.app" ]; then echo "SKIP Outlook Web (no Chrome in this VM)"; [ $fails = 0 ] && echo PASS || echo "FAIL ($fails)"; exit; fi
 serve; owa reply; focusbody; sleep 2
 hyper 15
-check "Outlook Web: the verb is Attach" 'new | grep "recent: palette:" | tail -1 | grep -q "⏎ Attach"'
+check "Outlook Web: the verb is Attach" 'new | grep "recent: palette:" | tail -1 | grep -q "app verb Attach"'
 snap 11-outlook-web
 ~/lens/bin/keytap 53; sleep 0.5
 pkill -x qlmanage

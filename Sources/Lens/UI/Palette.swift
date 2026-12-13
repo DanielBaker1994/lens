@@ -356,6 +356,8 @@ final class PaletteModel {
     var config = Config.load()
     var query = "" {
         didSet {
+            // Setting the same text again (the field regaining focus after the picture preview) keeps the selection.
+            guard oldValue != query else { return }
             selected = 0
             listFocus = .filter   // typing is always the filter's
             askSelectedSuggestion = nil
