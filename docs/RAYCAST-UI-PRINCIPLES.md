@@ -61,5 +61,6 @@ Every panel, list, overlay, footer, and `⌘K` Action Menu in Lens must adhere t
 ## 7. Restraint & Visual Calm
 
 - **Measure quality by how little you show, not how much.** Fewer, clearer groups beat a wall of 12 flat options.
+- **Minimal macOS Menu Bar (6 top-level items):** The top menu bar dropdown shows only `Open Lens`, `Screenshot`, `Activity…`, `Preferences ▸` (housing Settings & Files, Writing & AI, Floating Orb, Folders & Paths, File Sets, Recent History), `Reload Settings`, and `Quit Lens` (plus health warnings only when broken). Never dump front-app AI, Grammar, or SCP rows into the top-level menu bar — those live in `Hyper+S`.
 - Keep fixed `800 × 592` Bansho dark cards (`LensInk` / `LensTheme`, never `Color.accentColor`, never glass on cards).
 - Every diagnostic state (like unavailable `Apple FM ⓘ`) must explain **why** and **where Lens checks** in a lightweight, Esc-dismissible popover.

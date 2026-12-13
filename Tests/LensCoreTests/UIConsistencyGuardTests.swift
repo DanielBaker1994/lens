@@ -203,9 +203,12 @@ struct UIConsistencyGuardTests {
         }
     }
 
-    @Test func menuBarFrontAppListsAppleFMFirst() {
-        Self.expectOrder(["· Apple FM", "· Haiku"], in: Self.body(of: "addFrontApp", in: Self.lensApp),
-                         surface: "Top menu bar, front-app group (LensApp.addFrontApp)", section: Self.engineSection)
+    @Test func topMenuBarStaysMinimalAndCohesive() {
+        let pop = Self.body(of: "populate", in: Self.lensApp) ?? ""
+        #expect(!pop.contains("addFrontApp("), "Top macOS menu bar must NOT dump front-app AI/Grammar/SCP rows (all actions live in Hyper+S)")
+        #expect(!pop.contains("addLastEdit("), "Top macOS menu bar must NOT dump Undo/Diff rows at top level")
+        let sub = Self.body(of: "addSubmenus", in: Self.lensApp) ?? ""
+        #expect(sub.contains("addSubmenu(\"Preferences\""), "Configuration & history submenus must be grouped cleanly under Preferences ▸")
     }
 
     @Test func menuBarWritingAIListsAppleFMFirst() {

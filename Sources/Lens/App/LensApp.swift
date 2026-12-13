@@ -3205,46 +3205,25 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return m
     }
 
-    /// Builds the status menu in the PRD's fixed group order (docs/review/MENUBAR-PRD.md §3): A health, B Open Lens,
-    /// C front-app actions, D last edit, E activity, F submenus, G quit. Empty groups drop out with their separator.
+    /// Minimal, cohesive top menu bar (Raycast principle): health (only if broken), Open Lens, Screenshot, Activity,
+    /// Preferences ▸ (all settings/history submenus tucked cleanly inside), Reload Settings, Quit.
+    /// Zero front-app AI / Grammar / SCP action spam at the top level — all actions live in Hyper+S.
     private func populate(menu m: NSMenu) {
         m.removeAllItems()
-        let front = NSWorkspace.shared.frontmostApplication
-        let kind = FrontKind(bundleID: front?.bundleIdentifier)
         let jobs = JobCenter.shared
         let running = jobs.backgroundActive
         let unseen = jobs.store.records.filter { $0.state.isFinished && !$0.seen && $0.kind != .edit && !$0.foreground }
-        let hasLastEdit = lastUndoSnapshot != nil || lastToastInfo != nil
-
-        // Hard ceiling (§3.4): 20 visible rows. Trim the front-app header first, then unseen jobs, then running jobs;
-        // `Show All Activity (n More)…` always stays.
-        let fixedRows = healthRowCount + 1 + (hasLastEdit ? 2 : 0) + 8
-        let reviewCount = kind == .email || kind == .webex ? reviewableIssueCount(pid: front?.processIdentifier) : 0
-        var actionCount = kind.actionRows + (reviewCount > 0 ? 1 : 0)
-        // when even a 1-row activity group would not fit, the Apple FM row goes first (email / Webex only)
-        let writing = kind == .email || kind == .webex
-        let showAppleFM = !writing || actionCount == 0 || fixedRows + actionCount + 1 <= 20
-        if !showAppleFM { actionCount -= 1 }
-        var frontHeader = actionCount > 0
-        var room = 20 - fixedRows - actionCount - (frontHeader ? 1 : 0)
-        var shownRunning = min(running.count, 3)
-        var shownUnseen = min(unseen.count, 4 - shownRunning)
-        func activityRows() -> Int { shownRunning + shownUnseen == 0 ? 1 : shownRunning + shownUnseen + 2 }
-        if frontHeader && activityRows() > room { frontHeader = false; room += 1 }
-        while activityRows() > room && shownUnseen > 0 { shownUnseen -= 1 }
-        while activityRows() > room && shownRunning > 0 { shownRunning -= 1 }
+        let shownRunning = min(running.count, 3)
+        let shownUnseen = min(unseen.count, 3 - shownRunning)
 
         func endGroup() { if let last = m.items.last, !last.isSeparatorItem { m.addItem(.separator()) } }
         addHealth(to: m); endGroup()
         addOpenLens(to: m); addScreenshot(to: m); endGroup()
-        addFrontApp(to: m, kind: kind, name: front?.localizedName ?? "", header: frontHeader, appleFM: showAppleFM, review: reviewCount); endGroup()
-        if hasLastEdit { addLastEdit(to: m); endGroup() }
         addActivity(to: m, running: running, unseen: unseen, shownRunning: shownRunning, shownUnseen: shownUnseen); endGroup()
-        addSubmenus(to: m); endGroup()
+        addSubmenus(to: m)
+        addItem("Reload Settings", #selector(menuReload), to: m, key: "r", symbol: "arrow.clockwise")
+        endGroup()
         addItem("Quit Lens", #selector(menuQuit), to: m, key: "q")
-        #if DEBUG
-        assert(m.items.filter { !$0.isSeparatorItem && !$0.isAlternate }.count <= 20, "status menu over 20 rows")
-        #endif
     }
 
     /// Which front-app actions group C shows (Lens itself in front counts as `.other`).
@@ -3421,19 +3400,22 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         addItem(more > 0 ? "Show All Activity (\(more) More)…" : "Show All Activity…", #selector(menuActivity), to: m, key: "y")
     }
 
-    /// Group F: the seven one-level submenus.
+    /// Single top-level `Preferences ▸` submenu keeping all configuration & history neatly tucked away.
     private func addSubmenus(to m: NSMenu) {
-        addSubmenu("Writing & AI", to: m, build: buildWritingAI)
-        addSubmenu("Floating Orb", to: m) { sub in
-            sub.addItem(.sectionHeader(title: "Show Floating Orb In"))
-            for a in AppButton.apps {
-                addItem(a.name, #selector(menuButtonApp(_:)), to: sub, checked: AppButton.isOn(a.id), object: a.id)
+        addSubmenu("Preferences", to: m, symbol: "gearshape") { prefs in
+            addSubmenu("Settings & Files", to: prefs, build: buildSettingsFiles)
+            addSubmenu("Writing & AI", to: prefs, build: buildWritingAI)
+            addSubmenu("Floating Orb", to: prefs) { sub in
+                sub.addItem(.sectionHeader(title: "Show Floating Orb In"))
+                for a in AppButton.apps {
+                    addItem(a.name, #selector(menuButtonApp(_:)), to: sub, checked: AppButton.isOn(a.id), object: a.id)
+                }
             }
+            prefs.addItem(.separator())
+            addSubmenu("Folders & Paths", to: prefs, build: buildDirectories)
+            addSubmenu("File Sets", to: prefs, build: buildFileSets)
+            addSubmenu("Recent History", to: prefs, build: buildRecentHistory)
         }
-        addSubmenu("Folders & Paths", to: m, build: buildDirectories)
-        addSubmenu("File Sets", to: m, build: buildFileSets)
-        addSubmenu("Recent History", to: m, build: buildRecentHistory)
-        addSubmenu("Settings & Files", to: m, build: buildSettingsFiles)
     }
 
     private func buildWritingAI(_ sub: NSMenu) {
