@@ -81,12 +81,12 @@ final class LensPanel: LensMovablePanel {
 
     /// The size each mode wants: list fits its rows; preview takes most of the window so a whole reply fits.
     private static let sectionHeaderStepMark: CGFloat = PaletteView.sectionHeaderStep
-    /// The list step's one size, on all five tabs: the largest list, Recent with 10 rows (header and strip 120, rows,
+    /// The list step's one size, on all three tabs: the largest list, Recent with 10 rows (header and strip 120, rows,
     /// the coverage line 24), whatever the row count, filter or empty state.
     static let listSize = NSSize(width: RecentPillState.width, height: 120 + 10 * RecentPillState.rowHeight + 8 + 24)
     @MainActor static func size(for model: PaletteModel, window axFrame: CGRect?) -> NSSize {
         let w: CGFloat = 600, chrome: CGFloat = 120
-        let row: CGFloat = model.pill.isNumbered ? 37 : 33   // Tools and SSH rows carry a number badge
+        let row: CGFloat = model.pill.isNumbered && !model.fromDrawer ? 37 : 33   // Tools rows carry a number badge
         switch model.mode {
         case .list:
             if !model.fromDrawer { return listSize }   // one size on every pill: switching pills never moves or resizes the window
@@ -118,12 +118,12 @@ final class LensPanel: LensMovablePanel {
         case .sshForm:
             let rows = CGFloat(model.ssh.field == .host && !model.ssh.transfer ? min(model.sshSuggestions.count, 6) : 0) * 28
             // Server · Panes · Then run (+ Password for a [pam] server); a transfer shows Server + Password only
-            return NSSize(width: w, height: chrome + 40 + (model.ssh.transfer ? 46 : 3 * 46) + (model.sshNeedsPassword ? 46 : 0) + rows + (model.ssh.note == nil ? 0 : 30))
+            return NSSize(width: w, height: chrome + 40 + (model.sshPanelMode == nil ? 0 : PaletteView.panelStripHeight) + (model.ssh.transfer ? 46 : 3 * 46) + (model.sshNeedsPassword ? 46 : 0) + rows + (model.ssh.note == nil ? 0 : 30))
         case .scpLine:
             // the one step wider than the palette: the whole scp line in one row (approved design A)
             let rows = CGFloat(min(model.scpShown.count, PaletteView.scpListRows))
             let list = model.scp.completion.listOpen ? max(1, rows) * PaletteView.scpRowHeight + 12 : 0
-            return NSSize(width: PaletteView.scpLineWidth, height: chrome + 58 + list + (model.scp.note == nil ? 0 : 26))
+            return NSSize(width: PaletteView.scpLineWidth, height: chrome + 58 + PaletteView.panelStripHeight + list + (model.scp.note == nil ? 0 : 26))
         case .grammarFast:
             return NSSize(width: CGFloat(GrammarFast.boxWidth) + 40, height: chrome + 40 + CGFloat(GrammarFast.boxLines) * 20 + 30)
         case .tool(let session):
@@ -241,6 +241,14 @@ final class PaletteModel {
         var note: String?
     }
     var scp = SCPLineState()
+    /// The SSH & SCP panel's mode while its form (SSH, not the password-only step) or line (SCP ↓ / ↑) is up; nil on every other step.
+    var sshPanelMode: SSHPanelMode? {
+        switch mode {
+        case .sshForm: ssh.transfer ? nil : .ssh
+        case .scpLine: scp.direction == .download ? .download : .upload
+        default: nil
+        }
+    }
     /// Grammar fast…: the paste box's text (prefilled with the clipboard)
     var grammarText = ""
 
@@ -508,13 +516,13 @@ final class PaletteModel {
             return ((t.isEmpty ? ["File set"] : t) + [name], nil)
         case .sshForm:
             if ssh.transfer { return (behind.last.map { self.crumbParts($0, behind: behind.dropLast()).task } ?? [], "Password") }
-            return (["SSH to server"], nil)
+            return (["SSH & SCP"], nil)
         case .grammarFast:
             return ([GrammarFast.title.replacingOccurrences(of: "…", with: "")], nil)
         case .tool(let session):
             return ([session.tool.title], nil)
         case .scpLine:
-            return ([scp.direction.title], nil)   // the line itself shows the server and paths
+            return (["SSH & SCP"], nil)   // the strip shows the mode; the line itself the server and paths
         case .result: return (back(), "Preview")
         case .running, .message: return (back(), nil)
         }
@@ -560,6 +568,7 @@ final class PaletteModel {
             if showsRecentList { return recentEnterVerb }
             guard let item = selectedItem else { return "Open" }
             if let v = SSHRows.verb(id: item.action.id) { return v }
+            if item.action.id == ToolRows.sshScpID { return "Open" }
             if item.action.id == "email-file-set" { return "Attach" }
             return item.title.split(separator: " ").first.map(String.init) ?? "Open"
         case .pick(let item, _, _, let spec):
@@ -641,7 +650,7 @@ final class PaletteModel {
         return false
     }
 
-    /// The tab strip: Tools (the flat numbered home) · Recent Files · Recent Screenshots · SSH · Here (today's rows).
+    /// The tab strip: Tools (rows 1–6, then the app's rows) · Recent Files · Recent Screenshots.
     var pills = PillState()
     /// Which control has the keyboard (Tab / ⇧Tab move it): the filter, or the list (Space marks while a filter is typed).
     var listFocus: ListFocus = .filter
@@ -662,33 +671,34 @@ final class PaletteModel {
         onLayout?()
     }
 
-    /// The numbered row's one-line detail (Tools, SSH): fixed text.
-    func toolDetail(_ item: PaletteItem) -> String {
-        pills.current == .ssh ? SSHRows.detail(id: item.action.id) : ToolRows.detail(id: item.action.id)
-    }
+    /// The numbered row's one-line detail (Tools rows): fixed text; the app's own rows say nothing here.
+    func toolDetail(_ item: PaletteItem) -> String { ToolRows.detail(id: item.action.id) }
 
-    var allItems: [PaletteItem] {
-        if pills.current.isFileList { return [] }   // those tabs are their own lists (`recentRows`)
-        if pills.current == .ssh {
-            return SSHRows.actions.map { a in
-                var a = a
-                if a.run == DefaultActions.sshSpaceRun { a.keywords += sshHostKeywords }   // a server's name finds the row
-                return PaletteItem(action: a, entity: nil, score: 0)
-            }
+    /// Tools rows 1–6 (Pane Shot only with Rex), SSH & SCP's keywords carry the server names.
+    var toolItems: [PaletteItem] {
+        ToolRows.actions(for: .tools, rex: rexFound).map { a in
+            var a = a
+            if a.run == ToolRows.sshScpRun { a.keywords += sshHostKeywords }   // a server's name finds the row
+            return PaletteItem(action: a, entity: nil, score: 0)
         }
-        if pills.current != .here {
-            return ToolRows.actions(for: pills.current, rex: rexFound).map { PaletteItem(action: $0, entity: nil, score: 0) }
-        }
-        return ActionMatcher.items(config.actions, for: ctx).map { item in
+    }
+    /// The rows tied to the app in front (the old Here list): under the six on Tools, alone in the palette from the Review Drawer.
+    var appItems: [PaletteItem] {
+        ActionMatcher.items(config.actions, for: ctx).map { item in
             guard item.action.run == DefaultActions.reviewIssuesRun else { return item }
             var a = item.action
             a.title = DefaultActions.reviewTitle(reviewIssueCount)   // "Review 4 issues"
             return PaletteItem(action: a, entity: item.entity, score: item.score)
         }
     }
-    /// The list as shown: filtered, path rows of one action gathered under a header. `items` is the same rows flat
+    /// The list as shown: filtered; on Tools its six rows, then the app's rows under "IN <APP>" (numbering carries on);
+    /// from the drawer only the app's rows. Path rows of one action gather under a header. `items` is the same rows flat
     /// (in display order), so `selected` indexes both.
-    var sections: [PaletteSection] { PaletteSections.build(ActionMatcher.filter(allItems, query: query), sshHost: ctx.terminalSSHHost) }
+    var sections: [PaletteSection] {
+        if pills.current.isFileList { return [] }   // those tabs are their own lists (`recentRows`)
+        if fromDrawer { return PaletteSections.build(ActionMatcher.filter(appItems, query: query), sshHost: ctx.terminalSSHHost) }
+        return PaletteSections.tools(toolItems, appItems: appItems, appName: ctx.displayAppName, query: query, sshHost: ctx.terminalSSHHost)
+    }
     var items: [PaletteItem] { sections.flatMap(\.items) }
     /// The highlighted list row, if any.
     var selectedItem: PaletteItem? {
@@ -791,6 +801,8 @@ struct PaletteView: View {
     var copy: () -> Void
     var requestPermissions: () -> Void
     var openActivity: () -> Void = {}
+    /// SSH & SCP's mode strip: a chip clicked (⌘1–⌘3 / ⌃Tab are the key monitor's).
+    var switchSSHPanel: (SSHPanelMode) -> Void = { _ in }
     /// ⚙ in the header: the action settings menu for the app in front.
     var openSettingsMenu: () -> Void = {}
     /// Right-click menu of a file set (or some of its files) in the palette.
@@ -879,7 +891,7 @@ struct PaletteView: View {
             HStack(spacing: 8) {
                 if let icon = appIcon { Image(nsImage: icon).resizable().frame(width: 18, height: 18) }
                 if showsPills { pillStrip }
-                if !showsPills || model.pill == .here {
+                if !showsPills {
                     Text(headerTitle).font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer()
@@ -946,15 +958,16 @@ struct PaletteView: View {
                         let starts = Self.sectionStarts(sections)
                         ForEach(sections.indices, id: \.self) { si in
                             let section = sections[si]
+                            if let divider = section.divider { sectionHeader(divider).id("h\(starts[si])") }
                             if let header = section.header {
-                                sectionHeader(header).id("h\(starts[si])")
+                                sectionHeader(header).id(section.divider == nil ? "h\(starts[si])" : "hh\(starts[si])")
                             }
                             ForEach(section.items.indices, id: \.self) { j in
                                 let i = starts[si] + j, item = section.items[j]
                                 let reason = model.disabledReason(for: item)
                                 row(item, selected: i == model.selected && reason == nil, disabledReason: reason,
                                     grouped: section.header != nil && section.header != PaletteSections.more,
-                                    number: model.pill.isNumbered ? i + 1 : nil)
+                                    number: model.pill.isNumbered && !model.fromDrawer ? i + 1 : nil)
                                     .id(i)
                                     .onTapGesture {
                                         guard reason == nil else { return }
@@ -972,7 +985,7 @@ struct PaletteView: View {
                 .onChange(of: model.selected) { _, s in
                     // the first row of a group scrolls its header into view too
                     let sections = model.sections
-                    let header = zip(Self.sectionStarts(sections), sections).contains { $0 == s && $1.header != nil }
+                    let header = zip(Self.sectionStarts(sections), sections).contains { $0 == s && ($1.header != nil || $1.divider != nil) }
                     withAnimation(nil) { if header { proxy.scrollTo("h\(s)") } else { proxy.scrollTo(s) } }
                 }
             }
@@ -1361,7 +1374,7 @@ struct PaletteView: View {
                         .lineLimit(1).truncationMode(.head)
                 }
             }
-        } else if model.pill.isNumbered {
+        } else if model.pill.isNumbered && !model.fromDrawer {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(item.title).lineLimit(1).truncationMode(.middle).layoutPriority(1)
                 Text(model.toolDetail(item))
@@ -1374,12 +1387,12 @@ struct PaletteView: View {
         }
     }
 
-    /// `number` (Tools and SSH): the badge of the row 1–9 that bare `1`–`9` / `⌘1`–`⌘9` run; the title gets its one-line detail beside it.
+    /// `number` (Tools): the badge of the row 1–9 that bare `1`–`9` / `⌘1`–`⌘9` run; the title gets its one-line detail beside it.
     private func row(_ item: PaletteItem, selected: Bool, disabledReason: String?, grouped: Bool, number: Int? = nil) -> some View {
         let disabled = disabledReason != nil
         let fullPath = item.path?.full
         return HStack(spacing: 10) {
-            if model.pill.isNumbered {
+            if model.pill.isNumbered && !model.fromDrawer {
                 Text(number.map { $0 <= 9 ? "\($0)" : "" } ?? "")
                     .font(.system(size: 11, weight: .semibold, design: .rounded))
                     .foregroundStyle(selected ? LensInk.text : .secondary)
@@ -1500,10 +1513,10 @@ struct PaletteView: View {
             return session.footer
         case .scpLine:
             let list = model.scp.completion.listOpen
-            return "⏎ \(model.acceptVerb)   ⌃Y \(list ? "Next" : "Complete")   Tab Next part   ⌃R Swap\(list && model.scpShown.contains(where: \.forgettable) ? "   ⌫ Forget" : "")   \(list ? "Esc Close list" : esc)"
+            return "⏎ \(model.acceptVerb)   ⌃Y \(list ? "Next" : "Complete")   Tab Next part   ⌘1–⌘3 Mode   ⌃R Swap\(list && model.scpShown.contains(where: \.forgettable) ? "   ⌫ Forget" : "")   \(list ? "Esc Close list" : esc)"
         case .sshForm:
             if model.ssh.transfer { return "⏎ \(model.acceptVerb)   ⌘V Paste   \(esc)" }
-            return "⏎ \(model.acceptVerb)   Tab Next box\(model.ssh.field == .host && !model.sshSuggestions.isEmpty ? "   ↑↓ Server" : "")   ⌘V Paste   \(esc)"
+            return "⏎ \(model.acceptVerb)   Tab Next box   ⌘1–⌘3 Mode\(model.ssh.field == .host && !model.sshSuggestions.isEmpty ? "   ↑↓ Server" : "")   ⌘V Paste   \(esc)"
         case .mark:
             return model.markTyping
                 ? "Space Types a space   ⏎ Done   ⌃N/⌃P Move   Tab Mark   Esc Clear"
@@ -1561,6 +1574,7 @@ struct PaletteView: View {
     @ViewBuilder private var sshFormContent: some View {
         let suggestions = model.sshSuggestions
         VStack(alignment: .leading, spacing: 8) {
+          if !model.ssh.transfer { sshPanelStrip }
           if model.ssh.transfer {
             sshBox("Server", hint: "logs in with a password ([pam] in ssh.ini)") {
                 Text(model.ssh.host).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
@@ -1623,6 +1637,39 @@ struct PaletteView: View {
         .onChange(of: model.sshTarget) { model.sshRefreshRun() }
     }
 
+    /// 8 pt gap + the strip's own height: what the panel's two steps add to their size.
+    static let panelStripHeight: CGFloat = 42
+
+    /// `SSH ⌘1 · SCP ↓ Download ⌘2 · SCP ↑ Upload ⌘3`: Format Text's mode strip (accent pill on the active mode), clickable.
+    private var sshPanelStrip: some View {
+        HStack(spacing: 2) {
+            ForEach(SSHPanelMode.allCases, id: \.self) { m in
+                let on = m == model.sshPanelMode
+                Button { switchSSHPanel(m) } label: {
+                    HStack(spacing: 5) {
+                        Text(m.title).font(.system(size: 12, weight: on ? .semibold : .medium))
+                        Text("⌘\(m.number)").font(.system(size: 10)).opacity(0.55)
+                    }
+                    .foregroundStyle(on ? AnyShapeStyle(LensInk.background) : AnyShapeStyle(LensInk.dim))
+                    .padding(.horizontal, 11).padding(.vertical, 4)
+                    .background(on ? LensInk.accent : .clear, in: Capsule())
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .focusable(false)
+                .focusEffectDisabled()
+                .help("\(m.title) (⌘\(m.number), ⌃Tab)")
+                .accessibilityLabel("\(m.title) mode")
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+            Spacer()
+        }
+        .padding(3)
+        .background(LensInk.header, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.08)))
+        .frame(height: Self.panelStripHeight - 8)
+    }
+
     private func sshBox<Field: View>(_ label: String, hint: String, @ViewBuilder field: () -> Field) -> some View {
         HStack(spacing: 10) {
             Text(label).font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary).frame(width: 78, alignment: .trailing)
@@ -1650,6 +1697,7 @@ struct PaletteView: View {
         let dir = model.scp.direction
         let parts = dir.parts
         VStack(alignment: .leading, spacing: 8) {
+            sshPanelStrip
             HStack(alignment: .bottom, spacing: 0) {
                 ForEach(parts.indices, id: \.self) { i in
                     if i > 0 {

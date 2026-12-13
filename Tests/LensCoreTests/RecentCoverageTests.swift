@@ -191,8 +191,8 @@ import Foundation
 
     @Test func toolsRowsAreOneNumberedList() {
         let a = ToolRows.actions(for: .tools, rex: true)
-        #expect(a.map(\.title) == ["Create File", "Grammar fast…", "Format Text", "Find Window", "Pane Shot"])
-        #expect(ToolRows.actions(for: .tools, rex: false).map(\.title).count == 4, "no rex: Pane Shot is gone, nothing else moves")
+        #expect(a.map(\.title) == ["Create File", "Grammar fast…", "Format Text", "Find Window", "Pane Shot", "SSH & SCP"])
+        #expect(ToolRows.actions(for: .tools, rex: false).map(\.title) == ["Create File", "Grammar fast…", "Format Text", "Find Window", "SSH & SCP"], "no rex: Pane Shot is gone, SSH & SCP moves up to 5")
         #expect(!a.contains { ["Recent Files", "Screenshot", "Screenshot Recents"].contains($0.title) }, "Hyper+X and the two Recent tabs replace them")
         #expect(a.allSatisfy { !ToolRows.detail(id: $0.id).isEmpty }, "every row has a one-line detail")
     }
@@ -210,12 +210,12 @@ import Foundation
         // Tab / ⇧Tab = next / previous pill, wrapping, from every pill, with or without a filter (the palette's list steps)
         func mv(_ shift: Bool, empty: Bool) -> Pill? {
             PillKeys.move(keyCode: NavigationKey.Code.tab, ctrl: false, shift: shift, otherModifiers: false, queryEmpty: empty, rightOpensRow: false)
-                .map { $0 == .next ? Pill.tools : Pill.here }
+                .map { $0 == .next ? Pill.recent : Pill.screenshots }
         }
-        for empty in [true, false] { #expect(mv(false, empty: empty) == .tools && mv(true, empty: empty) == .here) }
+        for empty in [true, false] { #expect(mv(false, empty: empty) == .recent && mv(true, empty: empty) == .screenshots) }
         var p = Pill.tools; var seen: [Pill] = []
-        for _ in 0..<6 { p = p.next; seen.append(p) }
-        #expect(seen == [.recent, .screenshots, .ssh, .here, .tools, .recent], "one press, one tab: all five, wrapping")
+        for _ in 0..<4 { p = p.next; seen.append(p) }
+        #expect(seen == [.recent, .screenshots, .tools, .recent], "one press, one tab: all three, wrapping")
     }
 
     @Test func tabNoLongerCyclesRowsOrMarks() {

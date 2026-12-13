@@ -86,7 +86,9 @@ public struct PaletteSection: Sendable, Equatable, Identifiable {
     /// "Upload to server"; nil = plain rows (no header)
     public let header: String?
     public let items: [PaletteItem]
-    public var id: String { (header ?? "") + "|" + (items.first?.id ?? "") }
+    /// The Tools tab's "IN TERMINAL" line over the first section of the front app's own rows; nil everywhere else.
+    public var divider: String? = nil
+    public var id: String { (divider ?? "") + "|" + (header ?? "") + "|" + (items.first?.id ?? "") }
 }
 
 public enum PaletteSections {
@@ -146,11 +148,28 @@ public enum PaletteSections {
         return out
     }
 
-    /// How many headers sit among the first `limit` rows (popup height).
+    /// The Tools tab: its own rows first (no header), then the rows of the app in front under an "IN <APP>" divider, numbering
+    /// carries on (7, 8, 9…). `grammar-fast` is Tools row 2 already, so the app's copy of it is never shown twice.
+    /// The filter applies to both lists; no app rows (or none matching) → no divider.
+    /// Usage: `PaletteSections.tools(toolItems, appItems: items, appName: "Terminal", query: "")`
+    public static func tools(_ tools: [PaletteItem], appItems: [PaletteItem], appName: String, query: String, sshHost: String? = nil) -> [PaletteSection] {
+        let own = ActionMatcher.filter(tools, query: query)
+        let app = ActionMatcher.filter(appItems.filter { $0.action.id != GrammarFast.actionID }, query: query)
+        var out: [PaletteSection] = own.isEmpty ? [] : [PaletteSection(header: nil, items: own)]
+        guard !app.isEmpty else { return out }
+        var sections = build(app, sshHost: sshHost)
+        let name = appName.trimmingCharacters(in: .whitespaces)
+        sections[0].divider = "IN " + (name.isEmpty ? "THIS APP" : name.uppercased())
+        out += sections
+        return out
+    }
+
+    /// How many headers (and dividers) sit among the first `limit` rows (popup height).
     public static func headerCount(_ sections: [PaletteSection], within limit: Int) -> Int {
         var seen = 0, count = 0
         for s in sections where seen < limit {
             if s.header != nil { count += 1 }
+            if s.divider != nil { count += 1 }
             seen += s.items.count
         }
         return count

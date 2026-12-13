@@ -34,7 +34,7 @@ Tests/vm/lens-vm job-fetch NAME              # fetch each clone's main into its 
 - `screenshot.sh` runs the real `lens-shot` (Lens starts it): parent pid, region capture + Return → PNG on the clipboard, Copy Text on a rendered image
   (`guest/text-image.swift`), `edit`, `kill -9` restart, Hyper+X overlay, exit with Lens. Socket helper: `guest/shot-sock.py`. `Tests/vm/lens-vm run screenshot 150`.
 - Cases: `pills.sh` (Bansho's quick agent is gone, so no stub):
-  `Tests/vm/lens-vm run pills 150`; screenshots of the five tabs (Tools, Recent Files, Recent Screenshots, SSH, Here) land in `~/lens/runs/pills-*.png`. It uses Finder as the app in front
+  `Tests/vm/lens-vm run pills 150`; screenshots of the three tabs (Tools over Finder and over Terminal, Recent Files, Recent Screenshots) land in `~/lens/runs/pills-*.png`. It uses Finder as the app in front
   (no Chrome needed). Synthetic ⌃Tab is swallowed by macOS in the VM (the app switcher opens), so the case switches with ← / →;
   ⌃Tab is covered by `PillTests.switchKeys` only.
 - `shots.sh`: the Recent Screenshots tab and the floating picture preview (⏎ / ⌘O on a picture on either Recent tab opens lens-shot's popup,

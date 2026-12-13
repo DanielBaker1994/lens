@@ -5,7 +5,7 @@ import Foundation
 public enum HotkeySlot: String, CaseIterable, Sendable {
     case palette, screenshot, here, recent, tools, keys
 
-    /// Defaults: Hyper+S opens on Tools, Hyper+X screenshots, Hyper+Space opens on Here, Hyper+/ the key sheet; the tab keys are off.
+    /// Defaults: Hyper+S opens on Tools, Hyper+X screenshots, Hyper+Space opens on Tools too (the app's own rows sit under Tools' six), Hyper+/ the key sheet; the tab keys are off.
     public var defaultSpec: String {
         switch self {
         case .palette: "hyper+s"
@@ -19,9 +19,8 @@ public enum HotkeySlot: String, CaseIterable, Sendable {
     /// The tab this key opens on (nil: the screenshot key).
     public var pill: Pill? {
         switch self {
-        case .palette, .tools: .tools
+        case .palette, .tools, .here: .tools
         case .recent: .recent
-        case .here: .here
         case .screenshot, .keys: nil
         }
     }

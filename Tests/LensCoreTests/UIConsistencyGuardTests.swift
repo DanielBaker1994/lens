@@ -543,7 +543,7 @@ struct UIConsistencyGuardTests {
     @Test func pillsHotkeysAndForwardedRowsStayInStep() {
         let palette = Self.read("Sources/Lens/UI/Palette.swift")
         let section = "docs/UI-SURFACES.md §2.7 Pills, Tools rows and global hotkeys"
-        Self.expectOrder(["Tools", "Recent Files", "Recent Screenshots", "SSH", "Here"], in: Pill.allCases.map(\.title).joined(separator: " | "), surface: "Tab order", section: section)
+        Self.expectOrder(["Tools", "Recent Files", "Recent Screenshots"], in: Pill.allCases.map(\.title).joined(separator: " | "), surface: "Tab order", section: section)
         #expect(palette.contains("pillStrip") && palette.contains("Tab Next tab"), "Palette header / footer lost the tab strip: \(section)")
         #expect(Self.lensApp.contains("PillKeys.move") && Self.lensApp.contains("hotkeyPressed"), "palette keys / hotkeys: \(section)")
         Self.expectOrder(["addOpenLens(to: m)", "addScreenshot(to: m)"], in: Self.lensApp, surface: "Menu bar group B", section: section)
@@ -587,15 +587,15 @@ struct UIConsistencyGuardTests {
         #expect(ActionConfig.load(user: nil).actions.allSatisfy { !$0.id.hasPrefix("recent") }, "no generic Recent row in Here (CLAUDE.md): \(section)")
     }
 
-    /// Five tabs (owner, 2026-12-13): Tab cycles all of them, one fixed centred size, one name per tab on every surface.
-    @Test func fiveTabsFixedSizeCentredStayInStep() {
+    /// Three tabs (owner, 2026-12-13): Tab cycles all of them, one fixed centred size, one name per tab on every surface.
+    @Test func threeTabsFixedSizeCentredStayInStep() {
         let section = "docs/UI-SURFACES.md §2.7 Tabs"
         let palette = Self.read("Sources/Lens/UI/Palette.swift")
         let recentApp = Self.read("Sources/Lens/App/LensApp+Recent.swift")
-        #expect(Pill.allCases.map(\.rawValue) == ["tools", "recent", "screenshots", "ssh", "here"], "Tab order: \(section)")
-        #expect(Pill.allCases.map(\.title) == ["Tools", "Recent Files", "Recent Screenshots", "SSH", "Here"], "one name per tab: \(section)")
+        #expect(Pill.allCases.map(\.rawValue) == ["tools", "recent", "screenshots"], "Tab order: \(section)")
+        #expect(Pill.allCases.map(\.title) == ["Tools", "Recent Files", "Recent Screenshots"], "one name per tab: \(section)")
         #expect(!HotkeySlot.allCases.map(\.rawValue).contains("shots"), "no `shots` hotkey slot (an old line is ignored): \(section)")
-        #expect(ToolRows.rows.map(\.title) == ["Create File", "Grammar fast…", "Format Text", "Find Window", "Pane Shot"], "Tools rows: \(section)")
+        #expect(ToolRows.rows.map(\.title) == ["Create File", "Grammar fast…", "Format Text", "Find Window", "Pane Shot", "SSH & SCP"], "Tools rows 1–6: \(section)")
         #expect(ToolRows.rows.allSatisfy { !["shot-screenshot", "shot-screenshot-recents", "tools-recent-files"].contains($0.id) }, "no Screenshot / Recent rows in Tools: \(section)")
         for k in ["case .edit", "case .merge", "case .copyText", "case .copyMarkdown", "case .preview", "case .useHere"] {
             #expect(recentApp.contains(k), "LensApp+Recent.swift does not handle `\(k)`: \(section)")
@@ -614,11 +614,28 @@ struct UIConsistencyGuardTests {
         let pv = Self.body(of: "recentPreview", in: recentApp) ?? ""
         #expect(pv.contains(".preview(") && !pv.contains("NSWorkspace"), "the preview goes through lens-shot, never NSWorkspace / Preview: \(section)")
         #expect(Self.read("rust/ks-core/src/views/file_popup.rs").contains("pub fn show_picture") && Self.read("rust/ks-core/src/app/quick.rs").contains("\"preview\""), "lens-shot serves `preview`: \(section)")
-        for needle in ["Tools · Recent Files · Recent Screenshots · SSH · Here", "Tab / ⇧Tab", "centred", "Hyper+X", "floating preview"] {
+        for needle in ["Tools · Recent Files · Recent Screenshots", "Tab / ⇧Tab", "centred", "Hyper+X", "floating preview"] {
             #expect(Self.doc.contains(needle), "docs/UI-SURFACES.md lost `\(needle)`: \(section)")
         }
-        #expect(!Self.doc.contains("Tools · Recent · Here") && !Self.doc.contains("Tools · Recent · Shots"), "docs still name the old strip: \(section)")
+        #expect(!Self.doc.contains("Tools · Recent · Here") && !Self.doc.contains("Tools · Recent · Shots") && !Self.doc.contains("Recent Screenshots · SSH · Here"), "docs still name the old strip: \(section)")
         #expect(Self.doc.contains("Screenshot history") == false || Self.doc.contains("Recent Screenshots"), "doctor line name: \(section)")
+    }
+
+    /// Tools row 6 `SSH & SCP`: one panel, three modes (`SSHPanelMode`), the front app's rows under the six: on every surface.
+    @Test func sshScpPanelAndToolsSectionStayInStep() {
+        let section = "docs/UI-SURFACES.md §2.7 Tools tab: rows 1–6 + IN <APP>, SSH & SCP panel"
+        let palette = Self.read("Sources/Lens/UI/Palette.swift")
+        #expect(palette.contains("sshPanelStrip") && palette.contains("⌘1–⌘3 Mode") && palette.contains("PaletteSections.tools("), "Palette lost the mode strip / Tools sections: \(section)")
+        #expect(Self.lensApp.contains("func switchSSHPanel") && Self.lensApp.contains("SSHPanelMode.mode(for:") && Self.lensApp.contains("openSSHScp"), "LensApp lost the panel's modes: \(section)")
+        #expect(Self.body(of: "handleSSHForm", in: Self.lensApp)?.contains("SSHPanelMode.mode(for:") == true
+                && Self.body(of: "handleSCPLine", in: Self.lensApp)?.contains("SSHPanelMode.mode(for:") == true, "⌘1–⌘3 / ⌃Tab in both forms: \(section)")
+        let builtIn = ActionConfig.load(user: nil).actions
+        #expect(!builtIn.contains { $0.id == ToolRows.sshScpID || $0.run == ToolRows.sshScpRun }, "SSH & SCP is a Tools row, never a Here action: \(section)")
+        #expect(SSHRows.ids.allSatisfy { id in !builtIn.contains { $0.id == id } }, "the three old ids stay in SSHRows only (dev-run, menu): \(section)")
+        #expect(LensKeys.rows(for: .form).contains { $0.keys.contains("⌘1–⌘3") }, "key sheet lost the mode keys: \(section)")
+        for needle in ["SSHPanelMode", "SSH & SCP", "sshPanelStrip", "IN <APP>", "tool-ssh-scp", "PaletteSections.tools"] {
+            #expect(Self.doc.contains(needle), "docs/UI-SURFACES.md lost `\(needle)`: \(section)")
+        }
     }
 
     /// Bansho merge Phase 2: Hyper+X, the Shots / Tools screenshot rows and the doctor line go to lens-shot, on every surface.

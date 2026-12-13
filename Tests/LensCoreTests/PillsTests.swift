@@ -42,13 +42,14 @@ import Foundation
 
 @Suite struct PillTests {
     @Test func cycleWraps() {
-        #expect(Pill.allCases == [.tools, .recent, .screenshots, .ssh, .here], "Tab order")
-        #expect(Pill.allCases.map(\.title) == ["Tools", "Recent Files", "Recent Screenshots", "SSH", "Here"], "one name per tab, everywhere")
-        #expect(Pill.tools.next == .recent && Pill.recent.next == .screenshots && Pill.screenshots.next == .ssh && Pill.ssh.next == .here && Pill.here.next == .tools)
-        #expect(Pill.here.previous == .ssh && Pill.tools.previous == .here && Pill.recent.previous == .tools)
-        #expect(Pill(rawValue: "shots") == nil)
-        #expect(Pill.allCases.filter(\.isFileList) == [.recent, .screenshots] && Pill.allCases.filter(\.isNumbered) == [.tools, .ssh])
-        #expect(Pill.allCases.map(\.keyScope.title) == ["Tools tab", "Recent Files tab", "Recent Screenshots tab", "SSH tab", "Here tab"])
+        #expect(Pill.allCases == [.tools, .recent, .screenshots], "Tab order: three tabs")
+        #expect(Pill.allCases.map(\.title) == ["Tools", "Recent Files", "Recent Screenshots"], "one name per tab, everywhere")
+        #expect(Pill.tools.next == .recent && Pill.recent.next == .screenshots && Pill.screenshots.next == .tools)
+        #expect(Pill.tools.previous == .screenshots && Pill.screenshots.previous == .recent && Pill.recent.previous == .tools)
+        #expect(Pill(rawValue: "shots") == nil && Pill(rawValue: "ssh") == nil && Pill(rawValue: "here") == nil, "SSH and Here are no tabs any more")
+        #expect(Pill.allCases.filter(\.isFileList) == [.recent, .screenshots] && Pill.allCases.filter(\.isNumbered) == [.tools])
+        #expect(Pill.allCases.map(\.keyScope.title) == ["Tools tab", "Recent Files tab", "Recent Screenshots tab"])
+        #expect(PillState().current == .tools, "the palette starts on Tools")
     }
     @Test func eachPillKeepsItsFilterAndSelectionUntilClose() {
         var s = PillState()
@@ -60,21 +61,22 @@ import Foundation
         #expect(s.current == .recent && m.query == "pre" && m.selected == 2)
         m = s.switchTo(.tools, query: "pre", selected: 2)
         #expect(m == PillState.Memory(query: "x", selected: 1))
-        s.open(on: .here)   // closed and reopened: fresh
-        #expect(s.remembered(.tools) == PillState.Memory() && s.current == .here)
+        s.open(on: .screenshots)   // closed and reopened: fresh
+        #expect(s.remembered(.tools) == PillState.Memory() && s.current == .screenshots)
     }
     @Test func hotkeys() {
-        #expect(PillKeys.press(.palette, open: false, current: .here) == .open(.tools), "Hyper+S opens on Tools")
-        #expect(PillKeys.press(.recent, open: false, current: .here) == .open(.recent))
+        #expect(PillKeys.press(.palette, open: false, current: .tools) == .open(.tools), "Hyper+S opens on Tools")
+        #expect(PillKeys.press(.recent, open: false, current: .tools) == .open(.recent))
+        #expect(PillKeys.press(.palette, open: true, current: .tools) == .switchTo(.recent), "Hyper+S while open cycles")
         #expect(PillKeys.press(.palette, open: true, current: .recent) == .switchTo(.screenshots))
-        #expect(PillKeys.press(.palette, open: true, current: .ssh) == .switchTo(.here))
-        #expect(PillKeys.press(.palette, open: true, current: .tools) == .switchTo(.recent))
-        #expect(PillKeys.press(.palette, open: true, current: .here) == .switchTo(.tools))
-        #expect(PillKeys.press(.here, open: false, current: .tools) == .open(.here))
-        #expect(PillKeys.press(.here, open: true, current: .recent) == .switchTo(.here))
-        #expect(PillKeys.press(.here, open: true, current: .here) == .close)
+        #expect(PillKeys.press(.palette, open: true, current: .screenshots) == .switchTo(.tools))
+        #expect(HotkeySlot.here.pill == .tools, "Hyper+Space (and an old `hotkey = …`) opens on Tools")
+        #expect(PillKeys.press(.here, open: false, current: .tools) == .open(.tools))
+        #expect(PillKeys.press(.here, open: true, current: .recent) == .switchTo(.tools))
+        #expect(PillKeys.press(.here, open: true, current: .tools) == .close, "Hyper+Space on Tools closes")
         #expect(PillKeys.press(.tools, open: true, current: .tools) == .close)
-        #expect(PillKeys.press(.screenshot, open: false, current: .here) == nil)
+        #expect(PillKeys.press(.recent, open: true, current: .recent) == .close && PillKeys.press(.recent, open: true, current: .tools) == .switchTo(.recent))
+        #expect(PillKeys.press(.screenshot, open: false, current: .tools) == nil)
     }
     @Test func switchKeys() {
         let tab = NavigationKey.Code.tab, left = NavigationKey.Code.left, right = NavigationKey.Code.right
@@ -97,13 +99,16 @@ import Foundation
 @Suite struct ToolRowsTests {
     @Test func rowsPerPill() {
         func ids(_ p: Pill, rex: Bool = true) -> [String] { ToolRows.actions(for: p, rex: rex).map(\.title) }
-        #expect(ids(.here).isEmpty)
         #expect(ids(.recent).isEmpty && ids(.screenshots).isEmpty, "the Recent tabs are native lists, no forwarded row")
-        #expect(ids(.ssh).isEmpty, "SSH's rows are SSHRows")
-        #expect(ids(.tools) == ["Create File", "Grammar fast…", "Format Text", "Find Window", "Pane Shot"])
-        #expect(!ids(.tools, rex: false).contains("Pane Shot"))
+        #expect(ids(.tools) == ["Create File", "Grammar fast…", "Format Text", "Find Window", "Pane Shot", "SSH & SCP"], "rows 1–6, fixed order")
+        #expect(ids(.tools, rex: false) == ["Create File", "Grammar fast…", "Format Text", "Find Window", "SSH & SCP"], "no Rex: SSH & SCP is row 5")
         let all = ToolRows.rows.map(\.command)
-        #expect(Set(all) == ["filefast", "grammar-fast", "format-text", "find-window", "pane-shot"])
+        #expect(Set(all) == ["filefast", "grammar-fast", "format-text", "find-window", "pane-shot", "ssh-scp"])
+        let ssh = ToolRows.actions(for: .tools, rex: true).last!
+        #expect(ssh.id == "tool-ssh-scp" && ssh.run == "lens:ssh-scp" && ssh.icon == "terminal")
+        #expect(ToolRows.detail(id: "tool-ssh-scp") == "SSH · SCP ↓ Download · SCP ↑ Upload")
+        #expect(ToolRows.detail(id: "tool-format-text") == "Pretty Print · Table · To Grep · To SQL")
+        for k in ["ssh", "scp", "connect", "login", "server", "shell", "panes", "rex", "download", "fetch", "pull", "get", "upload", "send", "put", "remote", "local"] { #expect(ssh.keywords.contains(k), "keyword \(k)") }
     }
     /// The Tab key's two meanings: a pill key on every list step; filter ↔ list only in the palette opened from the Review Drawer.
     @Test func tabInTheDrawerPaletteTogglesTheControl() {
@@ -188,5 +193,95 @@ import Foundation
         #expect(f == "/var/T/lens-draft-20261212-101500/draft.md")
         #expect(OutlookDraft.command(file: f) == "mdgen email '\(f)' '/var/T/lens-draft-20261212-101500/draft' --open --no-clipboard")
         #expect(OutlookDraft.command(file: "/tmp/it's/draft.md").contains("--open --no-clipboard"))
+    }
+}
+
+@Suite struct SSHPanelModeTests {
+    let hosts = ["utm", "prod-web1", "prod-web2", "Mediaserver"]
+    func initial(_ q: String, remote: Bool = false, local: Bool = false) -> SSHPanelMode {
+        SSHPanelMode.initial(query: q, sshHosts: hosts, inRemoteShell: remote, hasLocalFiles: local)
+    }
+
+    @Test func titlesAndKeys() {
+        #expect(SSHPanelMode.allCases == [.ssh, .download, .upload])
+        #expect(SSHPanelMode.allCases.map(\.title) == ["SSH", "SCP ↓ Download", "SCP ↑ Upload"])
+        #expect(SSHPanelMode.allCases.map(\.number) == [1, 2, 3])
+        #expect(SSHPanelMode.stripTitle == "SSH · SCP ↓ Download · SCP ↑ Upload")
+        #expect(SSHPanelMode.ssh.next == .download && SSHPanelMode.upload.next == .ssh && SSHPanelMode.ssh.previous == .upload)
+        func key(_ c: String, cmd: Bool = true, ctrl: Bool = false, shift: Bool = false, code: UInt16 = 18) -> KeyStroke {
+            KeyStroke(keyCode: code, characters: c, cmd: cmd, ctrl: ctrl, shift: shift)
+        }
+        #expect(SSHPanelMode.mode(for: key("1"), current: .upload) == .ssh)
+        #expect(SSHPanelMode.mode(for: key("2"), current: .ssh) == .download)
+        #expect(SSHPanelMode.mode(for: key("3"), current: .ssh) == .upload)
+        #expect(SSHPanelMode.mode(for: key("4"), current: .ssh) == nil && SSHPanelMode.mode(for: key("1", shift: true), current: .ssh) == nil)
+        let tab = NavigationKey.Code.tab
+        #expect(SSHPanelMode.mode(for: key("\t", cmd: false, ctrl: true, code: tab), current: .ssh) == .download)
+        #expect(SSHPanelMode.mode(for: key("\t", cmd: false, ctrl: true, shift: true, code: tab), current: .ssh) == .upload)
+        #expect(SSHPanelMode.mode(for: key("\t", cmd: false, code: tab), current: .ssh) == nil, "bare Tab moves between the fields")
+    }
+
+    @Test func initialModeFromTheTypedFilter() {
+        #expect(initial("") == .ssh && initial("ssh") == .ssh)
+        for q in ["upload", "up", "send", "put", "send report", "Upload to prod"] { #expect(initial(q) == .upload, Comment(rawValue: q)) }
+        for q in ["download", "down", "fetch", "pull", "get", "get logs"] { #expect(initial(q) == .download, Comment(rawValue: q)) }
+        #expect(initial("utm") == .ssh && initial("PROD-WEB1") == .ssh && initial("media") == .ssh, "a server's name: SSH")
+        #expect(initial("backup") == .ssh, "`up` inside a word is not upload")
+        #expect(initial("upl") == .upload && initial("dow") == .download, "a typed prefix is enough")
+        #expect(initial("upload utm") == .upload && initial("get utm") == .download, "the verb beats the server's name")
+    }
+
+    @Test func scpAloneReadsTheSituation() {
+        #expect(initial("scp", remote: true, local: true) == .download, "in a remote shell: fetch")
+        #expect(initial("scp", local: true) == .upload, "local files at hand: send")
+        #expect(initial("scp") == .download)
+        #expect(initial("scp utm", local: true) == .upload, "scp next to a server's name is still an scp")
+    }
+
+    @Test func matchingHostPrefillsOnlyWhenSure() {
+        #expect(SSHPanelMode.matchingHost(query: "utm", sshHosts: hosts) == "utm")
+        #expect(SSHPanelMode.matchingHost(query: "Prod-Web2", sshHosts: hosts) == "prod-web2")
+        #expect(SSHPanelMode.matchingHost(query: "upload prod-web1", sshHosts: hosts) == "prod-web1")
+        #expect(SSHPanelMode.matchingHost(query: "media", sshHosts: hosts) == "Mediaserver", "one host contains it")
+        #expect(SSHPanelMode.matchingHost(query: "prod", sshHosts: hosts) == nil, "two hosts contain it: nothing is filled")
+        #expect(SSHPanelMode.matchingHost(query: "", sshHosts: hosts) == nil && SSHPanelMode.matchingHost(query: "zzz", sshHosts: hosts) == nil)
+    }
+}
+
+@Suite struct ToolsTabSectionsTests {
+    func item(_ id: String, _ title: String, kw: [String] = []) -> PaletteItem {
+        var a = Action(id: id, title: title, run: "x"); a.keywords = kw
+        return PaletteItem(action: a, entity: nil, score: 0)
+    }
+    var tools: [PaletteItem] { ToolRows.actions(for: .tools, rex: true).map { PaletteItem(action: $0, entity: nil, score: 0) } }
+
+    @Test func appRowsFollowUnderADividerAndNumberingContinues() {
+        let app = [item("terminal-mark-files", "Mark files on screen…"), item("grammar-fast", "Grammar fast…"), item("terminal-x", "Other")]
+        let s = PaletteSections.tools(tools, appItems: app, appName: "Terminal", query: "")
+        #expect(s.count == 2 && s[0].divider == nil && s[0].header == nil)
+        #expect(s[1].divider == "IN TERMINAL")
+        let flat = s.flatMap(\.items).map(\.action.id)
+        #expect(flat.prefix(6) == ["tool-create-file", "grammar-fast", "tool-format-text", "tool-find-window", "shot-pane-shot", "tool-ssh-scp"])
+        #expect(flat.suffix(2) == ["terminal-mark-files", "terminal-x"], "7, 8: the app's rows; Grammar fast… is not shown twice")
+        #expect(flat.filter { $0 == "grammar-fast" }.count == 1)
+    }
+
+    @Test func noAppRowsNoDivider() {
+        let s = PaletteSections.tools(tools, appItems: [item("grammar-fast", "Grammar fast…")], appName: "Notes", query: "")
+        #expect(s.count == 1 && s[0].divider == nil && s[0].items.count == 6)
+        #expect(PaletteSections.tools(tools, appItems: [], appName: "", query: "").allSatisfy { $0.divider == nil })
+    }
+
+    @Test func filterSpansBothLists() {
+        let app = [item("finder-x", "Compress selection", kw: ["zip"]), item("finder-y", "Reveal")]
+        let zip = PaletteSections.tools(tools, appItems: app, appName: "Finder", query: "zip")
+        #expect(zip.flatMap(\.items).map(\.action.id) == ["finder-x"] && zip[0].divider == "IN FINDER")
+        let ssh = PaletteSections.tools(tools, appItems: app, appName: "Finder", query: "ssh")
+        #expect(ssh.flatMap(\.items).map(\.action.id) == ["tool-ssh-scp"] && ssh.allSatisfy { $0.divider == nil })
+    }
+
+    @Test func headerCountsDividers() {
+        let s = PaletteSections.tools(tools, appItems: [item("a", "A")], appName: "Finder", query: "")
+        #expect(PaletteSections.headerCount(s, within: 10) == 1)
     }
 }

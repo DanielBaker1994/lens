@@ -100,6 +100,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             copy: { [weak self] in self?.copyResult() },
             requestPermissions: { [weak self] in self?.requestPermissionsFromUI() },
             openActivity: { [weak self] in self?.showActivity(nil) },
+            switchSSHPanel: { [weak self] in self?.switchSSHPanel(to: $0) },
             openSettingsMenu: { [weak self] in
                 guard let self else { return }
                 self.showActionSettingsMenu(ActionSettingsScope(bundleID: self.model.ctx.bundleID, url: self.model.ctx.url))
@@ -457,8 +458,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    /// Opens the palette on `pill` over the app in front (Hyper+S: Tools, Hyper+Space: Here); closes it when it is up.
-    func toggle(pill: Pill = .here) {
+    /// Opens the palette on `pill` over the app in front (Hyper+S and Hyper+Space: Tools, the app's rows under its six); closes it when it is up.
+    func toggle(pill: Pill = .tools) {
         if !grammar.isWorking, grammar.phase != .idle { grammar.used(); syncGrammarOrb(); grammarSeen() }   // you used Lens: the outcome is acknowledged
         changeToast.hide()
         reviewDrawer.hide(restoreFocus: false)
@@ -471,7 +472,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         paletteReview = reviewable(pid: ctx.pid)
         model.reviewIssueCount = paletteReview?.issues.count ?? 0
         if model.reviewIssueCount > 0 { ctx.capabilities.append(AppContext.writingIssuesCapability) }
-        model.sshHostKeywords = History.shared.sshTargets()   // the SSH tab: a server's name finds SSH to server…, from any app
+        model.sshHostKeywords = History.shared.sshTargets()   // a server's name finds the SSH & SCP row, from any app
+        model.uploadFiles = []   // SSH & SCP ↑ starts empty unless Finder has a selection (no files from an earlier upload)
         model.ctx = ctx
         model.pills.open(on: pill)
         Log.info("pill", "opened on \(pill.rawValue)")
@@ -509,8 +511,10 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Test hook: open the popup over the app in front, run row `id`, and with `accept` press Replace when the result is in.
     private func devRun(_ id: String, accept auto: Bool, input: String? = nil) {
         if !panel.isVisible { toggle() }
-        if SSHRows.isRow(id: id) { model.pills.open(on: .ssh); model.query = "" }   // the SSH tab's rows: from any app
-        guard let item = model.items.first(where: { $0.action.id == id }) else {
+        model.query = ""
+        // the three server rows keep their ids (from any app); the SSH & SCP panel is Tools row 6
+        let direct = SSHRows.actions.first { $0.id == id }.map { PaletteItem(action: $0, entity: nil, score: 0) }
+        guard let item = direct ?? model.items.first(where: { $0.action.id == id }) else {
             Log.error("dev", "dev-run \(id): not offered here (\(model.items.map(\.action.id).joined(separator: " ")))")
             return hide()
         }
@@ -1019,13 +1023,84 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for r in JobCenter.shared.store.records where r.actionID == GrammarFast.actionID && r.state.isFinished && !r.seen { JobCenter.shared.markSeen(r.id) }
     }
 
+    // MARK: SSH & SCP (Tools row 6): one panel, three modes
+
+    /// SCP local → remote from a row: terminals mark the files first (Send); Finder's selection is what Send copies.
+    private func openSCPUpload() {
+        if DefaultActions.terminalIDs.contains(model.ctx.bundleID) { openMarking(upload: true); return }
+        let files = model.ctx.selectedFiles
+        model.uploadFiles = files
+        model.uploadSubfolder = nil
+        openSCPLine(.upload, send: files, sendLabel: files.isEmpty ? "" : Self.sendLabel(files, set: nil))
+    }
+
+    /// SCP remote → local from a row: in an ssh pane that server, Remote path starting at the folder of its prompt.
+    private func openSCPDownload(server: String = "", replacing: Bool = false) {
+        if server.isEmpty, model.ctx.inRemoteShell, let host = model.ctx.terminalSSHHost {
+            let dir = model.ctx.terminalRecent.flatMap(TerminalText.lastPromptFolder).map(TransferPaths.cleanRemote)
+            return openSCPLine(.download, server: host, path: dir.map { $0 == "/" ? "/" : $0 + "/" } ?? "", replacing: replacing)
+        }
+        openSCPLine(.download, server: server.isEmpty ? nil : server, replacing: replacing)
+    }
+
+    /// The row "SSH & SCP": opens the mode the typed filter asks for (`SSHPanelMode.initial`), a server named in it filled in.
+    private func openSSHScp(query: String) {
+        let ctx = model.ctx
+        let hosts = model.sshHostKeywords
+        let hasLocal = ctx.bundleID == "com.apple.finder" ? !ctx.selectedFiles.isEmpty : ctx.capabilities.contains(AppContext.localScreenFilesCapability)
+        let mode = SSHPanelMode.initial(query: query, sshHosts: hosts, inRemoteShell: ctx.inRemoteShell, hasLocalFiles: hasLocal)
+        let host = SSHPanelMode.matchingHost(query: query, sshHosts: hosts) ?? ""
+        Log.info("ssh", "SSH & SCP: \(mode.rawValue) (typed \"\(query)\"\(host.isEmpty ? "" : ", server \(host)"))")
+        switch mode {
+        case .ssh: openSSHForm(host: host)
+        case .download: openSCPDownload(server: host)
+        case .upload:
+            if host.isEmpty { openSCPUpload() }
+            else { openSCPLine(.upload, server: host, send: ctx.bundleID == "com.apple.finder" ? ctx.selectedFiles : [], sendLabel: ctx.bundleID == "com.apple.finder" && !ctx.selectedFiles.isEmpty ? Self.sendLabel(ctx.selectedFiles, set: nil) : "") }
+        }
+    }
+
+    /// ⌘1 / ⌘2 / ⌘3, ⌃Tab or a chip: the panel's other mode in place (no step added to Esc's way back). The Server carries over;
+    /// SCP ↓ ↔ ↑ keeps the line (as ⌃R does), SCP ↑ fills Send from Finder's selection or the files already chosen.
+    func switchSSHPanel(to target: SSHPanelMode) {
+        guard let current = model.sshPanelMode, target != current else { return }
+        Log.info("ssh", "SSH & SCP: \(current.rawValue) → \(target.rawValue)")
+        if current == .ssh {
+            let server = model.sshTarget
+            switch target {
+            case .ssh: break
+            case .download: openSCPDownload(server: server, replacing: true)
+            case .upload: openSCPLine(.upload, server: server, send: uploadSendFiles(), sendLabel: uploadSendLabel(), replacing: true)
+            }
+        } else if target == .ssh {
+            openSSHForm(host: model.scp.server.trimmingCharacters(in: .whitespaces), replacing: true)
+        } else {
+            if target == .upload, model.scp.send.isEmpty {
+                model.scp.send = uploadSendFiles()
+                model.scp.sendLabel = uploadSendLabel()
+            }
+            swapSCPDirection()   // keeps server and path
+            if target == .upload, model.scp.send.isEmpty { model.scp.part = .send }
+        }
+        model.focusTick += 1
+        model.onLayout?()
+    }
+
+    private func uploadSendFiles() -> [String] {
+        model.ctx.bundleID == "com.apple.finder" && !model.ctx.selectedFiles.isEmpty ? model.ctx.selectedFiles : model.uploadFiles
+    }
+    private func uploadSendLabel() -> String {
+        let files = uploadSendFiles()
+        return files.isEmpty ? "" : Self.sendLabel(files, set: nil)
+    }
+
     // MARK: SCP remote → local / SCP local → remote
 
     /// Opens the SCP line (approved design A): `[Server] : [Remote path] → [Save to]` or `[Send] → [Server] : [Remote
     /// path]`. `send`: the files local → remote copies (marks, a set, Finder's selection); the cursor starts in `part`.
     func openSCPLine(_ direction: SCPDirection, server: String? = nil, path: String = "", part: SCPPart? = nil,
-                             send: [String] = [], sendLabel: String = "") {
-        navStack.append((model.mode, model.query))
+                             send: [String] = [], sendLabel: String = "", replacing: Bool = false) {
+        if !replacing { navStack.append((model.mode, model.query)) }   // replacing: the panel's other mode takes this step's place
         markingForSCPLine = false
         let rules = SSHSpaces.rules
         var l = PaletteModel.SCPLineState()
@@ -1057,6 +1132,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// row forgets it, Esc closes the list, then the one Esc rule. ⌘V / ⌘A come from the Edit menu.
     private func handleSCPLine(_ k: KeyStroke) -> Bool {
         let part = model.scp.part
+        if let cur = model.sshPanelMode, let mode = SSHPanelMode.mode(for: k, current: cur) { switchSSHPanel(to: mode); return true }
         if k.ctrlOnly && NavigationKey.key(k, "y", 16, control: "\u{19}") {   // ⌃Y: complete
             if part == .send { return markFilesToSend() }
             let text = model.scpText(part)
@@ -1282,14 +1358,15 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// SSH to server…: the boxes, Server first (the query typed on the list fills it when a server starts with it).
-    private func openSSHForm() {
-        let typed = model.query.trimmingCharacters(in: .whitespaces)
-        navStack.append((model.mode, model.query))
+    private func openSSHForm(host: String = "", replacing: Bool = false) {
+        let typed = host.isEmpty ? model.query.trimmingCharacters(in: .whitespaces) : host
+        if !replacing { navStack.append((model.mode, model.query)) }
         var f = PaletteModel.SSHForm()
         f.choices = History.shared.sshTargets()
         f.rules = SSHSpaces.rules
         f.runMemory = History.shared.store.sshRun
-        if !typed.isEmpty, f.choices.contains(where: { $0.lowercased().hasPrefix(typed.lowercased()) }) { f.host = typed }
+        if !host.isEmpty { f.host = host }
+        else if !typed.isEmpty, f.choices.contains(where: { $0.lowercased().hasPrefix(typed.lowercased()) }) { f.host = typed }
         model.ssh = f
         model.query = ""
         model.mode = .sshForm
@@ -1302,6 +1379,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Tab / ⇧Tab move between the boxes (a highlighted completion fills Server first), ↑↓ pick a completion, ⏎
     /// connects, ⌘V pastes into the box (the password too: the Edit menu), Esc clears Server, then goes back.
     private func handleSSHForm(_ k: KeyStroke) -> Bool {
+        if let cur = model.sshPanelMode, let mode = SSHPanelMode.mode(for: k, current: cur) { switchSSHPanel(to: mode); return true }
         let boxes: [PaletteModel.SSHField] = model.ssh.transfer ? [.password]
             : model.sshNeedsPassword ? [.host, .panes, .run, .password] : [.host, .panes, .run]
         let intent = NavigationKey.classify(k, allowTabCycle: true, isQueryEmpty: false)
@@ -2062,21 +2140,9 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if let tool = PasteTool.tool(ofRun: item.action.run) { openTool(tool); return }   // Create File, Pretty Print, Text to Table, Find Window
         if item.action.run == "lens:mark-files" { openMarking(); return }
-        if item.action.run == "lens:mark-upload" {   // SCP local → remote: terminals mark the files first (Send)
-            if DefaultActions.terminalIDs.contains(model.ctx.bundleID) { openMarking(upload: true); return }
-            let files = model.ctx.selectedFiles   // Finder: the selection is what Send copies
-            model.uploadFiles = files
-            model.uploadSubfolder = nil
-            return openSCPLine(.upload, send: files, sendLabel: files.isEmpty ? "" : Self.sendLabel(files, set: nil))
-        }
-        if item.action.run == "lens:mark-download" {   // SCP remote → local
-            // in an ssh pane: that server, Remote path starting at the folder of its prompt
-            if model.ctx.inRemoteShell, let host = model.ctx.terminalSSHHost {
-                let dir = model.ctx.terminalRecent.flatMap(TerminalText.lastPromptFolder).map(TransferPaths.cleanRemote)
-                return openSCPLine(.download, server: host, path: dir.map { $0 == "/" ? "/" : $0 + "/" } ?? "")
-            }
-            return openSCPLine(.download)
-        }
+        if item.action.run == ToolRows.sshScpRun { openSSHScp(query: model.query); return }   // Tools row 6
+        if item.action.run == "lens:mark-upload" { openSCPUpload(); return }
+        if item.action.run == "lens:mark-download" { openSCPDownload(); return }
         if item.action.run == GrammarFast.run { openGrammarFast(); return }
         if item.action.run == "lens:file-set-add" { openFinderSaveTo(); return }
         if item.action.run == DefaultActions.sshSpaceRun { openSSHForm(); return }

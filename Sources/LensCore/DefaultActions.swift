@@ -49,7 +49,7 @@ public enum DefaultActions {
     public static let reviewIssuesRun = "lens:review-issues"
     public static func reviewTitle(_ n: Int) -> String { "Review \(n) issue\(n == 1 ? "" : "s")" }
 
-    /// The row that opens a Rex session of ssh blocks ("SSH to server…", in the SSH tab, `SSHRows`); typing a server's name finds it.
+    /// The row that opens a Rex session of ssh blocks ("SSH to server…", Tools row 6 SSH & SCP, `SSHRows`); typing a server's name finds it.
     public static let sshSpaceRun = "lens:ssh-space"
 
     public static let toml = """
