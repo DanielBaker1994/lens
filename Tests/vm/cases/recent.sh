@@ -100,6 +100,7 @@ check "↓ then Space marks with a filter typed: ⏎ copied the marked moved.txt
 # 4. Quick Look (⇧Space), the row menu (⌘K), 1–9
 osascript -e 'tell application "TextEdit" to activate'; sleep 0.8
 hyper 15
+~/lens/bin/typekeys "report"; sleep 0.6; ~/lens/bin/keytap 125; sleep 0.3; ~/lens/bin/keytap 126; sleep 0.3   # report.pdf: not a picture (⇧Space on a picture is the floating preview)
 ~/lens/bin/keytap 49 shift; sleep 2
 snap 5-quicklook
 check "⇧Space opens Quick Look" 'pgrep -x qlmanage >/dev/null && new | grep -q "recent: quick look: 1 file"'
@@ -117,7 +118,7 @@ osascript -e 'tell application "TextEdit" to activate'; sleep 0.8
 hyper 15
 ~/lens/bin/typekeys "new-name"; sleep 0.6
 ~/lens/bin/keytap 15 cmd; sleep 1.5; snap 7-rename
-~/lens/bin/typekeys "renamed-by-lens.txt"; sleep 0.4; ~/lens/bin/keytap 36; sleep 1.5
+~/lens/bin/typekeys "renamed-by-lens"; sleep 0.4; snap 7b-rename-typed; ~/lens/bin/keytap 36; sleep 1.5   # inline: the stem is selected, so ".txt" stays
 check "⌘R renamed the file on disk" '[ -f $D/renamed-by-lens.txt ] && [ ! -f $D/new-name.txt ]'
 check "…and the entry kept its why" 'waitwhy renamed-by-lens.txt created && [ -z "$(why new-name.txt)" ]'
 snap 8-renamed

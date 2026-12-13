@@ -853,11 +853,22 @@ struct PaletteView: View {
         .onChange(of: model.scp.part) { _, p in if case .scpLine = model.mode { scpFocus = p.isText ? p : nil } }
     }
 
+    /// The window keeps one size between steps, so the new step's boxes may not exist yet on the first assignment: ask again a few
+    /// times, only while nothing has the focus (a later Tab to another box is never undone).
+    private func retryFocus(_ fix: @escaping () -> (() -> Void)?) {
+        for ms in [40, 120, 300, 600] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(ms)) { fix()?() }
+        }
+    }
+
     /// The search field, or in SSH to server… the box the form is on.
     private func focusField() {
-        if case .sshForm = model.mode { sshFocus = model.ssh.field }
-        else if case .grammarFast = model.mode { grammarFocused = true }
-        else if case .scpLine = model.mode { scpFocus = model.scp.part.isText ? model.scp.part : nil }
+        if case .sshForm = model.mode { sshFocus = model.ssh.field; retryFocus { sshFocus == nil ? { sshFocus = model.ssh.field } : nil } }
+        else if case .grammarFast = model.mode { grammarFocused = true; retryFocus { grammarFocused ? nil : { grammarFocused = true } } }
+        else if case .scpLine = model.mode {
+            scpFocus = model.scp.part.isText ? model.scp.part : nil
+            retryFocus { scpFocus == nil && model.scp.part.isText ? { scpFocus = model.scp.part } : nil }
+        }
         else {
             // after a tool step the old responder (its Name field / paste box) can linger: drop it, then focus the filter afresh
             NSApp.keyWindow?.makeFirstResponder(nil)
