@@ -106,7 +106,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             pickUploadFiles: { [weak self] in self?.pickUploadFiles() },
             openSettingsMenu: { [weak self] in
                 guard let self else { return }
-                self.showActionSettingsMenu(ActionSettingsScope(bundleID: self.model.ctx.bundleID, url: self.model.ctx.url))
+                self.showActionSettingsMenu(self.paletteSettingsScope())
             },
             fileSetMenu: { [weak self] name, items in self?.fileSetMenu(name, items) },
             chooseSaveRow: { [weak self] in self?.chooseSaveRow($0) },
@@ -764,7 +764,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let at = NSPoint(x: f.maxX - 36, y: f.maxY - 32)
         DispatchQueue.main.async { [weak self] in
             guard let self, self.panel.isVisible else { return }
-            self.showActionSettingsMenu(ActionSettingsScope(bundleID: self.model.ctx.bundleID, url: self.model.ctx.url), at: at)
+            self.showActionSettingsMenu(self.paletteSettingsScope(), at: at)
         }
     }
 
@@ -3647,13 +3647,27 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: ⚙ action settings (Palette and Review drawer headers)
 
-    /// The ⚙ menu for the app in front, at the mouse; the palette and the drawer stay open while it is up.
+    /// Active ⚙ scope for the palette header: dedicated panels (Grammar fast…, SSH & SCP) own their own settings.
+    private func paletteSettingsScope() -> ActionSettingsScope {
+        let isGrammar: Bool = { if case .grammarFast = model.mode { return true }; return false }()
+        let isSSHOrSCP: Bool = {
+            switch model.mode {
+            case .sshForm, .scpLine: return true
+            default: return false
+            }
+        }()
+        return ActionSettingsScope.forPaletteMode(isGrammar: isGrammar, isSSHOrSCP: isSSHOrSCP,
+                                                  bundleID: model.ctx.bundleID, url: model.ctx.url)
+    }
+
+    /// The ⚙ menu for the active panel or frontmost app, at the mouse; the palette and the drawer stay open while it is up.
     private func showActionSettingsMenu(_ scope: ActionSettingsScope, at point: NSPoint? = nil) {
         let m = NSMenu()
         switch scope {
         case .scp: buildFolderSettings(m)
         case .writing: buildWritingSettings(m, email: panel.isVisible ? DefaultActions.isEmailContext(bundleID: model.ctx.bundleID, url: model.ctx.url)
                                                                        : reviewDrawer.isVisible ? (reviewTarget?.isEmail ?? false) : false)
+        case .grammar: buildGrammarSettings(m)
         case .general: addSettingsFile(to: m); addServersINI(to: m)   // ssh.ini in every app's ⚙ (owner, 2026-12-11)
         }
         if m.items.last?.isSeparatorItem == false { m.addItem(.separator()) }
@@ -3716,6 +3730,52 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let name = FileSetLibrary.shared.lastDeleted?.set.name
         FileSetLibrary.shared.undoDelete()
         if FileSetWindow.shared.isVisible { FileSetWindow.shared.show(set: name) }
+    }
+
+    /// Grammar fast… panel ⚙ menu: strictly grammar/writing controls (never SSH config, ssh.ini, or File Sets).
+    private func buildGrammarSettings(_ m: NSMenu) {
+        addItem(model.grammarShowPrompt ? "Hide Prompt Markdown" : "Show Prompt Markdown",
+                #selector(menuToggleGrammarPrompt), to: m, key: "p", symbol: "doc.text",
+                tip: "View the active engine's optimized prompt inside this window")
+        addItem("Edit Grammar Prompt…", #selector(menuEditGrammarPrompt), to: m, symbol: "pencil",
+                tip: GrammarAgent.folder.appendingPathComponent("CLAUDE.md").path)
+        m.addItem(.separator())
+        addItem("Use Apple Intelligence (On-Device)", #selector(menuToggleAppleAI), to: m, checked: model.config.appleAI)
+        let words = PersonalDictionary.shared.sortedWords
+        let dict = addSubmenu("Personal Dictionary", to: m) { sub in
+            addItem("Add Word…", #selector(menuAddDictionaryWord), to: sub)
+            addItem("Edit dictionary.txt…", #selector(menuOpenDictionary), to: sub, tip: PersonalDictionary.fileURL.path)
+            guard !words.isEmpty else { return }
+            sub.addItem(.separator())
+            sub.addItem(.sectionHeader(title: "Saved Words — Click to Remove"))
+            for w in words.prefix(20) { addItem(Self.clip(w, 40), #selector(menuRemoveDictionaryWord(_:)), to: sub, object: w) }
+        }
+        dict.subtitle = words.isEmpty ? nil : "\(words.count) word\(words.count == 1 ? "" : "s")"
+        if !model.grammarHistory.entries.isEmpty {
+            m.addItem(.separator())
+            addItem("Clear Grammar History", #selector(menuClearGrammarHistory), to: m, symbol: "trash",
+                    tip: "Remove all \(model.grammarHistory.entries.count) saved polish\(model.grammarHistory.entries.count == 1 ? "" : "es")")
+        }
+        m.addItem(.separator())
+        addItem("Open Settings…", #selector(menuEdit), to: m, tip: "~/external/lens/settings.toml")
+    }
+
+    @objc private func menuToggleGrammarPrompt() {
+        model.grammarShowPrompt.toggle()
+        Log.info("grammar", "prompt: \(model.grammarShowPrompt ? "shown" : "hidden") (\(model.grammarEngine.title))")
+    }
+
+    @objc private func menuEditGrammarPrompt() {
+        GrammarAgent.install()
+        closeSurfaces()
+        NSWorkspace.shared.open(GrammarAgent.folder.appendingPathComponent("CLAUDE.md"))
+    }
+
+    @objc private func menuClearGrammarHistory() {
+        model.grammarHistory = GrammarHistory()
+        model.grammarHistory.save()
+        model.grammarCurrentEntry = nil
+        Log.info("grammar", "history cleared")
     }
 
     /// Review drawer, email and Webex: personal dictionary, dismissed suggestions, live checking, engine; in email also

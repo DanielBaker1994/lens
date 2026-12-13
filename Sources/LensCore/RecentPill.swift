@@ -283,10 +283,10 @@ public enum RecentCommand: String, CaseIterable, Sendable {
         }
     }
 
-    /// The helper request for an image command (`edit` takes one file, `copy-text` any number).
+    /// The helper request for an image command: 1 picture edits directly; 2+ open stacked & numbered in the screenshot editor (same as Hyper+X Recents).
     public func shotRequest(paths: [String]) -> ShotHelper.Request? {
         switch self {
-        case .editScreenshot: paths.first.map { .edit($0) }
+        case .editScreenshot: paths.count >= 2 ? .merge(paths) : paths.first.map { .edit($0) }
         case .mergeScreenshots: paths.count >= 2 ? .merge(paths) : nil
         case .copyText: .copyText(paths)
         default: nil

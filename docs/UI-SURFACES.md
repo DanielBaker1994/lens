@@ -345,3 +345,13 @@ Screens and actions shown to people: `docs/SHOWCASE.md` (every `images/*.png` it
 `session inspect` per session (`SSHSpaces.focusedBlocks`). 0 sessions → warning toast `No Rex session is open`; 1 → `pane-shot
 --pane BLOCK` at once; 2+ → the inline `.pick` step `Pane Shot › Pick Rex session` (rows `LABEL · block:…`, footer `⏎ Capture this pane`,
 Esc back to Tools), ⏎ captures that block. In Rex itself the focused block is used, no picker.
+
+### User-Intent Equivalence & Mode-Scoped `⚙` Contracts (2026-12-13)
+
+To prevent *cross-surface mental-model drift* (local-pass, global-fail), equivalent user intents across surfaces must invoke the same capability, and dedicated tool panels own their own `⚙` scope (`CrossSurfaceCohesionGuardTests`):
+
+| User Intent | Entry Points | Shared Capability / Invariant |
+|---|---|---|
+| Open 1 or N selected screenshots in Screenshot Editor | Hyper+X Recents · Hyper+S `Recent Screenshots` (`⌘E` / `⌘K`) · Hyper+S `Recent Files` (`⌘E` / `⌘K` on images) | `lens-shot` `open_images_in_editor(&paths)`: 1 image opens single editor; **2+ images open stacked & numbered (`1, 2, 3…`) on the left**. Never silently truncate `paths` to `paths.first`. |
+| Open header `⚙` menu inside `Grammar fast…` | Palette `⚙` chip · `⌘K` inside `.grammarFast` | `ActionSettingsScope.grammar` (`buildGrammarSettings`): Show/Hide Prompt (`⌘P`), Edit Grammar Prompt (`CLAUDE.md`), Use Apple Intelligence, Personal Dictionary, Clear Grammar History (hidden when empty), Open Settings, Keyboard Shortcuts. **Never** SSH config, `ssh.ini`, or File Sets even when opened over Terminal. |
+| Open header `⚙` menu inside `SSH & SCP` | Palette `⚙` chip · `⌘K` inside `.sshForm` / `.scpLine` | `ActionSettingsScope.scp` (`buildFolderSettings`): `ssh.ini`, `~/.ssh/config`, File Sets — even when opened over Mail/Chrome. |

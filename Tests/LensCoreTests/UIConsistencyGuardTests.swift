@@ -769,3 +769,36 @@ struct SSHSCPPolishGuardTests {
         #expect(Self.doc.contains("Pane Shot › Pick Rex session"))
     }
 }
+
+/// Cross-surface cohesion & intent-equivalence guards (2026-12-13):
+/// 1. Multi-select actions must never silently truncate to `.first` (Hyper+X vs Hyper+S parity).
+/// 2. Dedicated tool panels (`Grammar fast…`, `SSH & SCP`) own their own ⚙ scope instead of leaking unrelated front-app settings.
+@Suite("Cross-surface cohesion and intent equivalence")
+struct CrossSurfaceCohesionGuardTests {
+    static let app = UIConsistencyGuardTests.lensApp
+    static let doc = UIConsistencyGuardTests.doc
+
+    @Test func editScreenshotForwardsAllSelectedImagesLikeHyperX() {
+        #expect(RecentCommand.editScreenshot.shotRequest(paths: ["/a.png"]) == .edit("/a.png"))
+        #expect(RecentCommand.editScreenshot.shotRequest(paths: ["/a.png", "/b.png"]) == .merge(["/a.png", "/b.png"]),
+                "2+ marked screenshots in Hyper+S must open stacked & numbered in the screenshot editor (same as Hyper+X Recents), never drop paths[1...]")
+        #expect(RecentCommand.copyText.shotRequest(paths: ["/a.png", "/b.png"]) == .copyText(["/a.png", "/b.png"]))
+    }
+
+    @Test func headerGearScopeFollowsDedicatedToolPanel() {
+        // Opening Grammar fast… from Terminal must NEVER show SSH / ssh.ini / File Sets in ⚙
+        #expect(ActionSettingsScope.forPaletteMode(isGrammar: true, isSSHOrSCP: false, bundleID: "com.apple.Terminal", url: nil) == .grammar)
+        // Opening SSH & SCP from Outlook/Chrome must show SSH/SCP settings in ⚙
+        #expect(ActionSettingsScope.forPaletteMode(isGrammar: false, isSSHOrSCP: true, bundleID: "com.microsoft.Outlook", url: nil) == .scp)
+        // On the main palette list, ⚙ still follows the frontmost app
+        #expect(ActionSettingsScope.forPaletteMode(isGrammar: false, isSSHOrSCP: false, bundleID: "com.apple.Terminal", url: nil) == .scp)
+        #expect(ActionSettingsScope.forPaletteMode(isGrammar: false, isSSHOrSCP: false, bundleID: "com.microsoft.Outlook", url: nil) == .writing)
+
+        let grammarMenu = UIConsistencyGuardTests.body(of: "buildGrammarSettings", in: Self.app) ?? ""
+        #expect(!grammarMenu.isEmpty, "LensApp.buildGrammarSettings must exist for .grammar ⚙ scope")
+        #expect(!grammarMenu.contains("addServersINI") && !grammarMenu.contains("menuSSHConfig") && !grammarMenu.contains("addFileSetsShortcut"),
+                "Grammar fast… ⚙ menu must never include SSH config, ssh.ini, or File Sets")
+        #expect(Self.app.contains("paletteSettingsScope()"), "Palette ⚙ chip and ⌘K must route through paletteSettingsScope()")
+        #expect(Self.doc.contains("User-Intent Equivalence"), "docs/UI-SURFACES.md must document User-Intent Equivalence contracts")
+    }
+}

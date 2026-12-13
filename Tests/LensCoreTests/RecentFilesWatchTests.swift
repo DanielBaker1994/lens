@@ -280,7 +280,8 @@ import CoreServices
         #expect(img.contains(.editScreenshot) && img.contains(.copyText))
         #expect(!RecentCommand.menu(count: 1, allImages: true, helper: false).contains(.copyText))
         #expect(!RecentCommand.menu(count: 3, allImages: true, helper: true).contains(.rename))
-        #expect(RecentCommand.editScreenshot.shotRequest(paths: ["/a.png", "/b.png"]) == .edit("/a.png"))
+        #expect(RecentCommand.editScreenshot.shotRequest(paths: ["/a.png"]) == .edit("/a.png"))
+        #expect(RecentCommand.editScreenshot.shotRequest(paths: ["/a.png", "/b.png"]) == .merge(["/a.png", "/b.png"]))
         #expect(RecentCommand.copyText.shotRequest(paths: ["/a.png"]) == .copyText(["/a.png"]))
         #expect(RecentCommand.open.shotRequest(paths: ["/a"]) == nil)
     }

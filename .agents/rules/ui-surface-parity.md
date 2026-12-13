@@ -15,4 +15,8 @@ Before modifying **any** Lens UI panel, menu, action, writing engine, keyboard s
    - Every new built-in action in `Sources/LensCore/DefaultActions.swift` must be registered in `docs/UI-SURFACES.md` §3.
    - Every new engine/action/shortcut/setting parity contract must have a guard assertion in `UIConsistencyGuardTests.swift`.
 4. **No dead-end menus:** Management menus (`Directories & Paths ▸`, `Recent History ▸`, `Writing & AI ▸`, header `⚙` menus) must stay actionable when empty; hide empty `Clear` / `Reset` rows instead of leaving walls of greyed-out controls.
-5. **Run the `ui-parity-check` skill** (`.agents/skills/ui-parity-check/SKILL.md`) and `make test` before landing any UI change.
+5. **User-Intent Equivalence, Multi-Select Cardinality & Mode-Scoped `⚙`:**
+   - **Sibling-surface parity:** Whenever two surfaces fulfill the same user intent (e.g. Hyper+X Recents vs Hyper+S Recent Screenshots opening selected images in the Screenshot Editor), route them to the **same underlying capability** and test both side-by-side. Never trust a local comment (`edit takes one file`) over cross-surface cohesion.
+   - **Multi-select cardinality (`1` vs `2+`):** On any list that supports marking (`Space`), test every action shown for `count >= 2` with **both 1 item and 2+ items**; silently truncating to `.first` is always a bug.
+   - **Mode-scoped `⚙` menus:** Dedicated tool panels (`Grammar fast…`, `SSH & SCP`) must scope their header `⚙` menu to that tool's domain — never leak unrelated frontmost-app settings (e.g. Terminal's SSH config inside `Grammar fast…`).
+6. **Run the `ui-parity-check` skill** (`.agents/skills/ui-parity-check/SKILL.md`) and `make test` before landing any UI change.
