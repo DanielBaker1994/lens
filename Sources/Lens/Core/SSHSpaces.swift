@@ -62,9 +62,10 @@ enum SSHSpaces {
         guard created.status == 0, let ids = Rex.created(created.stdout) else {
             return .failure(.message("Rex could not make the session “\(host)”: \(AppContext.short(created.stderr, 200))"))
         }
+        let session = Template.quote(ids.session)
         var blocks = [ids.block]
         for percent in Rex.splitPercents(panes) {
-            let res = await call("split -b \(Template.quote(blocks.last!)) --split=below --ratio \(percent) \(envArgs) --focus=false --json")
+            let res = await call("split -s \(session) -b \(Template.quote(blocks.last!)) --split=below --ratio \(percent) \(envArgs) --focus=false --json")
             guard res.status == 0, let b = Rex.newBlock(res.stdout) else {
                 return .failure(.message("Rex could not split the session “\(host)”: \(AppContext.short(res.stderr, 200))"))
             }
@@ -75,8 +76,8 @@ enum SSHSpaces {
         // a little apart: servers (and port forwards) that drop simultaneous logins see one at a time
         for (i, b) in blocks.enumerated() {
             if i > 0 { try? await Task.sleep(for: .milliseconds(400)) }
-            if await call("send -b \(Template.quote(b)) \(Template.quote(line))").status == 0 {
-                _ = await call("send-key -b \(Template.quote(b)) enter")
+            if await call("send -s \(session) -b \(Template.quote(b)) \(Template.quote(line))").status == 0 {
+                _ = await call("send-key -s \(session) -b \(Template.quote(b)) enter")
             }
         }
         await showInApp(rex: rex, session: ids.session, env: env)
@@ -110,7 +111,7 @@ enum SSHSpaces {
     /// then for `prompt` on the cursor line (polling `rex capture --trim`, past a [pam] password or a one-time code),
     /// check ssh is still in front (never the local shell's `%`), then `rex send` + `rex send-key enter` (visible, in
     /// the shell's history). Nothing in `timeout` → nothing typed.
-    nonisolated static func typeRun(host: String, panes: [String], commands: [String?], prompt: String,
+    nonisolated static func typeRun(host: String, session: String, panes: [String], commands: [String?], prompt: String,
                                     rex: String, env: [String: String], timeout: TimeInterval = SSHRun.timeout) async -> [RunOutcome] {
         let jobs = panes.indices.compactMap { i -> (Int, String, String)? in
             guard i < commands.count, let c = commands[i] else { return nil }
@@ -121,7 +122,7 @@ enum SSHSpaces {
         return await withTaskGroup(of: RunOutcome.self) { group in
             for (i, pane, command) in jobs {
                 group.addTask {
-                    await typeOne(host: host, index: i, pane: pane, command: command, prompt: prompt, rex: rex, env: env, timeout: timeout)
+                    await typeOne(host: host, session: session, index: i, pane: pane, command: command, prompt: prompt, rex: rex, env: env, timeout: timeout)
                 }
             }
             var out: [RunOutcome] = []
@@ -130,17 +131,17 @@ enum SSHSpaces {
         }
     }
 
-    private nonisolated static func typeOne(host: String, index: Int, pane: String, command: String, prompt: String,
+    private nonisolated static func typeOne(host: String, session: String, index: Int, pane: String, command: String, prompt: String,
                                             rex: String, env: [String: String], timeout: TimeInterval) async -> RunOutcome {
         let quiet: @Sendable (String) -> Void = { _ in }
-        let r = Template.quote(rex), b = Template.quote(pane)
+        let r = Template.quote(rex), s = Template.quote(session), b = Template.quote(pane)
         let deadline = Date().addingTimeInterval(timeout)
         func outcome(_ typed: Bool, _ reason: String?) -> RunOutcome {
             Log.info("ssh", "\(host) block \(index + 1) (\(pane)): " + (typed ? "typed its command" : "nothing typed: \(reason ?? "")"))
             return RunOutcome(index: index, pane: pane, command: command, typed: typed, reason: reason)
         }
         func sshInFront() async -> Bool {
-            let p = await RexCLI.processInfo(rex: rex, block: pane, env: env, timeout: 5)
+            let p = await RexCLI.processInfo(rex: rex, session: session, block: pane, env: env, timeout: 5)
             return Rex.foregroundIsSSH(processJSON: p.json, args: p.args)
         }
         // 1. the login has started (before that, the screen shows the local shell's prompt)
@@ -153,7 +154,7 @@ enum SSHSpaces {
         // 2. the server's prompt on the cursor line
         var shown = false
         while Date() < deadline {
-            let c = await RexCLI.capture(rex: rex, block: pane, env: env, timeout: 5)
+            let c = await RexCLI.capture(rex: rex, session: session, block: pane, env: env, timeout: 5)
             if c.status != 0 { return outcome(false, "rex capture: exit \(c.status)") }
             if Rex.promptShows(capture: c.stdout, regex: prompt) { shown = true; break }
             try? await Task.sleep(for: .milliseconds(300))
@@ -162,9 +163,9 @@ enum SSHSpaces {
         // 3. still the server, not the local shell back after ssh ended (its `%` matches the default too)
         guard await sshInFront() else { return outcome(false, "ssh ended before a prompt showed") }
         // 4. typed like a person: visible, in the shell's history
-        let t = await Runner.run("\(r) send -b \(b) \(Template.quote(command))", env: env, timeout: 10, onOutput: quiet)
+        let t = await Runner.run("\(r) send -s \(s) -b \(b) \(Template.quote(command))", env: env, timeout: 10, onOutput: quiet)
         guard t.status == 0 else { return outcome(false, "rex send: exit \(t.status)") }
-        let k = await Runner.run("\(r) send-key -b \(b) enter", env: env, timeout: 10, onOutput: quiet)
+        let k = await Runner.run("\(r) send-key -s \(s) -b \(b) enter", env: env, timeout: 10, onOutput: quiet)
         guard k.status == 0 else { return outcome(false, "rex send-key: exit \(k.status)") }
         return outcome(true, nil)
     }
@@ -242,8 +243,8 @@ enum SSHSpaces {
             let commands = SSHRun.commands(line, panes: o.blocks.count)
             if let rex = Executor.findRex(), commands.contains(where: { $0 != nil }) {
                 print("then run: \(line) (once the prompt shows, up to \(Int(SSHRun.timeout)) s)")
-                let prompt = r.promptRegex, ids = o.blocks
-                typing = Task.detached { await typeRun(host: host, panes: ids, commands: commands, prompt: prompt, rex: rex, env: env) }
+                let prompt = r.promptRegex, session = o.session, ids = o.blocks
+                typing = Task.detached { await typeRun(host: host, session: session, panes: ids, commands: commands, prompt: prompt, rex: rex, env: env) }
             }
         }
         if let s = server, let id = handoff {

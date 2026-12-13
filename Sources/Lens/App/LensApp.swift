@@ -1381,7 +1381,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 // the session lives in Rex.app: bring that window to the front (a Rex app that is not running: the terminal you were in)
                 let rexApp = NSRunningApplication.runningApplications(withBundleIdentifier: Rex.bundleID).first
                 await SSHSpaces.bringToFront(pid: rexApp?.processIdentifier ?? ctx.pid, windowTitle: rexApp == nil || rexApp?.processIdentifier == ctx.pid ? ctx.windowTitle : host, env: env)
-                self.typeAfterLogin(host: host, panes: opened.blocks, commands: commands, prompt: prompt, ctx: ctx, env: env)
+                self.typeAfterLogin(host: host, session: opened.session, panes: opened.blocks, commands: commands, prompt: prompt, ctx: ctx, env: env)
             case .failure(.message(let m)):
                 self.model.mode = .message(m, error: true)
             }
@@ -1390,10 +1390,10 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Then run / `[run]`: each pane's command typed once its prompt shows (off the main thread, panes in parallel,
     /// up to 60 s); a pane that never showed one gets nothing and a toast says so over the terminal.
-    private func typeAfterLogin(host: String, panes: [String], commands: [String?], prompt: String, ctx: AppContext, env: [String: String]) {
+    private func typeAfterLogin(host: String, session: String, panes: [String], commands: [String?], prompt: String, ctx: AppContext, env: [String: String]) {
         guard commands.contains(where: { $0 != nil }), let rex = Executor.findRex() else { return }
         Task.detached {
-            let outcomes = await SSHSpaces.typeRun(host: host, panes: panes, commands: commands, prompt: prompt, rex: rex, env: env)
+            let outcomes = await SSHSpaces.typeRun(host: host, session: session, panes: panes, commands: commands, prompt: prompt, rex: rex, env: env)
             guard let f = SSHSpaces.runFailure(host: host, outcomes, panes: outcomes.count) else { return }
             await MainActor.run {
                 Log.error("ssh", "\(f.title) (\(f.detail))")

@@ -346,9 +346,20 @@ struct UIConsistencyGuardTests {
         let connect = Self.body(of: "connectSSH", in: Self.lensApp) ?? ""
         #expect(connect.contains("SSHRun.commands(") && connect.contains("recordSSHRun("), "connectSSH must split Then run per pane and remember it")
         #expect((Self.body(of: "openSSHForm", in: Self.lensApp) ?? "").contains("sshRefreshRun()"), "the form opens with Then run prefilled")
+        let open = Self.body(of: "open", in: spaces) ?? ""
+        for piece in ["split -s ", "send -s ", "send-key -s "] {
+            #expect(open.contains(piece), "SSHSpaces.open must pass `-s <session>` with `-b` (`\(piece)`)")
+        }
         let wait = Self.body(of: "typeOne", in: spaces) ?? ""
-        for piece in ["RexCLI.capture", "Rex.promptShows", "foregroundIsSSH", "send -b", "send-key -b"] {
+        for piece in ["RexCLI.capture", "Rex.promptShows", "foregroundIsSSH", "send -s \\(s) -b \\(b)", "send-key -s \\(s) -b \\(b)"] {
             #expect(wait.contains(piece), "SSHSpaces.typeOne lost `\(piece)` (docs/UI-SURFACES.md §2.2)")
+        }
+        let rexCLI = Self.read("Sources/Lens/Core/RexCLI.swift")
+        #expect(rexCLI.contains("block call -s ") && rexCLI.contains("capture -s "),
+                "RexCLI must pass `-s <session>` alongside `-b <block>` so Rex searches the target session")
+        for (name, src) in [("SSHSpaces.swift", spaces), ("RexCLI.swift", rexCLI)] {
+            #expect(src.firstMatch(of: /\b(?:split|send|send-key|capture|block call)\s+-b\b/) == nil,
+                    "\(name) passes `-b` without `-s`: Rex only searches the caller's session unless `-s` is given")
         }
         #expect((Self.body(of: "cliSpace", in: spaces) ?? "").contains("--run"), "Lens ssh-space lost --run (the form's twin)")
         let cliSSH = Self.body(of: "cliSSH", in: spaces) ?? ""
