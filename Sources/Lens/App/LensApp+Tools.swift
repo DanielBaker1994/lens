@@ -7,8 +7,8 @@ extension Notification.Name {
     static let lensRecentAdd = Notification.Name("lens.recent.add")
 }
 
-/// Create File, Pretty Print, Text to Table and Find Window (docs/BANSHO-MERGE-PLAN.md §4.4): the step opens from the
-/// Tools pill (`PasteTool`), the keys are here, the look is `PasteToolsView`, the state is `ToolSession`.
+/// Create File, Format Text (Pretty Print · Table · To Grep · To SQL) and Find Window (docs/BANSHO-MERGE-PLAN.md §4.4): the step opens from the
+/// Tools tab (`PasteTool`), the keys are here, the look is `PasteToolsView`, the state is `ToolSession`.
 extension LensApp {
     /// `[filefast]` / `[prettyprint]` / `[text-table]` from settings.toml, read fresh each time a tool opens.
     static func settingsTables() -> [String: [String: TOMLValue]] {
@@ -18,7 +18,10 @@ extension LensApp {
 
     func openTool(_ tool: PasteTool) {
         let clip = tool == .findWindow ? "" : (NSPasteboard.general.string(forType: .string) ?? "")
-        let session = ToolSession(tool, text: clip, saveDir: tool.saveDir(Self.settingsTables()))
+        let tables = Self.settingsTables()
+        // Format Text: what was typed in the Tools filter names the mode (`grep`, `sql`, …), else the clipboard decides
+        let mode = tool == .formatText ? FormatTextMode.initial(query: model.query, clipboard: clip) : .prettyPrint
+        let session = ToolSession(tool, text: clip, saveDir: tool.saveDir(tables), mode: mode, settings: tables)
         if tool == .createFile { session.field = .name }
         navStack.append((model.mode, model.query))
         model.query = ""
@@ -26,7 +29,7 @@ extension LensApp {
         model.mode = .tool(session)
         model.focusTick += 1
         model.onLayout?()
-        Log.info("tool", "open \(tool.rawValue)\(clip.isEmpty ? "" : ": \(clip.count) chars from the clipboard")")
+        Log.info("tool", "open \(tool.rawValue)\(tool == .formatText ? " as \(mode.rawValue)" : "")\(clip.isEmpty ? "" : ": \(clip.count) chars from the clipboard")")
         if tool == .findWindow {
             let ctx = model.ctx
             session.startCountdown(front: ctx.pid > 0 ? (ctx.pid, ctx.displayAppName) : nil) { [weak self] in self?.model.onLayout?() }
@@ -56,21 +59,47 @@ extension LensApp {
         switch s.tool {
         case .createFile:
             if (k.cmdOnly && isReturn) || (isReturn && k.noModifiers && s.field == .name) || save { saveFile(s); return true }
-        case .prettyPrint:
-            if k.cmdOnly && isReturn { copyPretty(s, close: true); return true }
-            if copyOnly { copyPretty(s, close: false); return true }
-            if save { savePretty(s); return true }
-        case .textTable:
-            if cmdShift && isReturn || save { saveTable(s); return true }
+        case .formatText:
+            if handleFormatText(k, s, save: save, copyOnly: copyOnly, cmdShift: cmdShift, isReturn: isReturn) { return true }
+        case .findWindow: break
+        }
+        return false
+    }
+
+    /// Format Text: Tab / ⇧Tab / ⌘1–⌘4 switch mode (the text stays), ⌘G / ⌘I / ⌘' are the chips, the rest is per mode.
+    private func handleFormatText(_ k: KeyStroke, _ s: ToolSession, save: Bool, copyOnly: Bool, cmdShift: Bool, isReturn: Bool) -> Bool {
+        if k.keyCode == NavigationKey.Code.tab, !k.cmd, !k.ctrl, !k.opt {
+            setFormatMode(s, k.shift ? s.mode.previous : s.mode.next); return true
+        }
+        let digitCodes: [UInt16] = [18, 19, 20, 21]
+        for (i, code) in digitCodes.enumerated() where k.cmdOnly && NavigationKey.key(k, String(i + 1), code) {
+            setFormatMode(s, FormatTextMode.allCases[i]); return true
+        }
+        if s.mode == .toGrep, k.cmdOnly, NavigationKey.key(k, "g", 5) { s.grepWrap.toggle(); return true }
+        if s.mode == .toSQL, k.cmdOnly, NavigationKey.key(k, "i", 34) { s.sqlIN.toggle(); return true }
+        if s.mode == .toSQL, k.cmdOnly, NavigationKey.key(k, "'", 39) { s.sqlQuote = s.sqlQuote.next; return true }
+        if s.mode == .table {
+            if cmdShift && isReturn { saveTable(s); return true }
             if k.cmdOnly && isReturn { copyTableForOutlook(s); return true }
             if copyOnly { copyMarkdown(s); return true }
+            if save { saveTable(s); return true }
             if k.cmdOnly && NavigationKey.key(k, "e", 14) {
                 guard !s.table.isEmpty else { say(s, "No table in the box", error: true); return true }
                 openOutlookDraft(markdown: TextTable.markdown(s.table)); return true
             }
-        case .findWindow: break
+            return false
         }
+        if k.cmdOnly && isReturn { copyFormatted(s, close: true); return true }
+        if copyOnly { copyFormatted(s, close: false); return true }
+        if save { saveFormatted(s); return true }
         return false
+    }
+
+    func setFormatMode(_ s: ToolSession, _ mode: FormatTextMode) {
+        guard s.mode != mode else { return }
+        s.mode = mode
+        s.field = .box
+        Log.info("tool", "format-text: mode \(mode.rawValue)")
     }
 
     private func handleFindWindow(_ k: KeyStroke, _ s: ToolSession) -> Bool {
@@ -127,16 +156,28 @@ extension LensApp {
         }
     }
 
-    func copyPretty(_ s: ToolSession, close: Bool) {
+    /// ⌘⏎ / ⌘⇧C in Pretty Print, To Grep and To SQL: the mode's output to the clipboard
+    func copyFormatted(_ s: ToolSession, close: Bool) {
         guard !empty(s.text) else { return say(s, "Nothing to copy: the box is empty", error: true) }
-        TextIO.setClipboard(s.prettyOutput)
-        if close { hide(); announce("Formatted text copied", "⌘V to paste") } else { say(s, "Copied") }
+        let out = s.output
+        guard !out.isEmpty else { return say(s, "Nothing to copy: no items found", error: true) }
+        TextIO.setClipboard(out)
+        Log.info("tool", "format-text: \(s.mode.rawValue) copied \(out.count) chars")
+        if close { hide(); announce(s.mode.copiedTitle, "⌘V to paste") } else { say(s, "Copied") }
     }
 
-    func savePretty(_ s: ToolSession) {
+    func saveFormatted(_ s: ToolSession) {
         guard !empty(s.text) else { return say(s, "Nothing to save: the box is empty", error: true) }
+        let out = s.output
+        guard !out.isEmpty else { return say(s, "Nothing to save: no items found", error: true) }
         do {
-            let path = try PrettyPrint.save(s.prettyOutput, dir: s.saveDir)
+            let path: String
+            if s.mode == .prettyPrint { path = try PrettyPrint.save(out, dir: s.modeSaveDir) }
+            else {
+                path = s.mode.listSavePath(dir: s.modeSaveDir)
+                try FileManager.default.createDirectory(atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+                try Data(out.utf8).write(to: URL(fileURLWithPath: path), options: .atomic)
+            }
             TextIO.setClipboard(path)
             NotificationCenter.default.post(name: .lensRecentAdd, object: nil, userInfo: ["path": path, "why": "filefast"])
             say(s, "Saved, path copied: \(path)")
@@ -190,7 +231,7 @@ extension LensApp {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyyMMdd-HHmmss"
-        let path = TextTable.savePath(dir: s.saveDir, stamp: f.string(from: Date()))
+        let path = TextTable.savePath(dir: s.modeSaveDir, stamp: f.string(from: Date()))
         let md = TextTable.markdown(t)
         do {
             try FileManager.default.createDirectory(atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
@@ -220,15 +261,15 @@ extension LensApp {
             s.name = parts.count > 1 ? parts[0] : ""
             s.text = parts.count > 1 ? parts.dropFirst().joined(separator: " :: ") : text
             saveFile(s)
-        case .prettyPrint:
+        case .formatText:
             s.text = text
-            let r = PrettyFormatter.format(text)
-            s.formatted = r.text
-            s.formatError = r.error
-            copyPretty(s, close: true)
-        case .textTable:
-            s.text = text
-            copyTableForOutlook(s)
+            if s.mode == .table { copyTableForOutlook(s); return }
+            if s.mode == .prettyPrint {
+                let r = PrettyFormatter.format(text)
+                s.formatted = r.text
+                s.formatError = r.error
+            }
+            copyFormatted(s, close: true)
         case .findWindow:
             Log.error("dev", "dev-choose: Find Window has nothing to type; use the keys")
         }

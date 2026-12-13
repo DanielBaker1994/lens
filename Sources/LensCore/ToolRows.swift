@@ -18,14 +18,16 @@ public enum ToolRows {
         public var toShotHelper = false
         /// the paste-box tools and Find Window are Lens's own steps (`PasteTool`)
         public var tool: PasteTool?
+        /// extra words the Tools filter matches (besides the title)
+        public var keywords: [String] = []
     }
 
     /// The flat Tools list: rows 1–9 are what bare `1`–`9` / `⌘1`–`⌘9` run (Pane Shot is last, Rex only).
     public static let rows: [Row] = [
         Row(pill: .tools, id: "bansho-filefast", title: "Create File", command: "filefast", icon: "doc.badge.plus", detail: "paste text, save it as a file", tool: .createFile),
         Row(pill: .tools, id: GrammarFast.actionID, title: GrammarFast.title, command: "grammar-fast", icon: "wand.and.sparkles", detail: "polish text → clipboard"),
-        Row(pill: .tools, id: "bansho-prettyprint", title: "Pretty Print", command: "prettyprint", icon: "text.alignleft", detail: "JSON or XML, highlighted", tool: .prettyPrint),
-        Row(pill: .tools, id: "bansho-text-table", title: "Text to Table", command: "text-table", icon: "tablecells", detail: "pasted text → table for email", tool: .textTable),
+        Row(pill: .tools, id: "tool-format-text", title: "Format Text", command: "format-text", icon: "text.alignleft", detail: FormatTextMode.stripTitle, tool: .formatText,
+            keywords: ["format", "pretty", "print", "json", "xml", "table", "grep", "sql", "in", "text", "list", "csv"]),
         Row(pill: .tools, id: "bansho-find-window", title: "Find Window", command: "find-window", icon: "macwindow", detail: "point at a window, then close it", tool: .findWindow),
         Row(pill: .tools, id: "shot-pane-shot", title: "Pane Shot", command: "pane-shot", icon: "rectangle.split.2x1", detail: "a Rex pane as a picture", needsRex: true, toShotHelper: true),
     ]
@@ -41,6 +43,7 @@ public enum ToolRows {
             else { run = r.tool?.run ?? ShotHelper.runPrefix + r.command }
             var a = Action(id: r.tool?.rowID ?? r.id, title: r.title, run: run)
             a.icon = r.icon
+            a.keywords = r.keywords
             return a
         }
     }

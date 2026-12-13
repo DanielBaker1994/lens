@@ -595,7 +595,7 @@ struct UIConsistencyGuardTests {
         #expect(Pill.allCases.map(\.rawValue) == ["tools", "recent", "screenshots", "ssh", "here"], "Tab order: \(section)")
         #expect(Pill.allCases.map(\.title) == ["Tools", "Recent Files", "Recent Screenshots", "SSH", "Here"], "one name per tab: \(section)")
         #expect(!HotkeySlot.allCases.map(\.rawValue).contains("shots"), "no `shots` hotkey slot (an old line is ignored): \(section)")
-        #expect(ToolRows.rows.map(\.title) == ["Create File", "Grammar fast…", "Pretty Print", "Text to Table", "Find Window", "Pane Shot"], "Tools rows: \(section)")
+        #expect(ToolRows.rows.map(\.title) == ["Create File", "Grammar fast…", "Format Text", "Find Window", "Pane Shot"], "Tools rows: \(section)")
         #expect(ToolRows.rows.allSatisfy { !["shot-screenshot", "shot-screenshot-recents", "tools-recent-files"].contains($0.id) }, "no Screenshot / Recent rows in Tools: \(section)")
         for k in ["case .edit", "case .merge", "case .copyText", "case .copyMarkdown", "case .preview", "case .useHere"] {
             #expect(recentApp.contains(k), "LensApp+Recent.swift does not handle `\(k)`: \(section)")

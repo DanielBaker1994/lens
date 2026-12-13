@@ -114,7 +114,7 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
     /// Lens global keys that equal a macOS shortcut (`SystemShortcuts.clashes`) and how many keys the `⌘/` sheet lists
     public var hotkeyClashes: [String] = []
     public var keyCount: Int = 0
-    /// Create File / Pretty Print / Text to Table / Find Window: which helpers are on this Mac (`jq`, `xmllint`)
+    /// Create File / Format Text / Find Window: which helpers are on this Mac (`jq`, `xmllint`)
     public var toolJQ: Bool?
     public var toolXmllint: Bool?
     /// the Screenshot helper (lens-shot) as the CLI sees it (nil = not checked)
@@ -205,7 +205,7 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
             line(d.mark, "Screenshot helper", d.text)
         }
         if let jq = r.toolJQ, let xmllint = r.toolXmllint {
-            line(xmllint ? "ok" : "--", "Tools", "Create File, Pretty Print, Text to Table, Find Window are built in; Pretty Print uses \(jq ? "jq" : "Foundation (jq not found)") for JSON and \(xmllint ? "xmllint" : "nothing (xmllint not found)") for XML")
+            line(xmllint ? "ok" : "--", "Tools", "Create File, Format Text (Pretty Print · Table · To Grep · To SQL), Find Window are built in; Pretty Print uses \(jq ? "jq" : "Foundation (jq not found)") for JSON and \(xmllint ? "xmllint" : "nothing (xmllint not found)") for XML")
         }
         return out.joined(separator: "\n")
     }

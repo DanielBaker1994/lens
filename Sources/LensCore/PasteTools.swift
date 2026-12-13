@@ -5,7 +5,7 @@ import Foundation
 /// `ToolSession` + `PasteToolsView` + `LensApp+Tools`.
 /// Usage: `PasteTool.tool(ofRun: "lens:tool:create-file")` → `.createFile`.
 public enum PasteTool: String, CaseIterable, Sendable {
-    case createFile = "create-file", prettyPrint = "pretty-print", textTable = "text-table", findWindow = "find-window"
+    case createFile = "create-file", formatText = "format-text", findWindow = "find-window"
 
     public static let runPrefix = "lens:tool:"
     public var run: String { Self.runPrefix + rawValue }
@@ -17,33 +17,29 @@ public enum PasteTool: String, CaseIterable, Sendable {
     public var title: String {
         switch self {
         case .createFile: "Create File"
-        case .prettyPrint: "Pretty Print"
-        case .textTable: "Text to Table"
+        case .formatText: "Format Text"
         case .findWindow: "Find Window"
         }
     }
     public var icon: String {
         switch self {
         case .createFile: "doc.badge.plus"
-        case .prettyPrint: "text.alignleft"
-        case .textTable: "tablecells"
+        case .formatText: "text.alignleft"
         case .findWindow: "macwindow"
         }
     }
-    /// the `settings.toml` table that holds `save-dir`
+    /// the `settings.toml` table that holds `save-dir` (Format Text: per mode, `FormatTextMode.settingsTable`)
     public var settingsTable: String? {
         switch self {
         case .createFile: "filefast"
-        case .prettyPrint: "prettyprint"
-        case .textTable: "text-table"
+        case .formatText: FormatTextMode.prettyPrint.settingsTable
         case .findWindow: nil
         }
     }
     public var defaultSaveDir: String {
         switch self {
         case .createFile: "/tmp/filefast"
-        case .prettyPrint: "/tmp"
-        case .textTable: "/tmp/text-table"
+        case .formatText: "/tmp"
         case .findWindow: ""
         }
     }
@@ -55,21 +51,22 @@ public enum PasteTool: String, CaseIterable, Sendable {
     public var footer: String {
         switch self {
         case .createFile: "⌘⏎ Save + copy path   ⏎ (in name) Save   Tab Name / Text   ⌘V Paste   Esc"
-        case .prettyPrint: "⌘⏎ Copy + close   ⌘S Save + copy path   ⌘⇧C Copy   ⌘V Paste   Esc"
-        case .textTable: "⌘⏎ Copy for Outlook   ⌘E Outlook draft   ⌘S Save Markdown   ⌘⇧C Copy Markdown   ⌘V Paste   Esc"
+        case .formatText: FormatTextMode.prettyPrint.footer
         case .findWindow: "↑↓ Select   ⏎ Kill…   Esc"
         }
     }
     public var taskName: String {
         switch self {
         case .createFile: "Save file"
-        case .prettyPrint: "Copy formatted"
-        case .textTable: "Copy table"
+        case .formatText: "Copy formatted"
         case .findWindow: "Kill"
         }
     }
     public static let boxWidth = 760
     public static let boxLines = 9
+    /// Format Text: one fixed content size for all four modes (the palette adds its header and footer); Tab never resizes it
+    public static let formatWidth = 800
+    public static let formatHeight = 440
 }
 
 // MARK: Create File
@@ -349,5 +346,149 @@ public enum OutlookDraft {
     public static func command(file: String) -> String {
         let base = (file as NSString).deletingPathExtension
         return "mdgen email \(Template.quote(file)) \(Template.quote(base)) --open --no-clipboard"
+    }
+}
+
+// MARK: Format Text
+
+/// The four modes of the one `Format Text` panel, in Tab order. Usage: `FormatTextMode.table.next` → `.toGrep`.
+public enum FormatTextMode: String, CaseIterable, Sendable {
+    case prettyPrint = "pretty-print", table = "table", toGrep = "to-grep", toSQL = "to-sql"
+
+    public var title: String {
+        switch self {
+        case .prettyPrint: "Pretty Print"
+        case .table: "Table"
+        case .toGrep: "To Grep"
+        case .toSQL: "To SQL"
+        }
+    }
+    /// the strip, as the Tools row's detail reads
+    public static var stripTitle: String { allCases.map(\.title).joined(separator: " · ") }
+
+    /// Tab / ⇧Tab: wrapping
+    public var next: FormatTextMode { Self.allCases[(index + 1) % Self.allCases.count] }
+    public var previous: FormatTextMode { Self.allCases[(index + Self.allCases.count - 1) % Self.allCases.count] }
+    public var index: Int { Self.allCases.firstIndex(of: self)! }
+    /// ⌘1–⌘4
+    public static func mode(digit: Int) -> FormatTextMode? { allCases.indices.contains(digit - 1) ? allCases[digit - 1] : nil }
+
+    /// `settings.toml` table holding this mode's `save-dir`: the old Pretty Print / Text to Table tables keep working;
+    /// To Grep / To SQL use Pretty Print's (`/tmp`).
+    public var settingsTable: String { self == .table ? "text-table" : "prettyprint" }
+    public var defaultSaveDir: String { self == .table ? "/tmp/text-table" : "/tmp" }
+    public func saveDir(_ tables: [String: [String: TOMLValue]]) -> String {
+        guard let v = tables[settingsTable]?["save-dir"]?.string, !v.trimmingCharacters(in: .whitespaces).isEmpty else { return defaultSaveDir }
+        return (v as NSString).expandingTildeInPath
+    }
+
+    public var footer: String {
+        switch self {
+        case .prettyPrint: "⌘⏎ Copy + close   ⌘S Save + copy path   ⌘⇧C Copy   Tab Next mode   ⌘V Paste   Esc"
+        case .table: "⌘⏎ Copy for Outlook   ⌘E Outlook draft   ⌘S Save Markdown   ⌘⇧C Copy Markdown   Tab Next mode   Esc"
+        case .toGrep: "⌘⏎ Copy + close   ⌘G grep -E / pattern   ⌘S Save   ⌘⇧C Copy   Tab Next mode   Esc"
+        case .toSQL: "⌘⏎ Copy + close   ⌘I IN (…)   ⌘' Quotes   ⌘S Save   ⌘⇧C Copy   Tab Next mode   Esc"
+        }
+    }
+
+    /// What a ⌘⏎ toast says
+    public var copiedTitle: String {
+        switch self {
+        case .prettyPrint: "Formatted text copied"
+        case .table: "Table copied"
+        case .toGrep: "Grep pattern copied"
+        case .toSQL: "SQL list copied"
+        }
+    }
+
+    /// Opening from the Tools filter: what was typed picks the mode (`grep`, `sql`, `table`, `pretty` / `json` / `xml`).
+    /// nil = nothing typed that names a mode.
+    public static func mode(forQuery query: String) -> FormatTextMode? {
+        let q = query.lowercased()
+        if q.contains("grep") { return .toGrep }
+        if q.contains("sql") { return .toSQL }
+        if q.contains("table") { return .table }
+        if q.contains("pretty") || q.contains("json") || q.contains("xml") { return .prettyPrint }
+        return nil
+    }
+
+    /// Empty filter: JSON / XML → Pretty Print, a table-looking clipboard → Table, anything else → Pretty Print (tab 1).
+    public static func autoDetect(clipboard: String) -> FormatTextMode {
+        if PrettyPrint.kind(of: clipboard) != .text { return .prettyPrint }
+        return TextTable.looksLikeTable(clipboard) ? .table : .prettyPrint
+    }
+
+    /// The mode a Format Text opens in: the typed filter first, else the clipboard.
+    public static func initial(query: String, clipboard: String) -> FormatTextMode {
+        mode(forQuery: query) ?? autoDetect(clipboard: clipboard)
+    }
+
+    /// `to-grep-yyyyMMdd-HHmmss.txt` / `to-sql-….sql` in `dir` (Pretty Print and Table have their own save paths)
+    public func listSavePath(dir: String, date: Date = Date()) -> String {
+        let base = (dir as NSString).expandingTildeInPath
+        let trimmed = base.count > 1 && base.hasSuffix("/") ? String(base.dropLast()) : base
+        return "\(trimmed == "/" ? "" : trimmed)/\(rawValue)-\(FileFast.stamp(date, "yyyyMMdd-HHmmss")).\(self == .toSQL ? "sql" : "txt")"
+    }
+}
+
+public enum SQLQuoteMode: String, CaseIterable, Sendable {
+    case auto, quoted, unquoted
+    public var title: String {
+        switch self { case .auto: "Auto"; case .quoted: "Quoted"; case .unquoted: "Unquoted" }
+    }
+    /// `⌘'`: Auto → Quoted → Unquoted → Auto
+    public var next: SQLQuoteMode {
+        switch self { case .auto: .quoted; case .quoted: .unquoted; case .unquoted: .auto }
+    }
+}
+
+/// To Grep / To SQL: a pasted list of words or ids → a `grep -E` pattern / an `IN (…)` list. Pure.
+/// Usage: `FormatText.toSQL("101\n102\n102").output` → `IN (101, 102)`.
+public enum FormatText {
+    public static func toGrep(_ input: String, wrapCommand: Bool = true, dedupe: Bool = true, escapeRegex: Bool = false) -> (output: String, count: Int, dupesRemoved: Int) {
+        let raw = input.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }
+        let (tokens, dupes) = dedupe ? uniq(raw) : (raw, 0)
+        guard !tokens.isEmpty else { return ("", 0, dupes) }
+        let pattern = tokens.map { escapeRegex ? escapeERE($0) : $0 }.joined(separator: "|")
+        return (wrapCommand ? "grep -E " + shellQuote(pattern) : pattern, tokens.count, dupes)
+    }
+
+    public static func toSQL(_ input: String, quoteMode: SQLQuoteMode = .auto, includeIN: Bool = true, dedupe: Bool = true) -> (output: String, count: Int, dupesRemoved: Int, quoted: Bool) {
+        let raw = sqlTokens(input)
+        let (tokens, dupes) = dedupe ? uniq(raw) : (raw, 0)
+        guard !tokens.isEmpty else { return ("", 0, dupes, false) }
+        let quoted: Bool
+        switch quoteMode {
+        case .quoted: quoted = true
+        case .unquoted: quoted = false
+        case .auto: quoted = !tokens.allSatisfy(isCleanNumber)
+        }
+        let items = tokens.map { quoted ? "'" + $0.replacingOccurrences(of: "'", with: "''") + "'" : $0 }
+        return ((includeIN ? "IN " : "") + "(" + items.joined(separator: ", ") + ")", tokens.count, dupes, quoted)
+    }
+
+    /// split on newlines, whitespace and commas; stray outer quotes of an already-quoted list come off
+    public static func sqlTokens(_ input: String) -> [String] {
+        let seps = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ","))
+        let quotes = CharacterSet(charactersIn: "'\"")
+        return input.components(separatedBy: seps).map { $0.trimmingCharacters(in: quotes) }.filter { !$0.isEmpty }
+    }
+
+    /// `-?digits(.digits)?`, no leading zeros (`00123` is a code / ZIP, `0` and `0.5` are numbers)
+    public static func isCleanNumber(_ s: String) -> Bool {
+        s.range(of: #"^-?(0|[1-9][0-9]*)(\.[0-9]+)?$"#, options: .regularExpression) != nil
+    }
+
+    static func uniq(_ tokens: [String]) -> ([String], Int) {
+        var seen = Set<String>()
+        let out = tokens.filter { seen.insert($0).inserted }
+        return (out, tokens.count - out.count)
+    }
+    /// `'…'` for a POSIX shell, an inner `'` as `'\''`
+    static func shellQuote(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+    static func escapeERE(_ s: String) -> String {
+        var out = ""
+        for c in s { if "\\.[](){}+*?^$|".contains(c) { out.append("\\") }; out.append(c) }
+        return out
     }
 }

@@ -3,9 +3,9 @@ import ApplicationServices
 import Foundation
 import LensCore
 
-/// State and engine of one Tools-pill step: Create File, Pretty Print, Text to Table, Find Window.
+/// State and engine of one Tools-tab step: Create File, Format Text (Pretty Print · Table · To Grep · To SQL), Find Window.
 /// Pure rules are in `LensCore/PasteTools.swift` and `TextTable.swift`; this file runs processes and reads windows.
-/// Usage: `let s = ToolSession(.prettyPrint, text: clipboard)`; the palette shows it (`PasteToolsView`), `LensApp+Tools` handles keys.
+/// Usage: `let s = ToolSession(.formatText, text: clipboard, saveDir: "/tmp", mode: .table)`; the palette shows it (`PasteToolsView`), `LensApp+Tools` handles keys.
 @MainActor
 @Observable
 final class ToolSession {
@@ -13,7 +13,16 @@ final class ToolSession {
     enum Phase: Equatable { case input, countdown(Int), list, confirm(Int32), killing }
 
     let tool: PasteTool
-    var text = "" { didSet { if tool == .prettyPrint, oldValue != text { scheduleFormat() } } }
+    var text = "" { didSet { if tool == .formatText, mode == .prettyPrint, oldValue != text { scheduleFormat() } } }
+    /// Format Text: the mode shown (Tab / ⌘1–⌘4 / a click change it; the text stays) and the two chips of To Grep / To SQL
+    var mode: FormatTextMode = .prettyPrint {
+        didSet { if mode != oldValue { status = nil; if mode == .prettyPrint { scheduleFormat() } } }
+    }
+    var grepWrap = true
+    var sqlIN = true
+    var sqlQuote: SQLQuoteMode = .auto
+    /// the settings tables (`[prettyprint]`, `[text-table]`), read when the tool opened
+    @ObservationIgnored var settings: [String: [String: TOMLValue]] = [:]
     var name = ""
     var field: Field = .box
     /// a line under the box: what the last key did, or what went wrong
@@ -26,14 +35,18 @@ final class ToolSession {
     var candidates: [FindWindow.Candidate] = []
     var selected = 0
     let saveDir: String
+    /// where this mode saves (`[prettyprint]` / `[text-table]` `save-dir`)
+    var modeSaveDir: String { tool == .formatText ? mode.saveDir(settings) : saveDir }
     @ObservationIgnored private var formatTask: Task<Void, Never>?
     @ObservationIgnored private var countdownTask: Task<Void, Never>?
 
-    init(_ tool: PasteTool, text: String = "", saveDir: String) {
+    init(_ tool: PasteTool, text: String = "", saveDir: String, mode: FormatTextMode = .prettyPrint, settings: [String: [String: TOMLValue]] = [:]) {
         self.tool = tool
+        self.mode = mode
+        self.settings = settings
         self.text = text
         self.saveDir = saveDir
-        if tool == .prettyPrint { scheduleFormat() }
+        if tool == .formatText, mode == .prettyPrint { scheduleFormat() }
         if tool == .findWindow { phase = .countdown(FindWindow.countdownSeconds) }
     }
 
@@ -42,6 +55,7 @@ final class ToolSession {
     func stop() { formatTask?.cancel(); countdownTask?.cancel() }
 
     var footer: String {
+        if tool == .formatText { return mode.footer }
         guard tool == .findWindow else { return tool.footer }
         switch phase {
         case .countdown: return "Esc Back"
@@ -54,6 +68,21 @@ final class ToolSession {
     // MARK: Text to Table
 
     var table: TextTable.Table { TextTable.parse(text) }
+
+    // MARK: To Grep / To SQL
+
+    var grep: (output: String, count: Int, dupesRemoved: Int) { FormatText.toGrep(text, wrapCommand: grepWrap) }
+    var sql: (output: String, count: Int, dupesRemoved: Int, quoted: Bool) { FormatText.toSQL(text, quoteMode: sqlQuote, includeIN: sqlIN) }
+
+    /// The text ⌘⏎ / ⌘S / ⌘⇧C of the current mode copy (Table has its own HTML + Markdown)
+    var output: String {
+        switch mode {
+        case .prettyPrint: prettyOutput
+        case .table: TextTable.markdown(table)
+        case .toGrep: grep.output
+        case .toSQL: sql.output
+        }
+    }
 
     // MARK: Pretty Print
 

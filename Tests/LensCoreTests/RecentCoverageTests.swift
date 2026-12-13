@@ -191,8 +191,8 @@ import Foundation
 
     @Test func toolsRowsAreOneNumberedList() {
         let a = ToolRows.actions(for: .tools, rex: true)
-        #expect(a.map(\.title) == ["Create File", "Grammar fast…", "Pretty Print", "Text to Table", "Find Window", "Pane Shot"])
-        #expect(ToolRows.actions(for: .tools, rex: false).map(\.title).count == 5, "no rex: Pane Shot is gone, nothing else moves")
+        #expect(a.map(\.title) == ["Create File", "Grammar fast…", "Format Text", "Find Window", "Pane Shot"])
+        #expect(ToolRows.actions(for: .tools, rex: false).map(\.title).count == 4, "no rex: Pane Shot is gone, nothing else moves")
         #expect(!a.contains { ["Recent Files", "Screenshot", "Screenshot Recents"].contains($0.title) }, "Hyper+X and the two Recent tabs replace them")
         #expect(a.allSatisfy { !ToolRows.detail(id: $0.id).isEmpty }, "every row has a one-line detail")
     }

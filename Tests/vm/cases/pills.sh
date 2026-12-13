@@ -26,7 +26,7 @@ centred() { local g; g=$(lens_palette); [ -n "$g" ] || return 1
 # 1. Hyper+S opens on Tools: the flat numbered list, six rows (no Recent Files, no Screenshot, no Screenshot Recents)
 hyper 1                                       # S
 check "Hyper+S opens the palette on Tools" 'new | grep -q "pill: opened on tools" && [ -n "$(lens_palette)" ]'
-check "Tools lists Create File … Find Window in order, no Recent / Screenshot rows" 'new | grep "show:" | tail -1 | grep -q "→ tool-create-file grammar-fast tool-pretty-print tool-text-table tool-find-window" && ! new | grep "show:" | tail -1 | grep -qE "recent|shot-screenshot"'
+check "Tools lists Create File … Find Window in order, no Recent / Screenshot rows" 'new | grep "show:" | tail -1 | grep -q "→ tool-create-file grammar-fast tool-format-text tool-find-window" && ! new | grep "show:" | tail -1 | grep -qE "recent|shot-screenshot"'
 GT=$(lens_palette); echo "Tools: $GT (visible centre $SCREEN)"
 snap 1-tools
 check "the palette is centred on the screen" 'centred'

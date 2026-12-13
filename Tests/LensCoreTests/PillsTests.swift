@@ -100,10 +100,10 @@ import Foundation
         #expect(ids(.here).isEmpty)
         #expect(ids(.recent).isEmpty && ids(.screenshots).isEmpty, "the Recent tabs are native lists, no forwarded row")
         #expect(ids(.ssh).isEmpty, "SSH's rows are SSHRows")
-        #expect(ids(.tools) == ["Create File", "Grammar fast…", "Pretty Print", "Text to Table", "Find Window", "Pane Shot"])
+        #expect(ids(.tools) == ["Create File", "Grammar fast…", "Format Text", "Find Window", "Pane Shot"])
         #expect(!ids(.tools, rex: false).contains("Pane Shot"))
         let all = ToolRows.rows.map(\.command)
-        #expect(Set(all) == ["filefast", "grammar-fast", "text-table", "prettyprint", "find-window", "pane-shot"])
+        #expect(Set(all) == ["filefast", "grammar-fast", "format-text", "find-window", "pane-shot"])
     }
     /// The Tab key's two meanings: a pill key on every list step; filter ↔ list only in the palette opened from the Review Drawer.
     @Test func tabInTheDrawerPaletteTogglesTheControl() {
@@ -111,8 +111,8 @@ import Foundation
     }
     @Test func runStringsGoToLensOwnSteps() {
         let a = ToolRows.actions(for: .tools, rex: false)
-        // Pane Shot goes to lens-shot, Create File / Pretty Print / Text to Table / Find Window are Lens's own steps
-        #expect(a.compactMap { PasteTool.tool(ofRun: $0.run) } == [.createFile, .prettyPrint, .textTable, .findWindow])
+        // Pane Shot goes to lens-shot, Create File / Format Text / Find Window are Lens's own steps
+        #expect(a.compactMap { PasteTool.tool(ofRun: $0.run) } == [.createFile, .formatText, .findWindow])
         #expect(a.compactMap { ShotHelper.request(ofRun: $0.run) }.isEmpty)
         #expect(ToolRows.actions(for: .tools, rex: true).compactMap { ShotHelper.request(ofRun: $0.run) } == [.paneShot([])])
         #expect(ShotHelper.request(ofRun: GrammarFast.run) == nil && PasteTool.tool(ofRun: GrammarFast.run) == nil)
