@@ -26,7 +26,7 @@ public enum ToolRows {
     public static let sshScpID = "tool-ssh-scp"
     public static let sshScpRun = "lens:ssh-scp"
 
-    /// The Tools list: rows 1–6 are what bare `1`–`9` / `⌘1`–`⌘9` run, always in this order (Pane Shot is Rex only and last, so without it nothing else moves).
+    /// The Tools list: rows 1–5 are what bare `1`–`9` / `⌘1`–`⌘9` run, always in this order.
     /// The rows of the app in front follow as 7, 8, 9… (`PaletteModel.sections`).
     public static let rows: [Row] = [
         Row(pill: .tools, id: "bansho-filefast", title: "Create File", command: "filefast", icon: "doc.badge.plus", detail: "paste text, save it as a file", tool: .createFile),
@@ -36,11 +36,24 @@ public enum ToolRows {
         Row(pill: .tools, id: "tool-format-text", title: "Format Text", command: "format-text", icon: "text.alignleft", detail: FormatTextMode.stripTitle, tool: .formatText,
             keywords: ["format", "pretty", "print", "json", "xml", "table", "grep", "sql", "in", "text", "list", "csv"]),
         Row(pill: .tools, id: "bansho-find-window", title: "Find Window", command: "find-window", icon: "macwindow", detail: "point at a window, then close it", tool: .findWindow),
-        Row(pill: .tools, id: "shot-pane-shot", title: "Pane Shot", command: "pane-shot", icon: "rectangle.split.2x1", detail: "a Rex pane as a picture", needsRex: true, toShotHelper: true),
     ]
 
+    /// Pane Shot is not a global Tools row: it is offered only under `IN <APP>` while a terminal is in front (`paneShotAction`).
+    public static let paneShotRow = Row(pill: .tools, id: "shot-pane-shot", title: "Pane Shot", command: "pane-shot", icon: "rectangle.split.2x1",
+                                        detail: "a Rex pane as a picture", needsRex: true, toShotHelper: true)
+
+    /// Pane Shot as a palette action, only when `bundleID` is a terminal (Terminal / Rex / Ghostty / iTerm2 / Warp…) and Rex was found; else nil.
+    /// Usage: `ToolRows.paneShotAction(bundleID: ctx.bundleID, rex: true)` → the row to add beside `Mark files on screen…`
+    public static func paneShotAction(bundleID: String, rex: Bool) -> Action? {
+        guard rex, DefaultActions.terminalIDs.contains(bundleID) else { return nil }
+        let r = paneShotRow
+        var a = Action(id: r.id, title: r.title, run: ShotHelper.runPrefix + r.command)
+        a.icon = r.icon
+        return a
+    }
+
     /// The one-line detail of a row. `id` is the palette row's action id (`Row.tool?.rowID ?? Row.id`).
-    public static func detail(id: String) -> String { rows.first { ($0.tool?.rowID ?? $0.id) == id }?.detail ?? "" }
+    public static func detail(id: String) -> String { (rows + [paneShotRow]).first { ($0.tool?.rowID ?? $0.id) == id }?.detail ?? "" }
 
     /// The rows of one pill as palette actions (only Tools has any; the Recent tabs are native file lists, `RecentPillView`; SSH & SCP is row 3 and opens the panel, `SSHPanelMode`).
     public static func actions(for pill: Pill, rex: Bool) -> [Action] {

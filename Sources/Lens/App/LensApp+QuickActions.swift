@@ -1,0 +1,143 @@
+import AppKit
+import LensCore
+
+/// ⌘K: the Raycast-style action menu of the highlighted row or the open panel (`QuickCatalog` builds the rows, `QuickMenuView` draws them).
+/// Every row runs the same code as its key or chip, so the menu never has a second way to do a thing.
+extension LensApp {
+    /// ⌘K opens it on every list or panel step (not while a Recent row is being renamed).
+    var quickMenuAvailable: Bool {
+        if model.showsRecentList, model.recent.rename != nil { return false }
+        switch model.mode {
+        case .running, .mark, .fileSet, .saveTo, .saved: return false
+        default: return true
+        }
+    }
+
+    func toggleQuickMenu() {
+        guard panel.isVisible else { return }
+        if model.quickOpen { closeQuickMenu() } else if quickMenuAvailable { openQuickMenu() }
+    }
+
+    func closeQuickMenu() {
+        model.closeQuick()
+        model.focusTick += 1
+    }
+
+    /// Apple FM's reason for being off (nil = it can run).
+    private func appleFMReason() -> String? {
+        let fm = LocalAI.status(config: model.config)
+        return fm.isUsable ? nil : "Apple FM can't run here: " + fm.summary
+    }
+
+    func openQuickMenu() {
+        var row: PaletteItem?
+        let actions: [QuickAction]
+        switch model.mode {
+        case .list where model.showsRecentList:
+            let t = model.recentTargets
+            if t.isEmpty { actions = QuickCatalog.generic() } else {
+                let images = t.allSatisfy { Self.isImageFile($0.path) }
+                let cmds = RecentCommand.menu(count: t.count, allImages: images, helper: ShotHelperService.shared.usable, shots: model.showsShots)
+                actions = QuickCatalog.recent(cmds, useHereVerb: model.recentEnter.verb) + QuickCatalog.generic()
+            }
+        case .list:
+            if let item = model.selectedItem {
+                row = item
+                let path = item.entity?.kind == .path
+                let local = path && item.action.pathScope != .remote && !model.ctx.inRemoteShell
+                    && FileManager.default.fileExists(atPath: (item.entity?.target ?? "") as String)
+                actions = QuickCatalog.toolsRow(kind: .of(run: item.action.run, id: item.action.id), title: item.title,
+                                                appleFMReason: appleFMReason(), path: path, localPath: local)
+            } else { actions = QuickCatalog.generic() }
+        case .grammarFast:
+            actions = QuickCatalog.grammar(engine: model.grammarEngine, appleFMReason: model.grammarFMReason, hasOutput: model.grammarOutput != nil,
+                                           hasHistory: !model.grammarHistory.entries.isEmpty, showPrompt: model.grammarShowPrompt,
+                                           showHistory: model.grammarShowHistory, busy: model.grammarBusy != nil)
+        case .sshForm, .scpLine:
+            actions = QuickCatalog.ssh(mode: model.sshPanelMode ?? .ssh)
+        case .tool(let s):
+            actions = QuickCatalog.tool(s.tool, mode: s.mode)
+        default:
+            actions = QuickCatalog.generic()
+        }
+        model.grammarShowFMInfo = false
+        model.quickRow = row
+        model.quickQuery = ""
+        model.quickActions = actions
+        model.quickSelected = QuickActionCursor.first(actions) ?? 0
+        model.quickFocusTick += 1
+        Log.info("quick", "⌘K: \(actions.count) actions (\(actions.prefix(3).map(\.id).joined(separator: ", "))…)")
+    }
+
+    /// The keys while the menu is open. Typing and editing keys return false: they belong to its search field.
+    func handleQuick(_ k: KeyStroke) -> Bool {
+        let shown = model.quickShown
+        switch NavigationKey.classify(k) {
+        case .escape, .actionMenu: closeQuickMenu(); return true
+        case .accept:
+            if shown.indices.contains(model.quickSelected), shown[model.quickSelected].isEnabled { runQuick(shown[model.quickSelected]) }
+            return true
+        case .moveDown?, .wrapDown?, .pageDown?: model.moveQuick(1); return true
+        case .moveUp?, .wrapUp?, .pageUp?: model.moveQuick(-1); return true
+        case .jumpFirst?: model.quickSelected = QuickActionCursor.first(shown) ?? 0; return true
+        case .jumpLast?: if let i = shown.lastIndex(where: { $0.isEnabled }) { model.quickSelected = i }; return true
+        case .quickSelect?, .openSettings?, .focusSearch?, .openRow?, .closeRow?: return true
+        default:
+            return k.keyCode == NavigationKey.Code.tab   // Tab goes nowhere: it must not switch the tab behind the menu
+        }
+    }
+
+    func grammarOutlookDraft() {
+        let box = model.grammarOutput ?? model.grammarText   // the polished text when there is one
+        openOutlookDraft(markdown: box.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? (NSPasteboard.general.string(forType: .string) ?? "") : box)
+    }
+
+    /// A row chosen (⏎ or a click): the menu closes first, then the row's own code runs.
+    func runQuick(_ a: QuickAction) {
+        guard a.isEnabled else { return }
+        let row = model.quickRow
+        model.closeQuick()
+        Log.info("quick", "run \(a.id)")
+        defer { model.focusTick += 1 }
+        let id = a.id
+        if id.hasPrefix("recent."), let c = RecentCommand(rawValue: String(id.dropFirst(7))) { return recentRun(c) }
+        if id.hasPrefix("grammar.engine."), let e = GrammarEngine(rawValue: String(id.dropFirst(15))) { return model.setGrammarEngine(e) }
+        if id.hasPrefix("grammar.open."), let e = GrammarEngine(rawValue: String(id.dropFirst(13))) { e.store(); return openGrammarFast() }
+        if id.hasPrefix("format."), let m = FormatTextMode(rawValue: String(id.dropFirst(7))) {
+            if case .tool(let s) = model.mode { return setFormatMode(s, m) }
+            return openTool(.formatText, mode: m)
+        }
+        switch id {
+        case QuickCatalog.keysID: showKeySheet(scope: currentKeyScope())
+        case QuickCatalog.settingsID: menuEdit()
+        case "open": if let row { run(row) }
+        case "path.copy": if let row { copyAbsolutePath(row) }
+        case "path.reveal":
+            if let t = row?.entity?.target { hide(restoreFocus: false); NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: t)]) }
+        case "ssh.connect", "ssh.download", "ssh.upload":
+            let mode: SSHPanelMode = id == "ssh.connect" ? .ssh : id == "ssh.download" ? .download : .upload
+            if model.sshPanelMode != nil { switchSSHPanel(to: mode) } else { openSSHScp(mode: mode) }
+        case "ssh.servers": menuServersINI()
+        case "ssh.config": menuSSHConfig()
+        case "scp.pick": pickUploadFiles()
+        case "scp.swap": if case .scpLine = model.mode { swapSCPDirection() }
+        case "grammar.polish": polishGrammar()
+        case "grammar.copy": model.copyGrammarOutput()
+        case "grammar.prompt": model.grammarShowPrompt.toggle(); Log.info("grammar", "prompt: \(model.grammarShowPrompt ? "shown" : "hidden") (⌘K)")
+        case "grammar.history": model.grammarShowHistory.toggle(); Log.info("grammar", "history: \(model.grammarShowHistory ? "shown" : "hidden") (⌘K)")
+        case "grammar.new": model.newGrammar(); Log.info("grammar", "new polish (⌘K)")
+        case "grammar.outlook": grammarOutlookDraft()
+        case "grammar.edit-prompt": menuEditGrammarPrompt()
+        case "grammar.clear-history": menuClearGrammarHistory()
+        case "tool.copy-close", "tool.save", "tool.copy":
+            guard case .tool(let s) = model.mode else { return }
+            switch (s.tool, id) {
+            case (.createFile, _): saveFile(s)
+            case (_, "tool.copy-close"): s.mode == .table ? copyTableForOutlook(s) : copyFormatted(s, close: true)
+            case (_, "tool.save"): s.mode == .table ? saveTable(s) : saveFormatted(s)
+            default: s.mode == .table ? copyMarkdown(s) : copyFormatted(s, close: false)
+            }
+        default: Log.error("quick", "no handler for \(id)")
+        }
+    }
+}

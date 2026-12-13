@@ -109,7 +109,7 @@ pkill -x qlmanage; sleep 0.8
 [ -z "$(lens_palette)" ] && hyper 15
 ~/lens/bin/keytap 40 cmd; sleep 1
 snap 6-menu
-check "⌘K shows the row menu (10 commands for a picture-less file, more for a picture)" 'new | grep -q "recent: row menu: 1[0-9] commands"'
+check "⌘K opens the searchable action menu with the row-menu commands (10+ for a file, plus Keyboard Shortcuts / Settings)" 'new | grep -qE "quick: ⌘K: 1[0-9] actions \(recent\."'
 ~/lens/bin/keytap 53; sleep 0.6
 ~/lens/bin/keytap 53; sleep 0.8; ~/lens/bin/keytap 53; sleep 0.6
 

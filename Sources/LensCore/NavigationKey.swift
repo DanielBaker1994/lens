@@ -42,7 +42,7 @@ public enum NavigationIntent: Sendable, Equatable {
     case escape
     /// ⌫ with an empty search field
     case backOnEmpty
-    /// ⌘K: the header ⚙ menu
+    /// ⌘K: the searchable action menu of the row or panel (the ⚙ chip is the settings menu)
     case actionMenu
     /// ⌘L: the search field
     case focusSearch

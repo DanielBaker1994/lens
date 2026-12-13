@@ -191,6 +191,14 @@ public enum GrammarEngine: String, CaseIterable, Codable, Sendable {
     public var runsClaude: Bool { claudeModel != nil }
     public static func forNumber(_ n: Int) -> GrammarEngine? { allCases.first { $0.number == n } }
 
+    /// Tab (`forward`) / ⇧Tab: Haiku → Sonnet → Apple FM → Haiku; without Apple FM only Haiku ↔ Sonnet.
+    /// Usage: `GrammarEngine.sonnet.cycled(forward: true, appleFMAvailable: false)` → `.haiku`
+    public func cycled(forward: Bool, appleFMAvailable: Bool) -> GrammarEngine {
+        let pool = Self.allCases.filter { $0 != .appleFM || appleFMAvailable }
+        guard let i = pool.firstIndex(of: self) else { return forward ? pool[0] : pool[pool.count - 1] }   // Apple FM chosen but gone: back into the ring
+        return pool[(i + (forward ? 1 : pool.count - 1)) % pool.count]
+    }
+
     /// The remembered engine (Haiku when none, or when the stored value is unknown).
     public static func stored(_ defaults: UserDefaults = .standard) -> GrammarEngine {
         defaults.string(forKey: defaultsKey).flatMap(GrammarEngine.init(rawValue:)) ?? .haiku

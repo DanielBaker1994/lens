@@ -52,7 +52,7 @@ extension LensApp {
             case .searchAll: searchAllToday()
             case .togglePreview: model.recent.showPreview.toggle(); Log.info("recent", "preview pane: \(model.recent.showPreview ? "on" : "off")")
             case .markAll: model.recent.marks = RecentList.toggleAll(rows, marked: model.recent.marks); model.recent.note = nil
-            case .menu: recentMenuFromKeyboard()
+            case .menu: toggleQuickMenu()
             case .row(let i):
                 guard rows.indices.contains(i), !rows[i].isSearch else { return true }
                 model.selected = i

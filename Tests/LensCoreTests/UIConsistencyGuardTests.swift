@@ -595,7 +595,7 @@ struct UIConsistencyGuardTests {
         #expect(Pill.allCases.map(\.rawValue) == ["tools", "recent", "screenshots"], "Tab order: \(section)")
         #expect(Pill.allCases.map(\.title) == ["Tools", "Recent Files", "Recent Screenshots"], "one name per tab: \(section)")
         #expect(!HotkeySlot.allCases.map(\.rawValue).contains("shots"), "no `shots` hotkey slot (an old line is ignored): \(section)")
-        #expect(ToolRows.rows.map(\.title) == ["Create File", "Grammar fast…", "SSH & SCP", "Format Text", "Find Window", "Pane Shot"], "Tools rows 1–6: \(section)")
+        #expect(ToolRows.rows.map(\.title) == ["Create File", "Grammar fast…", "SSH & SCP", "Format Text", "Find Window"], "Tools rows 1–5, Pane Shot only under IN <TERMINAL>: \(section)")
         #expect(ToolRows.rows.allSatisfy { !["shot-screenshot", "shot-screenshot-recents", "tools-recent-files"].contains($0.id) }, "no Screenshot / Recent rows in Tools: \(section)")
         for k in ["case .edit", "case .merge", "case .copyText", "case .copyMarkdown", "case .preview", "case .useHere"] {
             #expect(recentApp.contains(k), "LensApp+Recent.swift does not handle `\(k)`: \(section)")
@@ -800,5 +800,57 @@ struct CrossSurfaceCohesionGuardTests {
                 "Grammar fast… ⚙ menu must never include SSH config, ssh.ini, or File Sets")
         #expect(Self.app.contains("paletteSettingsScope()"), "Palette ⚙ chip and ⌘K must route through paletteSettingsScope()")
         #expect(Self.doc.contains("User-Intent Equivalence"), "docs/UI-SURFACES.md must document User-Intent Equivalence contracts")
+    }
+}
+
+/// ⌘K action menu, terminal-only Pane Shot, Grammar Tab + Apple FM ⓘ (2026-12-13): code, key sheet and docs move together.
+@Suite("⌘K action menu, Pane Shot and Grammar Tab stay in step")
+struct QuickMenuGuardTests {
+    static let doc = UIConsistencyGuardTests.doc
+    static let section = "docs/UI-SURFACES.md §2.9 ⌘K Action Menu"
+
+    @Test func everyKeySurfaceOpensTheSearchableMenuNeverTheGear() {
+        let app = UIConsistencyGuardTests.read("Sources/Lens/App/LensApp.swift")
+        let quick = UIConsistencyGuardTests.read("Sources/Lens/App/LensApp+QuickActions.swift")
+        let recent = UIConsistencyGuardTests.read("Sources/Lens/App/LensApp+Recent.swift")
+        let palette = UIConsistencyGuardTests.read("Sources/Lens/UI/Palette.swift")
+        #expect(app.contains("quickMenuAvailable, openQuickMenu()") || app.contains("quickMenuAvailable { openQuickMenu()"), "⌘K opens the menu before any step's own handler: \(Self.section)")
+        #expect(!app.contains("case .actionMenu: openSettingsMenuFromKeyboard()"), "⌘K never drops the ⚙ menu any more: \(Self.section)")
+        #expect(recent.contains("case .menu: toggleQuickMenu()"), "Recent tabs use the same menu: \(Self.section)")
+        for key in ["QuickCatalog.recent", "QuickCatalog.grammar", "QuickCatalog.ssh", "QuickCatalog.tool", "QuickCatalog.toolsRow"] {
+            #expect(quick.contains(key), "LensApp+QuickActions.swift lost `\(key)`: \(Self.section)")
+        }
+        #expect(palette.contains("QuickMenuCard") && palette.contains("toggleQuickMenu") && palette.contains("⌘K"), "footer cue + overlay: \(Self.section)")
+        #expect(palette.contains("openSettingsMenu") && palette.contains("gearshape"), "the ⚙ chip stays: \(Self.section)")
+        #expect(QuickText.footerCue == "⌘K Actions" && QuickText.searchPlaceholder == "Search actions…")
+    }
+    @Test func theCardUsesTheThemeNeverTheSystemAccentOrGlass() {
+        let v = UIConsistencyGuardTests.read("Sources/Lens/UI/QuickMenuView.swift")
+        #expect(!v.contains("Color.accentColor") && !v.contains("lensGlass") && !v.contains(".glassEffect"), "theme ink only: \(Self.section)")
+        #expect(v.contains("LensInk.") && v.contains("width: CGFloat = 330") && v.contains("maxHeight: CGFloat = 320"))
+    }
+    @Test func theKeysAndTheDocsAreListed() {
+        for s in ["QuickActionFilter", "QuickCatalog", "QuickMenuCard", "`⌘K Actions`", "AppleFMInfoCard", "GrammarEngine.cycled", "Search actions…", "Format Text` (`.tool`)"] {
+            #expect(Self.doc.contains(s), "docs/UI-SURFACES.md must mention \(s): \(Self.section)")
+        }
+        #expect(LensKeys.rows(for: .palette).contains { $0.keys == "⌘K" && $0.does.contains("Search") })
+        #expect(LensKeys.rows(for: .grammarFast).contains { $0.keys == "Tab  ⇧Tab" })
+    }
+    @Test func paneShotIsTerminalOnlyEverywhere() {
+        #expect(!ToolRows.rows.contains { $0.id == "shot-pane-shot" })
+        let palette = UIConsistencyGuardTests.read("Sources/Lens/UI/Palette.swift")
+        #expect(palette.contains("ToolRows.paneShotAction(bundleID: ctx.bundleID, rex: rexFound)"), "Pane Shot joins the app rows of a terminal only")
+        #expect(Self.doc.contains("Pane Shot is NOT a global row") && Self.doc.contains("IN <TERMINAL>"))
+        #expect(!LensKeys.table.contains { $0.does.contains("6 Pane Shot") })
+    }
+    @Test func grammarTabCyclesTheEngineAndAppleFMHasItsInfo() {
+        let app = UIConsistencyGuardTests.read("Sources/Lens/App/LensApp.swift")
+        let palette = UIConsistencyGuardTests.read("Sources/Lens/UI/Palette.swift")
+        let handle = UIConsistencyGuardTests.body(of: "handleGrammarFast", in: app) ?? ""
+        #expect(handle.contains("cycled(forward: !k.shift"), "Tab / ⇧Tab cycle the engine")
+        #expect(!handle.contains("grammarFocusRequest"), "Tab no longer swaps the pane focus")
+        #expect(palette.contains("info.circle") && palette.contains("grammarShowFMInfo"), "the ⓘ next to Apple FM")
+        #expect(app.contains("model.grammarShowFMInfo = false"), "Esc / hide close the ⓘ card")
+        #expect(QuickText.appleFMChecks.contains("SystemLanguageModel.default.availability") && QuickText.appleFMChecks.contains("apple_ai"))
     }
 }

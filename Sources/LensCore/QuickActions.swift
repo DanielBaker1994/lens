@@ -1,0 +1,213 @@
+import Foundation
+
+/// One row of the ⌘K action menu (Raycast style): what it does, the key that does it elsewhere, and why it may be off.
+/// Usage: `QuickAction(id: "ssh.download", title: "SCP ↓ Download from Server", symbol: "arrow.down.doc", shortcut: "⌘2")`
+public struct QuickAction: Identifiable, Equatable, Sendable {
+    public let id: String
+    public var title: String
+    public var subtitle: String?
+    /// SF Symbol name
+    public var symbol: String
+    /// shown as right-aligned keycaps: "⌘1", "⌃C", "⏎"
+    public var shortcut: String?
+    /// optional lightweight section label
+    public var section: String?
+    /// non-nil: the row is dimmed, cannot be selected or run, and the reason is shown
+    public var disabledReason: String?
+    /// extra words the search matches
+    public var keywords: [String]
+
+    public init(id: String, title: String, subtitle: String? = nil, symbol: String, shortcut: String? = nil,
+                section: String? = nil, disabledReason: String? = nil, keywords: [String] = []) {
+        self.id = id; self.title = title; self.subtitle = subtitle; self.symbol = symbol; self.shortcut = shortcut
+        self.section = section; self.disabledReason = disabledReason; self.keywords = keywords
+    }
+
+    public var isEnabled: Bool { disabledReason == nil }
+}
+
+/// The search box of the ⌘K menu: every word typed must match the title, subtitle, a keyword or the shortcut
+/// (substring first, letters in order as a fallback for the title), best matches first, equal ones in their given order.
+/// Usage: `QuickActionFilter.filter(actions, query: "dwn")` → [SCP ↓ Download…]
+public enum QuickActionFilter {
+    public static func filter(_ actions: [QuickAction], query: String) -> [QuickAction] {
+        let words = query.lowercased().split(whereSeparator: { $0.isWhitespace }).map(String.init)
+        guard !words.isEmpty else { return actions }
+        var scored: [(Int, Int, QuickAction)] = []
+        for (i, a) in actions.enumerated() {
+            var total = 0
+            var ok = true
+            for w in words {
+                guard let s = score(a, word: w) else { ok = false; break }
+                total += s
+            }
+            if ok { scored.append((total, i, a)) }
+        }
+        return scored.sorted { $0.0 != $1.0 ? $0.0 > $1.0 : $0.1 < $1.1 }.map { $0.2 }
+    }
+
+    private static func score(_ a: QuickAction, word w: String) -> Int? {
+        let title = a.title.lowercased()
+        if title.hasPrefix(w) { return 100 }
+        if title.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).contains(where: { $0.hasPrefix(w) }) { return 80 }
+        if title.contains(w) { return 60 }
+        if let k = a.keywords.first(where: { $0.lowercased().contains(w) }) { return k.lowercased().hasPrefix(w) ? 50 : 40 }
+        if let s = a.subtitle?.lowercased(), s.contains(w) { return 30 }
+        if let s = a.shortcut?.lowercased(), s.contains(w) { return 25 }
+        if w.count >= 2, isSubsequence(w, of: title) { return 10 }
+        return nil
+    }
+
+    private static func isSubsequence(_ w: String, of s: String) -> Bool {
+        var it = s.makeIterator()
+        for c in w { var found = false; while let n = it.next() { if n == c { found = true; break } }; if !found { return false } }
+        return true
+    }
+}
+
+/// ↑ ↓ ⌃P ⌃N in the ⌘K menu: disabled rows are skipped.
+public enum QuickActionCursor {
+    /// the first enabled row (nil when none is)
+    public static func first(_ list: [QuickAction]) -> Int? { list.firstIndex { $0.isEnabled } }
+    /// one step `delta` (+1 down, -1 up) from `from`, skipping disabled rows; stays put at the ends; nil when nothing is enabled
+    public static func move(_ list: [QuickAction], from: Int, delta: Int) -> Int? {
+        guard let start = first(list) else { return nil }
+        guard list.indices.contains(from) else { return start }
+        var i = from + (delta >= 0 ? 1 : -1)
+        while list.indices.contains(i) { if list[i].isEnabled { return i }; i += delta >= 0 ? 1 : -1 }
+        return from
+    }
+}
+
+/// What ⌘K is scoped to on the Tools list: the highlighted row.
+public enum QuickRowKind: Equatable, Sendable {
+    case sshScp, grammar, formatText, other
+
+    public static func of(run: String, id: String) -> QuickRowKind {
+        if run == ToolRows.sshScpRun { return .sshScp }
+        if id == GrammarFast.actionID { return .grammar }
+        if run == PasteTool.formatText.run { return .formatText }
+        return .other
+    }
+}
+
+/// The rows of the ⌘K menu for each place it opens (pure; `LensApp+QuickActions` runs them by `id`).
+public enum QuickCatalog {
+    public static let keysID = "keys", settingsID = "settings"
+
+    static let keysRow = QuickAction(id: keysID, title: "Keyboard Shortcuts…", symbol: "keyboard", shortcut: "⌘/", section: "Lens", keywords: ["keys", "help"])
+    static let settingsRow = QuickAction(id: settingsID, title: "Open Settings…", symbol: "gearshape", shortcut: "⌘,", section: "Lens", keywords: ["settings.toml", "preferences", "config"])
+    static let serversRow = QuickAction(id: "ssh.servers", title: "Edit Servers & Folders…", subtitle: "~/external/lens/ssh.ini", symbol: "server.rack", keywords: ["ssh.ini", "hosts", "folders"])
+    static let configRow = QuickAction(id: "ssh.config", title: "Edit SSH Config…", subtitle: "~/.ssh/config", symbol: "doc.text", keywords: ["ssh_config", "hosts"])
+
+    /// Tools list, the highlighted row. `appleFMReason` non-nil = Apple FM can't run; `path`/`localPath` for a path row.
+    public static func toolsRow(kind: QuickRowKind, title: String, appleFMReason: String?, path: Bool = false, localPath: Bool = false) -> [QuickAction] {
+        switch kind {
+        case .sshScp:
+            return [QuickAction(id: "open", title: "Open SSH & SCP", symbol: "terminal", shortcut: "⏎")]
+                + panelModes(shortcuts: true) + [serversRow, configRow]
+        case .grammar:
+            return [QuickAction(id: "open", title: "Open \(title)", symbol: "wand.and.sparkles", shortcut: "⏎"),
+                    QuickAction(id: "grammar.open.haiku", title: "Open with Haiku", symbol: "bolt", keywords: ["engine", "model", "fast"]),
+                    QuickAction(id: "grammar.open.sonnet", title: "Open with Sonnet", symbol: "sparkle", keywords: ["engine", "model"]),
+                    QuickAction(id: "grammar.open.appleFM", title: "Open with Apple FM", subtitle: appleFMReason, symbol: "apple.intelligence", disabledReason: appleFMReason,
+                                keywords: ["engine", "model", "on-device", "apple intelligence"]),
+                    QuickAction(id: "grammar.edit-prompt", title: "Edit Grammar Prompt…", symbol: "pencil", keywords: ["claude.md", "instructions"]),
+                    keysRow, settingsRow]
+        case .formatText:
+            return formatModes(section: nil) + [keysRow, settingsRow]
+        case .other:
+            var out = [QuickAction(id: "open", title: "Run \(title)", symbol: "return", shortcut: "⏎")]
+            if path {
+                out.append(QuickAction(id: "path.copy", title: "Copy Full Path", symbol: "link", shortcut: "⌃C", keywords: ["path"]))
+                if localPath { out.append(QuickAction(id: "path.reveal", title: "Reveal in Finder", symbol: "folder", keywords: ["show"])) }
+            }
+            return out + [keysRow, settingsRow]
+        }
+    }
+
+    /// Inside `Grammar fast…`.
+    public static func grammar(engine: GrammarEngine, appleFMReason: String?, hasOutput: Bool, hasHistory: Bool, showPrompt: Bool, showHistory: Bool, busy: Bool) -> [QuickAction] {
+        var out = [QuickAction(id: "grammar.polish", title: "Polish Now", symbol: "wand.and.sparkles", shortcut: "⌘⏎", disabledReason: busy ? "A polish is running" : nil, keywords: ["run", "fix"])]
+        if hasOutput { out.append(QuickAction(id: "grammar.copy", title: "Copy Polished Result", symbol: "doc.on.doc", shortcut: "⌃C", keywords: ["clipboard"])) }
+        for e in GrammarEngine.allCases {
+            let off = e == .appleFM ? appleFMReason : nil
+            out.append(QuickAction(id: "grammar.engine.\(e.rawValue)", title: "Engine: \(e.title)", subtitle: e == engine ? "In use" : off, symbol: e == engine ? "checkmark.circle" : "cpu",
+                                   shortcut: "⌘\(e.number)", section: e == .haiku ? "Engine" : nil, disabledReason: off, keywords: ["model"]))
+        }
+        out += [QuickAction(id: "grammar.prompt", title: showPrompt ? "Hide Prompt Markdown" : "Show Prompt Markdown", symbol: "doc.text", shortcut: "⌘P", keywords: ["instructions"]),
+                QuickAction(id: "grammar.history", title: showHistory ? "Hide History Rail" : "Show History Rail", symbol: "sidebar.left", shortcut: "⌘H", keywords: ["past", "polishes"]),
+                QuickAction(id: "grammar.new", title: "New Polish", symbol: "plus", shortcut: "⌘N", keywords: ["clear", "empty"]),
+                QuickAction(id: "grammar.outlook", title: "Open as Outlook Draft", symbol: "envelope", shortcut: "⌘E", keywords: ["email", "mail"]),
+                QuickAction(id: "grammar.edit-prompt", title: "Edit Grammar Prompt…", symbol: "pencil", keywords: ["claude.md", "instructions"])]
+        if hasHistory { out.append(QuickAction(id: "grammar.clear-history", title: "Clear Grammar History", symbol: "trash", keywords: ["delete", "forget"])) }
+        return out + [keysRow]
+    }
+
+    /// Inside SSH & SCP (`.sshForm` / `.scpLine`).
+    public static func ssh(mode: SSHPanelMode) -> [QuickAction] {
+        var out = panelModes(shortcuts: true, current: mode)
+        if mode == .upload { out.append(QuickAction(id: "scp.pick", title: "Pick Files…", symbol: "doc.badge.plus", shortcut: "⌃O", keywords: ["choose", "send"])) }
+        if mode != .ssh { out.append(QuickAction(id: "scp.swap", title: "Swap Direction", symbol: "arrow.up.arrow.down", shortcut: "⌃R", keywords: ["upload", "download"])) }
+        return out + [serversRow, configRow, keysRow]
+    }
+
+    /// Inside Format Text (`mode`), Create File (`createFile`).
+    public static func tool(_ tool: PasteTool, mode: FormatTextMode) -> [QuickAction] {
+        switch tool {
+        case .formatText:
+            let table = mode == .table
+            return formatModes(section: "Mode", current: mode) + [
+                QuickAction(id: "tool.copy-close", title: "Copy & Close", subtitle: table ? "HTML for Outlook" : nil, symbol: "doc.on.clipboard", shortcut: "⌘⏎", section: "Result"),
+                QuickAction(id: "tool.save", title: table ? "Save as Markdown" : "Save to File", symbol: "square.and.arrow.down", shortcut: "⌘S", keywords: ["file"]),
+                QuickAction(id: "tool.copy", title: "Copy Result", subtitle: table ? "as Markdown" : nil, symbol: "doc.on.doc", shortcut: "⌘⇧C", keywords: ["clipboard"]),
+                keysRow]
+        case .createFile:
+            return [QuickAction(id: "tool.save", title: "Save File", subtitle: "path is copied", symbol: "square.and.arrow.down", shortcut: "⌘S", keywords: ["create", "write"]), keysRow, settingsRow]
+        case .findWindow:
+            return [keysRow, settingsRow]
+        }
+    }
+
+    /// Recent Files / Recent Screenshots: the `RecentCommand.menu` rows (the same list as the right-click menu).
+    /// `useHereVerb`: what ⏎ does in the app in front; `Reveal` leaves the row out (it would sit beside Reveal in Finder).
+    public static func recent(_ cmds: [RecentCommand], useHereVerb: String) -> [QuickAction] {
+        cmds.compactMap { c in
+            if c == .useHere, useHereVerb == "Reveal" { return nil }
+            let key = c == .upload ? "⌃U" : c.hint
+            return QuickAction(id: "recent.\(c.rawValue)", title: c.title(verb: useHereVerb), symbol: c.symbol, shortcut: key)
+        }
+    }
+
+    /// Any other step: just the two lines every step has.
+    public static func generic() -> [QuickAction] { [keysRow, settingsRow] }
+
+    private static func panelModes(shortcuts: Bool, current: SSHPanelMode? = nil) -> [QuickAction] {
+        let rows: [(SSHPanelMode, String, String, String)] = [
+            (.ssh, "ssh.connect", "SSH — Connect to Server", "terminal"),
+            (.download, "ssh.download", "SCP ↓ Download from Server", "arrow.down.doc"),
+            (.upload, "ssh.upload", "SCP ↑ Upload to Server", "arrow.up.doc"),
+        ]
+        return rows.map { m, id, title, sym in
+            QuickAction(id: id, title: title, subtitle: m == current ? "Current mode" : nil, symbol: sym, shortcut: "⌘\(m.number)",
+                        disabledReason: nil, keywords: m == .ssh ? ["login", "shell", "connect"] : m == .download ? ["scp", "fetch", "pull", "get"] : ["scp", "send", "put"])
+        }
+    }
+
+    private static func formatModes(section: String?, current: FormatTextMode? = nil) -> [QuickAction] {
+        let sym = ["text.alignleft", "tablecells", "magnifyingglass", "cylinder"]
+        return FormatTextMode.allCases.enumerated().map { i, m in
+            let title = m == .table ? "Text to Table" : m.title
+            return QuickAction(id: "format.\(m.rawValue)", title: title, subtitle: m == current ? "Current mode" : nil, symbol: sym[i], shortcut: "⌘\(i + 1)",
+                               section: i == 0 ? section : nil)
+        }
+    }
+}
+
+/// The footer cue and the words of the Apple FM ⓘ popover.
+public enum QuickText {
+    public static let footerCue = "⌘K Actions"
+    public static let searchPlaceholder = "Search actions…"
+    /// where Lens looks (shown under the status in the Apple FM ⓘ popover)
+    public static let appleFMChecks = "Lens checks macOS SystemLanguageModel.default.availability (Apple Intelligence, macOS 26+) and apple_ai in settings.toml."
+}
