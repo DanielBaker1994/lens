@@ -1,4 +1,4 @@
-# tools: the Tools-tab steps that were Bansho's (Phase 3c / 3d): Create File, Pretty Print, Text to Table, Find Window.
+# tools: the Tools-tab steps that were Bansho's (Phase 3c / 3d): Create File, Format Text (Pretty Print · Table · To Grep · To SQL), Find Window.
 # Each one end to end through the real palette: Hyper+S → → → (Tools) → type the row's name → ⏎ → keys → clipboard / file out.
 # The clipboard goes in with pbcopy (the steps prefill from it); settings.toml gets [filefast] / [prettyprint] / [text-table] save-dirs under /tmp/lens-tools.
 # Screenshots: ~/lens/runs/tools-*.png.  Usage: Tests/vm/lens-vm run tools 200
@@ -23,7 +23,7 @@ html_on_clipboard() { osascript -e 'clipboard info' | grep -q "HTML"; }
 
 # 0. the rows are on the Tools tab and nothing says Needs Bansho (no stub is running)
 ~/lens/bin/keytap 1 hyper; sleep 1; snap 0-tools
-check "Hyper+S opens on the Tools tab: Create File … Find Window, no Recent Files / Screenshot rows" 'new | grep "show:" | tail -1 | grep -q "→ tool-create-file grammar-fast tool-pretty-print tool-text-table tool-find-window" && ! new | grep "show:" | tail -1 | grep -qE "recent|shot-screenshot"'
+check "Hyper+S opens on the Tools tab: Create File, Grammar fast…, Format Text, Find Window, no Recent Files / Screenshot rows" 'new | grep "show:" | tail -1 | grep -q "→ tool-create-file grammar-fast tool-format-text tool-find-window" && ! new | grep "show:" | tail -1 | grep -qE "recent|shot-screenshot"'
 close_palette
 
 # 1. Create File: name + box, ⏎ in the name saves, the path is copied
@@ -82,6 +82,53 @@ D=$(ls ${TMPDIR:-/tmp}/lens-draft-*/draft.email.html 2>/dev/null | head -1)
 check "Text to Table ⌘E built an Outlook draft from the Markdown" '[ -n "$D" ] && grep -q "Coffee" "$D"'
 check "…and closed the palette" '[ -z "$(lens_palette)" ]'
 close_palette
+
+# 3d. Format Text: one panel, four modes. Tab cycles Pretty Print → Table → To Grep → To SQL (wrapping) at ONE size, the text stays.
+printf 'alpha\nbeta alpha\ngamma\n' | pbcopy
+open_tool "format"; sleep 1; snap 6-format-pretty
+check "Format Text opens on Pretty Print for plain text" 'new | grep -q "tool: open format-text as pretty-print"'
+SZ0=$(lens_palette)
+key 48; snap 6b-format-table
+SZ1=$(lens_palette)
+key 48; snap 6c-format-grep
+SZ2=$(lens_palette)
+key 48; snap 6d-format-sql
+SZ3=$(lens_palette)
+check "Tab walks Pretty Print → Table → To Grep → To SQL" 'new | grep "format-text: mode" | tail -3 | tr "\n" " " | grep -q "mode table.*mode to-grep.*mode to-sql"'
+check "…at one fixed size in all four modes" '[ -n "$SZ0" ] && [ "$SZ0" = "$SZ1" ] && [ "$SZ1" = "$SZ2" ] && [ "$SZ2" = "$SZ3" ]'
+key 48; check "Tab wraps back to Pretty Print" 'new | grep "format-text: mode" | tail -1 | grep -q "mode pretty-print"'
+key 48 shift; check "⇧Tab goes back (To SQL)" 'new | grep "format-text: mode" | tail -1 | grep -q "mode to-sql"'
+key 20 cmd; check "⌘3 jumps to To Grep" 'new | grep "format-text: mode" | tail -1 | grep -q "mode to-grep"'
+key 36 cmd; sleep 1
+check "To Grep ⌘⏎ copies grep -E, deduped" '[ "$(pbpaste)" = "grep -E '"'"'alpha|beta|gamma'"'"'" ]'
+check "…and closed the palette" '[ -z "$(lens_palette)" ]'
+printf 'alpha beta alpha' | pbcopy
+open_tool "grep"; sleep 1
+check "typing grep in the filter opens To Grep" 'new | grep -q "tool: open format-text as to-grep"'
+key 5 cmd; sleep 0.4; snap 6e-grep-pattern-only
+key 36 cmd; sleep 1
+check "⌘G toggled to the bare pattern" '[ "$(pbpaste)" = "alpha|beta" ]'
+printf "101\n102\n102\n00123\n" | pbcopy
+open_tool "sql"; sleep 1
+check "typing sql in the filter opens To SQL" 'new | grep -q "tool: open format-text as to-sql"'
+snap 6f-sql-quoted
+key 36 cmd; sleep 1
+check "To SQL keeps 00123 as text: every token quoted" '[ "$(pbpaste)" = "IN ('"'"'101'"'"', '"'"'102'"'"', '"'"'00123'"'"')" ]'
+printf "101\n102\n102\n" | pbcopy
+open_tool "sql"; sleep 1
+key 34 cmd; key 39 cmd; sleep 0.3; snap 6g-sql-chips
+key 36 cmd; sleep 1
+check "⌘I drops IN, ⌘' makes the numbers quoted" '[ "$(pbpaste)" = "('"'"'101'"'"', '"'"'102'"'"')" ]'
+printf "101 102" | pbcopy
+open_tool "sql"; sleep 1; key 1 cmd; sleep 1
+Q=$(ls $T/pp/to-sql-*.sql 2>/dev/null | head -1)
+check "To SQL ⌘S saved a .sql under [prettyprint] save-dir" '[ -n "$Q" ] && grep -q "IN (101, 102)" "$Q"'
+check "…the box stays open" '[ -n "$(lens_palette)" ]'
+close_palette
+printf '{"a":1}' | pbcopy
+open_tool "format"; check "JSON clipboard opens Pretty Print" 'new | grep "tool: open format-text" | tail -1 | grep -q "as pretty-print"'; close_palette
+printf 'Name\tPoints\nAda\t5\nBob\t12\n' | pbcopy
+open_tool "format"; check "a table clipboard opens Table" 'new | grep "tool: open format-text" | tail -1 | grep -q "as table"'; close_palette
 
 # 4. Here row "Paste clipboard as table" in Outlook Web (needs Chrome + the fixture page; the VM may lack Chrome)
 if [ -d "/Applications/Google Chrome.app" ]; then

@@ -92,7 +92,7 @@ struct PasteToolsView: View {
 
     // MARK: Format Text
 
-    static let areaHeight: CGFloat = 296
+    static let areaHeight: CGFloat = 336
 
     private var formatText: some View {
         VStack(alignment: .leading, spacing: 8) {

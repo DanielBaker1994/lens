@@ -24,7 +24,7 @@ osascript -e 'tell application "TextEdit" to activate' -e 'tell application "Tex
 
 # 1. CLI: Lens keys, Lens keys --json, doctor
 check "Lens keys --json lists ⌘/ and ⌘W as JSON" 'lrun 20 keys --json | python3 -c "import json,sys; r=json.load(sys.stdin); k=[x[\"keys\"] for x in r]; assert \"⌘/\" in k and \"⌘W\" in k and any(x[\"scope\"]==\"global\" for x in r)"'
-check "Lens keys prints a heading per scope" 'lrun 20 keys | grep -q "^Tools pill$" && lrun 20 keys | grep -q "^Recent pill$" && ! lrun 20 keys | grep -q "^Shots pill$"'
+check "Lens keys prints a heading per scope" 'lrun 20 keys | grep -q "^Tools tab$" && lrun 20 keys | grep -q "^Recent Files tab$" && ! lrun 20 keys | grep -q "^Shots tab$"'
 check "Lens doctor has the Keys line and no Hotkey clash" 'o=$(LENS_CONFIG=~/lens/keys.toml lrun 25 doctor); echo "$o" | grep -qE "^ok +Keys +[0-9]+ keys" && ! echo "$o" | grep -q "in macOS"'
 printf '\n[hotkeys]\nkeys = "cmd+space"\n' > /tmp/lens-clash.toml; sed 's/^hotkey = .*//' ~/lens/test.toml > /tmp/lens-clash-full.toml; cat /tmp/lens-clash.toml >> /tmp/lens-clash-full.toml
 check "Lens doctor names a clash with macOS (⌘Space is Spotlight)" 'LENS_CONFIG=/tmp/lens-clash-full.toml lrun 25 doctor | grep -q "Spotlight in macOS"'
@@ -37,7 +37,7 @@ check "the log has hotkey: palette recv->shown N ms" 'new | grep -qE "hotkey: pa
 
 # 3. ⌘/ shows this step's keys (Tools pill), Esc closes the sheet only
 ~/lens/bin/keytap 44 cmd; sleep 1.2; snap 2-sheet-step
-check "⌘/ shows the key sheet for the Tools pill" 'new | grep -q "keys: sheet shown: Keys: Tools pill"'
+check "⌘/ shows the key sheet for the Tools tab" 'new | grep -q "keys: sheet shown: Keys: Tools tab"'
 ~/lens/bin/keytap 53; sleep 1
 check "Esc closes the sheet" 'new | grep -q "keys: sheet closed"'
 # 4. Hyper+/ shows every key; again closes it
