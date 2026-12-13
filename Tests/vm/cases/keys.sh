@@ -49,7 +49,7 @@ check "Hyper+/ again closes the sheet" '[ $(new | grep -c "keys: sheet closed") 
 
 # 5. ⌘W closes the palette at once, even one step deep (the sheet on top first)
 osascript -e 'tell application "TextEdit" to activate'; sleep 0.8
-hyper 49; sleep 1.2     # Hyper+Space: Here
+hyper 49; sleep 1.2     # Hyper+Space: Tools
 ~/lens/bin/typekeys "hello world"; sleep 0.5
 # Edit menu: ⌘A then ⌘C in the filter copies the typed text (no per-box patch)
 pbcopy </dev/null
@@ -64,7 +64,7 @@ snap 4-edit
 ~/lens/bin/keytap 13 cmd; sleep 1
 check "⌘W closes the palette" '[ -z "$(lens_palette)" ]'
 
-# 6. a bare digit on an empty filter runs that row (Here over TextEdit); with a filter it is text
+# 6. a bare digit on an empty filter runs that row (the app's rows on Tools, over TextEdit); with a filter it is text
 osascript -e 'tell application "TextEdit" to activate'; sleep 0.8
 hyper 49; sleep 1.2
 IDS=$(new | grep "show:" | tail -1 | sed -E 's/.*→ //')

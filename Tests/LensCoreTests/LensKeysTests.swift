@@ -26,12 +26,14 @@ struct LensKeysTests {
         #expect(LensKeys.everything(plan: plan).count > rows.count)
     }
 
-    @Test func fiveTabScopesAndTabIsATabKey() {
+    @Test func threeTabScopesAndTabIsATabKey() {
         #expect(KeyScope(rawValue: "shots") == nil)
-        #expect([KeyScope.tools, .recent, .screenshots, .ssh, .here].map(\.title) == ["Tools tab", "Recent Files tab", "Recent Screenshots tab", "SSH tab", "Here tab"])
+        #expect([KeyScope.tools, .recent, .screenshots].map(\.title) == ["Tools tab", "Recent Files tab", "Recent Screenshots tab"])
+        #expect(KeyScope(rawValue: "ssh") == nil, "SSH is no tab; its keys are the panel's (`form`)")
+        #expect(LensKeys.rows(for: .form).contains { $0.keys.contains("⌘1–⌘3") }, "the SSH & SCP panel's mode keys")
         #expect(LensKeys.rows(for: .screenshots).contains { $0.keys == "⌘E" } && LensKeys.rows(for: .screenshots).contains { $0.keys.contains("double-click") })
         #expect(!LensKeys.rows(for: .screenshots).contains { $0.keys == "⌘⌫" }, "no Forget on Recent Screenshots")
-        #expect(LensKeys.rows(for: .ssh).count >= 2)
+        #expect(LensKeys.rows(for: .tools).contains { $0.does.contains("6 SSH & SCP") && $0.does.contains("IN <APP>") })
         #expect(LensKeys.rows(for: .recent).contains { $0.keys == "⌘⌫" })
         #expect(LensKeys.rows(for: .palette).contains { $0.keys == "Tab  ⇧Tab" && $0.does.contains("tab") })
         let g = LensKeys.globalRows(plan: HotkeyPlan.resolve(top: [:], table: ["shots": .string("hyper+r")]))

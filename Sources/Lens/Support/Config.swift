@@ -24,10 +24,10 @@ struct Config: Sendable {
     var theme: LensTheme { LensTheme.parse(themeTable) }
     var recent: RecentSettings { RecentSettings.parse(recentTable) }
 
-    /// Every global key: palette (Hyper+S, opens on Tools), screenshot (Hyper+X), here (Hyper+Space, opens on Here),
+    /// Every global key: palette (Hyper+S, opens on Tools), screenshot (Hyper+X), here (Hyper+Space, opens on Tools too),
     /// and recent / tools (off until set; an old `shots = …` line is ignored). The old top-level `hotkey = …` means `here`.
     var hotkeys: HotkeyPlan { HotkeyPlan.resolve(top: settings, table: hotkeyTable) }
-    /// the key that opens Lens on Here (the orb's), or "" when off
+    /// the key that opens Lens on Tools (the orb's), or "" when off
     var hotkey: String { hotkeys.spec(.here) ?? "" }
     /// Proactive live checking + status indicator in email/Webex compose fields (on by default; toggleable from menu bar).
     var grammarBadge: Bool {
@@ -81,9 +81,9 @@ struct Config: Sendable {
 # Global keys (modifiers: hyper cmd ctrl opt shift; keys: a-z 0-9 space return f1-f12 / , . ; ' [ ] - =). "" = off.
 # An old top-level `hotkey = "…"` still works and means `here`.
 [hotkeys]
-palette = "hyper+s"        # opens the palette on Tools; pressed again while open: the next pill (Tools → Recent → Here)
+palette = "hyper+s"        # opens the palette on Tools; pressed again while open: the next tab (Tools → Recent Files → Recent Screenshots)
 screenshot = "hyper+x"     # the screenshot overlay (lens-shot, Lens's own helper)
-here = "hyper+space"       # opens the palette on Here (the rows for the app in front)
+here = "hyper+space"       # opens the palette on Tools (the app in front's rows sit under its six)
 keys = "hyper+/"           # every Lens key on one sheet (⌘/ in a panel shows that step's keys)
 # recent = "hyper+r"       # open straight on Recent / Tools (off by default)
 # tools = ""

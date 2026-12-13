@@ -10,7 +10,7 @@ public struct KeyRow: Codable, Equatable, Sendable {
 
 /// Where a key sheet is asked for: the step of the palette (or the other Lens panel) in front.
 public enum KeyScope: String, CaseIterable, Sendable {
-    case global, palette, tools, recent, screenshots, ssh, here, mark, fileSet, form, grammarFast, createFile, tool, findWindow, review, activity, toast, overlay
+    case global, palette, tools, recent, screenshots, here, mark, fileSet, form, grammarFast, createFile, tool, findWindow, review, activity, toast, overlay
 
     public var title: String {
         switch self {
@@ -19,11 +19,10 @@ public enum KeyScope: String, CaseIterable, Sendable {
         case .tools: "Tools tab"
         case .recent: "Recent Files tab"
         case .screenshots: "Recent Screenshots tab"
-        case .ssh: "SSH tab"
-        case .here: "Here tab"
+        case .here: "Actions (from the Review Drawer)"
         case .mark: "Marking files"
         case .fileSet: "A set's files"
-        case .form: "SSH / SCP boxes"
+        case .form: "SSH & SCP panel"
         case .grammarFast: "Grammar fast"
         case .createFile: "Create File"
         case .tool: "Format Text"
@@ -53,21 +52,22 @@ public enum LensKeys {
     /// Global keys come from the user's `[hotkeys]` (a key turned off is not listed).
     public static func globalRows(plan: HotkeyPlan) -> [KeyRow] {
         let what: [HotkeySlot: String] = [
-            .palette: "Open Lens on Tools (again: next tab)", .here: "Open Lens on Here", .screenshot: "Screenshot (Hyper+X again stops a recording)",
+            .palette: "Open Lens on Tools (again: next tab)", .here: "Open Lens on Tools (this app's rows under the six)", .screenshot: "Screenshot (Hyper+X again stops a recording)",
             .recent: "Open Lens on Recent Files", .tools: "Open Lens on Tools", .keys: "Every Lens key (this sheet)",
         ]
         return plan.entries.compactMap { e in what[e.slot].map { r(.global, HotkeyFormat.display(e.spec), $0) } }
     }
 
     public static let table: [KeyRow] = [
-        r(.palette, "↑ ↓  ⌃N ⌃P", "Move"), r(.palette, "Tab  ⇧Tab", "Next / previous tab, wrapping: Tools → Recent Files → Recent Screenshots → SSH → Here (in forms and steps: next / previous box)"), r(.palette, "⌘↑ ⌘↓  Home End", "First / last row"),
-        r(.palette, "⏎", "Run the row"), r(.palette, "⌘1–⌘9", "Run row 1–9 (also with a filter typed; every numbered tab and Recent list)"), r(.palette, "1–9", "Run row 1–9 while the filter is empty"),
+        r(.palette, "↑ ↓  ⌃N ⌃P", "Move"), r(.palette, "Tab  ⇧Tab", "Next / previous tab, wrapping: Tools → Recent Files → Recent Screenshots → Tools (in forms and steps: next / previous box)"), r(.palette, "⌘↑ ⌘↓  Home End", "First / last row"),
+        r(.palette, "⏎", "Run the row"), r(.palette, "⌘1–⌘9", "Run row 1–9 (also with a filter typed; Tools and the Recent lists)"), r(.palette, "1–9", "Run row 1–9 while the filter is empty"),
         r(.palette, "Esc", "Clear the filter, then back one step, then close"), r(.palette, "⌘W", "Close at once"),
-        r(.palette, "⌘K", "The row menu (Recent Files, Recent Screenshots, sets) or the ⚙ menu (Tools, SSH, Here)"), r(.palette, "⌘,", "Open settings.toml"), r(.palette, "⌘L", "Focus the filter"),
+        r(.palette, "⌘K", "The row menu (Recent Files, Recent Screenshots, sets) or the ⚙ menu (Tools)"), r(.palette, "⌘,", "Open settings.toml"), r(.palette, "⌘L", "Focus the filter"),
         r(.palette, "⌃Tab  ⌃⇧Tab  ← →", "Switch tab too (← → while the filter is empty)"), r(.palette, "⌘/", "The keys of this step"),
         r(.palette, "⌘C ⌘X ⌘V ⌘A ⌘Z ⇧⌘Z", "Edit keys, in every field"), r(.palette, "⌃W", "Delete the word before the cursor"),
-        r(.tools, "⏎", "Run the tool"), r(.tools, "1–9  ⌘1–⌘9", "Run row 1–9 at once: 1 Create File, 2 Grammar fast…, 3 Format Text, 4 Find Window, 5 Pane Shot"),
-        r(.ssh, "⏎", "Run the row"), r(.ssh, "1–3  ⌘1–⌘3", "Run row 1–3 at once: 1 SSH to server…, 2 SCP remote → local, 3 SCP local → remote"),
+        r(.tools, "⏎", "Run the row"),
+        r(.tools, "1–9  ⌘1–⌘9", "Run row 1–9 at once: 1 Create File, 2 Grammar fast…, 3 Format Text, 4 Find Window, 5 Pane Shot (Rex only), 6 SSH & SCP; 7, 8, 9… are this app's rows under “IN <APP>” (the filter finds both)"),
+        r(.tools, "⌘Y", "Activity"), r(.tools, "⌃C  ⌘C", "Copy the full path of a path row (⌘C with an empty filter)"),
         r(.here, "⌘Y", "Activity"), r(.here, "⌃C  ⌘C", "Copy the full path of a path row (⌘C with an empty filter)"),
         r(.recent, "Space", "Mark the row (with a filter typed: press ↑ ↓ first to give the list the keyboard)"), r(.recent, "⌃A", "Mark every row shown"),
         r(.recent, "⌘F", "Not here? Search all files changed today (Spotlight, same filter, same rows)"),
@@ -82,7 +82,7 @@ public enum LensKeys {
         r(.mark, "⌃U", "Upload the marks"), r(.mark, "→ ←", "Open / close a folder (Upload)"),
         r(.fileSet, "Space", "Mark the row"), r(.fileSet, "⌫", "Take out of the set (the files stay)"), r(.fileSet, "⌘Z", "Undo"), r(.fileSet, "⌃A", "Mark every row shown"),
         r(.fileSet, "⌘C", "Copy the paths"),
-        r(.form, "⏎", "Connect / run"), r(.form, "Tab", "Next part"), r(.form, "⌃Y", "Complete (SCP line)"), r(.form, "⌃R", "Swap direction (SCP line)"),
+        r(.form, "⏎", "Connect / run"), r(.form, "⌘1–⌘3  ⌃Tab  ⌃⇧Tab", "Mode: SSH · SCP ↓ Download · SCP ↑ Upload (the server carries over)"), r(.form, "Tab", "Next part"), r(.form, "⌃Y", "Complete (SCP line)"), r(.form, "⌃R", "Swap direction (SCP line)"),
         r(.form, "⌫", "Forget the highlighted remembered path (SCP line)"),
         r(.grammarFast, "⌘⏎", "Polish → clipboard"), r(.grammarFast, "⌘E", "Open the box (or the clipboard) as an Outlook draft"), r(.grammarFast, "⌘V", "Paste"),
         r(.grammarFast, "⏎", "New line in the box"), r(.grammarFast, "Tab", "Nothing (one box: the text stays)"), r(.grammarFast, "Esc", "Back to Tools"),
@@ -182,8 +182,6 @@ extension Pill {
         case .tools: .tools
         case .recent: .recent
         case .screenshots: .screenshots
-        case .ssh: .ssh
-        case .here: .here
         }
     }
 }
