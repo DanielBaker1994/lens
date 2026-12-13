@@ -27,9 +27,27 @@ Tests/vm/lens-vm pull /Users/admin/lens/shots/r1.png /tmp/r1.png
 ```bash
 Tests/vm/lens-vm job NAME BRIEF.md [REPO…]   # bundle REPOs (PATH or name=PATH; default: this repo as `lens`), clone as ~/NAME-<repo> in the VM,
                                              # copy the brief, start `claude -p … --dangerously-skip-permissions` detached (env: ~/.config/lens-agent/env), log ~/NAME.log
+Tests/vm/lens-vm job-status NAME             # one-shot status: RUNNING / DONE (exit N), recent commits, dirty files, VM disk free
 Tests/vm/lens-vm job-log NAME [LINES]        # tail the log (default 60 lines)
 Tests/vm/lens-vm job-fetch NAME              # fetch each clone's main into its host repo as branch vm/NAME (review, then merge by hand)
 ```
+
+### VM worker rules (mandatory for every agent & orchestrator)
+
+1. **Always reuse the persistent build cache — never build in `/tmp/stage`.**
+   - `Makefile` defaults to `STAGE=~/Library/Caches/LensBuild` (which holds both Swift's `scratch/` and Cargo's `cargo/` target dir).
+   - Inside the VM, build & install with `vm_build` (from `~/lens/bin/g.sh`) or:
+     ```bash
+     make app SIGN_ID=- && rsync -a --delete ~/Library/Caches/LensBuild/Lens.app/ ~/lens/Lens.app/
+     ```
+   - Never pass `STAGE=/tmp/stage` and delete it afterwards: that throws away the warm Swift + Rust build cache and adds 3–5 minutes of cold recompilation to every job.
+2. **Always reset the VM desktop before driving GUI tests.**
+   - `cleanup` in `~/lens/bin/g.sh` calls `reset_desktop` (closes stray Finder/Terminal windows and dismisses notification banners) so stacked windows never trip `Find Window`, `scp-line`, or screenshots. Call `reset_desktop` before ad-hoc interactive GUI runs too.
+3. **Isolate test state.**
+   - Pass temporary paths (`LENS_RECENT=/tmp/recent-test.json`, `LENS_SETS=/tmp/sets-test.json`, `LENS_CONFIG=/tmp/test.toml`) in new VM cases so test fixtures never pollute the VM's persistent ledgers across runs.
+4. **Keep VM disk tidy & respect GUI concurrency.**
+   - Only **one GUI-driving worker** may run per VM (shared window server, focus, clipboard, `~/lens/Lens.app`). Apple allows up to 2 concurrent macOS VMs (`tart clone lens-test lens-test-2` for 2× parallel GUI waves).
+   - `lens-vm job` auto-prunes `/tmp/*.bundle`, `/tmp/stage`, and screenshots beyond the 40 newest in `~/lens/runs` and `~/lens/shots`. Orchestrators should delete `~/NAME-<repo>` in the VM once its branch is fetched and merged.
 
 - `screenshot.sh` runs the real `lens-shot` (Lens starts it): parent pid, region capture + Return → PNG on the clipboard, Copy Text on a rendered image
   (`guest/text-image.swift`), `edit`, `kill -9` restart, Hyper+X overlay, exit with Lens. Socket helper: `guest/shot-sock.py`. `Tests/vm/lens-vm run screenshot 150`.

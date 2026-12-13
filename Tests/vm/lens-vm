@@ -10,6 +10,7 @@
 #                                                 copies the brief, runs `claude -p` (--dangerously-skip-permissions, env from
 #                                                 ~/.config/lens-agent/env in the VM) in the first clone; log ~/NAME.log
 #   Tests/vm/lens-vm job-log NAME [LINES]         tail the worker's log (default 60 lines)
+#   Tests/vm/lens-vm job-status NAME              one-shot status: running/done, recent commits, dirty files, VM disk free
 #   Tests/vm/lens-vm job-fetch NAME               fetch each clone's main into its host repo as branch vm/NAME
 # The VM (lens-test) is an APFS clone of bansho's ks-test (macOS 26, login admin/admin, sshd has
 # Accessibility + Screen Recording). scp tests use the UTM VM (utm-ubuntu), never real hosts.
@@ -83,6 +84,8 @@ job_start() {
     [[ $name =~ ^[A-Za-z0-9._-]+$ ]] || die "bad job name: $name"
     local repos=("$@"); [ ${#repos[@]} -gt 0 ] || repos=("lens=$ROOT")
     up >/dev/null
+    # prune stale bundles, stray /tmp/stage and excess old screenshots so the VM never runs tight on disk
+    gssh "rm -rf /tmp/stage /tmp/*.bundle ~/lensbuild 2>/dev/null; for d in $G/runs $G/shots; do [ -d \"\$d\" ] && ls -t \"\$d\"/*.png 2>/dev/null | tail -n +41 | xargs rm -f 2>/dev/null; done; true"
     local tmp; tmp=$(mktemp -d); mkdir -p "$STATE/jobs"; : >"$STATE/jobs/$name"
     local first="" r rn rp
     for r in "${repos[@]}"; do
@@ -95,10 +98,18 @@ job_start() {
         [ -n "$first" ] || first=$rn
     done
     grsync "$brief" ":$name-BRIEF.md"
-    gssh "set -a; [ -f ~/.config/lens-agent/env ] && . ~/.config/lens-agent/env; set +a; export PATH=\"\$HOME/.local/bin:\$HOME/.cargo/bin:\$PATH\"; cd ~/$name-$first && : >~/$name.log && nohup sh -c 'claude -p \"\$(cat ~/$name-BRIEF.md)\" --dangerously-skip-permissions' >>~/$name.log 2>&1 </dev/null &
+    gssh "set -a; [ -f ~/.config/lens-agent/env ] && . ~/.config/lens-agent/env; set +a; export PATH=\"\$HOME/.local/bin:\$HOME/.cargo/bin:\$PATH\"; cd ~/$name-$first && rm -f ~/$name.done && : >~/$name.log && nohup sh -c 'claude -p \"\$(cat ~/$name-BRIEF.md)\" --dangerously-skip-permissions; echo \$? >~/$name.done' >>~/$name.log 2>&1 </dev/null &
 sleep 1; echo started"
     rm -rf "$tmp"
-    say "job $name started in ~/$name-$first (log ~/$name.log): lens-vm job-log $name"
+    say "job $name started in ~/$name-$first (log ~/$name.log): lens-vm job-status $name"
+}
+
+job_status() {
+    local name=$1 rn="" rp br
+    if [ -f "$STATE/jobs/$name" ]; then IFS=$'\t' read -r rn rp br <"$STATE/jobs/$name"; fi
+    gssh "if [ -f ~/$name.done ]; then echo \"DONE (exit \$(cat ~/$name.done))\"; elif pgrep -f 'claude -p' >/dev/null; then echo RUNNING; else echo STOPPED; fi
+[ -n '$rn' ] && [ -d ~/$name-$rn/.git ] && { echo '--- commits ---'; git -C ~/$name-$rn log --oneline -n 5; echo '--- status ---'; git -C ~/$name-$rn status -s; }
+echo '--- disk ---'; df -h / | tail -1"
 }
 
 job_fetch() {
@@ -115,6 +126,7 @@ job_fetch() {
 case "${1:-}" in
     job) [ $# -ge 3 ] || die "usage: lens-vm job NAME BRIEF.md [REPO…]"; shift; job_start "$@" ;;
     job-log) [ $# -ge 2 ] || die "usage: lens-vm job-log NAME [LINES]"; gssh "tail -n ${3:-60} ~/$2.log" ;;
+    job-status) [ $# -eq 2 ] || die "usage: lens-vm job-status NAME"; job_status "$2" ;;
     job-fetch) [ $# -eq 2 ] || die "usage: lens-vm job-fetch NAME"; job_fetch "$2" ;;
     up) up ;;
     down) running && "$TART" stop "$VM" >/dev/null && say stopped || say "not running" ;;

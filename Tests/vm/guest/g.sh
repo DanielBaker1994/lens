@@ -13,6 +13,16 @@ shot() { screencapture -x ~/lens/shots/$1.png; }
 # the active app), then type the passphrase + Return. Usage: answer_askpass PASS [seconds]
 answer_askpass() { local n=$(wc -l < $LOG); for i in $(seq 1 $(( ${2:-20} * 5 ))); do perl -e 'select undef,undef,undef,0.2'; tail -n +$((n+1)) $LOG | grep -q "askpass: panel has the keyboard" && { ~/lens/bin/typetext "$1"; ~/lens/bin/keytap 36; echo "askpass answered after $((i/5)).$((i%5*2))s"; return 0; }; done; echo "askpass: no dialog"; return 1; }
 # kill whatever an earlier case left running (stuck transfers, dialogs, consent prompts); keeps the menu bar Lens
-cleanup() { pkill -f "Lens run" 2>/dev/null; pkill -x scp 2>/dev/null; pkill -f "MacOS/Lens Enter" 2>/dev/null; pkill -f "ssh .*-fN" 2>/dev/null; pkill -f answer_askpass 2>/dev/null; pkill -x UserNotificationCenter 2>/dev/null; pkill osascript 2>/dev/null; true; }
+cleanup() { pkill -f "Lens run" 2>/dev/null; pkill -x scp 2>/dev/null; pkill -f "MacOS/Lens Enter" 2>/dev/null; pkill -f "ssh .*-fN" 2>/dev/null; pkill -f answer_askpass 2>/dev/null; pkill -x UserNotificationCenter 2>/dev/null; pkill osascript 2>/dev/null; reset_desktop; true; }
+# close stray Finder/Terminal windows and notification banners so Find Window, SCP and screenshots start from a clean desktop
+reset_desktop() {
+  osascript -e 'tell application "Finder" to close every window' >/dev/null 2>&1 || true
+  osascript -e 'if application "Terminal" is running then tell application "Terminal" to close every window' >/dev/null 2>&1 || true
+  pkill -x UserNotificationCenter 2>/dev/null || true
+}
+# build Lens.app inside the VM reusing the persistent ~/Library/Caches/LensBuild Swift+Rust cache, then install into ~/lens/Lens.app
+vm_build() {
+  make app SIGN_ID=- && rsync -a --delete "$HOME/Library/Caches/LensBuild/Lens.app/" "$HOME/lens/Lens.app/"
+}
 # run a Lens CLI command with a limit (no timeout(1) in the VM): lrun SECONDS ARGS
 lrun() { local t=$1; shift; perl -e 'alarm shift; exec @ARGV' $t ~/lens/Lens.app/Contents/MacOS/Lens "$@" 2>&1 | grep -v IOService; }
