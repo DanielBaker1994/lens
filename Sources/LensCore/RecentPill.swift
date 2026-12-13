@@ -155,6 +155,8 @@ public enum RecentKey: Equatable, Sendable {
     case edit, merge, copyText, copyMarkdown
     /// ⌘F: Spotlight for every file changed today, with the filter typed
     case searchAll
+    /// ⌘⇧P: show / hide the right-hand preview pane
+    case togglePreview
     /// bare 1–9 on an empty filter, ⌘1–⌘9 always: row 0–8
     case row(Int)
 
@@ -188,6 +190,7 @@ public enum RecentKey: Equatable, Sendable {
             if c == "c" || k.keyCode == 8 { return .copyFile }
             if c == "r" || k.keyCode == 15 { return .reveal }
             if c == "m" || k.keyCode == 46 { return .copyMarkdown }
+            if c == "p" || k.keyCode == 35 { return .togglePreview }
         }
         if queryEmpty, k.noModifiers, let i = NavigationKey.Code.digits.firstIndex(of: k.keyCode) { return .row(i) }
         return nil
