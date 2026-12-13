@@ -41,6 +41,11 @@ final class History {
     /// SSH to server…'s Then run after ⏎ (kept only when it differs from the server's `[run]` line).
     func recordSSHRun(host: String, typed: String, configured: String?) { mutate { $0.recordSSHRun(host: host, typed: typed, configured: configured) } }
 
+    /// The remembered Then run values saved in the last 24 hours (`SSHRun.rememberedTTL`), by server key.
+    func freshSSHRunMemory() -> [String: String] { store.freshSSHRuns() }
+    /// The form's `×` on the `remembered` chip.
+    func forgetSSHRun(host: String) { mutate { $0.forgetSSHRun(host: host) } }
+
     func rewriteSuggestions() -> [String] { store.rewriteInstructions }
     /// Upload destinations for `host`: recently used, then its ssh.ini folders, then `~`.
     func dirSuggestions(for host: String) -> [String] {

@@ -38,7 +38,11 @@ public enum SSHRun {
         return (0..<panes).map { $0 < p.count && !p[$0].isEmpty ? p[$0] : nil }
     }
 
-    /// The "Then run" box when the form opens on `host`: the last value typed for it (even empty), else its `[run]` line.
+    /// How long a typed "Then run" is carried over to the next login on that server (a one-off command must not linger).
+    public static let rememberedTTL: TimeInterval = 24 * 3600
+
+    /// The "Then run" box when the form opens on `host`: the last value typed for it (even empty) when `remembered` holds it
+    /// (the caller passes only fresh ones: `HistoryStore.freshSSHRun`), else its `[run]` line.
     public static func prefill(host: String, remembered: [String: String], configured: String?) -> String {
         remembered[key(host)] ?? configured ?? ""
     }

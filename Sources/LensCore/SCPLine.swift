@@ -430,7 +430,7 @@ public enum SCPLineCheck: Sendable, Equatable {
     public static func check(direction: SCPDirection, server: String, remotePath: String, saveTo: String,
                              send: [String], home: String) -> SCPLineCheck {
         let host = server.trimmingCharacters(in: .whitespaces)
-        if direction == .upload && send.isEmpty { return .fix(.send, "Nothing to send: ⌃Y marks files") }
+        if direction == .upload && send.isEmpty { return .fix(.send, "Nothing to send: ⌃O picks files") }
         if host.isEmpty { return .fix(.server, "Type a server (⌃Y lists them)") }
         if host.contains(where: { $0.isWhitespace || $0 == "'" || $0 == "\"" }) || host.hasPrefix("-") {
             return .fix(.server, "“\(host)” is not an ssh name (no spaces, quotes or leading -)")
@@ -443,5 +443,17 @@ public enum SCPLineCheck: Sendable, Equatable {
         case .upload:
             return .upload(host: host, sources: send, remotePath: path.isEmpty ? "~" : TransferPaths.cleanRemote(path))
         }
+    }
+}
+
+
+/// The warning toast of a transfer that failed (`Upload failed` / `Download failed` + the first line that says why), so a
+/// failure is never only a glyph on the menu-bar pip.
+/// Usage: `TransferFailure.toast(upload: true, message: job.message)` → ("Upload failed", "Permission denied (publickey).")
+public enum TransferFailure {
+    public static func toast(upload: Bool, message: String?) -> (title: String, detail: String) {
+        let lines = (message ?? "").split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && !$0.hasPrefix("Log:") && !($0.hasPrefix("scp ") && $0.hasSuffix(" failed.")) }
+        return (upload ? "Upload failed" : "Download failed", String((lines.first ?? "See Activity (⌘Y)").prefix(160)))
     }
 }

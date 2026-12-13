@@ -138,11 +138,11 @@ extension RecentList {
     public static func markLabel(filterTyped: Bool) -> String { filterTyped ? "↓ Space Mark" : "Space Mark" }
 
     /// The footer of Recent Files. `onePicture`: the row is a single picture and lens-shot runs, so ⌘E / ⌘T work as on Recent Screenshots.
-    public static func filesFooter(marked: Int, verb: String, filterTyped: Bool, onePicture: Bool, inTerminal: Bool, esc: String) -> String {
+    public static func filesFooter(marked: Int, verb: String, filterTyped: Bool, onePicture: Bool, esc: String) -> String {
         var parts = ["⏎ \(verb)\(marked > 1 ? " \(marked)" : "")", markLabel(filterTyped: filterTyped), "⇧Space Look"]
         if onePicture { parts += ["⌘E Edit", "⌘T Text"] }
         parts += ["⌘K Actions", "⌘F Search today"]
-        if inTerminal { parts.append("⌃U SCP") }
+        parts.append("⌃U SCP")
         parts += ["Tab Next tab", esc]
         return parts.joined(separator: "   ")
     }

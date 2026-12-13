@@ -70,7 +70,7 @@ extension LensApp {
             }
             return true
         }
-        if k.ctrlOnly, NavigationKey.key(k, "u", 32, control: "\u{15}"), model.inTerminal {   // ⌃U: SCP local → remote with the files in Send
+        if k.ctrlOnly, NavigationKey.key(k, "u", 32, control: "\u{15}") {   // ⌃U: SCP local → remote with the files in Send (any app)
             recentRun(.upload)
             return true
         }

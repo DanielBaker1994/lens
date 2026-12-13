@@ -85,6 +85,47 @@ enum SSHSpaces {
         return .success(Opened(session: ids.session, blocks: blocks, replaced: old.count))
     }
 
+    /// The open Rex sessions, label → session id (`rex --autostart=false ls --json`: never starts a server). Empty when
+    /// Rex is not installed or not running.
+    static func openSessions(env: [String: String]) async -> [String: String] {
+        guard let rex = Executor.findRex() else { return [:] }
+        let r = await Runner.run("\(Template.quote(rex)) --autostart=false ls --json", env: env, timeout: 3, onOutput: { _ in })
+        guard r.status == 0 else { return [:] }
+        var out: [String: String] = [:]
+        for s in Rex.sessions(r.stdout) where !s.label.isEmpty && out[s.label] == nil { out[s.label] = s.id }
+        return out
+    }
+
+    /// The focused block of each open session (`rex session inspect`), in `rex ls` order: Pane Shot's session picker.
+    static func focusedBlocks(env: [String: String]) async -> [Rex.Candidate] {
+        guard let rex = Executor.findRex() else { return [] }
+        let r = Template.quote(rex)
+        let list = await Runner.run("\(r) --autostart=false ls --json", env: env, timeout: 3, onOutput: { _ in })
+        guard list.status == 0 else { return [] }
+        let sessions = Rex.sessions(list.stdout)
+        var found: [Int: Rex.Candidate] = [:]
+        await withTaskGroup(of: (Int, Rex.Candidate?).self) { group in
+            for (i, s) in sessions.enumerated() {
+                group.addTask {
+                    let o = await Runner.run("\(r) session inspect \(Template.quote(s.id)) --json", env: env, timeout: 3, onOutput: { _ in })
+                    guard o.status == 0, let f = Rex.focusedBlock(o.stdout) else { return (i, nil) }
+                    return (i, Rex.Candidate(session: f.session, label: s.label.isEmpty ? f.label : s.label, block: f.block))
+                }
+            }
+            for await (i, c) in group { if let c { found[i] = c } }
+        }
+        return found.keys.sorted().compactMap { found[$0] }
+    }
+
+    /// ⏎ on an open session: Rex.app shows it and comes to the front. Nothing is closed or restarted.
+    static func switchTo(session: String, host: String, pid: pid_t, windowTitle: String?, env: [String: String]) async {
+        guard let rex = Executor.findRex() else { return }
+        await showInApp(rex: rex, session: session, env: env)
+        let rexApp = NSRunningApplication.runningApplications(withBundleIdentifier: Rex.bundleID).first
+        await bringToFront(pid: rexApp?.processIdentifier ?? pid, windowTitle: rexApp == nil || rexApp?.processIdentifier == pid ? windowTitle : host, env: env)
+        Log.info("ssh", "switched to the open session “\(host)” (\(session))")
+    }
+
     /// `rex new` makes the session on the server only: ask the Rex app (when one is connected) to show it.
     private static func showInApp(rex: String, session: String, env: [String: String]) async {
         let r = Template.quote(rex)

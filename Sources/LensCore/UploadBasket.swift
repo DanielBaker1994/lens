@@ -34,6 +34,12 @@ public struct UploadBasket: Sendable, Equatable {
     }
 
     /// Present files of a set (missing ones are left out).
+    /// `existing` then `added`, each path once, in order (⌃O's choice added to what Send already holds).
+    public static func merged(_ existing: [String], with added: [String]) -> [String] {
+        var seen = Set<String>()
+        return (existing + added).filter { seen.insert($0).inserted }
+    }
+
     public static func present(_ setFiles: [ScreenFile]) -> [ScreenFile] { setFiles.filter { !$0.missing } }
 
     /// A set row is marked when every present file of it is in the basket (and it has one).

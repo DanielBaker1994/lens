@@ -309,9 +309,9 @@ struct RecentRenameTests {
 @Suite("Recent Files footer")
 struct RecentFooterTests {
     @Test func filterTypedSaysDownFirst() {
-        let f = RecentList.filesFooter(marked: 0, verb: "Copy", filterTyped: true, onePicture: false, inTerminal: false, esc: "Esc")
+        let f = RecentList.filesFooter(marked: 0, verb: "Copy", filterTyped: true, onePicture: false, esc: "Esc")
         #expect(f.contains("↓ Space Mark") && !f.contains("⌘E"))
-        let g = RecentList.filesFooter(marked: 2, verb: "Preview", filterTyped: false, onePicture: true, inTerminal: true, esc: "Esc")
-        #expect(g.hasPrefix("⏎ Preview 2   Space Mark   ⇧Space Look   ⌘E Edit   ⌘T Text") && g.contains("⌃U SCP"))
+        let g = RecentList.filesFooter(marked: 2, verb: "Preview", filterTyped: false, onePicture: true, esc: "Esc")
+        #expect(g.hasPrefix("⏎ Preview 2   Space Mark   ⇧Space Look   ⌘E Edit   ⌘T Text") && g.contains("⌃U SCP") && f.contains("⌃U SCP"), "⌃U SCP in every app")
     }
 }

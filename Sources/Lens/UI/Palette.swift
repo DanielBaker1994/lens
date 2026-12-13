@@ -127,7 +127,7 @@ final class LensPanel: LensMovablePanel {
         case .sshForm:
             let rows = CGFloat(model.ssh.field == .host && !model.ssh.transfer ? min(model.sshSuggestions.count, 6) : 0) * 28
             // Server · Panes · Then run (+ Password for a [pam] server); a transfer shows Server + Password only
-            return NSSize(width: w, height: chrome + 40 + (model.sshPanelMode == nil ? 0 : PaletteView.panelStripHeight) + (model.ssh.transfer ? 46 : 3 * 46) + (model.sshNeedsPassword ? 46 : 0) + rows + (model.ssh.note == nil ? 0 : 30))
+            return NSSize(width: w, height: chrome + 40 + (model.sshPanelMode == nil ? 0 : PaletteView.panelStripHeight) + (model.ssh.transfer ? 46 : 3 * 46) + (model.sshNeedsPassword ? 46 : 0) + rows + (model.ssh.note == nil ? 0 : 30) + (model.sshOpenSession == nil ? 0 : 30))
         case .scpLine:
             // the one step wider than the palette: the whole scp line in one row (approved design A)
             let rows = CGFloat(min(model.scpShown.count, PaletteView.scpListRows))
@@ -187,8 +187,10 @@ final class PaletteModel {
         var run = ""
         /// true once the box was edited on this form: then a new Server no longer refills it
         var runEdited = false
-        /// the remembered "Then run" per server (`HistoryStore.sshRun`), read when the form opens
+        /// the remembered "Then run" per server (`HistoryStore.sshRun`, only the fresh ones), read when the form opens
         var runMemory: [String: String] = [:]
+        /// the open Rex sessions: label → session id (`rex ls`, read when the form opens and when the target changes)
+        var openSessions: [String: String] = [:]
         /// held only until ⏎: then copied to the handoff (bytes, zeroed after) and cleared here
         var password = ""
         var field: SSHField = .host
@@ -213,6 +215,10 @@ final class PaletteModel {
         if let i = ssh.highlighted, s.indices.contains(i) { return s[i] }
         return ssh.host.trimmingCharacters(in: .whitespaces)
     }
+    /// The id of the open Rex session labelled like the target server (`SSHSpaces.openSessions`): ⏎ then switches to it.
+    var sshOpenSession: String? { ssh.transfer ? nil : ssh.openSessions[sshTarget] }
+    /// The Then run box shows a carried-over value (typed earlier for this server, not `[run]`, not edited now).
+    var sshRunRemembered: Bool { !ssh.transfer && !ssh.runEdited && ssh.runMemory[SSHRun.key(sshTarget)] != nil }
     /// The Password box shows only for a `[pam]` server.
     var sshNeedsPassword: Bool { ssh.transfer || ssh.rules.isPAM(sshTarget) }
     /// The Then run box for `host` before any edit: the last value typed for it, else its `[run]` line.
@@ -539,6 +545,9 @@ final class PaletteModel {
         }
     }
 
+    /// A row of Pane Shot's session picker: `selftest · block:01a…` (session label, then its focused block).
+    static func paneShotTitle(_ c: Rex.Candidate) -> String { "\(c.label.isEmpty ? "Session" : c.label) · \(c.block)" }
+
     static func count(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1 ? "" : "s")" }
 
     /// The task in a few words: "Upload 2 files", "Attach", "Download", "Polish or rewrite".
@@ -561,6 +570,7 @@ final class PaletteModel {
         case "lens:file-sets": "Set"
         case "lens:remote-dirs": "Folder"
         case "lens:remote-files", "lens:recent-files": "File"
+        case "lens:rex-panes": "Pick Rex session"
         default: nil
         }
     }
@@ -589,6 +599,7 @@ final class PaletteModel {
             case "lens:file-sets": return "Open this set"
             case "lens:remote-dirs": return "List this folder"
             case "lens:remote-files": return "Download"
+            case "lens:rex-panes": return "Capture this pane"
             case "lens:recent-files": return item.action.run == "lens:webex-attach-here" ? "Attach" : "Use this file"
             default: return "Use this"
             }
@@ -607,6 +618,7 @@ final class PaletteModel {
             return scp.direction == .download ? "Copy to this Mac" : "Copy to \(scp.server.isEmpty ? "server" : scp.server)"
         case .sshForm:
             if ssh.transfer { return "Connect to \(ssh.host)" }
+            if sshOpenSession != nil { return "Switch" }
             return ssh.field == .host && ssh.highlighted != nil ? "Connect to \(sshTarget)" : "Connect"
         default: return ""
         }
@@ -814,6 +826,12 @@ struct PaletteView: View {
     var openActivity: () -> Void = {}
     /// SSH & SCP's mode strip: a chip clicked (⌘1–⌘3 / ⌃Tab are the key monitor's).
     var switchSSHPanel: (SSHPanelMode) -> Void = { _ in }
+    /// SSH to server…: the `×` of the `remembered` chip next to Then run.
+    var clearSSHRun: () -> Void = {}
+    /// SSH to server…: the target server changed (the open Rex sessions are asked again).
+    var sshTargetChanged: () -> Void = {}
+    /// SCP local → remote: the `Pick files…` chip (⌃O).
+    var pickUploadFiles: () -> Void = {}
     /// ⚙ in the header: the action settings menu for the app in front.
     var openSettingsMenu: () -> Void = {}
     /// Right-click menu of a file set (or some of its files) in the palette.
@@ -1535,9 +1553,11 @@ struct PaletteView: View {
             return session.footer
         case .scpLine:
             let list = model.scp.completion.listOpen
-            return "⏎ \(model.acceptVerb)   ⌃Y \(list ? "Next" : "Complete")   Tab Next part   ⌘1–⌘3 Mode   ⌃R Swap\(list && model.scpShown.contains(where: \.forgettable) ? "   ⌫ Forget" : "")   \(list ? "Esc Close list" : esc)"
+            let pick = model.scp.direction == .upload ? "   ⌃O Pick files" : ""
+            return "⏎ \(model.acceptVerb)   \(model.scp.part.isText ? (list ? "↑↓ Move   ⌃Y Next" : "↓ List   ⌃Y Complete") : "⌃Y Mark")   Tab Next part   ⌘1–⌘3 Mode   ⌃R Swap\(pick)\(list && model.scpShown.contains(where: \.forgettable) ? "   ⌫ Forget" : "")   \(list ? "Esc Close list" : esc)"
         case .sshForm:
             if model.ssh.transfer { return "⏎ \(model.acceptVerb)   ⌘V Paste   \(esc)" }
+            if model.sshOpenSession != nil { return "⏎ Switch   ⌘⏎ Replace   Tab Next box   ⌘1–⌘3 Mode\(model.ssh.field == .host && !model.sshSuggestions.isEmpty ? "   ↑↓ Server" : "")   \(esc)" }
             return "⏎ \(model.acceptVerb)   Tab Next box   ⌘1–⌘3 Mode\(model.ssh.field == .host && !model.sshSuggestions.isEmpty ? "   ↑↓ Server" : "")   ⌘V Paste   \(esc)"
         case .mark:
             return model.markTyping
@@ -1641,7 +1661,15 @@ struct PaletteView: View {
                     .frame(width: 60)
                     .onChange(of: model.ssh.panes) { model.ssh.note = nil }
             }
-            sshBox("Then run", hint: "typed after login · | = per pane") {
+            if let open = model.sshOpenSession {
+                Label("Session “\(model.sshTarget)” is open · ⏎ Switch · ⌘⏎ Replace", systemImage: "rectangle.on.rectangle")
+                    .font(.system(size: 12, weight: .medium)).foregroundStyle(LensInk.accent)
+                    .padding(.horizontal, 10).frame(height: 24)
+                    .background(LensInk.accent.opacity(0.14), in: Capsule())
+                    .help("Rex session \(open)")
+                    .accessibilityIdentifier("ssh-session-open")
+            }
+            sshBox("Then run", hint: "typed after login · | = per pane", chip: model.sshRunRemembered ? AnyView(rememberedChip) : nil) {
                 // only a person's edit (the binding's setter) stops a new Server from refilling it
                 TextField("nothing", text: Binding(get: { model.ssh.run }, set: { v in
                     guard v != model.ssh.run else { return }
@@ -1665,7 +1693,22 @@ struct PaletteView: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .onChange(of: model.sshTarget) { model.sshRefreshRun() }
+        .onChange(of: model.sshTarget) { model.sshRefreshRun(); sshTargetChanged() }
+    }
+
+    /// `remembered ×` beside Then run: this value is a carry-over from an earlier login; × forgets it.
+    private var rememberedChip: some View {
+        HStack(spacing: 4) {
+            Text("remembered").font(.system(size: 10, weight: .medium))
+            Button { clearSSHRun() } label: { Image(systemName: "xmark").font(.system(size: 8, weight: .bold)) }
+                .buttonStyle(.plain).focusable(false)
+                .help("Forget this Then run (the server's [run] line shows instead)")
+                .accessibilityLabel("Clear remembered Then run")
+        }
+        .foregroundStyle(LensInk.accent)
+        .padding(.horizontal, 7).padding(.vertical, 2)
+        .background(LensInk.accent.opacity(0.14), in: Capsule())
+        .accessibilityIdentifier("ssh-run-remembered")
     }
 
     /// 8 pt gap + the strip's own height: what the panel's two steps add to their size.
@@ -1701,7 +1744,7 @@ struct PaletteView: View {
         .frame(height: Self.panelStripHeight - 8)
     }
 
-    private func sshBox<Field: View>(_ label: String, hint: String, @ViewBuilder field: () -> Field) -> some View {
+    private func sshBox<Field: View>(_ label: String, hint: String, chip: AnyView? = nil, @ViewBuilder field: () -> Field) -> some View {
         HStack(spacing: 10) {
             Text(label).font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary).frame(width: 78, alignment: .trailing)
             field()
@@ -1709,6 +1752,7 @@ struct PaletteView: View {
                 .font(.system(size: 15))
                 .padding(.horizontal, 8).padding(.vertical, 6)
                 .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 7))
+            if let chip { chip }
             Text(hint).font(.system(size: 11)).foregroundStyle(.tertiary).lineLimit(1)
             Spacer(minLength: 0)
         }
@@ -1757,6 +1801,7 @@ struct PaletteView: View {
 
     /// One part: its small uppercase label, the box (accent border when active), the ghost greyed after the text.
     @ViewBuilder private func scpPartBox(_ p: SCPPart) -> some View {
+        let dir = model.scp.direction
         let active = model.scp.part == p
         let width = Self.scpPartWidth[p]
         VStack(alignment: .leading, spacing: 4) {
@@ -1766,8 +1811,19 @@ struct PaletteView: View {
                 if p == .send {
                     HStack(spacing: 6) {
                         Image(systemName: "doc.on.doc").font(.system(size: 11))
-                        Text(model.scp.sendLabel.isEmpty ? "⌃Y marks files" : model.scp.sendLabel)
+                        Text(model.scp.sendLabel.isEmpty ? "⌃O picks files" : model.scp.sendLabel)
                             .lineLimit(1).truncationMode(.tail)
+                        if active, dir == .upload {
+                            Spacer(minLength: 0)
+                            Button { pickUploadFiles() } label: {
+                                Text("Pick files…").font(.system(size: 10.5, weight: .medium)).foregroundStyle(LensInk.accent)
+                                    .padding(.horizontal, 7).padding(.vertical, 2)
+                                    .background(LensInk.accent.opacity(0.14), in: Capsule())
+                            }
+                            .buttonStyle(.plain).focusable(false)
+                            .help("Pick files… (⌃O)")
+                            .accessibilityIdentifier("scp-pick-files")
+                        }
                     }
                     .foregroundStyle(model.scp.send.isEmpty ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.primary))
                     .frame(maxWidth: .infinity, alignment: .leading)
