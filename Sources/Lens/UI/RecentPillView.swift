@@ -20,6 +20,13 @@ final class RecentPillState {
     /// ⌘F: what Spotlight found for `foundQuery` (merged into the rows while the filter is still that text)
     var found: [RecentEntry]?
     var foundQuery = ""
+    /// ⌘⇧P: the right-hand preview pane (`filename | preview`), on by default; the choice is kept across launches.
+    var showPreview: Bool = UserDefaults.standard.object(forKey: RecentPillState.previewKey) as? Bool ?? true {
+        didSet { UserDefaults.standard.set(showPreview, forKey: RecentPillState.previewKey) }
+    }
+    static let previewKey = "lens.recent.showPreview"
+    /// The list's share of the 800 pt card while the pane shows (~54 %); the pane gets the rest minus a 1 pt hairline.
+    static let listWidth: CGFloat = 432
 
     /// ⌘R: the inline rename bar (nil = not renaming). `text` is the box, `error` what the last ⏎ refused (the box keeps the text).
     var rename: Rename?
@@ -91,8 +98,20 @@ struct RecentListView: View {
 
     var body: some View {
         let rows = model.recentRows
+        HStack(spacing: 0) {
+            listColumn(rows)
+                .frame(width: model.recent.showPreview ? RecentPillState.listWidth : nil)
+            if model.recent.showPreview {
+                Rectangle().fill(Color.primary.opacity(0.08)).frame(width: 1)
+                RecentPreviewPane(path: model.recentPreviewPath(rows), tick: model.recent.tick, shots: model.showsShots)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+    }
+
+    private func listColumn(_ rows: [RecentList.Row]) -> some View {
         let now = Date()
-        VStack(alignment: .leading, spacing: 0) {
+        return VStack(alignment: .leading, spacing: 0) {
             if let r = model.recent.rename {
                 renameBar(r)
             } else if let line = headerLine(rows) {
@@ -137,9 +156,28 @@ struct RecentListView: View {
                     if rows.indices.contains(s) { withAnimation(nil) { proxy.scrollTo(rows[s].id) } }
                 }
             }
-            if !model.showsShots, let cov = RecentService.shared.watch?.coverage { coverageLine(cov, now: now) }
+            bottomStrip(now: now)
         }
-        .onAppear { _ = now }
+    }
+
+    /// Under the list: the coverage line (Recent Files) and the preview pane's toggle (never takes the keyboard: ⌘⇧P does the same).
+    private func bottomStrip(now: Date) -> some View {
+        HStack(spacing: 0) {
+            if !model.showsShots, let cov = RecentService.shared.watch?.coverage { coverageLine(cov, now: now) }
+            Spacer(minLength: 0)
+            Button { model.recent.showPreview.toggle() } label: {
+                Image(systemName: "sidebar.right")
+                    .font(.system(size: 12))
+                    .foregroundStyle(model.recent.showPreview ? AnyShapeStyle(LensInk.accent) : AnyShapeStyle(.secondary))
+                    .frame(width: 24, height: 20)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).focusable(false)
+            .help(model.recent.showPreview ? "Hide the preview (⌘⇧P)" : "Show the preview (⌘⇧P)")
+            .accessibilityLabel(model.recent.showPreview ? "Hide preview" : "Show preview")
+            .padding(.trailing, 10)
+        }
+        .frame(height: 24)
     }
 
     /// ⌘R: the name in a box with the stem selected; ⏎ renames (an error stays here, with the text), Esc cancels (`LensApp.handleRename`).
@@ -169,7 +207,7 @@ struct RecentListView: View {
             Text("· \(RecentCoverage.notCovered)").foregroundStyle(.tertiary).lineLimit(1).truncationMode(.tail).layoutPriority(-1)
         }
         .font(.system(size: 11)).foregroundStyle(t.isGap ? Color.orange : Color.green)
-        .padding(.horizontal, 18).padding(.vertical, 5)
+        .padding(.leading, 18).padding(.vertical, 5)
         .accessibilityLabel("Coverage: \(t.line). \(RecentCoverage.notCovered)")
     }
 
@@ -230,8 +268,8 @@ struct RecentListView: View {
                 }
                 .font(.system(size: 11.5)).foregroundStyle(dim)
             }
-            Spacer(minLength: 6)
-            Text(row.age).font(.system(size: 11.5)).foregroundStyle(dim).lineLimit(1)
+            Spacer(minLength: 4)
+            Text(row.age).font(.system(size: 11.5)).foregroundStyle(dim).lineLimit(1).fixedSize().layoutPriority(2)
             if index < 9 {
                 Text("\(index + 1)").font(.system(size: 11, weight: .medium, design: .rounded)).foregroundStyle(dim)
                     .frame(width: 14)
@@ -244,6 +282,130 @@ struct RecentListView: View {
         .help(row.entry.path)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(row.name), \(row.folder), \(row.why), \(row.age)\(marked ? ", marked" : "")"))
+    }
+}
+
+extension PaletteModel {
+    /// The path the preview pane shows: the row under the cursor (never the `Not here?` row).
+    func recentPreviewPath(_ rows: [RecentList.Row]) -> String? {
+        rows.indices.contains(selected) && !rows[selected].isSearch ? rows[selected].path : nil
+    }
+}
+
+/// The right-hand pane of the Recent tabs: header (name + meta), the preview, the full path. Loads off the main thread (`FilePreviewLoader`),
+/// a cached row shows at once, a moving cursor cancels what it left behind. Never takes the keyboard.
+struct RecentPreviewPane: View {
+    let path: String?
+    let tick: Int
+    let shots: Bool
+    @State private var data: FilePreviewData?
+    @State private var loadedPath: String?
+
+    private var shown: FilePreviewData? { data?.path == path ? data : nil }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let path {
+                header(path)
+                Divider().opacity(0.5)
+                content(path).frame(maxWidth: .infinity, maxHeight: .infinity)
+                Divider().opacity(0.5)
+                Text(path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
+                    .font(.system(size: 10.5)).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle)
+                    .padding(.horizontal, 12).frame(height: 24, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                Text("Select a file to preview").font(.system(size: 13)).foregroundStyle(.tertiary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .task(id: "\(path ?? "")#\(tick)") {
+            guard let path else { data = nil; return }
+            if let c = FilePreviewLoader.shared.cachedLatest(path) { data = c } else {
+                data = nil
+                try? await Task.sleep(nanoseconds: 70_000_000)   // a quick ↓ ↓ ↓ never starts the loads it passes
+                if Task.isCancelled { return }
+            }
+            if let d = await FilePreviewLoader.shared.load(path), !Task.isCancelled { data = d }
+        }
+    }
+
+    private func header(_ path: String) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text((path as NSString).lastPathComponent).font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+            Text(shown?.meta ?? " ").font(.system(size: 11.5)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 7)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private func content(_ path: String) -> some View {
+        if let d = shown {
+            switch d.kind {
+            case .image:
+                if let img = d.image {
+                    Image(nsImage: img).resizable().aspectRatio(contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: 4))
+                        .padding(10).frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Color.black.opacity(0.22))
+                }
+            case .pdf:
+                if let img = d.image {
+                    Image(nsImage: img).resizable().aspectRatio(contentMode: .fit).background(Color.white)
+                        .shadow(color: .black.opacity(0.3), radius: 4, y: 1)
+                        .padding(14).frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Color.primary.opacity(0.05))
+                }
+            case .text:
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(d.text ?? "").font(.system(size: 11.5, design: .monospaced)).textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
+                        if d.truncated { Text("… truncated (first 120 lines · 16 KB)").font(.system(size: 10.5)).foregroundStyle(.tertiary) }
+                        if d.text?.characters.isEmpty ?? true, !d.truncated { Text("Empty file").font(.system(size: 12)).foregroundStyle(.tertiary) }
+                    }
+                    .padding(10)
+                }
+            case .folder:
+                folder(d)
+            case .binary, .missing:
+                card(d)
+            }
+        } else {
+            Color.clear
+        }
+    }
+
+    private func folder(_ d: FilePreviewData) -> some View {
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                ForEach(d.entries) { e in
+                    HStack(spacing: 8) {
+                        Image(nsImage: NSWorkspace.shared.icon(forFile: e.path)).resizable().frame(width: 18, height: 18)
+                        Text(e.name).font(.system(size: 12)).lineLimit(1).truncationMode(.middle)
+                        Spacer(minLength: 6)
+                        if let s = e.size { Text(FilePreview.sizeText(s)).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize() }
+                    }
+                    .padding(.horizontal, 12).frame(height: 24)
+                }
+                if d.entries.isEmpty { Text("Empty folder").font(.system(size: 12)).foregroundStyle(.tertiary).padding(12) }
+            }
+            .padding(.vertical, 4)
+        }
+    }
+
+    private func card(_ d: FilePreviewData) -> some View {
+        VStack(spacing: 8) {
+            Image(nsImage: NSWorkspace.shared.icon(forFile: d.path)).resizable().frame(width: 72, height: 72)
+            Text(d.name).font(.system(size: 13, weight: .medium)).lineLimit(2).truncationMode(.middle).multilineTextAlignment(.center)
+            if d.kind == .missing {
+                Text("File moved or deleted").font(.system(size: 12)).foregroundStyle(.orange)
+            } else {
+                if !d.typeDescription.isEmpty { Text(d.typeDescription).font(.system(size: 12)).foregroundStyle(.secondary) }
+                Text(d.meta).font(.system(size: 11.5)).foregroundStyle(.secondary)
+            }
+            Text(d.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")).font(.system(size: 10.5)).foregroundStyle(.tertiary)
+                .lineLimit(3).truncationMode(.middle).multilineTextAlignment(.center).padding(.horizontal, 16)
+        }
+        .padding(12).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

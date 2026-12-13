@@ -50,6 +50,7 @@ extension LensApp {
                     model.recent.note = nil
                 }
             case .searchAll: searchAllToday()
+            case .togglePreview: model.recent.showPreview.toggle(); Log.info("recent", "preview pane: \(model.recent.showPreview ? "on" : "off")")
             case .markAll: model.recent.marks = RecentList.toggleAll(rows, marked: model.recent.marks); model.recent.note = nil
             case .menu: recentMenuFromKeyboard()
             case .row(let i):
