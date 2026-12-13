@@ -23,7 +23,7 @@ html_on_clipboard() { osascript -e 'clipboard info' | grep -q "HTML"; }
 
 # 0. the rows are on the Tools tab and nothing says Needs Bansho (no stub is running)
 ~/lens/bin/keytap 1 hyper; sleep 1; snap 0-tools
-check "Hyper+S opens on the Tools tab: Create File, Grammar fast…, Format Text, Find Window, (Pane Shot,) SSH & SCP, no Recent Files / Screenshot rows" 'new | grep "show:" | tail -1 | grep -qE "→ tool-create-file grammar-fast tool-format-text tool-find-window (shot-pane-shot )?tool-ssh-scp" && ! new | grep "show:" | tail -1 | grep -qE "recent|shot-screenshot"'
+check "Hyper+S opens on the Tools tab: Create File, Grammar fast…, SSH & SCP, Format Text, Find Window, (Pane Shot,) no Recent Files / Screenshot rows" 'new | grep "show:" | tail -1 | grep -qE "→ tool-create-file grammar-fast tool-ssh-scp tool-format-text tool-find-window( shot-pane-shot)?" && ! new | grep "show:" | tail -1 | grep -qE "recent|shot-screenshot"'
 close_palette
 
 # 1. Create File: name + box, ⏎ in the name saves, the path is copied

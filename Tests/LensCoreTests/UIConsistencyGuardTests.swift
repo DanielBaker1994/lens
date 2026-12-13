@@ -595,7 +595,7 @@ struct UIConsistencyGuardTests {
         #expect(Pill.allCases.map(\.rawValue) == ["tools", "recent", "screenshots"], "Tab order: \(section)")
         #expect(Pill.allCases.map(\.title) == ["Tools", "Recent Files", "Recent Screenshots"], "one name per tab: \(section)")
         #expect(!HotkeySlot.allCases.map(\.rawValue).contains("shots"), "no `shots` hotkey slot (an old line is ignored): \(section)")
-        #expect(ToolRows.rows.map(\.title) == ["Create File", "Grammar fast…", "Format Text", "Find Window", "Pane Shot", "SSH & SCP"], "Tools rows 1–6: \(section)")
+        #expect(ToolRows.rows.map(\.title) == ["Create File", "Grammar fast…", "SSH & SCP", "Format Text", "Find Window", "Pane Shot"], "Tools rows 1–6: \(section)")
         #expect(ToolRows.rows.allSatisfy { !["shot-screenshot", "shot-screenshot-recents", "tools-recent-files"].contains($0.id) }, "no Screenshot / Recent rows in Tools: \(section)")
         for k in ["case .edit", "case .merge", "case .copyText", "case .copyMarkdown", "case .preview", "case .useHere"] {
             #expect(recentApp.contains(k), "LensApp+Recent.swift does not handle `\(k)`: \(section)")
@@ -625,7 +625,27 @@ struct UIConsistencyGuardTests {
         #expect(Self.doc.contains("Screenshot history") == false || Self.doc.contains("Recent Screenshots"), "doctor line name: \(section)")
     }
 
-    /// Tools row 6 `SSH & SCP`: one panel, three modes (`SSHPanelMode`), the front app's rows under the six: on every surface.
+    /// Grammar fast… (Tools row 2): engine strip, in-window result, history rail, prompt view; the clipboard only on a copy: on every surface.
+    @Test func grammarFastEnginesResultAndHistoryStayInStep() {
+        let section = "docs/UI-SURFACES.md §3 `grammar-fast`"
+        let palette = Self.read("Sources/Lens/UI/Palette.swift")
+        let app = Self.lensApp
+        #expect(ToolRows.rows[1].id == GrammarFast.actionID && ToolRows.rows[2].id == ToolRows.sshScpID, "Grammar fast… is row 2, SSH & SCP row 3: \(section)")
+        #expect(palette.contains("grammarToolbar") && palette.contains("grammarRail") && palette.contains("grammarPrompt") && palette.contains("GrammarEngine.allCases"), "Palette lost the engine strip / history rail / prompt view: \(section)")
+        let handle = Self.body(of: "handleGrammarFast", in: app) ?? ""
+        for key in ["GrammarEngine.forNumber", "grammarShowPrompt", "grammarShowHistory", "newGrammar", "copyGrammarOutput"] {
+            #expect(handle.contains(key), "handleGrammarFast lost `\(key)`: \(section)")
+        }
+        // the clipboard is touched by a copy only: neither the polish nor its result handler writes it
+        #expect(!(Self.body(of: "runGrammar", in: app) ?? "").contains("setClipboard") && !(Self.body(of: "polishGrammar", in: app) ?? "").contains("setClipboard"), "a polish must not overwrite the clipboard: \(section)")
+        #expect(Self.read("Sources/Lens/Core/GrammarAgent.swift").contains("LocalAI.fixGrammar") && Self.read("Sources/Lens/Core/LocalAI.swift").contains("static let emailGrammarInstructions"), "Apple FM engine / prompt: \(section)")
+        #expect(GrammarFast.footer.contains("⌘1–⌘3") && GrammarFast.footer.contains("⌃C") && GrammarFast.footer.contains("⌘P") && GrammarFast.footer.contains("⌘H"), "footer lists the new keys: \(section)")
+        let doc = Self.read("docs/UI-SURFACES.md")
+        #expect(doc.contains("GrammarHistory") && doc.contains("GrammarEngine") && doc.contains("grammar-fast.sh"), "docs/UI-SURFACES.md must describe the upgrade: \(section)")
+        #expect(app.contains("Haiku, Sonnet or Apple FM polishes it in the window"), "menu bar tip: \(section)")
+    }
+
+    /// Tools row 3 `SSH & SCP`: one panel, three modes (`SSHPanelMode`), the front app's rows under the six: on every surface.
     @Test func sshScpPanelAndToolsSectionStayInStep() {
         let section = "docs/UI-SURFACES.md §2.7 Tools tab: rows 1–6 + IN <APP>, SSH & SCP panel"
         let palette = Self.read("Sources/Lens/UI/Palette.swift")

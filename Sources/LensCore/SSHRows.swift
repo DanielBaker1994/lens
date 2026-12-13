@@ -1,6 +1,6 @@
 import Foundation
 
-/// The three server rows behind Tools row 6 "SSH & SCP" (one panel with three modes, `SSHPanelMode`): server work from any app.
+/// The three server rows behind Tools row 3 "SSH & SCP" (one panel with three modes, `SSHPanelMode`): server work from any app.
 /// Ids and runs are the ones the rows had in Here / the old SSH tab (jobs, `Lens run`, `dev-run` and the menu bar keep working);
 /// they live here, never in `DefaultActions` (nothing server-related is tied to the app in front).
 /// SCP local → remote sends the Finder selection or the files on screen when there are any, else the line opens with Send empty.
@@ -47,7 +47,7 @@ public enum SSHRows {
     }
 }
 
-/// The one "SSH & SCP" panel (Tools row 6): three modes in one strip, `SSH ⌘1 · SCP ↓ Download ⌘2 · SCP ↑ Upload ⌘3`.
+/// The one "SSH & SCP" panel (Tools row 3): three modes in one strip, `SSH ⌘1 · SCP ↓ Download ⌘2 · SCP ↑ Upload ⌘3`.
 /// Usage: `SSHPanelMode.initial(query: "upload", sshHosts: hosts, inRemoteShell: false, hasLocalFiles: false)` → `.upload`
 public enum SSHPanelMode: String, CaseIterable, Sendable {
     case ssh, download, upload

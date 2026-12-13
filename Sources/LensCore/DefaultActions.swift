@@ -49,7 +49,7 @@ public enum DefaultActions {
     public static let reviewIssuesRun = "lens:review-issues"
     public static func reviewTitle(_ n: Int) -> String { "Review \(n) issue\(n == 1 ? "" : "s")" }
 
-    /// The row that opens a Rex session of ssh blocks ("SSH to server…", Tools row 6 SSH & SCP, `SSHRows`); typing a server's name finds it.
+    /// The row that opens a Rex session of ssh blocks ("SSH to server…", Tools row 3 SSH & SCP, `SSHRows`); typing a server's name finds it.
     public static let sshSpaceRun = "lens:ssh-space"
 
     public static let toml = """
@@ -266,13 +266,13 @@ public enum DefaultActions {
     needs = "jira_url"
     run = "[ -n \\"$LENS_JIRA_URL\\" ] || { echo 'set jira_url in ~/external/lens/settings.toml'; exit 1; }; open \\"$LENS_JIRA_URL/browse/\\"{entity}"
 
-    # ---- Grammar fast…: paste a block, Haiku polishes it headless, the result lands on the clipboard ----
+    # ---- Grammar fast…: paste a block, Haiku / Sonnet / Apple FM polishes it in the window, you copy the result ----
 
     [[action]]
     id = "\(GrammarFast.actionID)"
     title = "\(GrammarFast.title)"
     icon = "wand.and.sparkles"
-    keywords = ["grammar", "fast", "polish", "fix", "spelling", "paste", "clipboard", "haiku"]
+    keywords = ["grammar", "fast", "polish", "fix", "spelling", "paste", "clipboard", "haiku", "sonnet", "apple", "fm"]
     apps = \(grammarFastApps)
     run = "\(GrammarFast.run)"
     """

@@ -100,11 +100,11 @@ import Foundation
     @Test func rowsPerPill() {
         func ids(_ p: Pill, rex: Bool = true) -> [String] { ToolRows.actions(for: p, rex: rex).map(\.title) }
         #expect(ids(.recent).isEmpty && ids(.screenshots).isEmpty, "the Recent tabs are native lists, no forwarded row")
-        #expect(ids(.tools) == ["Create File", "Grammar fast…", "Format Text", "Find Window", "Pane Shot", "SSH & SCP"], "rows 1–6, fixed order")
-        #expect(ids(.tools, rex: false) == ["Create File", "Grammar fast…", "Format Text", "Find Window", "SSH & SCP"], "no Rex: SSH & SCP is row 5")
+        #expect(ids(.tools) == ["Create File", "Grammar fast…", "SSH & SCP", "Format Text", "Find Window", "Pane Shot"], "rows 1–6, fixed order")
+        #expect(ids(.tools, rex: false) == ["Create File", "Grammar fast…", "SSH & SCP", "Format Text", "Find Window"], "no Rex: Pane Shot is last, nothing else moves")
         let all = ToolRows.rows.map(\.command)
         #expect(Set(all) == ["filefast", "grammar-fast", "format-text", "find-window", "pane-shot", "ssh-scp"])
-        let ssh = ToolRows.actions(for: .tools, rex: true).last!
+        let ssh = ToolRows.actions(for: .tools, rex: true)[2]
         #expect(ssh.id == "tool-ssh-scp" && ssh.run == "lens:ssh-scp" && ssh.icon == "terminal")
         #expect(ToolRows.detail(id: "tool-ssh-scp") == "SSH · SCP ↓ Download · SCP ↑ Upload")
         #expect(ToolRows.detail(id: "tool-format-text") == "Pretty Print · Table · To Grep · To SQL")
@@ -261,7 +261,7 @@ import Foundation
         #expect(s.count == 2 && s[0].divider == nil && s[0].header == nil)
         #expect(s[1].divider == "IN TERMINAL")
         let flat = s.flatMap(\.items).map(\.action.id)
-        #expect(flat.prefix(6) == ["tool-create-file", "grammar-fast", "tool-format-text", "tool-find-window", "shot-pane-shot", "tool-ssh-scp"])
+        #expect(flat.prefix(6) == ["tool-create-file", "grammar-fast", "tool-ssh-scp", "tool-format-text", "tool-find-window", "shot-pane-shot"])
         #expect(flat.suffix(2) == ["terminal-mark-files", "terminal-x"], "7, 8: the app's rows; Grammar fast… is not shown twice")
         #expect(flat.filter { $0 == "grammar-fast" }.count == 1)
     }
@@ -313,5 +313,39 @@ struct RecentFooterTests {
         #expect(f.contains("↓ Space Mark") && !f.contains("⌘E"))
         let g = RecentList.filesFooter(marked: 2, verb: "Preview", filterTyped: false, onePicture: true, esc: "Esc")
         #expect(g.hasPrefix("⏎ Preview 2   Space Mark   ⇧Space Look   ⌘E Edit   ⌘T Text") && g.contains("⌃U SCP") && f.contains("⌃U SCP"), "⌃U SCP in every app")
+    }
+}
+
+
+/// `PaletteModel.ctx.didSet`: the terminal's late context refresh (`ContextCapture.enrichTerminal`) must not move the
+/// highlight. Both lists are built through `PaletteSections.tools` (the same path as `sections`), then `reselect` runs.
+@Suite struct ContextRefreshFocusTests {
+    func item(_ id: String) -> PaletteItem { PaletteItem(action: Action(id: id, title: id, run: "x"), entity: nil, score: 0) }
+    var tools: [PaletteItem] { ToolRows.actions(for: .tools, rex: true).map { PaletteItem(action: $0, entity: nil, score: 0) } }
+    func list(_ app: [String]) -> [PaletteItem] {
+        PaletteSections.tools(tools, appItems: app.map(item), appName: "Terminal", query: "").flatMap(\.items)
+    }
+    // before the enrichment Terminal has fewer rows; after it a mark / ssh row appears in front
+    var before: [PaletteItem] { list(["terminal-a", "terminal-b"]) }
+    var after: [PaletteItem] { list(["terminal-new", "terminal-a", "terminal-b"]) }
+
+    @Test func rowOneStaysOnCreateFile() {
+        #expect(PaletteSections.reselect(0, previous: before, next: after) == 0)
+        #expect(after[0].action.id == "tool-create-file")
+    }
+    @Test func theOldCalculationWouldHaveJumpedToTheTerminalRow() {
+        // what the bug did: the old list was built from the app's rows alone, so index 0 was "terminal-a" and the new list moved the highlight to row 7
+        let appOnly = PaletteSections.build(["terminal-a", "terminal-b"].map(item)).flatMap(\.items)
+        #expect(PaletteSections.reselect(0, previous: appOnly, next: after) == 7)
+        #expect(PaletteSections.reselect(0, previous: before, next: after) == 0, "the same path for both lists: no jump")
+    }
+    @Test func anAppRowKeepsItsHighlightWhereverItMoves() {
+        let i = before.firstIndex { $0.action.id == "terminal-b" }!
+        let j = PaletteSections.reselect(i, previous: before, next: after)
+        #expect(after[j].action.id == "terminal-b" && j == i + 1)
+    }
+    @Test func aVanishedRowClampsToTheList() {
+        #expect(PaletteSections.reselect(before.count - 1, previous: before, next: list([])) == 5)
+        #expect(PaletteSections.reselect(0, previous: [], next: []) == 0)
     }
 }

@@ -1,15 +1,19 @@
 import Foundation
 
-/// "Grammar fast…": paste a block, Haiku polishes it headless, the clipboard gets the result. Pure rules: which apps
+/// "Grammar fast…": paste a block, an engine (Haiku · Sonnet · Apple FM) polishes it in the window; Copy puts it on the clipboard. Pure rules: which apps
 /// show the row, the guard on the agent's file, the orb's phase, the agent's settings. The app side is `GrammarAgent`.
 public enum GrammarFast {
     public static let actionID = "grammar-fast"
     public static let run = "lens:grammar-fast"
     public static let title = "Grammar fast…"
     public static let menuTitle = "Grammar Fast…"
-    public static let footer = "⌘⏎ Polish → clipboard   ⌘E Outlook draft   ⌘V Paste   Esc"
-    public static let toastTitle = "Polished text copied"
-    public static let toastSubtitle = "⌘V to paste"
+    /// the Tools row's one-line detail
+    public static let detail = "polish text · Haiku · Sonnet · Apple FM"
+    public static let footer = "⌘⏎ Polish   ⌃C Copy result   ⌘1–⌘3 Engine   ⌘P Prompt   ⌘H History   ⌘E Outlook   Esc"
+    public static let promptFooter = "⌘P / Esc Back to the text   ⌘1–⌘3 Engine"
+    /// the clipboard is untouched until a copy: said under the box
+    public static let hint = "⌘⏎ polishes here · the clipboard stays as it is until you copy (⌃C)"
+    public static let copiedMessage = "Copied ✓"
     /// the paste box: 720 pt wide, at least 10 lines
     public static let boxWidth = 768
     public static let boxLines = 16
@@ -138,14 +142,115 @@ public enum GrammarFast {
         template.replacingOccurrences(of: "__FOLDER__", with: folder)
     }
 
-    /// `claude -p` fallback arguments (same rules and tools)
-    public static func claudeArgs(file: String, note: String? = nil) -> [String] {
+    /// `claude -p` arguments (same rules and tools); `model` picks `--model haiku` / `--model sonnet` (Apple FM never runs claude: Haiku's args).
+    public static func claudeArgs(file: String, note: String? = nil, model: GrammarEngine = .haiku) -> [String] {
         ["-p", request(file: file, note: note), "--permission-mode", "auto", "--tools", "Read,Edit", "--strict-mcp-config",
-         "--disable-slash-commands", "--no-chrome", "--model", "haiku"]
+         "--disable-slash-commands", "--no-chrome", "--model", model.claudeModel ?? GrammarEngine.haiku.claudeModel!]
+    }
+
+    /// How many places the polish changed: word-level, an edited word counts once (insert + delete pair).
+    /// Usage: `GrammarFast.changeCount(original: "teh cat", polished: "the cat")` → 1
+    public static func changeCount(original: String, polished: String) -> Int {
+        let a = original.split(whereSeparator: \.isWhitespace).map(String.init)
+        let b = polished.split(whereSeparator: \.isWhitespace).map(String.init)
+        var removed = 0, inserted = 0
+        for c in b.difference(from: a) {
+            switch c { case .remove: removed += 1; case .insert: inserted += 1 }
+        }
+        return max(removed, inserted)
+    }
+
+    /// `Polished · 1.2s · Haiku · 3 changes` (the summary under the result).
+    public static func summary(seconds: Double, engine: GrammarEngine, changes: Int) -> String {
+        "Polished · " + String(format: "%.1f", seconds) + "s · \(engine.title) · " + (changes == 0 ? "no changes" : changes == 1 ? "1 change" : "\(changes) changes")
     }
 
     /// The one-line request: `polish FILE`, plus ` — NOTE` on a retry.
     public static func request(file: String, note: String? = nil) -> String {
         "polish \(file)" + (note.map { " — \($0)" } ?? "")
+    }
+}
+
+
+/// The engine behind a polish: Haiku and Sonnet run `claude -p` with that model, Apple FM runs on-device (`LocalAI`).
+/// The last choice is kept in UserDefaults (`GrammarEngine.stored`); the default is Haiku.
+public enum GrammarEngine: String, CaseIterable, Codable, Sendable {
+    case haiku, sonnet, appleFM
+
+    public static let defaultsKey = "grammarFastEngine"
+
+    public var title: String {
+        switch self { case .haiku: "Haiku"; case .sonnet: "Sonnet"; case .appleFM: "Apple FM" }
+    }
+    /// `⌘1` Haiku, `⌘2` Sonnet, `⌘3` Apple FM
+    public var number: Int { (Self.allCases.firstIndex(of: self) ?? 0) + 1 }
+    /// the `claude --model` value (nil for Apple FM, which never runs claude)
+    public var claudeModel: String? {
+        switch self { case .haiku: "haiku"; case .sonnet: "sonnet"; case .appleFM: nil }
+    }
+    public var runsClaude: Bool { claudeModel != nil }
+    public static func forNumber(_ n: Int) -> GrammarEngine? { allCases.first { $0.number == n } }
+
+    /// The remembered engine (Haiku when none, or when the stored value is unknown).
+    public static func stored(_ defaults: UserDefaults = .standard) -> GrammarEngine {
+        defaults.string(forKey: defaultsKey).flatMap(GrammarEngine.init(rawValue:)) ?? .haiku
+    }
+    public func store(_ defaults: UserDefaults = .standard) { defaults.set(rawValue, forKey: Self.defaultsKey) }
+}
+
+/// The polishes you made: newest first, at most 30, kept in `~/Library/Application Support/lens/grammar-history.json`
+/// (tests: `LENS_GRAMMAR_HISTORY=/tmp/x.json`). Pure: `LensApp` loads it once and saves after each polish.
+public struct GrammarHistory: Codable, Equatable, Sendable {
+    public struct Entry: Codable, Equatable, Sendable, Identifiable {
+        public var id: String
+        public var createdAt: Date
+        public var engine: GrammarEngine
+        public var original: String
+        public var polished: String
+        public var durationSeconds: Double
+        public init(id: String = UUID().uuidString, createdAt: Date = Date(), engine: GrammarEngine, original: String, polished: String, durationSeconds: Double) {
+            self.id = id; self.createdAt = createdAt; self.engine = engine
+            self.original = original; self.polished = polished; self.durationSeconds = durationSeconds
+        }
+        /// the rail's one line: the first non-empty line of the original
+        public var title: String {
+            let line = original.split(separator: "\n", omittingEmptySubsequences: true).first.map(String.init) ?? original
+            let t = line.trimmingCharacters(in: .whitespaces)
+            return t.count > 40 ? String(t.prefix(40)) + "…" : t
+        }
+    }
+
+    public static let cap = 30
+    public private(set) var entries: [Entry]
+    public init(entries: [Entry] = []) { self.entries = Array(entries.prefix(Self.cap)) }
+
+    /// Newest first; the 31st oldest falls off.
+    public mutating func add(_ entry: Entry) {
+        entries.insert(entry, at: 0)
+        if entries.count > Self.cap { entries.removeLast(entries.count - Self.cap) }
+    }
+    public mutating func remove(id: String) { entries.removeAll { $0.id == id } }
+
+    public static var defaultURL: URL {
+        if let p = ProcessInfo.processInfo.environment["LENS_GRAMMAR_HISTORY"], !p.isEmpty { return URL(fileURLWithPath: p) }
+        return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/lens/grammar-history.json")
+    }
+    static func coder() -> (JSONEncoder, JSONDecoder) {
+        let e = JSONEncoder(); e.dateEncodingStrategy = .iso8601; e.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let d = JSONDecoder(); d.dateDecodingStrategy = .iso8601
+        return (e, d)
+    }
+    /// A missing or unreadable file is an empty history (never a crash, never a thrown error at the UI).
+    public static func load(from url: URL = defaultURL) -> GrammarHistory {
+        guard let data = try? Data(contentsOf: url), let h = try? coder().1.decode(GrammarHistory.self, from: data) else { return GrammarHistory() }
+        return GrammarHistory(entries: h.entries)
+    }
+    @discardableResult
+    public func save(to url: URL = defaultURL) -> Bool {
+        do {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Self.coder().0.encode(self).write(to: url, options: .atomic)
+            return true
+        } catch { return false }
     }
 }

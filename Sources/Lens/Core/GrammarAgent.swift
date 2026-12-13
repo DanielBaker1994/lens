@@ -1,7 +1,7 @@
 import Foundation
 import LensCore
 
-/// Grammar fast's agent: headless Haiku with its own rules (`Contents/Resources/grammar-agent/`), run in
+/// Grammar fast's engines: Haiku / Sonnet (headless `claude -p` with its own rules) (`Contents/Resources/grammar-agent/`), run in
 /// `~/Library/Application Support/Lens/grammar-agent/`. Runs `claude -p` headless (there is no warm agent any more).
 /// Contract: write the text to a new file there, ask the agent to `polish FILE`, read the file back; the chat reply is ignored.
 /// Test stub: `LENS_GRAMMAR_AGENT=stub` fixes "teh" → "the"; `stub-preface` writes a preface (the guard must refuse it).
@@ -15,7 +15,7 @@ enum GrammarAgent {
         return v.isEmpty ? nil : v
     }
 
-    struct Reply { var file: URL; var text: String; var way: String; var warm: Bool }
+    struct Reply { var file: URL?; var text: String; var way: String; var warm: Bool }
     enum Failure: Error { case message(String, file: URL?) }
 
     /// Copies CLAUDE.md and settings.json from the bundle (settings.json with this folder filled in) when they differ.
@@ -79,7 +79,26 @@ enum GrammarAgent {
         for f in files.dropFirst(30) { try? fm.removeItem(at: f) }
     }
 
-    static func polish(_ text: String, note: String? = nil) async -> Result<Reply, Failure> {
+    /// The prompt Markdown the Claude engines follow: the installed copy, else the one in the app bundle.
+    static func promptMarkdown() -> String {
+        let installed = folder.appendingPathComponent("CLAUDE.md")
+        if let t = try? String(contentsOf: installed, encoding: .utf8), !t.isEmpty { return t }
+        if let b = Bundle.main.resourceURL?.appendingPathComponent("grammar-agent/CLAUDE.md"), let t = try? String(contentsOf: b, encoding: .utf8) { return t }
+        return "The grammar agent's CLAUDE.md was not found (\(installed.path))."
+    }
+    /// What ⌘P shows for `engine`: CLAUDE.md for Haiku / Sonnet, `LocalAI`'s instructions for Apple FM.
+    static func prompt(for engine: GrammarEngine) -> String {
+        engine.runsClaude ? promptMarkdown() : LocalAI.emailGrammarInstructions
+    }
+
+    /// Runs one polish with `engine`. `LENS_GRAMMAR_AGENT=stub` answers for every engine (tests stay offline).
+    static func polish(_ text: String, note: String? = nil, engine: GrammarEngine = .haiku, config: Config = Config.load()) async -> Result<Reply, Failure> {
+        if stubMode == nil, engine == .appleFM {
+            switch await LocalAI.fixGrammar(text, webex: false, config: config) {
+            case .success(let out): return .success(Reply(file: nil, text: out, way: "Apple FM", warm: false))
+            case .failure(let e): return .failure(.message(e.message, file: nil))
+            }
+        }
         install()
         prune()
         let file = folder.appendingPathComponent("req-\(Int(Date().timeIntervalSince1970 * 1000)).md")
@@ -98,10 +117,10 @@ enum GrammarAgent {
         guard let claude = Executor.findExecutable("claude") else {
             return .failure(.message("needs claude on PATH", file: file))
         }
-        let cmd = "cd \(Template.quote(folder.path)) && \(Template.quote(claude)) " + GrammarFast.claudeArgs(file: file.path, note: note).map(Template.quote).joined(separator: " ")
+        let cmd = "cd \(Template.quote(folder.path)) && \(Template.quote(claude)) " + GrammarFast.claudeArgs(file: file.path, note: note, model: engine).map(Template.quote).joined(separator: " ")
         let r = await Runner.run(cmd, env: ProcessInfo.processInfo.environment, timeout: 180, onOutput: quiet)
         guard r.status == 0, let out = try? String(contentsOf: file, encoding: .utf8) else {
-            return .failure(.message("claude -p failed (exit \(r.status)): \(AppContext.short(r.stderr.isEmpty ? r.stdout : r.stderr, 200))", file: file))
+            return .failure(.message("claude -p (\(engine.title)) failed (exit \(r.status)): \(AppContext.short(r.stderr.isEmpty ? r.stdout : r.stderr, 200))", file: file))
         }
         return .success(Reply(file: file, text: out, way: "claude -p", warm: false))
     }

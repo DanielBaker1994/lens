@@ -72,3 +72,66 @@ struct GrammarFastShapeTests {
         #expect(GrammarFast.request(file: "/f.md") == "polish /f.md")
     }
 }
+
+
+@Suite("Grammar fast · engines and history")
+struct GrammarEngineTests {
+    @Test func engineCases() {
+        #expect(GrammarEngine.allCases == [.haiku, .sonnet, .appleFM])
+        #expect(GrammarEngine.allCases.map(\.title) == ["Haiku", "Sonnet", "Apple FM"])
+        #expect(GrammarEngine.allCases.map(\.number) == [1, 2, 3])
+        #expect(GrammarEngine.forNumber(2) == .sonnet && GrammarEngine.forNumber(4) == nil)
+        #expect(GrammarEngine.appleFM.claudeModel == nil && !GrammarEngine.appleFM.runsClaude && GrammarEngine.sonnet.runsClaude)
+    }
+    @Test func engineIsRememberedAndDefaultsToHaiku() {
+        let d = UserDefaults(suiteName: "lens-grammar-engine-test")!
+        d.removePersistentDomain(forName: "lens-grammar-engine-test")
+        #expect(GrammarEngine.stored(d) == .haiku)
+        GrammarEngine.sonnet.store(d); #expect(GrammarEngine.stored(d) == .sonnet)
+        d.set("gpt", forKey: GrammarEngine.defaultsKey); #expect(GrammarEngine.stored(d) == .haiku, "an unknown value falls back")
+        d.removePersistentDomain(forName: "lens-grammar-engine-test")
+    }
+    @Test func claudeArgsPickTheModel() {
+        func model(_ a: [String]) -> String? { a.firstIndex(of: "--model").map { a[$0 + 1] } }
+        #expect(model(GrammarFast.claudeArgs(file: "/f.md")) == "haiku")
+        #expect(model(GrammarFast.claudeArgs(file: "/f.md", model: .haiku)) == "haiku")
+        #expect(model(GrammarFast.claudeArgs(file: "/f.md", note: "x", model: .sonnet)) == "sonnet")
+        #expect(GrammarFast.claudeArgs(file: "/f.md", note: "x", model: .sonnet).contains("polish /f.md — x"))
+    }
+    @Test func changesAndSummary() {
+        #expect(GrammarFast.changeCount(original: "teh cat sat", polished: "the cat sat") == 1)
+        #expect(GrammarFast.changeCount(original: "teh cat recieve", polished: "the cat receive") == 2)
+        #expect(GrammarFast.changeCount(original: "same", polished: "same") == 0)
+        #expect(GrammarFast.summary(seconds: 1.234, engine: .haiku, changes: 3) == "Polished · 1.2s · Haiku · 3 changes")
+        #expect(GrammarFast.summary(seconds: 0.5, engine: .appleFM, changes: 1) == "Polished · 0.5s · Apple FM · 1 change")
+        #expect(GrammarFast.summary(seconds: 0.5, engine: .sonnet, changes: 0).hasSuffix("no changes"))
+    }
+    @Test func rowDetailNamesTheEngines() {
+        #expect(ToolRows.detail(id: GrammarFast.actionID) == "polish text · Haiku · Sonnet · Apple FM")
+    }
+
+    func entry(_ n: Int, _ e: GrammarEngine = .haiku) -> GrammarHistory.Entry {
+        .init(id: "id\(n)", createdAt: Date(timeIntervalSince1970: Double(1_000 + n)), engine: e, original: "orig \(n)\nsecond", polished: "pol \(n)", durationSeconds: 1.5)
+    }
+    @Test func historyIsNewestFirstAndCapped() {
+        var h = GrammarHistory()
+        for n in 1...35 { h.add(entry(n)) }
+        #expect(h.entries.count == GrammarHistory.cap && GrammarHistory.cap == 30)
+        #expect(h.entries.first?.id == "id35" && h.entries.last?.id == "id6", "the five oldest fell off")
+        #expect(GrammarHistory(entries: (1...40).map { entry($0) }).entries.count == 30)
+        h.remove(id: "id35"); #expect(h.entries.first?.id == "id34")
+        #expect(entry(1).title == "orig 1")
+    }
+    @Test func historyPersistsEveryField() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("lens-grammar-history-\(UUID().uuidString)/grammar-history.json")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        #expect(GrammarHistory.load(from: url).entries.isEmpty, "no file: empty, no crash")
+        var h = GrammarHistory(); h.add(entry(1, .sonnet)); h.add(entry(2, .appleFM))
+        #expect(h.save(to: url))   // creates the folder
+        let back = GrammarHistory.load(from: url)
+        #expect(back == h)
+        #expect(back.entries.map(\.engine) == [.appleFM, .sonnet] && back.entries[1].original == "orig 1\nsecond" && back.entries[1].durationSeconds == 1.5)
+        try "not json".write(to: url, atomically: true, encoding: .utf8)
+        #expect(GrammarHistory.load(from: url).entries.isEmpty, "a broken file is an empty history")
+    }
+}
