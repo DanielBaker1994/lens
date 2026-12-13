@@ -454,6 +454,8 @@ public enum TransferFailure {
     public static func toast(upload: Bool, message: String?) -> (title: String, detail: String) {
         let lines = (message ?? "").split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty && !$0.hasPrefix("Log:") && !($0.hasPrefix("scp ") && $0.hasSuffix(" failed.")) }
-        return (upload ? "Upload failed" : "Download failed", String((lines.first ?? "See Activity (⌘Y)").prefix(160)))
+        // the generic hint says nothing: scp's own line is the reason
+        let why = lines.first == "Transfer failed." && lines.count > 1 ? Array(lines.dropFirst()) : lines
+        return (upload ? "Upload failed" : "Download failed", String((why.first ?? "See Activity (⌘Y)").prefix(160)))
     }
 }

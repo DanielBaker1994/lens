@@ -81,6 +81,8 @@ import Testing
         #expect(up.title == "Upload failed" && up.detail == "Permission denied (publickey).")
         let down = TransferFailure.toast(upload: false, message: "scp download failed.\nscp: /nope: No such file or directory")
         #expect(down.title == "Download failed" && down.detail == "scp: /nope: No such file or directory")
+        let generic = TransferFailure.toast(upload: false, message: "scp download failed.\nTransfer failed.\nscp: /x: No such file or directory")
+        #expect(generic.detail == "scp: /x: No such file or directory", "the generic hint is skipped for scp's own line")
         #expect(TransferFailure.toast(upload: false, message: nil).detail == "See Activity (⌘Y)")
         #expect(TransferFailure.toast(upload: true, message: "Couldn't make the folder /x on utm.\nmkdir: denied").detail == "Couldn't make the folder /x on utm.")
     }

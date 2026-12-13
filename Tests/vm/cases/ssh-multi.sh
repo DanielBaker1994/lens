@@ -4,6 +4,7 @@
 #      from INSIDE a decoy block ($REX_BLOCK set) still makes one session "selftest", 3 blocks stacked, every block logged in,
 #      PANE1 / PANE2 typed in the first two blocks of THAT session (never in a decoy), the decoys untouched
 #   2. run again: the old selftest session is replaced, the decoys stay
+#   2b. SSH to server… with selftest open: ⏎ switches to it (same id), ⌘⏎ replaces it (new id); banner screenshot ssh-multi-banner.png
 #   3. the palette (Terminal.app in front, a blank Rex session beside it): the terminal context ignores the Rex block
 #      (a blank session used to pass for any terminal); Rex.app in front with the dirB session shown: cwd = dirB
 # (⌃A with a folder row and its files in Pick files marking only the files: FileSetsTests.selectAllSkipsAFolderWhoseFilesAreShownToo)
@@ -57,6 +58,25 @@ $LENS ssh-space selftest 2 --run "" >/dev/null
 W2=$(sessids selftest)
 check "run again: one session, a new one, 2 blocks" '[ $(echo $W2 | wc -w) = 1 ] && [ "$W2" != "$W" ] && [ $(panes $W2 | wc -w) = 2 ]'
 check "run again: the decoys are untouched" '[ -n "$(sessids decoyA)" ] && [ -n "$(sessids decoyB)" ]'
+
+
+# 2b. SSH to server… with that session already open: banner, ⏎ switches (same session id, nothing killed), ⌘⏎ replaces (new id)
+relaunch
+osascript -e 'tell application "Finder" to activate'; sleep 1
+W3=$(sessids selftest)
+LOGN=$(wc -l < $LOG)
+L dev-run terminal-ssh-space; sleep 2.5
+check "SSH form: the open selftest session is seen" 'tail -n +$((LOGN+1)) $LOG | grep -q "ssh: SSH to server"'
+screencapture -x ~/lens/runs/ssh-multi-banner.png
+~/lens/bin/keytap 36; sleep 3
+check "⏎ switches: logged, same session id, decoys alive" 'tail -n +$((LOGN+1)) $LOG | grep -q "switched to the open session “selftest” ($W3)" && [ "$(sessids selftest)" = "$W3" ] && [ -n "$(sessids decoyA)" ]'
+osascript -e 'tell application "Finder" to activate'; sleep 1.5
+LOGN=$(wc -l < $LOG)
+L dev-run terminal-ssh-space; sleep 2.5
+~/lens/bin/keytap 36 cmd; sleep 6
+W4=$(sessids selftest)
+check "⌘⏎ replaces: one selftest session, a new id" '[ $(echo $W4 | wc -w) = 1 ] && [ "$W4" != "$W3" ] && tail -n +$((LOGN+1)) $LOG | grep -q "replaced 1 old"'
+killsess selftest   # the later checks want blank sessions only
 
 # 3. terminal context
 relaunch

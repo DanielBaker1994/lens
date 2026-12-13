@@ -1423,6 +1423,14 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.sshRefreshRun()   // Then run: the last value typed for that server, else its [run] line
         model.focusTick += 1
         refreshSSHSessions()
+        // the view's own onChange(host) clears the highlight when the form replaces an earlier one (host "selftest" → ""): put it back
+        let opened = model.ssh.host
+        DispatchQueue.main.async { [weak self] in
+            guard let self, case .sshForm = self.model.mode, self.model.ssh.host == opened, self.model.ssh.highlighted == nil,
+                  !self.model.ssh.transfer, !self.model.sshSuggestions.isEmpty, !self.model.ssh.runEdited else { return }
+            self.model.ssh.highlighted = 0
+            self.model.sshRefreshRun()
+        }
         Log.info("ssh", "SSH to server…: \(f.choices.count) servers known\(f.host.isEmpty ? "" : ", typed \(f.host)")")
     }
 
