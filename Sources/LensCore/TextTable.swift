@@ -14,6 +14,8 @@ public enum TextTable {
         public var delimiterLabel = "none"
         public var warnings: [String] = []
 
+        public static let empty = Table(header: [], rows: [])
+
         public var columns: Int { header.count }
         public var isEmpty: Bool { header.isEmpty && rows.isEmpty }
 

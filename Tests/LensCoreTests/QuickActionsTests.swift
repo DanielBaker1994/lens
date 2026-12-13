@@ -72,6 +72,17 @@ import Testing
         #expect(a.prefix(4).map(\.title) == ["Pretty Print", "Text to Table", "To Grep", "To SQL"])
         #expect(a.prefix(4).compactMap(\.shortcut).isEmpty, "no ⌘1–⌘4 clutter on mode rows")
     }
+    @Test func formatTextPanelGroupsFindExpandSave() {
+        let a = QuickCatalog.tool(.formatText, mode: .prettyPrint)
+        #expect(ids(a) == ["format.pretty-print", "format.table", "format.to-grep", "format.to-sql", "tool.copy-close", "tool.copy", "tool.save", "tool.find", "tool.expand", "keys"])
+        #expect(a.first { $0.id == "tool.find" }?.title == "Find in Preview" && shortcut(a, "tool.find") == "⌘F" && a.first { $0.id == "tool.find" }?.section == "Preview")
+        #expect(a.first { $0.id == "tool.expand" }?.title == "Expand Preview" && shortcut(a, "tool.expand") == nil)
+        #expect(a.first { $0.id == "tool.save" }?.title == "Save to File…" && shortcut(a, "tool.save") == "⌘S" && a.first { $0.id == "tool.save" }?.section == "File")
+        #expect(QuickCatalog.tool(.formatText, mode: .table).first { $0.id == "tool.save" }?.title == "Save as Markdown…")
+        #expect(a.prefix(4).compactMap(\.shortcut).isEmpty, "no ⌘1–⌘4 clutter on mode rows")
+        let sections = a.compactMap(\.section)
+        #expect(sections == ["Mode", "Result", "File", "Preview", "Lens"] && Set(sections).count == sections.count)
+    }
     @Test func otherRowsRunTheRowAndPathRowsCopy() {
         let plain = QuickCatalog.toolsRow(kind: .other, title: "Create File", appleFMReason: nil)
         #expect(plain.first?.title == "Run Create File" && plain.first?.shortcut == "⏎")

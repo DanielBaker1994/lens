@@ -433,6 +433,7 @@ struct ShotThumbView: View {
 struct RenameField: NSViewRepresentable {
     let initial: String
     let stem: NSRange
+    var label = "New name"
     let onChange: (String) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(onChange) }
@@ -441,7 +442,7 @@ struct RenameField: NSViewRepresentable {
         f.isBordered = false; f.drawsBackground = false; f.focusRingType = .none
         f.font = .systemFont(ofSize: 14)
         f.delegate = context.coordinator
-        f.setAccessibilityLabel("New name")
+        f.setAccessibilityLabel(label)
         DispatchQueue.main.async { [weak f] in
             guard let f, let w = f.window else { return }
             w.makeFirstResponder(f)

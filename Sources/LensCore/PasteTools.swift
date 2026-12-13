@@ -382,14 +382,14 @@ public enum FormatTextMode: String, CaseIterable, Sendable {
         return (v as NSString).expandingTildeInPath
     }
 
+    /// Quiet footer (docs/RAYCAST-UI-PRINCIPLES.md §1): the four anchors; ⌘⇧C, ⌘E, the chips' keys and Esc live in ⌘K / the key sheet.
     public var footer: String {
-        switch self {
-        case .prettyPrint: "⌘⏎ Copy + close   ⌘S Save + copy path   ⌘⇧C Copy   Tab Next mode   ⌘V Paste   Esc"
-        case .table: "⌘⏎ Copy for Outlook   ⌘E Outlook draft   ⌘S Save Markdown   ⌘⇧C Copy Markdown   Tab Next mode   Esc"
-        case .toGrep: "⌘⏎ Copy + close   ⌘G grep -E / pattern   ⌘S Save   ⌘⇧C Copy   Tab Next mode   Esc"
-        case .toSQL: "⌘⏎ Copy + close   ⌘I IN (…)   ⌘' Quotes   ⌘S Save   ⌘⇧C Copy   Tab Next mode   Esc"
-        }
+        "⌘⏎ \(self == .table ? "Copy for Outlook" : "Copy & close")   ⌘S Save   ⌘F Find   Tab Mode"
     }
+    /// while the Find bar has the keyboard
+    public static let findFooter = "⏎ Next   ⇧⏎ Previous   Esc Close find"
+    /// while the inline Save bar has the keyboard
+    public static let saveFooter = "⏎ Save   Esc Cancel"
 
     /// What a ⌘⏎ toast says
     public var copiedTitle: String {

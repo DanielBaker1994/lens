@@ -46,9 +46,11 @@ check "Create File never overwrites a different file (notes-2.txt)" '[ -f $T/ff/
 # 2. Pretty Print: JSON preview, ⌘S saves + copies the path, ⌘⏎ copies the formatted text and closes
 printf '{"b":[1,2,{"c":null}],"a":"x/y","ok":true}' | pbcopy
 open_tool "pretty"; sleep 1; snap 2-pretty-json
-key 1 cmd; sleep 1
-P=$(ls $T/pp/prettyprint-*.json 2>/dev/null | head -1)
-check "Pretty Print ⌘S saved a .json" '[ -n "$P" ]'
+key 1 cmd; sleep 0.6; snap 2a-pretty-save-bar
+check "Pretty Print ⌘S opens the inline Save bar, saves nothing yet" '[ -z "$(ls $T/pp/pretty-*.json 2>/dev/null)" ]'
+key 36; sleep 1   # ⏎ saves under the default name
+P=$(ls $T/pp/pretty-*.json 2>/dev/null | head -1)
+check "Pretty Print ⌘S, ⏎ saved pretty-YYYY-MM-DD-HHMMSS.json" '[ -n "$P" ] && basename "$P" | grep -qE "^pretty-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{6}\.json$"'
 check "…formatted over several lines" '[ "$(wc -l < "$P")" -gt 5 ] && python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$P"'
 check "…and copied the path" '[ "$(pbpaste)" = "$P" ]'
 snap 2b-pretty-saved
@@ -69,14 +71,29 @@ check "…with Markdown as the plain twin" 'pbpaste | head -1 | grep -q "^| Name
 check "…the HTML is an inline-styled table" 'osascript -e "the clipboard as «class HTML»" 2>/dev/null | head -c 4000 | xxd -r -p 2>/dev/null | grep -q "<table" || osascript -e "the clipboard as «class HTML»" | grep -q "3C7461626C65"'
 check "…and closed the palette" '[ -z "$(lens_palette)" ]'
 printf 'Item -- Cost\nCoffee -- 3.50\nBagel -- 2.25\n' | pbcopy
-open_tool "table"; sleep 1; key 1 cmd; sleep 1; snap 3b-table-saved
+open_tool "table"; sleep 1; key 1 cmd; sleep 0.6; key 36; sleep 1; snap 3b-table-saved
 M=$(ls $T/tt/table-*.md 2>/dev/null | head -1)
 check "Text to Table ⌘S saved Markdown" '[ -n "$M" ] && grep -q "| Coffee | 3.50 |" "$M"'
-check "…and copied it" 'pbpaste | grep -q "| Bagel  *| 2.25 |"'
-check "…the box stays open after ⌘S" '[ -n "$(lens_palette)" ]'
+check "…and copied its path" '[ "$(pbpaste)" = "$M" ]'
+check "…the box stays open after ⌘S, ⏎" '[ -n "$(lens_palette)" ]'
+close_palette
+# 3b'. Find / Expand / Save bar (docs/UI-SURFACES.md §2.10)
+printf '{"id":1,"orders":[{"id":10},{"id":11}],"uid":"x"}' | pbcopy
+open_tool "pretty"; sleep 1
+key 3 cmd; sleep 0.4; ~/lens/bin/typekeys "id"; sleep 0.6; snap 3c-find
+key 36; sleep 0.3
+key 53; sleep 0.5
+check "⌘F opens Find, ⏎ steps, Esc closes only the bar (the palette stays)" '[ -n "$(lens_palette)" ]'
+key 1 cmd; sleep 0.5; ~/lens/bin/typekeys "orders"; sleep 0.3; key 36; sleep 1
+check "⌘S + a typed name + ⏎ saves NAME.json (extension kept)" '[ -f $T/pp/orders.json ] && [ "$(pbpaste)" = "$T/pp/orders.json" ]'
+key 40 cmd; sleep 0.5; ~/lens/bin/typekeys "expand"; sleep 0.4; key 36; sleep 2
+check "⌘K Expand Preview opens the big window" 'new | grep -q "format-preview: opened pretty-print"'
+key 53; sleep 0.6
+check "Esc closes the Expand window" 'new | grep -q "format-preview: closed"'
 close_palette
 # 3c. ⌘E: the table's Markdown becomes an Outlook draft (mdgen email FILE BASE --open; the VM's mdgen is a stand-in that writes BASE.email.html)
 rm -rf ${TMPDIR:-/tmp}/lens-draft-*
+printf 'Item -- Cost\nCoffee -- 3.50\nBagel -- 2.25\n' | pbcopy
 open_tool "table"; sleep 1; key 14 cmd; sleep 2
 D=$(ls ${TMPDIR:-/tmp}/lens-draft-*/draft.email.html 2>/dev/null | head -1)
 check "Text to Table ⌘E built an Outlook draft from the Markdown" '[ -n "$D" ] && grep -q "Coffee" "$D"'
@@ -135,8 +152,8 @@ key 34 cmd; key 39 cmd; sleep 0.3; snap 6g-sql-chips
 key 36 cmd; sleep 1
 check "⌘I drops IN, ⌘' makes the numbers quoted" '[ "$(pbpaste)" = "('"'"'101'"'"', '"'"'102'"'"')" ]'
 printf "101 102" | pbcopy
-open_tool "sql"; sleep 1; key 1 cmd; sleep 1
-Q=$(ls $T/pp/to-sql-*.sql 2>/dev/null | head -1)
+open_tool "sql"; sleep 1; key 1 cmd; sleep 0.5; key 36; sleep 1
+Q=$(ls $T/pp/sql-*.sql 2>/dev/null | head -1)
 check "To SQL ⌘S saved a .sql under [prettyprint] save-dir" '[ -n "$Q" ] && grep -q "IN (101, 102)" "$Q"'
 check "…the box stays open" '[ -n "$(lens_palette)" ]'
 close_palette
