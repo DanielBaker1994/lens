@@ -307,8 +307,15 @@ public struct FileMarks: Sendable, Equatable {
 
     /// ⌃A: mark every row shown; when all shown are marked already, unmark just those. Hidden marks are left alone.
     /// `markable`: rows ⌃A may take (Upload leaves FILE SETS rows and missing files to Space / →).
+    /// A folder row is left out when a row shown inside it is taken too: marking both sent every file twice (the folder
+    /// copies its contents, then each file again). Space still marks such a folder on purpose.
     public mutating func toggleAllShown(where markable: (ScreenFile) -> Bool = { _ in true }) {
-        let ids = shown.filter(markable).map(\.id)
+        let rows = shown.filter(markable)
+        let ids = rows.filter { f in
+            guard f.isFolder else { return true }
+            let prefix = f.path.hasSuffix("/") ? f.path : f.path + "/"
+            return !rows.contains { $0.id != f.id && $0.host == f.host && $0.path.hasPrefix(prefix) }
+        }.map(\.id)
         guard !ids.isEmpty else { return }
         if ids.allSatisfy(marked.contains) {
             let drop = Set(ids)

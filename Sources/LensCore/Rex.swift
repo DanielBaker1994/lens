@@ -75,6 +75,16 @@ public enum Rex {
         public init(session: String, label: String, block: String) { self.session = session; self.label = label; self.block = block }
     }
 
+    /// Whether a session's focused block is the terminal screen in front. `onScreen`: does its recent text appear on that
+    /// screen (nil: no screen text to compare). A block with nothing on it proves nothing by absence: it used to pass for
+    /// any terminal (Terminal.app, iTerm), so a blank Rex session's folder and paths leaked into it (audit 03). Only the
+    /// window title naming that session then counts.
+    public static func isFrontBlock(recentText: String, onScreen: Bool?, titledFirst: Bool, candidates: Int) -> Bool {
+        if recentText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return titledFirst }
+        if let onScreen { return onScreen }
+        return titledFirst || candidates <= 1
+    }
+
     /// The focused blocks of every session, the one whose label is in the front window's title first (Rex.app shows the
     /// session's name there); `titled` says whether such a session exists. Which one is really on screen is checked
     /// against the terminal's text afterwards (`ContextCapture.onScreen`).

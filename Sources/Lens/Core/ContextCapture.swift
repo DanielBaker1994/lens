@@ -605,11 +605,9 @@ enum ContextCapture {
         for c in candidates {
             let cap = await RexCLI.capture(rex: rex, session: c.session, block: c.block, env: env, timeout: 2)
             let recent = cap.status == 0 ? TerminalText.lines(cap.stdout).suffix(80).joined(separator: "\n") : ""
-            if let screen = lastTerminalScreen {
-                if !recent.isEmpty, !onScreen(recent, screen: screen) { continue }
-            } else if !(titled && c == candidates.first) && candidates.count > 1 {
-                continue   // no screen text to check and no window title to go by: which block is in front is unknown
-            }
+            // a block with no text, or text that is not on the screen in front, is not the one in front (Terminal.app next to a blank Rex session)
+            guard Rex.isFrontBlock(recentText: recent, onScreen: lastTerminalScreen.map { onScreen(recent, screen: $0) },
+                                   titledFirst: titled && c == candidates.first, candidates: candidates.count) else { continue }
             let info = await RexCLI.processInfo(rex: rex, session: c.session, block: c.block, env: env, timeout: 1.5)
             var updated = ctx
             if let cwd = Rex.foreground(info.json)?.cwd { updated.terminalCwd = cwd }
