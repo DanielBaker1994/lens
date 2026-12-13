@@ -97,7 +97,7 @@ final class FilePreviewLoader: @unchecked Sendable {
         if Task.isCancelled { return nil }
         cache.setObject(d, forKey: key as NSString)
         note(path, key)
-        Log.info("recent", "preview: \(d.kind) \(d.name) \(d.meta)")
+        Log.info("recent", "pane: \(d.kind) \(d.name) \(d.meta)")
         return d
     }
 
