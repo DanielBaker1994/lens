@@ -564,6 +564,9 @@ public struct HistoryStore: Sendable, Codable, Equatable {
     /// SSH to server…'s "Then run" box per server (`SSHRun.key`), only when it differs from the server's `[run]` line
     /// (absent in older files)
     public var sshRun: [String: String] = [:]
+    /// when each `sshRun` value was saved: older than `SSHRun.rememberedTTL` (or no time at all: an older file) it no
+    /// longer prefills (absent in older files)
+    public var sshRunAt: [String: Date] = [:]
 
     public init(rewriteInstructions: [String] = [], sshHosts: [String] = [], remoteDirs: [String: [String]] = [:],
                 directories: [DirectoryEntry] = [], recentFiles: [RecentFileEntry] = []) {
@@ -575,7 +578,7 @@ public struct HistoryStore: Sendable, Codable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case rewriteInstructions, sshHosts, remoteDirs, directories, recentFiles, remoteTransfers, sshRun
+        case rewriteInstructions, sshHosts, remoteDirs, directories, recentFiles, remoteTransfers, sshRun, sshRunAt
     }
 
     public init(from decoder: Decoder) throws {
@@ -587,6 +590,7 @@ public struct HistoryStore: Sendable, Codable, Equatable {
         recentFiles = (try? c.decodeIfPresent([RecentFileEntry].self, forKey: .recentFiles)) ?? []
         remoteTransfers = (try? c.decodeIfPresent([RemoteTransferEntry].self, forKey: .remoteTransfers)) ?? []
         sshRun = (try? c.decodeIfPresent([String: String].self, forKey: .sshRun)) ?? [:]
+        sshRunAt = (try? c.decodeIfPresent([String: Date].self, forKey: .sshRunAt)) ?? [:]
     }
 
     /// Forgets rewrite instructions and servers (menu: Recent History ▸ Clear Recent History); folders and files
@@ -596,15 +600,43 @@ public struct HistoryStore: Sendable, Codable, Equatable {
         sshHosts = []
         remoteDirs = [:]
         sshRun = [:]
+        sshRunAt = [:]
     }
 
     /// "Then run" after ⏎ in SSH to server…: remembered for `host` when it differs from its `[run]` line (an empty box
     /// too: next time it opens empty); the same as `[run]` forgets it, so later ssh.ini edits show.
-    public mutating func recordSSHRun(host: String, typed: String, configured: String?) {
+    public mutating func recordSSHRun(host: String, typed: String, configured: String?, now: Date = Date()) {
         let key = SSHRun.key(host)
         guard !key.isEmpty else { return }
         let t = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-        if t == (configured ?? "").trimmingCharacters(in: .whitespacesAndNewlines) { sshRun[key] = nil } else { sshRun[key] = t }
+        if t == (configured ?? "").trimmingCharacters(in: .whitespacesAndNewlines) {
+            sshRun[key] = nil
+            sshRunAt[key] = nil
+        } else {
+            // the same value again keeps its first time: carrying it over must not renew itself forever
+            if sshRun[key] != t || sshRunAt[key] == nil { sshRunAt[key] = now }
+            sshRun[key] = t
+        }
+    }
+
+    /// The remembered "Then run" for `host` while it is fresh (saved within `SSHRun.rememberedTTL`); nil when none, expired
+    /// or saved by an older Lens (no time on record).
+    public func freshSSHRun(host: String, now: Date = Date()) -> String? {
+        let key = SSHRun.key(host)
+        guard let v = sshRun[key], let at = sshRunAt[key], now.timeIntervalSince(at) <= SSHRun.rememberedTTL else { return nil }
+        return v
+    }
+
+    /// Every remembered "Then run" that is still fresh (what the form reads when it opens).
+    public func freshSSHRuns(now: Date = Date()) -> [String: String] {
+        sshRun.filter { k, _ in freshSSHRun(host: k, now: now) != nil }
+    }
+
+    /// Forgets the remembered "Then run" for `host` (the form's `×`).
+    public mutating func forgetSSHRun(host: String) {
+        let key = SSHRun.key(host)
+        sshRun[key] = nil
+        sshRunAt[key] = nil
     }
 
     public mutating func recordRewrite(_ instruction: String, limit: Int = 6) {

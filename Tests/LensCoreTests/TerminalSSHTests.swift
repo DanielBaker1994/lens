@@ -135,6 +135,24 @@ import Testing
     }
 }
 
+@Suite struct RexSessionPickerTests {
+    static let ls = #"{"sessions":[{"session_id":"session:1","label":"selftest"},{"session_id":"session:2","label":"prod"},{"session_id":"session:3","label":"selftest"}]}"#
+
+    @Test func sessionsGiveLabelsAndIDsForTheOpenSessionCheck() {
+        let all = Rex.sessions(Self.ls)
+        #expect(all.map(\.label) == ["selftest", "prod", "selftest"])
+        #expect(Rex.sessionIDs(labelled: "selftest", in: Self.ls) == ["session:1", "session:3"], "⌘⏎ replaces every session of that name")
+        #expect(Rex.sessionIDs(labelled: "SELFTEST", in: Self.ls).isEmpty, "labels are case-sensitive, as Rex shows them")
+    }
+
+    @Test func focusedBlockNeedsAnActiveWindowWithAFocusedBlock() {
+        let ok = #"{"session_id":"session:2","label":"prod","active_window_id":"w1","windows":[{"window_id":"w1","focused_block_id":"block:9"}]}"#
+        #expect(Rex.focusedBlock(ok)?.block == "block:9" && Rex.focusedBlock(ok)?.label == "prod")
+        let none = #"{"session_id":"session:2","label":"x","active_window_id":"w1","windows":[{"window_id":"w1"}]}"#
+        #expect(Rex.focusedBlock(none) == nil, "a session without a focused block is not offered in Pane Shot's picker")
+    }
+}
+
 @Suite struct TerminalTextTests {
     @Test func promptFolderFormats() {
         #expect(TerminalText.promptFolder("me@mac:~/src/lens$ ls") == "~/src/lens")

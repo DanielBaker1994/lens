@@ -101,6 +101,9 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             requestPermissions: { [weak self] in self?.requestPermissionsFromUI() },
             openActivity: { [weak self] in self?.showActivity(nil) },
             switchSSHPanel: { [weak self] in self?.switchSSHPanel(to: $0) },
+            clearSSHRun: { [weak self] in self?.clearRememberedSSHRun() },
+            sshTargetChanged: { [weak self] in self?.refreshSSHSessions() },
+            pickUploadFiles: { [weak self] in self?.pickUploadFiles() },
             openSettingsMenu: { [weak self] in
                 guard let self else { return }
                 self.showActionSettingsMenu(ActionSettingsScope(bundleID: self.model.ctx.bundleID, url: self.model.ctx.url))
@@ -247,6 +250,12 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func setupJobs() {
         let jobs = JobCenter.shared
         jobs.observe { [weak self] in self?.updateStatusIcon() }
+        jobs.transferFailed = { [weak self] upload, message in
+            let t = TransferFailure.toast(upload: upload, message: message)
+            Log.error("scp", "\(t.title): \(t.detail)")
+            self?.changeToast.show(title: t.title, subtitle: t.detail, changes: [], anchorPill: nil, windowFrame: nil,
+                                   targetPID: NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0, canUndo: false, warning: true)
+        }
         jobs.openReady = { [weak self] id, ready in self?.openReady(id, ready) }
         jobs.undoLatestEdit = { [weak self] in self?.activity.hide(); self?.performUndo() }
         jobs.retrySpec = { [weak self] spec, from in Executor.retry(spec, config: self?.model.config ?? Config.load(), appName: from.appName, bundleID: from.bundleID) }
@@ -1143,6 +1152,10 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             model.onLayout?()
             return true
         }
+        if k.ctrlOnly && NavigationKey.key(k, "o", 31, control: "\u{0F}"), model.scp.direction == .upload {   // ⌃O: pick the files to send
+            pickUploadFiles()
+            return true
+        }
         if k.ctrlOnly && NavigationKey.key(k, "r", 15, control: "\u{12}") {   // ⌃R: swap direction, keep server and path
             swapSCPDirection()
             return true
@@ -1239,6 +1252,40 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.scp.note = nil   // an empty Send says so itself ("⌃Y marks files")
         Log.info("scp", "⌃R: \(model.scp.direction.title)")
         model.scpRefreshChoices()
+        model.focusTick += 1
+        model.onLayout?()
+    }
+
+    /// ⌃O / the `Pick files…` chip in Send: a file dialog (files and folders, several), the choice added to Send; an
+    /// empty Send moves on to Server (or Remote path when a server is already there).
+    func pickUploadFiles() {
+        guard case .scpLine = model.mode, model.scp.direction == .upload else { return }
+        let open = NSOpenPanel()
+        open.canChooseFiles = true
+        open.canChooseDirectories = true
+        open.allowsMultipleSelection = true
+        open.prompt = "Send"
+        open.message = "Choose the files and folders to send"
+        open.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)   // above the panels
+        var response = NSApplication.ModalResponse.cancel
+        whilePresenting {
+            NSApp.activate(ignoringOtherApps: true)
+            response = open.runModal()
+        }
+        refocusSurfacesAfterModal()
+        guard response == .OK, case .scpLine = model.mode else { return }
+        let wasEmpty = model.scp.send.isEmpty
+        let paths = UploadBasket.merged(model.scp.send, with: open.urls.map(\.path))
+        guard !paths.isEmpty else { return }
+        model.uploadFiles = paths
+        model.uploadSubfolder = nil
+        model.scp.send = paths
+        model.scp.sendLabel = Self.sendLabel(paths, set: nil)
+        model.scp.note = nil
+        if wasEmpty { model.scp.part = model.scp.server.isEmpty ? .server : .remotePath }   // Send is filled: on to where
+        model.scp.completion.leave()
+        model.scpRefreshChoices()
+        Log.info("scp", "Pick files…: \(open.urls.count) chosen, \(paths.count) to send")
         model.focusTick += 1
         model.onLayout?()
     }
@@ -1366,7 +1413,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var f = PaletteModel.SSHForm()
         f.choices = History.shared.sshTargets()
         f.rules = SSHSpaces.rules
-        f.runMemory = History.shared.store.sshRun
+        f.runMemory = History.shared.freshSSHRunMemory()
         if !host.isEmpty { f.host = host }
         else if !typed.isEmpty, f.choices.contains(where: { $0.lowercased().hasPrefix(typed.lowercased()) }) { f.host = typed }
         model.ssh = f
@@ -1375,6 +1422,15 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.ssh.highlighted = model.sshSuggestions.isEmpty ? nil : 0   // recent first: ⏎ takes it
         model.sshRefreshRun()   // Then run: the last value typed for that server, else its [run] line
         model.focusTick += 1
+        refreshSSHSessions()
+        // the view's own onChange(host) clears the highlight when the form replaces an earlier one (host "selftest" → ""): put it back
+        let opened = model.ssh.host
+        DispatchQueue.main.async { [weak self] in
+            guard let self, case .sshForm = self.model.mode, self.model.ssh.host == opened, self.model.ssh.highlighted == nil,
+                  !self.model.ssh.transfer, !self.model.sshSuggestions.isEmpty, !self.model.ssh.runEdited else { return }
+            self.model.ssh.highlighted = 0
+            self.model.sshRefreshRun()
+        }
         Log.info("ssh", "SSH to server…: \(f.choices.count) servers known\(f.host.isEmpty ? "" : ", typed \(f.host)")")
     }
 
@@ -1384,6 +1440,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let cur = model.sshPanelMode, let mode = SSHPanelMode.mode(for: k, current: cur) { switchSSHPanel(to: mode); return true }
         let boxes: [PaletteModel.SSHField] = model.ssh.transfer ? [.password]
             : model.sshNeedsPassword ? [.host, .panes, .run, .password] : [.host, .panes, .run]
+        if k.cmdOnly, k.keyCode == 36 || k.keyCode == 76 { connectSSH(replace: true); return true }   // ⌘⏎: replace the open session
         let intent = NavigationKey.classify(k, allowTabCycle: true, isQueryEmpty: false)
         switch intent {
         case .wrapDown, .wrapUp:
@@ -1418,13 +1475,15 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// ⏎ in SSH to server…: checks the boxes, then a fresh Rex session of stacked ssh blocks; a `[pam]` server's
     /// password goes to the handoff (memory, 60 s, one fetch per pane) and leaves the box at once.
-    private func connectSSH() {
+    private func connectSSH(replace: Bool = false) {
         if model.ssh.transfer { return connectTransfer() }
         let host = model.sshTarget
         model.ssh.host = host
         model.ssh.highlighted = nil
         guard !host.isEmpty else { model.ssh.note = "Type a server name"; model.ssh.field = .host; model.focusTick += 1; return }
         guard SSHSpace.isValidHost(host) else { model.ssh.note = "“\(host)” is not an ssh name (no spaces, quotes or leading -)"; model.ssh.field = .host; model.focusTick += 1; return }
+        // a session of that name is open: ⏎ only shows it (nothing is closed); ⌘⏎ replaces it, as the CLI always does
+        if !replace, let open = model.ssh.openSessions[host] { return switchToOpenSession(host: host, session: open) }
         guard let panes = SSHSpace.panes(model.ssh.panes) else {
             model.ssh.note = "Panes: 1–\(SSHSpace.maxPanes) (empty = \(SSHSpace.defaultPanes))"; model.ssh.field = .panes; model.focusTick += 1; return
         }
@@ -1468,6 +1527,48 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.model.mode = .message(m, error: true)
             }
         }
+    }
+
+    /// ⏎ with the session open: shows it in Rex.app. The session list is read again first: one closed since the form
+    /// opened is made fresh instead (the same as ⌘⏎).
+    private func switchToOpenSession(host: String, session: String) {
+        let ctx = model.ctx
+        let env = model.config.environment
+        Task {
+            let now = await SSHSpaces.openSessions(env: env)
+            guard let id = now[host] else {
+                self.model.ssh.openSessions = now
+                Log.info("ssh", "session “\(host)” was closed meanwhile: opening it fresh")
+                if case .sshForm = self.model.mode { self.connectSSH(replace: true) }
+                return
+            }
+            self.hide()
+            await SSHSpaces.switchTo(session: id, host: host, pid: ctx.pid, windowTitle: ctx.windowTitle, env: env)
+        }
+    }
+
+    /// Asks Rex which sessions are open (form opens, target changes): the banner and ⏎ Switch / ⌘⏎ Replace follow it.
+    private func refreshSSHSessions() {
+        guard case .sshForm = model.mode, !model.ssh.transfer else { return }
+        let env = model.config.environment
+        sessionPollID &+= 1
+        let mine = sessionPollID
+        Task {
+            let found = await SSHSpaces.openSessions(env: env)
+            guard mine == self.sessionPollID, case .sshForm = self.model.mode else { return }
+            if found != self.model.ssh.openSessions { self.model.ssh.openSessions = found }
+        }
+    }
+    private var sessionPollID = 0
+
+    /// The `×` on the `remembered` chip: forgets the carried-over Then run, shows the server's `[run]` line (or nothing).
+    private func clearRememberedSSHRun() {
+        let host = model.sshTarget
+        History.shared.forgetSSHRun(host: host)
+        model.ssh.runMemory[SSHRun.key(host)] = nil
+        model.ssh.runEdited = false
+        model.ssh.run = model.sshRunPrefill(host)
+        Log.info("ssh", "forgot the remembered Then run for \(host)")
     }
 
     /// Then run / `[run]`: each pane's command typed once its prompt shows (off the main thread, panes in parallel,
@@ -2134,6 +2235,9 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         if let request = ShotHelper.request(ofRun: item.action.run) {   // Screenshot / Screenshot Recents / Pane Shot: lens-shot
+            if case .paneShot(let words) = request, words.isEmpty, model.ctx.terminalBlock == nil, Executor.findRex() != nil {
+                return startPaneShotPicker(item)   // not in Rex: which session? (0 → toast, 1 → straight on, 2+ → pick)
+            }
             hide()
             var request = request
             if case .paneShot(let words) = request, words.isEmpty, let block = model.ctx.terminalBlock { request = .paneShot(["--pane", block]) }   // the Rex block that was in front
@@ -2157,6 +2261,42 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             openAsk(item, pick: nil, pick2: nil, prompt: prompt)
         } else {
             proceed(item, pick: nil, pick2: nil, input: nil)
+        }
+    }
+
+    /// The `.pick` spec of Pane Shot's session picker (`Pane Shot › Pick Rex session`): the value of a row is its block id.
+    static let paneShotSpec = "lens:rex-panes"
+
+    /// Pane Shot from an app that is not Rex: asks Rex for each session's focused block. None → a toast; one → captured
+    /// at once; several → an inline step to pick the session (⏎ captures it, Esc back to Tools).
+    private func startPaneShotPicker(_ item: PaletteItem) {
+        let env = model.config.environment
+        let pid = model.ctx.pid
+        runTask?.cancel()
+        runID &+= 1
+        let myRunID = runID
+        navStack.append((model.mode, model.query))
+        model.mode = .running("Looking for Rex sessions…")
+        runTask = Task {
+            let found = await SSHSpaces.focusedBlocks(env: env)
+            guard !Task.isCancelled, self.runID == myRunID else { return }
+            switch found.count {
+            case 0:
+                self.hide()
+                Log.error("shot", "Pane Shot: no Rex session is open")
+                self.changeToast.show(title: "No Rex session is open", subtitle: "Open Rex.app, then Pane Shot again", changes: [], anchorPill: nil,
+                                      windowFrame: nil, targetPID: pid, canUndo: false, warning: true)
+            case 1:
+                self.hide()
+                self.sendToShotHelper(.paneShot(["--pane", found[0].block]), what: "pane shot")
+            default:
+                let options = found.map { PickOption(title: PaletteModel.paneShotTitle($0), value: $0.block) }
+                Log.info("shot", "Pane Shot: \(options.count) Rex sessions, picking")
+                self.model.query = ""
+                self.model.mode = .pick(item, options, first: nil, spec: Self.paneShotSpec)
+                self.model.selected = 0
+                self.model.focusTick += 1
+            }
         }
     }
 
@@ -2185,7 +2325,12 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// A chosen row: the next pick, the ask step, or run.
     private func choose(_ option: PickOption) {
-        guard case .pick(let item, _, let first, _) = model.mode else { return }
+        guard case .pick(let item, _, let first, let spec) = model.mode else { return }
+        if spec == Self.paneShotSpec {   // Pane Shot's session picker: capture that block
+            hide()
+            sendToShotHelper(.paneShot(["--pane", option.value]), what: "pane shot")
+            return
+        }
         if option.value == PickSources.errorMarker { return }
         if option.value == PickSources.editSSHConfig.value {
             hide(restoreFocus: false)

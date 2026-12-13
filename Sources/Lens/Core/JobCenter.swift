@@ -42,6 +42,8 @@ final class JobCenter: NSObject, UNUserNotificationCenterDelegate {
     /// set by the app: open a ready preview / undo the latest edit / retry a job from an earlier session
     @ObservationIgnored var openReady: ((UUID, ReadyResult) -> Void)?
     @ObservationIgnored var undoLatestEdit: (() -> Void)?
+    /// A scp upload / download ended in failure (true = upload, the message the job kept): the app shows a warning toast.
+    @ObservationIgnored var transferFailed: ((Bool, String?) -> Void)?
     @ObservationIgnored var retrySpec: ((RetrySpec, JobRecord) -> Void)?
     /// true while the Activity panel is on screen (no notifications then)
     @ObservationIgnored var activityVisible: () -> Bool = { false }
@@ -291,6 +293,12 @@ final class JobCenter: NSObject, UNUserNotificationCenterDelegate {
         if state == .ready { store.update(id) { if $0.progress?.fraction != nil { $0.progress?.fraction = 1 } } }
         let oneLine = (message ?? "").split(whereSeparator: \.isNewline).joined(separator: " · ")
         Log.info("jobs", "\(state.rawValue) after \(JobRecord.elapsed(before.duration())): \(before.title)\(state == .failed ? ": \(AppContext.short(oneLine, 200))" : "")")
+        if state == .failed, let spec = before.retry {
+            switch spec {
+            case .scpUp: transferFailed?(true, message)
+            case .scpDown: transferFailed?(false, message)
+            }
+        }
         let long = before.duration() >= Self.notifyAfter
         if state != .cancelled, state == .failed || long, !activityVisible() {
             notify(title: state == .failed ? "Lens: \(before.title) failed" : state == .ready ? "Lens: ready to review" : "Lens: done",

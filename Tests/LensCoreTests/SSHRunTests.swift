@@ -133,6 +133,41 @@ import Testing
         #expect(old.sshRun.isEmpty && old.sshHosts == ["a"])
     }
 
+    // MARK: a remembered Then run expires (24 hours)
+
+    @Test func rememberedRunExpiresAfter24Hours() {
+        var h = HistoryStore()
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        h.recordSSHRun(host: "Prod-1", typed: "htop", configured: "cd /srv", now: t0)
+        #expect(h.freshSSHRun(host: "prod-1", now: t0.addingTimeInterval(3600)) == "htop", "an hour later: still carried over")
+        #expect(h.freshSSHRun(host: "prod-1", now: t0.addingTimeInterval(SSHRun.rememberedTTL)) == "htop", "exactly 24 h: the last moment")
+        #expect(h.freshSSHRun(host: "prod-1", now: t0.addingTimeInterval(SSHRun.rememberedTTL + 1)) == nil, "past 24 h: ignored, [run] shows")
+        #expect(h.freshSSHRuns(now: t0.addingTimeInterval(SSHRun.rememberedTTL + 1)).isEmpty)
+        #expect(SSHRun.prefill(host: "prod-1", remembered: h.freshSSHRuns(now: t0.addingTimeInterval(90_000)), configured: "cd /srv") == "cd /srv",
+                "expired: the form prefills the server's [run] line")
+        // the same value typed again keeps its first time: carrying it over never renews itself
+        h.recordSSHRun(host: "prod-1", typed: "htop", configured: "cd /srv", now: t0.addingTimeInterval(80_000))
+        #expect(h.freshSSHRun(host: "prod-1", now: t0.addingTimeInterval(90_000)) == nil)
+        h.recordSSHRun(host: "prod-1", typed: "top", configured: "cd /srv", now: t0.addingTimeInterval(80_000))
+        #expect(h.freshSSHRun(host: "prod-1", now: t0.addingTimeInterval(90_000)) == "top", "a different value is a new carry-over")
+        h.forgetSSHRun(host: "Prod-1")
+        #expect(h.sshRun.isEmpty && h.sshRunAt.isEmpty, "the chip's × forgets value and time")
+    }
+
+    @Test func oldHistoryFileWithoutTimesDecodesAndIsIgnored() throws {
+        let old = try JSONDecoder().decode(HistoryStore.self, from: Data(#"{"sshHosts":["a"],"sshRun":{"utm":"cd /tmp"}}"#.utf8))
+        #expect(old.sshRun == ["utm": "cd /tmp"] && old.sshRunAt.isEmpty, "nothing lost on load")
+        #expect(old.freshSSHRun(host: "utm") == nil, "no time on record: treated as expired, never silently typed again")
+        #expect(old.freshSSHRuns().isEmpty)
+        var h = old
+        h.recordSSHRun(host: "utm", typed: "cd /tmp", configured: nil)
+        #expect(h.freshSSHRun(host: "utm") == "cd /tmp", "typed again: stamped and fresh")
+        let back = try JSONDecoder().decode(HistoryStore.self, from: JSONEncoder().encode(h))
+        #expect(back.freshSSHRun(host: "utm") == "cd /tmp", "the time survives a save")
+        h.clearRecentHistory()
+        #expect(h.sshRunAt.isEmpty)
+    }
+
     // MARK: [ssh] flags
 
     @Test func splitsShellStyle() {

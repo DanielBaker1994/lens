@@ -66,6 +66,33 @@ import Testing
         #expect(c.filled == "prod-web1")
     }
 
+    @Test func downArrowOpensTheClosedListAndHighlightsTheFirstRow() {
+        var c = SCPCompletion()
+        #expect(!c.listOpen)
+        #expect(c.step(1, text: "", choices: servers) == "utm-ubuntu", "↓ on a closed list opens it and fills the first row, like ⌃Y")
+        #expect(c.listOpen && c.highlighted == 0)
+        var up = SCPCompletion()
+        #expect(up.step(-1, text: "", choices: servers) == "build-utm2", "↑ on a closed list opens it at the last row")
+    }
+
+    @Test func transferFailureToastNamesTheDirectionAndTheFirstReason() {
+        let msg = "scp upload failed.\nPermission denied (publickey).\nscp: /srv/x: Permission denied\n\nLog: ~/Library/Logs/lens/lens.log"
+        let up = TransferFailure.toast(upload: true, message: msg)
+        #expect(up.title == "Upload failed" && up.detail == "Permission denied (publickey).")
+        let down = TransferFailure.toast(upload: false, message: "scp download failed.\nscp: /nope: No such file or directory")
+        #expect(down.title == "Download failed" && down.detail == "scp: /nope: No such file or directory")
+        let generic = TransferFailure.toast(upload: false, message: "scp download failed.\nTransfer failed.\nscp: /x: No such file or directory")
+        #expect(generic.detail == "scp: /x: No such file or directory", "the generic hint is skipped for scp's own line")
+        #expect(TransferFailure.toast(upload: false, message: nil).detail == "See Activity (⌘Y)")
+        #expect(TransferFailure.toast(upload: true, message: "Couldn't make the folder /x on utm.\nmkdir: denied").detail == "Couldn't make the folder /x on utm.")
+    }
+
+    @Test func pickedFilesJoinSendWithoutDuplicates() {
+        #expect(UploadBasket.merged(["/a", "/b"], with: ["/b", "/c", "/c"]) == ["/a", "/b", "/c"])
+        #expect(UploadBasket.merged([], with: ["/x"]) == ["/x"])
+        #expect(SCPLineCheck.check(direction: .upload, server: "utm", remotePath: "/tmp/", saveTo: "", send: [], home: "/Users/x") == .fix(.send, "Nothing to send: ⌃O picks files"))
+    }
+
     @Test func controlYOnEmptyOpensThenStepsAndFills() {
         var c = SCPCompletion()
         #expect(c.controlY(text: "", choices: servers) == nil)

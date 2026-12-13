@@ -339,7 +339,7 @@ struct UIConsistencyGuardTests {
     @Test func sshRunAndFlagsStayInStepOnEverySurface() {
         let palette = Self.read("Sources/Lens/UI/Palette.swift")
         let spaces = Self.read("Sources/Lens/Core/SSHSpaces.swift")
-        #expect(palette.contains("sshBox(\"Then run\", hint: \"typed after login · | = per pane\")"),
+        #expect(palette.contains("sshBox(\"Then run\", hint: \"typed after login · | = per pane\""),
                 "the form lost its Then run box (docs/UI-SURFACES.md §2.2 SSH to server)")
         #expect(palette.contains("case host, panes, run, password"), "Then run sits after Panes, before Password")
         #expect((Self.body(of: "handleSSHForm", in: Self.lensApp) ?? "").contains("[.host, .panes, .run]"), "Tab must reach Then run")
@@ -698,5 +698,54 @@ struct LookGuardTests {
     @Test func removedTextConstantMatchesDiffInk() {
         let src = UIConsistencyGuardTests.read("Sources/Lens/UI/LensSurface.swift")
         #expect(src.contains("Color(red: 1.00, green: 0.66, blue: 0.64)"))   // DiffInk.removed(.dark) = LensTheme.removedText
+    }
+}
+
+/// SSH / SCP / Pane Shot polish (2026-12-13): the Rex session switch, the remembered chip, ⌃U / ⌃O, the failure toast, the pane picker.
+@Suite("SSH, SCP and Pane Shot polish stays in step")
+struct SSHSCPPolishGuardTests {
+    static let app = UIConsistencyGuardTests.lensApp
+    static let palette = UIConsistencyGuardTests.read("Sources/Lens/UI/Palette.swift")
+    static let doc = UIConsistencyGuardTests.doc
+
+    @Test func openSessionSwitchesOnEnterAndReplacesOnCommandEnter() {
+        let connect = UIConsistencyGuardTests.body(of: "connectSSH", in: Self.app) ?? ""
+        #expect(Self.app.contains("func connectSSH(replace: Bool") && connect.contains("switchToOpenSession"), "⏎ must switch to an open session, never kill it")
+        #expect((UIConsistencyGuardTests.body(of: "handleSSHForm", in: Self.app) ?? "").contains("connectSSH(replace: true)"), "⌘⏎ replaces")
+        #expect(Self.palette.contains("Session “\\(model.sshTarget)” is open · ⏎ Switch · ⌘⏎ Replace"), "the banner's words")
+        #expect(Self.palette.contains("⏎ Switch   ⌘⏎ Replace") && Self.palette.contains("var sshOpenSession"))
+        let spaces = UIConsistencyGuardTests.read("Sources/Lens/Core/SSHSpaces.swift")
+        #expect(spaces.contains("--autostart=false ls --json") && spaces.contains("static func switchTo"))
+        let cli = UIConsistencyGuardTests.read("Sources/Lens/main.swift")
+        #expect(cli.contains("ssh-space"), "the CLI keeps replacing")
+        #expect(Self.doc.contains("Session “HOST” is open · ⏎ Switch · ⌘⏎ Replace"), "docs/UI-SURFACES.md §2.2 / §2.3: the banner")
+    }
+
+    @Test func rememberedThenRunHasAChipAndExpires() {
+        #expect(Self.palette.contains("rememberedChip") && Self.palette.contains("sshRunRemembered"))
+        #expect((UIConsistencyGuardTests.body(of: "openSSHForm", in: Self.app) ?? "").contains("freshSSHRunMemory()"), "only fresh values prefill")
+        #expect(Self.doc.contains("`remembered ×`") && Self.doc.contains("24 hours"))
+    }
+
+    @Test func uploadFromAnyAppAndPickFiles() {
+        let recent = UIConsistencyGuardTests.read("Sources/Lens/App/LensApp+Recent.swift")
+        #expect(!recent.contains("model.inTerminal {   // ⌃U"), "⌃U on the Recent tabs is not terminal-only any more")
+        #expect(recent.contains("recentRun(.upload)"))
+        #expect((UIConsistencyGuardTests.body(of: "handleSCPLine", in: Self.app) ?? "").contains("pickUploadFiles()"), "⌃O in Send")
+        #expect(Self.palette.contains("Pick files…") && Self.palette.contains("⌃O Pick files"))
+        #expect(LensKeys.table.contains { $0.keys == "⌃O" } && LensKeys.table.contains { $0.keys == "⌘⏎" && $0.scope == "form" })
+        #expect(Self.doc.contains("⌃O") && Self.doc.contains("Pick files…"))
+    }
+
+    @Test func failedTransfersWarnWithAToast() {
+        #expect(Self.app.contains("jobs.transferFailed") && Self.app.contains("TransferFailure.toast"))
+        #expect(UIConsistencyGuardTests.read("Sources/Lens/Core/JobCenter.swift").contains("transferFailed?("))
+        #expect(Self.doc.contains("Upload failed") && Self.doc.contains("Download failed"))
+    }
+
+    @Test func paneShotOffersASessionPickerOutsideRex() {
+        #expect(Self.app.contains("startPaneShotPicker") && Self.app.contains("paneShotSpec") && Self.app.contains("No Rex session is open"))
+        #expect(Self.palette.contains("Pick Rex session"))
+        #expect(Self.doc.contains("Pane Shot › Pick Rex session"))
     }
 }

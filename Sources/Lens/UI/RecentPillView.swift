@@ -80,7 +80,7 @@ extension PaletteModel {
         if recent.rename != nil { return "⏎ Rename   Esc Cancel" }
         let typed = !query.isEmpty && listFocus == .filter
         if pills.current == .screenshots { return ShotList.footer(marked: n, verb: recentEnterVerb, esc: esc, filterTyped: typed) }
-        return RecentList.filesFooter(marked: n, verb: recentEnterVerb, filterTyped: typed, onePicture: recentOpensPreview, inTerminal: inTerminal, esc: esc)
+        return RecentList.filesFooter(marked: n, verb: recentEnterVerb, filterTyped: typed, onePicture: recentOpensPreview, esc: esc)
     }
 }
 
