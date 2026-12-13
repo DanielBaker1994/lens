@@ -145,6 +145,18 @@ extension LensApp {
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
         model.focusTick += 1
+        keepFilterAfterRefocus()
+    }
+
+    /// Refocusing the filter selects its text, so the next letter would replace the whole filter: put the caret at the end.
+    func keepFilterAfterRefocus() {
+        for ms in [60, 160, 320] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(ms)) { [weak self] in
+                guard let self, self.panel.isVisible, let tv = self.panel.firstResponder as? NSTextView, tv.isFieldEditor,
+                      tv.selectedRange().length == tv.string.utf16.count, tv.string.utf16.count > 0 else { return }
+                tv.setSelectedRange(NSRange(location: tv.string.utf16.count, length: 0))
+            }
+        }
     }
 
     /// What ⏎ did before the preview: attach, paste the path, reveal or copy (`RecentEnter`).
@@ -333,8 +345,11 @@ extension LensApp {
         let answer = alert.runModal()
         panel.makeKeyAndOrderFront(nil)
         model.focusTick += 1
+        keepFilterAfterRefocus()
         let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard answer == .alertFirstButtonReturn, !name.isEmpty, name != old.lastPathComponent, !name.contains("/") else { return }
+        guard answer == .alertFirstButtonReturn, name != old.lastPathComponent else { return }   // Cancel / unchanged: nothing to say
+        guard !name.isEmpty else { model.recent.note = "Rename: type a name"; return }
+        guard !name.contains("/") else { model.recent.note = "Rename: a name can't contain “/”"; return }
         let new = old.deletingLastPathComponent + "/" + name
         guard !FileManager.default.fileExists(atPath: new) || name.lowercased() == old.lastPathComponent.lowercased() else {
             model.recent.note = "“\(name)” already exists"

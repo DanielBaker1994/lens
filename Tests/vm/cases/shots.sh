@@ -58,15 +58,19 @@ check "two marked: ⏎ does not preview" '[ "$(new | grep -c "recent: preview: "
 key 53; sleep 0.5; key 53; sleep 0.8
 # 5. Recent Files: a picture previews, a text file does what ⏎ did (Finder in front: Reveal)
 key 1 hyper; sleep 1; key 48
-~/lens/bin/typekeys "pic-case"; sleep 0.8
+~/lens/bin/typekeys "pic-c"; sleep 0.8
 snap 6-recent-files
 key 36; sleep 2
 check "⏎ on a picture in Recent Files opens the preview" '[ "$(popup)" -ge 1 ] && new | grep -q "recent: preview: pic-case.png"'
 snap 7-recent-files-preview
 key 53; sleep 1.2
 check "Esc: back on Recent Files with the filter" '[ "$(popup)" = 0 ] && [ -n "$(lens_palette)" ] && [ "$(new | grep "pill: →" | tail -1 | sed "s/.*→ //")" = recent ]'
+# the filter survives the preview: the next letters extend it (a selected filter would be replaced: "ase" alone puts note-case.txt first)
+~/lens/bin/typekeys "ase"; sleep 0.8; key 36; sleep 2
+check "typing after the preview extends the filter (pic-c + ase previews pic-case.png again)" '[ "$(new | grep -c "recent: preview: pic-case.png")" = 2 ]'
+key 53; sleep 1.2
 key 0 cmd; ~/lens/bin/typekeys "note-case"; sleep 0.8; key 36; sleep 1.5
-check "a text file keeps ⏎'s old action (Reveal in Finder), no preview" 'new | grep -q "recent: ⏎ Reveal: 1 file" && [ "$(new | grep -c "recent: preview: ")" = 4 ]'
+check "a text file keeps ⏎'s old action (Reveal in Finder), no preview" 'new | grep -q "recent: ⏎ Reveal: 1 file" && [ "$(new | grep -c "recent: preview: ")" = 5 ]'
 key 53; sleep 0.5
 [ -z "$(lens_palette)" ] || { key 53; key 53; }
 rm -rf $D
