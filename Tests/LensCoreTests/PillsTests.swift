@@ -285,3 +285,33 @@ import Foundation
         #expect(PaletteSections.headerCount(s, within: 10) == 1)
     }
 }
+
+@Suite("Inline Recent rename")
+struct RecentRenameTests {
+    @Test func stemSelectionKeepsExtension() {
+        #expect(RecentRename.stemRange("Screenshot 1.png") == NSRange(location: 0, length: 12))
+        #expect(RecentRename.stemRange("a.tar.gz") == NSRange(location: 0, length: 5))
+        #expect(RecentRename.stemRange(".zshrc") == NSRange(location: 0, length: 6))
+        #expect(RecentRename.stemRange("README") == NSRange(location: 0, length: 6))
+        #expect(RecentRename.stemRange("trailing.") == NSRange(location: 0, length: 9))
+    }
+    @Test func validation() {
+        let taken: (String) -> Bool = { $0 == "b.png" }
+        #expect(RecentRename.validate(typed: "  ", old: "a.png", exists: taken) == .invalid("Type a name"))
+        #expect(RecentRename.validate(typed: "x/y.png", old: "a.png", exists: taken) == .invalid("A name can't contain “/”"))
+        #expect(RecentRename.validate(typed: "b.png", old: "a.png", exists: taken) == .invalid("“b.png” already exists"))
+        #expect(RecentRename.validate(typed: "a.png", old: "a.png", exists: taken) == .unchanged)
+        #expect(RecentRename.validate(typed: " c.png ", old: "a.png", exists: taken) == .ok("c.png"))
+        #expect(RecentRename.validate(typed: "A.PNG", old: "a.png", exists: { _ in true }) == .ok("A.PNG"))   // case-only rename of itself
+    }
+}
+
+@Suite("Recent Files footer")
+struct RecentFooterTests {
+    @Test func filterTypedSaysDownFirst() {
+        let f = RecentList.filesFooter(marked: 0, verb: "Copy", filterTyped: true, onePicture: false, inTerminal: false, esc: "Esc")
+        #expect(f.contains("↓ Space Mark") && !f.contains("⌘E"))
+        let g = RecentList.filesFooter(marked: 2, verb: "Preview", filterTyped: false, onePicture: true, inTerminal: true, esc: "Esc")
+        #expect(g.hasPrefix("⏎ Preview 2   Space Mark   ⇧Space Look   ⌘E Edit   ⌘T Text") && g.contains("⌃U SCP"))
+    }
+}

@@ -40,3 +40,6 @@ Tests/vm/lens-vm job-fetch NAME              # fetch each clone's main into its 
 - `shots.sh`: the Recent Screenshots tab and the floating picture preview (⏎ / ⌘O on a picture on either Recent tab opens lens-shot's popup,
   Esc closes it and the same tab, filter and selection are back; a text file keeps ⏎'s old action). Popup detector: System Events window count of
   `lens-shot`. `Tests/vm/lens-vm run shots 240`; screenshots in `~/lens/runs/shots-*.png`.
+- `smooth.sh`: the Hyper+X smoothness pass: Tools → Create File / Grammar fast / Format Text / Find Window / SSH & SCP / SCP line keep the exact palette `x y w h` (800 × 592),
+  Format Text auto-detect (numbers → To SQL, ids → To Grep, prose → Pretty Print), `⇧Space` on a picture = floating preview (palette stays up), inline `⌘R` rename
+  (stem selected, existing name refused in the box, Esc cancels, no dialog). `Tests/vm/lens-vm run smooth 240`; screenshots in `~/lens/runs/smooth-*.png`.

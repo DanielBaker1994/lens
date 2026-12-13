@@ -45,6 +45,8 @@ import Foundation
         #expect(!ShotList.footer(marked: 1, verb: "Copy", esc: "Esc Close").contains("⌘M"))
         #expect(ShotList.footer(marked: 2, verb: "Copy", esc: "Esc Close").contains("⌘M Merge") && ShotList.footer(marked: 2, verb: "Copy", esc: "x").hasPrefix("⏎ Copy 2"))
         #expect(ShotList.markedLine(3, verb: "Copy").contains("⌘M"))
+        #expect(ShotList.footer(marked: 0, verb: "Preview", esc: "Esc", filterTyped: true).contains("↓ Space Mark"), "filter typed: ↓ first")
+        #expect(ShotList.footer(marked: 0, verb: "Preview", esc: "Esc").contains("⇧Space Look"))
     }
 
     @Test func keysAndMenu() {

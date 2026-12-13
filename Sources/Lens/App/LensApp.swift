@@ -781,6 +781,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         switch model.mode {
         case .list:
+            if model.showsRecentList, let r = model.recent.rename { return handleRename(k, r) }   // the inline rename box owns every key but ⏎ / Esc
             if k.cmdOnly && chars == "y" { showActivity(nil); return true }   // ⌘Y: Activity
             // ⌃C (always) or ⌘C (empty search field, so copying typed text still works): copy a path row's full path
             if (chars == "c" || (k.ctrl && k.keyCode == 8)) && (k.ctrl || (k.cmd && queryEmpty)),
@@ -929,6 +930,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func openGrammarFast() {
         navStack.append((model.mode, model.query))
         model.grammarText = NSPasteboard.general.string(forType: .string) ?? ""
+        model.grammarError = nil
         model.query = ""
         model.mode = .grammarFast
         model.focusTick += 1
@@ -938,7 +940,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// ⌘⏎: the palette closes at once, the job polishes in the background, the clipboard gets the result (or keeps the original).
     private func polishGrammar() {
         let text = model.grammarText
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { model.grammarError = GrammarFast.emptyMessage; return }
         let ctx = model.ctx
         var rec = JobRecord(actionID: GrammarFast.actionID, title: "Grammar fast", kind: .command, appName: ctx.displayAppName, bundleID: ctx.bundleID)
         rec.key = "grammar-fast"

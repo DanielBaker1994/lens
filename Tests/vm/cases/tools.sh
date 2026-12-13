@@ -84,7 +84,7 @@ check "…and closed the palette" '[ -z "$(lens_palette)" ]'
 close_palette
 
 # 3d. Format Text: one panel, four modes. Tab cycles Pretty Print → Table → To Grep → To SQL (wrapping) at ONE size, the text stays.
-printf 'alpha\nbeta alpha\ngamma\n' | pbcopy
+printf 'alpha beta alpha gamma\n' | pbcopy   # one line: auto-detect keeps Pretty Print (a list of short lines would open To Grep)
 open_tool "format"; sleep 1; snap 6-format-pretty
 check "Format Text opens on Pretty Print for plain text" 'new | grep -q "tool: open format-text as pretty-print"'
 SZ0=$(lens_palette)

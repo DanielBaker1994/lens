@@ -57,8 +57,9 @@ public enum ShotList {
     }
 
     /// The footer: ⌘M only once two are marked; `verb` is what ⏎ does (Preview on one picture).
-    public static func footer(marked: Int, verb: String, esc: String) -> String {
-        var p = ["⏎ \(verb)\(marked > 1 ? " \(marked)" : "")", "Space Mark", "⌘E Edit"]
+    /// `filterTyped`: a filter is typed and still has the keyboard, so Space types: the footer says `↓ Space Mark` (↓ gives the list the keyboard).
+    public static func footer(marked: Int, verb: String, esc: String, filterTyped: Bool = false) -> String {
+        var p = ["⏎ \(verb)\(marked > 1 ? " \(marked)" : "")", RecentList.markLabel(filterTyped: filterTyped), "⇧Space Look", "⌘E Edit"]
         if marked > 1 { p.append("⌘M Merge") }
         p += ["⌘T Text", "⌘K Actions", "Tab Next tab", esc]
         return p.joined(separator: "   ")
