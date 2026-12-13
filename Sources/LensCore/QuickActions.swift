@@ -96,8 +96,8 @@ public enum QuickCatalog {
     public static let keysID = "keys", settingsID = "settings"
 
     static let keysRow = QuickAction(id: keysID, title: "Keyboard Shortcuts…", symbol: "keyboard", shortcut: "⌘/", section: "Lens", keywords: ["keys", "help"])
-    static let settingsRow = QuickAction(id: settingsID, title: "Open Settings…", symbol: "gearshape", shortcut: "⌘,", section: "Lens", keywords: ["settings.toml", "preferences", "config"])
-    static let serversRow = QuickAction(id: "ssh.servers", title: "Edit Servers & Folders…", subtitle: "~/external/lens/ssh.ini", symbol: "server.rack", keywords: ["ssh.ini", "hosts", "folders"])
+    static let settingsRow = QuickAction(id: settingsID, title: "Open Settings…", symbol: "gearshape", shortcut: "⌘,", keywords: ["settings.toml", "preferences", "config"])
+    static let serversRow = QuickAction(id: "ssh.servers", title: "Edit Servers & Folders…", subtitle: "~/external/lens/ssh.ini", symbol: "server.rack", section: "Config", keywords: ["ssh.ini", "hosts", "folders"])
     static let configRow = QuickAction(id: "ssh.config", title: "Edit SSH Config…", subtitle: "~/.ssh/config", symbol: "doc.text", keywords: ["ssh_config", "hosts"])
 
     /// Tools list, the highlighted row. `appleFMReason` non-nil = Apple FM can't run; `path`/`localPath` for a path row.
@@ -126,22 +126,24 @@ public enum QuickCatalog {
         }
     }
 
-    /// Inside `Grammar fast…`.
+    /// Inside `Grammar fast…` (Raycast-grouped: Polish + Engines together, then View & History, then Prompt & Data; no ⌘1–⌘3 clutter).
     public static func grammar(engine: GrammarEngine, appleFMReason: String?, hasOutput: Bool, hasHistory: Bool, showPrompt: Bool, showHistory: Bool, busy: Bool) -> [QuickAction] {
-        var out = [QuickAction(id: "grammar.polish", title: "Polish Now", symbol: "wand.and.sparkles", shortcut: "⌘⏎", disabledReason: busy ? "A polish is running" : nil, keywords: ["run", "fix"])]
+        var out = [QuickAction(id: "grammar.polish", title: "Polish Now", symbol: "wand.and.sparkles", shortcut: "⌘⏎", section: "Polish",
+                               disabledReason: busy ? "A polish is running" : nil, keywords: ["run", "fix"])]
         if hasOutput { out.append(QuickAction(id: "grammar.copy", title: "Copy Polished Result", symbol: "doc.on.doc", shortcut: "⌃C", keywords: ["clipboard"])) }
         for e in GrammarEngine.allCases {
             let off = e == .appleFM ? appleFMReason : nil
-            out.append(QuickAction(id: "grammar.engine.\(e.rawValue)", title: "Engine: \(e.title)", subtitle: e == engine ? "In use" : off, symbol: e == engine ? "checkmark.circle" : "cpu",
-                                   shortcut: "⌘\(e.number)", section: e == .haiku ? "Engine" : nil, disabledReason: off, keywords: ["model"]))
+            out.append(QuickAction(id: "grammar.engine.\(e.rawValue)", title: "Use \(e.title)", subtitle: e == engine ? "In use" : off,
+                                   symbol: e == engine ? "checkmark.circle" : "cpu", disabledReason: off, keywords: ["engine", "model"]))
         }
-        out += [QuickAction(id: "grammar.prompt", title: showPrompt ? "Hide Prompt Markdown" : "Show Prompt Markdown", symbol: "doc.text", shortcut: "⌘P", keywords: ["instructions"]),
-                QuickAction(id: "grammar.history", title: showHistory ? "Hide History Rail" : "Show History Rail", symbol: "sidebar.left", shortcut: "⌘H", keywords: ["past", "polishes"]),
-                QuickAction(id: "grammar.new", title: "New Polish", symbol: "plus", shortcut: "⌘N", keywords: ["clear", "empty"]),
-                QuickAction(id: "grammar.outlook", title: "Open as Outlook Draft", symbol: "envelope", shortcut: "⌘E", keywords: ["email", "mail"]),
-                QuickAction(id: "grammar.edit-prompt", title: "Edit Grammar Prompt…", symbol: "pencil", keywords: ["claude.md", "instructions"])]
+        out += [QuickAction(id: "grammar.prompt", title: showPrompt ? "Close Prompt Preview" : "Preview Prompt", symbol: "doc.text",
+                            section: "View & History", keywords: ["instructions", "markdown"]),
+                QuickAction(id: "grammar.history", title: showHistory ? "Hide History Rail" : "Show History Rail", symbol: "sidebar.left", keywords: ["past", "polishes"]),
+                QuickAction(id: "grammar.new", title: "New Polish", symbol: "plus", keywords: ["clear", "empty"]),
+                QuickAction(id: "grammar.outlook", title: "Open as Outlook Draft", symbol: "envelope", keywords: ["email", "mail"]),
+                QuickAction(id: "grammar.edit-prompt", title: "Edit Grammar Prompt…", symbol: "pencil", section: "Prompt & Data", keywords: ["claude.md", "instructions"])]
         if hasHistory { out.append(QuickAction(id: "grammar.clear-history", title: "Clear Grammar History", symbol: "trash", keywords: ["delete", "forget"])) }
-        return out + [keysRow]
+        return out
     }
 
     /// Inside SSH & SCP (`.sshForm` / `.scpLine`).
@@ -189,7 +191,7 @@ public enum QuickCatalog {
             (.upload, "ssh.upload", "SCP ↑ Upload to Server", "arrow.up.doc"),
         ]
         return rows.map { m, id, title, sym in
-            QuickAction(id: id, title: title, subtitle: m == current ? "Current mode" : nil, symbol: sym, shortcut: "⌘\(m.number)",
+            QuickAction(id: id, title: title, subtitle: m == current ? "Current mode" : nil, symbol: sym,
                         disabledReason: nil, keywords: m == .ssh ? ["login", "shell", "connect"] : m == .download ? ["scp", "fetch", "pull", "get"] : ["scp", "send", "put"])
         }
     }
@@ -198,7 +200,7 @@ public enum QuickCatalog {
         let sym = ["text.alignleft", "tablecells", "magnifyingglass", "cylinder"]
         return FormatTextMode.allCases.enumerated().map { i, m in
             let title = m == .table ? "Text to Table" : m.title
-            return QuickAction(id: "format.\(m.rawValue)", title: title, subtitle: m == current ? "Current mode" : nil, symbol: sym[i], shortcut: "⌘\(i + 1)",
+            return QuickAction(id: "format.\(m.rawValue)", title: title, subtitle: m == current ? "Current mode" : nil, symbol: sym[i],
                                section: i == 0 ? section : nil)
         }
     }

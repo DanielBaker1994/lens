@@ -86,9 +86,9 @@ enum GrammarAgent {
         if let b = Bundle.main.resourceURL?.appendingPathComponent("grammar-agent/CLAUDE.md"), let t = try? String(contentsOf: b, encoding: .utf8) { return t }
         return "The grammar agent's CLAUDE.md was not found (\(installed.path))."
     }
-    /// What ⌘P shows for `engine`: CLAUDE.md for Haiku / Sonnet, `LocalAI`'s instructions for Apple FM.
+    /// What the Prompt preview shows: the unified prompt Markdown shared by all engines (`CLAUDE.md`).
     static func prompt(for engine: GrammarEngine) -> String {
-        engine.runsClaude ? promptMarkdown() : LocalAI.emailGrammarInstructions
+        promptMarkdown()
     }
 
     /// Runs one polish with `engine`. `LENS_GRAMMAR_AGENT=stub` answers for every engine (tests stay offline).

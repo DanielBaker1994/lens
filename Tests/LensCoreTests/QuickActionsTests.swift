@@ -57,8 +57,8 @@ import Testing
     @Test func sshScpRowOffersTheThreeModesAndTheConfigs() {
         let a = QuickCatalog.toolsRow(kind: .sshScp, title: "SSH & SCP", appleFMReason: nil)
         #expect(ids(a) == ["open", "ssh.connect", "ssh.download", "ssh.upload", "ssh.servers", "ssh.config"])
-        #expect(shortcut(a, "open") == "⏎" && shortcut(a, "ssh.connect") == "⌘1" && shortcut(a, "ssh.download") == "⌘2" && shortcut(a, "ssh.upload") == "⌘3")
-        #expect(a.contains { $0.title == "Edit Servers & Folders…" } && a.contains { $0.title == "Edit SSH Config…" })
+        #expect(shortcut(a, "open") == "⏎" && shortcut(a, "ssh.connect") == nil && shortcut(a, "ssh.download") == nil && shortcut(a, "ssh.upload") == nil)
+        #expect(a.contains { $0.title == "Edit Servers & Folders…" && $0.section == "Config" } && a.contains { $0.title == "Edit SSH Config…" })
     }
     @Test func grammarRowDimsAppleFMWithItsReason() {
         let a = QuickCatalog.toolsRow(kind: .grammar, title: "Grammar fast…", appleFMReason: "Apple Intelligence is turned off")
@@ -70,7 +70,7 @@ import Testing
     @Test func formatTextRowHasTheFourModes() {
         let a = QuickCatalog.toolsRow(kind: .formatText, title: "Format Text", appleFMReason: nil)
         #expect(a.prefix(4).map(\.title) == ["Pretty Print", "Text to Table", "To Grep", "To SQL"])
-        #expect(a.prefix(4).compactMap(\.shortcut) == ["⌘1", "⌘2", "⌘3", "⌘4"])
+        #expect(a.prefix(4).compactMap(\.shortcut).isEmpty, "no ⌘1–⌘4 clutter on mode rows")
     }
     @Test func otherRowsRunTheRowAndPathRowsCopy() {
         let plain = QuickCatalog.toolsRow(kind: .other, title: "Create File", appleFMReason: nil)
@@ -84,12 +84,16 @@ import Testing
     @Test func grammarPanelRows() {
         let fresh = QuickCatalog.grammar(engine: .haiku, appleFMReason: "off", hasOutput: false, hasHistory: false, showPrompt: false, showHistory: false, busy: false)
         #expect(!ids(fresh).contains("grammar.copy") && !ids(fresh).contains("grammar.clear-history"))
-        #expect(shortcut(fresh, "grammar.polish") == "⌘⏎" && shortcut(fresh, "grammar.engine.sonnet") == "⌘2" && shortcut(fresh, "grammar.engine.appleFM") == "⌘3")
+        #expect(shortcut(fresh, "grammar.polish") == "⌘⏎")
+        #expect(fresh.first { $0.id == "grammar.polish" }?.section == "Polish")
+        #expect(shortcut(fresh, "grammar.engine.haiku") == nil && shortcut(fresh, "grammar.engine.sonnet") == nil && shortcut(fresh, "grammar.engine.appleFM") == nil, "no ⌘1–⌘3 clutter on engines")
         #expect(fresh.first { $0.id == "grammar.engine.appleFM" }?.disabledReason == "off")
+        #expect(fresh.first { $0.id == "grammar.prompt" }?.section == "View & History")
+        #expect(fresh.first { $0.id == "grammar.edit-prompt" }?.section == "Prompt & Data")
         let full = QuickCatalog.grammar(engine: .sonnet, appleFMReason: nil, hasOutput: true, hasHistory: true, showPrompt: true, showHistory: true, busy: false)
         #expect(ids(full).contains("grammar.copy") && ids(full).contains("grammar.clear-history"))
-        #expect(full.first { $0.id == "grammar.prompt" }?.title == "Hide Prompt Markdown" && full.first { $0.id == "grammar.history" }?.title == "Hide History Rail")
-        #expect(shortcut(full, "grammar.new") == "⌘N" && shortcut(full, "grammar.outlook") == "⌘E" && shortcut(full, "grammar.copy") == "⌃C")
+        #expect(full.first { $0.id == "grammar.prompt" }?.title == "Close Prompt Preview" && full.first { $0.id == "grammar.history" }?.title == "Hide History Rail")
+        #expect(shortcut(full, "grammar.copy") == "⌃C" && shortcut(full, "grammar.new") == nil && shortcut(full, "grammar.outlook") == nil)
         #expect(QuickCatalog.grammar(engine: .haiku, appleFMReason: nil, hasOutput: false, hasHistory: false, showPrompt: false, showHistory: false, busy: true)
             .first { $0.id == "grammar.polish" }?.disabledReason != nil)
     }

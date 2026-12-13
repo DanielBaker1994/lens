@@ -9,7 +9,7 @@ struct QuickMenuCard: View {
     var run: (QuickAction) -> Void
     @FocusState private var focused: Bool
     static let width: CGFloat = 330
-    static let maxHeight: CGFloat = 320
+    static let maxHeight: CGFloat = 460
 
     var body: some View {
         let shown = model.quickShown
@@ -18,8 +18,11 @@ struct QuickMenuCard: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 1) {
                         ForEach(Array(shown.enumerated()), id: \.element.id) { i, a in
-                            if let section = a.section { Text(section.uppercased()).font(.system(size: 10, weight: .semibold)).tracking(0.6)
-                                .foregroundStyle(LensInk.dim).padding(.horizontal, 10).padding(.top, i == 0 ? 2 : 8).padding(.bottom, 2) }
+                            if let section = a.section {
+                                if i > 0 { Divider().opacity(0.45).padding(.vertical, 4).padding(.horizontal, 6) }
+                                Text(section.uppercased()).font(.system(size: 10, weight: .semibold)).tracking(0.6)
+                                    .foregroundStyle(LensInk.dim).padding(.horizontal, 10).padding(.top, i == 0 ? 2 : 3).padding(.bottom, 2)
+                            }
                             row(a, selected: i == model.quickSelected).id(a.id)
                                 .onTapGesture { if a.isEnabled { model.quickSelected = i; run(a) } }
                         }

@@ -47,6 +47,7 @@ extension LensApp {
             case .mark:
                 if rows.indices.contains(model.selected), !rows[model.selected].isSearch {
                     model.recent.marks = RecentList.toggle(rows[model.selected].id, in: model.recent.marks)
+                    if model.selected + 1 < rows.count, !rows[model.selected + 1].isSearch { model.selected += 1 }
                     model.recent.note = nil
                 }
             case .searchAll: searchAllToday()

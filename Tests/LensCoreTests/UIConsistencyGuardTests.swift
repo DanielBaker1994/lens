@@ -639,7 +639,7 @@ struct UIConsistencyGuardTests {
         // the clipboard is touched by a copy only: neither the polish nor its result handler writes it
         #expect(!(Self.body(of: "runGrammar", in: app) ?? "").contains("setClipboard") && !(Self.body(of: "polishGrammar", in: app) ?? "").contains("setClipboard"), "a polish must not overwrite the clipboard: \(section)")
         #expect(Self.read("Sources/Lens/Core/GrammarAgent.swift").contains("LocalAI.fixGrammar") && Self.read("Sources/Lens/Core/LocalAI.swift").contains("static let emailGrammarInstructions"), "Apple FM engine / prompt: \(section)")
-        #expect(GrammarFast.footer.contains("⌘1–⌘3") && GrammarFast.footer.contains("⌃C") && GrammarFast.footer.contains("⌘P") && GrammarFast.footer.contains("⌘H"), "footer lists the new keys: \(section)")
+        #expect(GrammarFast.footer.contains("⌘⏎") && GrammarFast.footer.contains("⌃C") && GrammarFast.footer.contains("Tab Engine"), "quiet Raycast footer (docs/RAYCAST-UI-PRINCIPLES.md §1): \(section)")
         let doc = Self.read("docs/UI-SURFACES.md")
         #expect(doc.contains("GrammarHistory") && doc.contains("GrammarEngine") && doc.contains("grammar-fast.sh"), "docs/UI-SURFACES.md must describe the upgrade: \(section)")
         #expect(app.contains("Haiku, Sonnet or Apple FM polishes it in the window"), "menu bar tip: \(section)")
@@ -827,7 +827,8 @@ struct QuickMenuGuardTests {
     @Test func theCardUsesTheThemeNeverTheSystemAccentOrGlass() {
         let v = UIConsistencyGuardTests.read("Sources/Lens/UI/QuickMenuView.swift")
         #expect(!v.contains("Color.accentColor") && !v.contains("lensGlass") && !v.contains(".glassEffect"), "theme ink only: \(Self.section)")
-        #expect(v.contains("LensInk.") && v.contains("width: CGFloat = 330") && v.contains("maxHeight: CGFloat = 320"))
+        #expect(v.contains("LensInk.") && v.contains("width: CGFloat = 330") && v.contains("maxHeight: CGFloat = 460"))
+        #expect(v.contains("Divider()"), "distinct sections must be separated by a divider (docs/RAYCAST-UI-PRINCIPLES.md §3)")
     }
     @Test func theKeysAndTheDocsAreListed() {
         for s in ["QuickActionFilter", "QuickCatalog", "QuickMenuCard", "`⌘K Actions`", "AppleFMInfoCard", "GrammarEngine.cycled", "Search actions…", "Format Text` (`.tool`)"] {
@@ -852,5 +853,21 @@ struct QuickMenuGuardTests {
         #expect(palette.contains("info.circle") && palette.contains("grammarShowFMInfo"), "the ⓘ next to Apple FM")
         #expect(app.contains("model.grammarShowFMInfo = false"), "Esc / hide close the ⓘ card")
         #expect(QuickText.appleFMChecks.contains("SystemLanguageModel.default.availability") && QuickText.appleFMChecks.contains("apple_ai"))
+    }
+
+    @Test func raycastUIPrinciplesStayEnforced() {
+        let palette = UIConsistencyGuardTests.read("Sources/Lens/UI/Palette.swift")
+        let recent = UIConsistencyGuardTests.read("Sources/Lens/App/LensApp+Recent.swift")
+        let localAI = UIConsistencyGuardTests.read("Sources/Lens/Core/LocalAI.swift")
+        let raycastDoc = UIConsistencyGuardTests.read("docs/RAYCAST-UI-PRINCIPLES.md")
+        #expect(raycastDoc.contains("Quiet, Scannable Footers") && raycastDoc.contains("Never Hijack the User's Input"))
+        // Quiet Grammar fast… footer (no ⌘1–⌘3 / ⌘P / ⌘H / ⌘N / ⌘E wall)
+        #expect(!GrammarFast.footer.contains("⌘1") && !GrammarFast.footer.contains("⌘P") && !GrammarFast.footer.contains("⌘H") && !GrammarFast.footer.contains("⌘E"))
+        // Prompt preview is a floating overlay, never replacing grammarEditor
+        #expect(palette.contains("grammarPromptOverlay") && !palette.contains("if model.grammarShowPrompt { grammarPrompt } else { grammarEditor }"))
+        // Unified prompt rules across Apple FM, Haiku, and Sonnet
+        #expect(localAI.contains("GrammarFast.sharedRules"))
+        // Space in Recent marks AND advances selection to the next row
+        #expect(recent.contains("if model.selected + 1 < rows.count, !rows[model.selected + 1].isSearch { model.selected += 1 }"))
     }
 }

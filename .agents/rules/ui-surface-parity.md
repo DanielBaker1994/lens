@@ -7,7 +7,7 @@ description: Enforce cross-surface UI consistency across all Lens screens, menus
 
 Before modifying **any** Lens UI panel, menu, action, writing engine, keyboard shortcut, or setting:
 
-1. **Read `docs/UI-SURFACES.md` first.** Find the category row in **§2 Cross-Surface Parity Matrix** (Writing Engines, SCP / Folders, Navigation & Keyboard, Settings & Toggles, Visual & Accessibility Invariants).
+1. **Read `docs/UI-SURFACES.md` AND `docs/RAYCAST-UI-PRINCIPLES.md` first.** Find the category row in **§2 Cross-Surface Parity Matrix** (Writing Engines, SCP / Folders, Navigation & Keyboard, Settings & Toggles, Visual & Accessibility Invariants) and check every Raycast UI principle (quiet footers, no `⌘1`–`⌘4` badge clutter, no unnecessary scrollbars in `⌘K`, clear semantic section dividers, never hijacking an editor box for a preview, `Space` mark-and-advance).
 2. **Apply the change across EVERY applicable surface in that row** — never update just one surface (e.g., Review Drawer) while leaving sibling entry points (Actions Palette, Top Menu Bar, Orb Right-Click Menu, Header `⚙` Menu, `Features by App ▸`, `Lens doctor`) behind.
    - If a surface intentionally omits a control, record the explicit exception in `docs/UI-SURFACES.md`.
 3. **Keep `docs/UI-SURFACES.md` and `Tests/LensCoreTests/UIConsistencyGuardTests.swift` updated in the same commit.**

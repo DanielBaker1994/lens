@@ -9,8 +9,15 @@ public enum GrammarFast {
     public static let menuTitle = "Grammar Fast…"
     /// the Tools row's one-line detail
     public static let detail = "polish text · Haiku · Sonnet · Apple FM"
-    public static let footer = "⌘⏎ Polish   ⌃C Copy result   ⌘1–⌘3 Engine   ⌘P Prompt   ⌘H History   ⌘E Outlook   Esc"
-    public static let promptFooter = "⌘P / Esc Back to the text   ⌘1–⌘3 Engine"
+    public static let footer = "⌘⏎ Polish   ⌃C Copy   Tab Engine"
+    public static let promptFooter = "Esc Close preview"
+    /// Unified grammar & polish rules shared across Haiku, Sonnet, and Apple FM.
+    public static let sharedRules = """
+    Fix spelling, grammar, punctuation, capitalisation, missing or doubled words, run-on sentences, dictation slips, and broken Markdown (`code', **bold*, [text](url). \
+    Never change names, @mentions, email addresses, links, file paths, commands, code spans, or technical names (camelCase, PascalCase, snake_case, kebab-case). \
+    Keep the meaning, voice, tone, spelling variety, and every line break and blank line in place; never add prefaces, quotes, code fences, or new Markdown to plain text. \
+    Output ONLY the polished text.
+    """
     /// the clipboard is untouched until a copy: said under the box
     public static let hint = "⌘⏎ polishes here · the clipboard stays as it is until you copy (⌃C)"
     public static let copiedMessage = "Copied ✓"

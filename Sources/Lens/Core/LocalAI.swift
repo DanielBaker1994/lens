@@ -26,15 +26,8 @@ enum LocalAI {
         }
     }
 
-    // Compact, direct instructions keep prompt tokens small for faster on-device prefill & decode.
-    /// Apple FM's prompt for email / chat text; Grammar fast… shows it under ⌘P when the engine is Apple FM.
-    static let emailGrammarInstructions = """
-    Fix spelling, grammar, and punctuation only. \
-    Never change names, @mentions, email addresses, links, file paths, code, Markdown, or technical names \
-    (camelCase, PascalCase, snake_case, kebab-case, service or class names). \
-    If the input already has broken Markdown (`code', **bold*, [text](url), fix the broken syntax; never add new Markdown to plain text. \
-    Keep wording, tone, and every line break unchanged. Output ONLY the corrected text.
-    """
+    /// Unified with `GrammarFast.sharedRules` so Apple FM, Haiku, and Sonnet follow the same editing contract.
+    static let emailGrammarInstructions = GrammarFast.sharedRules
 
     private static let webexGrammarInstructions = """
     Fix spelling, grammar, punctuation, and broken Webex Markdown (`code', **bold*, [text](url) only. \

@@ -1645,7 +1645,7 @@ struct PaletteView: View {
         case .list where model.showsRecentList:
             return model.recentFooter(esc: esc)
         case .list where model.pill.isNumbered && !model.fromDrawer:
-            return "⏎ \(model.acceptVerb)   1–9 Run   Tab Next tab   ⌘/ Keys"
+            return "⏎ \(model.acceptVerb)   Tab Next tab"
         case .list:
             return model.selectedItem?.entity?.kind == .path
                 ? "⏎ \(model.acceptVerb)   ⌃C Copy path   ↑↓ Select   \(pillHint)⌘Y Activity   \(esc)"
@@ -1717,10 +1717,8 @@ struct PaletteView: View {
             grammarToolbar
             HStack(alignment: .top, spacing: 10) {
                 if model.grammarShowHistory { grammarRail }
-                Group {
-                    if model.grammarShowPrompt { grammarPrompt } else { grammarEditor }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                grammarEditor
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             Group {
                 if let e = model.grammarError {
@@ -1733,6 +1731,9 @@ struct PaletteView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .padding(16)
+        .overlay {
+            if model.grammarShowPrompt { grammarPromptOverlay }
+        }
         .onChange(of: model.grammarText) { model.grammarError = nil }
         .onChange(of: model.grammarOutputFocused) { _, on in if on != grammarOutFocused { grammarOutFocused = on } }
         .onChange(of: grammarOutFocused) { model.grammarOutputFocused = grammarOutFocused }
@@ -1760,18 +1761,15 @@ struct PaletteView: View {
                     let dim = e == .appleFM && model.grammarFMReason != nil
                     HStack(spacing: 0) {
                     Button { if dim { model.grammarShowFMInfo = true } else { model.setGrammarEngine(e) } } label: {
-                        HStack(spacing: 5) {
-                            Text(e.title).font(.system(size: 12, weight: on ? .semibold : .medium))
-                            Text("⌘\(e.number)").font(.system(size: 10)).opacity(0.55)
-                        }
+                        Text(e.title).font(.system(size: 12, weight: on ? .semibold : .medium))
                         .foregroundStyle(on ? AnyShapeStyle(LensInk.background) : AnyShapeStyle(LensInk.dim))
                         .opacity(dim && !on ? 0.55 : 1)
-                        .padding(.horizontal, 11).padding(.vertical, 4)
+                        .padding(.horizontal, 12).padding(.vertical, 4)
                         .background(on ? LensInk.accent : .clear, in: Capsule())
                         .contentShape(Capsule())
                     }
                     .buttonStyle(.plain).focusable(false).focusEffectDisabled()
-                    .help(dim ? "\(e.title) (⌘\(e.number)): \(model.grammarFMReason ?? "")" : "\(e.title) (⌘\(e.number))")
+                    .help(dim ? "\(e.title): \(model.grammarFMReason ?? "")" : "\(e.title) (Tab to switch)")
                     .accessibilityLabel("\(e.title) engine")
                     .accessibilityAddTraits(on ? .isSelected : [])
                     if dim {   // Apple FM can't run: a small ⓘ says why (click it, or the greyed segment)
@@ -1794,7 +1792,6 @@ struct PaletteView: View {
                 HStack(spacing: 5) {
                     Image(systemName: "doc.text").font(.system(size: 11))
                     Text("Prompt").font(.system(size: 12, weight: .medium))
-                    Text("⌘P").font(.system(size: 10)).opacity(0.55)
                 }
                 .foregroundStyle(model.grammarShowPrompt ? AnyShapeStyle(LensInk.background) : AnyShapeStyle(LensInk.dim))
                 .padding(.horizontal, 11).padding(.vertical, 5)
@@ -1802,7 +1799,7 @@ struct PaletteView: View {
                 .contentShape(Capsule())
             }
             .buttonStyle(.plain).focusable(false).focusEffectDisabled()
-            .help("Show the prompt \(model.grammarEngine.title) follows (⌘P)").accessibilityLabel("Prompt")
+            .help("Preview the shared prompt Markdown (read-only)").accessibilityLabel("Prompt")
         }
         .frame(height: 30)
     }
@@ -1924,17 +1921,39 @@ struct PaletteView: View {
         .frame(maxHeight: .infinity)
     }
 
-    /// ⌘P: the Markdown the current engine follows, read-only, monospaced, selectable.
+    /// Floating read-only Prompt Preview overlay: never replaces or hijacks the user's text editor underneath.
+    private var grammarPromptOverlay: some View {
+        ZStack {
+            Color.black.opacity(0.5)
+                .contentShape(Rectangle())
+                .onTapGesture { model.grammarShowPrompt = false }
+            grammarPrompt
+                .padding(14)
+                .frame(width: 640, height: 390)
+                .background(LensInk.background, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(0.16), lineWidth: 0.75))
+                .shadow(color: .black.opacity(0.5), radius: 18, y: 8)
+        }
+    }
+
+    /// Read-only preview of the shared prompt Markdown (`grammar-agent/CLAUDE.md`).
     private var grammarPrompt: some View {
-        let engine = model.grammarEngine
-        let text = GrammarAgent.prompt(for: engine)
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Image(systemName: "doc.text").font(.system(size: 11)).foregroundStyle(.secondary)
-                Text(engine.runsClaude ? "\(engine.title) prompt · grammar-agent/CLAUDE.md" : "Apple FM prompt · LocalAI instructions")
-                    .font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
+        let text = GrammarAgent.prompt(for: model.grammarEngine)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "doc.text").font(.system(size: 12)).foregroundStyle(LensInk.accent)
+                Text("Prompt Preview · grammar-agent/CLAUDE.md")
+                    .font(.system(size: 12.5, weight: .semibold)).foregroundStyle(LensInk.text)
+                Text("read-only")
+                    .font(.system(size: 10, weight: .medium)).foregroundStyle(LensInk.dim)
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(Color.white.opacity(0.07), in: Capsule())
                 Spacer()
-                Text("read-only").font(.system(size: 10)).foregroundStyle(.tertiary)
+                Button { model.grammarShowPrompt = false } label: {
+                    Image(systemName: "xmark.circle.fill").font(.system(size: 14)).foregroundStyle(LensInk.dim)
+                }
+                .buttonStyle(.plain).focusable(false).focusEffectDisabled()
+                .help("Close preview (Esc)").accessibilityLabel("Close prompt preview")
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
@@ -1950,6 +1969,8 @@ struct PaletteView: View {
                 .padding(10)
             }
             .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+            Text("Shared across Haiku, Sonnet, and Apple FM · Esc or click outside to close")
+                .font(.system(size: 11)).foregroundStyle(LensInk.dim)
         }
     }
 

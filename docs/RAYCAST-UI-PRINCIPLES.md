@@ -1,0 +1,65 @@
+# Lens Raycast-Inspired UI Principles
+
+Every panel, list, overlay, footer, and `⌘K` Action Menu in Lens must adhere to these principles. Before shipping any UI change, audit it against every rule below.
+
+---
+
+## 1. Quiet, Scannable Footers (Never Shortcut Soup)
+
+- **At most 2–3 primary anchors on the left, `⌘K Actions` on the right.**
+  - Good: `⌘⏎ Polish   ⌃C Copy   Tab Engine` … `⌘K Actions`
+  - Good: `⏎ Open   Tab Next tab` … `⌘K Actions`
+  - Bad: `⌘⏎ Polish   ⌃C Copy result   ⌘1–⌘3 Engine   ⌘P Prompt   ⌘H History   ⌘E Outlook   Esc`
+- **Universal muscle memory is assumed, not advertised:** users always assume `⌘K` opens actions, `⌃C` copies, `⌘⏎` submits/polishes, and `Esc` dismisses.
+- Secondary actions belong inside **`⌘K`**, never crammed into the footer bar.
+
+---
+
+## 2. No Niche `⌘1` / `⌘2` / `⌘3` / `⌘4` Shortcut Clutter
+
+- **Do not attach `⌘1`–`⌘4` (or `⌘N`/`⌘H`/`⌘P`) keycap badges to engine/mode toggles or `⌘K` rows.**
+  - Users cycle engines/modes with **`Tab` / `⇧Tab`** or fuzzy-search them in **`⌘K`**.
+  - Reserve keycap badges in `⌘K` for genuinely universal or high-frequency muscle-memory chords (`⏎`, `⌘⏎`, `⌃C`, `⌘E`, `⌘T`, `⌘⇧R`, `⌘/`, `⌘,`).
+- Consistency beats cleverness: if `Hyper+S` doesn't require `⌘1`–`⌘3` to switch tabs, sub-panels shouldn't advertise `⌘1`–`⌘3` on chips either.
+
+---
+
+## 3. `⌘K` Action Panel Sizing & Semantic Grouping (Model Raycast)
+
+- **No unnecessary scrollbars:** size `QuickMenuCard` tall enough (`maxHeight: 460 pt` inside the `592 pt` card) so normal menus (6–12 items) display completely with zero scrollbar. Scroll only when an item list genuinely overflows (>12 items).
+- **Clear semantic sections with dividers:** never dump unrelated actions under a previous section's header.
+  - Every distinct group gets a crisp `Divider` + uppercase section header (`POLISH`, `VIEW & HISTORY`, `PROMPT & DATA`, `MODE`, `CONFIG`, `LENS`).
+  - Example (`Grammar fast…`):
+    - **Polish:** `Polish Now (⌘⏎)`, `Copy Polished Result (⌃C)`, `Use Haiku`, `Use Sonnet`, `Use Apple FM`
+    - **View & History:** `Preview Prompt`, `Show / Hide History`, `New Polish`, `Open as Outlook Draft`
+    - **Prompt & Data:** `Edit Grammar Prompt…`, `Clear History` (hidden when empty)
+- **Focused-item scoping:** `⌘K` always acts on the currently highlighted row or active tool panel — never hijack `⌘K` to open the top-right `⚙` settings menu.
+
+---
+
+## 4. Never Hijack the User's Input / Editor Box
+
+- **Previews are overlays, never replacements:** toggling a read-only preview (such as `Grammar fast…` → `Prompt`) must **never** swap out or replace the user's primary text box.
+- Present read-only previews as a distinct floating overlay/sheet with a dimmed backdrop, a clear `Read-only preview` badge, an explicit `Edit…` action when editable on disk, and instant `Esc` / click-outside dismissal — leaving the user's text visibly intact underneath.
+
+---
+
+## 5. Unified Prompt & Behavior Parity Across Engines
+
+- Switching engines (`Haiku`, `Sonnet`, `Apple FM`) changes **which model runs**, not the core editing rules.
+- Keep the core grammar/polishing rules defined in one place (`GrammarFast.coreRules`) so Apple FM and Claude (`Haiku` / `Sonnet`) follow the same rules and the Prompt preview never surprises the user with contradictory instructions.
+
+---
+
+## 6. Consistent Multi-Select (`Space` Marks & Advances Everywhere)
+
+- On **every** markable list (`Mark files on screen`, `File Sets`, `Recent Files`, `Recent Screenshots`), pressing **`Space`** toggles the mark on the focused row **and advances selection to the next row** so the user can tap `Space, Space, Space` rapidly without alternating with `↓`.
+- Every action available when `count >= 2` must forward **all `N` marked items** (never silently truncate to `.first`).
+
+---
+
+## 7. Restraint & Visual Calm
+
+- **Measure quality by how little you show, not how much.** Fewer, clearer groups beat a wall of 12 flat options.
+- Keep fixed `800 × 592` Bansho dark cards (`LensInk` / `LensTheme`, never `Color.accentColor`, never glass on cards).
+- Every diagnostic state (like unavailable `Apple FM ⓘ`) must explain **why** and **where Lens checks** in a lightweight, Esc-dismissible popover.
