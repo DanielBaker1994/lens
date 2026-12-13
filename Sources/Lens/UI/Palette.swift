@@ -309,14 +309,46 @@ final class PaletteModel {
         grammarError = nil
         Log.info("grammar", "engine: \(e.title)")
     }
-    /// ⌘N / "+ New": a fresh polish, the clipboard text is not re-read (the box starts empty, ready to paste).
+    /// Silently saves unpolished work as a 48h draft when leaving Grammar fast… (no prompt, never lose a draft).
+    func saveGrammarDraftIfNeeded() {
+        let trimmed = grammarText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, grammarBusy == nil else { return }
+        if grammarOutput != nil, let cur = grammarCurrentEntry,
+           let entry = grammarHistory.entries.first(where: { $0.id == cur }),
+           !entry.isDraft, entry.original == grammarText {
+            return   // already saved as a completed polish, unchanged
+        }
+        let draftID = grammarHistory.entries.first(where: { $0.id == grammarCurrentEntry && $0.isDraft })?.id
+        if let saved = grammarHistory.upsertDraft(id: draftID, text: grammarText, engine: grammarEngine) {
+            grammarCurrentEntry = saved
+            grammarHistory.save()
+        }
+    }
+
+    /// Removes any history or draft entry immediately with zero confirmation prompt.
+    func removeGrammarEntry(_ id: String) {
+        grammarHistory.remove(id: id)
+        grammarHistory.save()
+        if grammarCurrentEntry == id { grammarCurrentEntry = nil }
+        Log.info("grammar", "history: removed entry \(id)")
+    }
+
+    /// "+ New": saves any in-progress draft silently, then starts an empty box ready to paste.
     func newGrammar() {
+        saveGrammarDraftIfNeeded()
         grammarText = ""; grammarOutput = nil; grammarSummary = nil; grammarError = nil; grammarCurrentEntry = nil
         grammarShowPrompt = false
         grammarFocusRequest = .input
     }
-    /// A history entry: its original, result and engine are back, ready to copy (⌃C) or re-polish with another engine.
+    /// A history or draft entry: recalls its original (and result if polished) + engine.
     func recallGrammar(_ e: GrammarHistory.Entry) {
+        if e.isDraft {
+            grammarText = e.original; grammarOutput = nil; grammarSummary = nil; grammarEngine = e.engine; e.engine.store()
+            grammarCurrentEntry = e.id; grammarError = nil; grammarShowPrompt = false
+            grammarFocusRequest = .input
+            Log.info("grammar", "history: recalled draft, \(e.original.count) chars")
+            return
+        }
         grammarText = e.original; grammarOutput = e.polished; grammarEngine = e.engine; e.engine.store()
         grammarCurrentEntry = e.id; grammarError = nil; grammarShowPrompt = false
         grammarSummary = GrammarFast.summary(seconds: e.durationSeconds, engine: e.engine, changes: GrammarFast.changeCount(original: e.original, polished: e.polished))
@@ -1804,7 +1836,7 @@ struct PaletteView: View {
         .frame(height: 30)
     }
 
-    /// The left rail: `+ New` (⌘N) and the last polishes, newest first (click recalls original, result and engine).
+    /// The left rail: `+ New` and recent polishes & 48h auto-saved drafts, newest first (click recalls; `×` hides/deletes immediately).
     private var grammarRail: some View {
         VStack(alignment: .leading, spacing: 4) {
             Button { model.newGrammar() } label: {
@@ -1812,7 +1844,6 @@ struct PaletteView: View {
                     Image(systemName: "plus").font(.system(size: 11, weight: .semibold))
                     Text("New").font(.system(size: 12, weight: .medium))
                     Spacer()
-                    Text("⌘N").font(.system(size: 10)).opacity(0.55)
                 }
                 .foregroundStyle(LensInk.dim)
                 .padding(.horizontal, 9).padding(.vertical, 5)
@@ -1820,27 +1851,44 @@ struct PaletteView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain).focusable(false).focusEffectDisabled()
-            .help("Start a new polish (⌘N)").accessibilityLabel("New polish")
+            .help("Start a new polish").accessibilityLabel("New polish")
             if model.grammarHistory.entries.isEmpty {
-                Text("Polishes you make\nappear here").font(.system(size: 11)).foregroundStyle(.tertiary).padding(.top, 8).padding(.horizontal, 4)
+                Text("Polishes and drafts\nappear here").font(.system(size: 11)).foregroundStyle(.tertiary).padding(.top, 8).padding(.horizontal, 4)
                 Spacer(minLength: 0)
             } else {
                 ScrollView {
                     VStack(spacing: 2) {
                         ForEach(model.grammarHistory.entries) { e in
                             let on = e.id == model.grammarCurrentEntry
-                            Button { model.recallGrammar(e) } label: {
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(e.title).font(.system(size: 12)).lineLimit(1).foregroundStyle(on ? Color.primary : Color.primary.opacity(0.85))
-                                    Text("\(e.engine.title) · \(RecentFiles.age(e.createdAt, now: Date()))").font(.system(size: 10)).foregroundStyle(.tertiary)
+                            HStack(spacing: 4) {
+                                Button { model.recallGrammar(e) } label: {
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(e.title).font(.system(size: 12)).lineLimit(1).foregroundStyle(on ? Color.primary : Color.primary.opacity(0.85))
+                                        HStack(spacing: 4) {
+                                            if e.isDraft {
+                                                Text("Draft").font(.system(size: 9.5, weight: .semibold)).foregroundStyle(LensInk.warning)
+                                            } else {
+                                                Text(e.engine.title).font(.system(size: 10)).foregroundStyle(.tertiary)
+                                            }
+                                            Text("· \(RecentFiles.age(e.createdAt, now: Date()))").font(.system(size: 10)).foregroundStyle(.tertiary)
+                                        }
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .contentShape(Rectangle())
                                 }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.horizontal, 8).padding(.vertical, 5)
-                                .background(on ? LensInk.accent.opacity(0.22) : .clear, in: RoundedRectangle(cornerRadius: 7))
-                                .contentShape(Rectangle())
+                                .buttonStyle(.plain).focusable(false).focusEffectDisabled()
+                                .accessibilityLabel(e.isDraft ? "Draft: \(e.title)" : "History: \(e.title)")
+                                Button { model.removeGrammarEntry(e.id) } label: {
+                                    Image(systemName: "xmark").font(.system(size: 9.5, weight: .semibold))
+                                        .foregroundStyle(LensInk.dim.opacity(0.75))
+                                        .frame(width: 18, height: 18)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain).focusable(false).focusEffectDisabled()
+                                .help("Remove from history").accessibilityLabel("Remove \(e.title)")
                             }
-                            .buttonStyle(.plain).focusable(false).focusEffectDisabled()
-                            .accessibilityLabel("History: \(e.title)")
+                            .padding(.leading, 8).padding(.trailing, 4).padding(.vertical, 5)
+                            .background(on ? LensInk.accent.opacity(0.22) : .clear, in: RoundedRectangle(cornerRadius: 7))
                         }
                     }
                 }

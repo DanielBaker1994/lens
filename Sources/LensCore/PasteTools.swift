@@ -450,19 +450,20 @@ public enum SQLQuoteMode: String, CaseIterable, Sendable {
     }
 }
 
-/// To Grep / To SQL: a pasted list of words or ids → a `grep -E` pattern / an `IN (…)` list. Pure.
-/// Usage: `FormatText.toSQL("101\n102\n102").output` → `IN (101, 102)`.
+/// To Grep / To SQL: strips prior list delimiters (whitespace, commas, semicolons, pipes, bullets, outer parens/quotes)
+/// and joins cleanly into a `grep -E` pattern (`|`) or a bulletproof quoted SQL `IN (…)` list. Pure.
+/// Usage: `FormatText.toSQL("101, 102, 102").output` → `IN ('101', '102')`.
 public enum FormatText {
     public static func toGrep(_ input: String, wrapCommand: Bool = true, dedupe: Bool = true, escapeRegex: Bool = false) -> (output: String, count: Int, dupesRemoved: Int) {
-        let raw = input.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }
+        let raw = listTokens(input)
         let (tokens, dupes) = dedupe ? uniq(raw) : (raw, 0)
         guard !tokens.isEmpty else { return ("", 0, dupes) }
         let pattern = tokens.map { escapeRegex ? escapeERE($0) : $0 }.joined(separator: "|")
         return (wrapCommand ? "grep -E " + shellQuote(pattern) : pattern, tokens.count, dupes)
     }
 
-    public static func toSQL(_ input: String, quoteMode: SQLQuoteMode = .auto, includeIN: Bool = true, dedupe: Bool = true) -> (output: String, count: Int, dupesRemoved: Int, quoted: Bool) {
-        let raw = sqlTokens(input)
+    public static func toSQL(_ input: String, quoteMode: SQLQuoteMode = .quoted, includeIN: Bool = true, dedupe: Bool = true) -> (output: String, count: Int, dupesRemoved: Int, quoted: Bool) {
+        let raw = listTokens(input)
         let (tokens, dupes) = dedupe ? uniq(raw) : (raw, 0)
         guard !tokens.isEmpty else { return ("", 0, dupes, false) }
         let quoted: Bool
@@ -475,12 +476,23 @@ public enum FormatText {
         return ((includeIN ? "IN " : "") + "(" + items.joined(separator: ", ") + ")", tokens.count, dupes, quoted)
     }
 
-    /// split on newlines, whitespace and commas; stray outer quotes of an already-quoted list come off
-    public static func sqlTokens(_ input: String) -> [String] {
-        let seps = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ","))
-        let quotes = CharacterSet(charactersIn: "'\"")
-        return input.components(separatedBy: seps).map { $0.trimmingCharacters(in: quotes) }.filter { !$0.isEmpty }
+    /// Splits a pasted list on prior delimiters (whitespace, newlines, commas, semicolons, pipes, bullets/dashes)
+    /// and trims stray outer quotes or parens, while preserving inner hyphens (`prod-web1`) and negative numbers (`-5`).
+    public static func listTokens(_ input: String) -> [String] {
+        let seps = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ",;|•–—"))
+        let outerTrim = CharacterSet(charactersIn: "'\"()")
+        let standaloneBullets: Set<String> = ["-", "*", "•", "–", "—"]
+        return input.components(separatedBy: seps).compactMap { raw -> String? in
+            var t = raw.trimmingCharacters(in: outerTrim)
+            if t.isEmpty || standaloneBullets.contains(t) { return nil }
+            // strip leading bullet asterisk/dash only when not a negative number (e.g. "-5" stays "-5", "*foo" → "foo")
+            if t.hasPrefix("*"), t.count > 1 { t = String(t.dropFirst()) }
+            return t.isEmpty ? nil : t
+        }
     }
+
+    /// Alias kept for existing callers/tests.
+    public static func sqlTokens(_ input: String) -> [String] { listTokens(input) }
 
     /// `-?digits(.digits)?`, no leading zeros (`00123` is a code / ZIP, `0` and `0.5` are numbers)
     public static func isCleanNumber(_ s: String) -> Bool {

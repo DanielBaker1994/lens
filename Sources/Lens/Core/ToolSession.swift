@@ -20,7 +20,7 @@ final class ToolSession {
     }
     var grepWrap = true
     var sqlIN = true
-    var sqlQuote: SQLQuoteMode = .auto
+    var sqlQuote: SQLQuoteMode = .quoted
     /// the settings tables (`[prettyprint]`, `[text-table]`), read when the tool opened
     @ObservationIgnored var settings: [String: [String: TOMLValue]] = [:]
     var name = ""

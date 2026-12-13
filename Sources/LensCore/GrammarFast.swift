@@ -213,8 +213,9 @@ public enum GrammarEngine: String, CaseIterable, Codable, Sendable {
     public func store(_ defaults: UserDefaults = .standard) { defaults.set(rawValue, forKey: Self.defaultsKey) }
 }
 
-/// The polishes you made: newest first, at most 30, kept in `~/Library/Application Support/lens/grammar-history.json`
-/// (tests: `LENS_GRAMMAR_HISTORY=/tmp/x.json`). Pure: `LensApp` loads it once and saves after each polish.
+/// The polishes and auto-saved drafts you made: newest first, at most 30, kept in
+/// `~/Library/Application Support/lens/grammar-history.json` (tests: `LENS_GRAMMAR_HISTORY=/tmp/x.json`).
+/// Unpolished drafts auto-expire after 48 hours (`draftTTL`) and can be removed with one click (no save prompt).
 public struct GrammarHistory: Codable, Equatable, Sendable {
     public struct Entry: Codable, Equatable, Sendable, Identifiable {
         public var id: String
@@ -223,10 +224,28 @@ public struct GrammarHistory: Codable, Equatable, Sendable {
         public var original: String
         public var polished: String
         public var durationSeconds: Double
-        public init(id: String = UUID().uuidString, createdAt: Date = Date(), engine: GrammarEngine, original: String, polished: String, durationSeconds: Double) {
+        public var isDraft: Bool
+
+        public init(id: String = UUID().uuidString, createdAt: Date = Date(), engine: GrammarEngine,
+                    original: String, polished: String, durationSeconds: Double, isDraft: Bool = false) {
             self.id = id; self.createdAt = createdAt; self.engine = engine
             self.original = original; self.polished = polished; self.durationSeconds = durationSeconds
+            self.isDraft = isDraft
         }
+
+        enum CodingKeys: String, CodingKey { case id, createdAt, engine, original, polished, durationSeconds, isDraft }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            id = try c.decode(String.self, forKey: .id)
+            createdAt = try c.decode(Date.self, forKey: .createdAt)
+            engine = try c.decode(GrammarEngine.self, forKey: .engine)
+            original = try c.decode(String.self, forKey: .original)
+            polished = try c.decode(String.self, forKey: .polished)
+            durationSeconds = try c.decode(Double.self, forKey: .durationSeconds)
+            isDraft = try c.decodeIfPresent(Bool.self, forKey: .isDraft) ?? false
+        }
+
         /// the rail's one line: the first non-empty line of the original
         public var title: String {
             let line = original.split(separator: "\n", omittingEmptySubsequences: true).first.map(String.init) ?? original
@@ -236,6 +255,8 @@ public struct GrammarHistory: Codable, Equatable, Sendable {
     }
 
     public static let cap = 30
+    /// Drafts older than 48 hours expire automatically so old scratch text doesn't pile up.
+    public static let draftTTL: TimeInterval = 48 * 3600
     public private(set) var entries: [Entry]
     public init(entries: [Entry] = []) { self.entries = Array(entries.prefix(Self.cap)) }
 
@@ -245,6 +266,36 @@ public struct GrammarHistory: Codable, Equatable, Sendable {
         if entries.count > Self.cap { entries.removeLast(entries.count - Self.cap) }
     }
     public mutating func remove(id: String) { entries.removeAll { $0.id == id } }
+
+    /// Drops any draft older than `draftTTL` (48 hours); completed polishes stay untouched.
+    @discardableResult
+    public mutating func pruneExpiredDrafts(now: Date = Date()) -> Int {
+        let before = entries.count
+        entries.removeAll { $0.isDraft && now.timeIntervalSince($0.createdAt) > Self.draftTTL }
+        return before - entries.count
+    }
+
+    /// Saves or updates an unpolished draft silently (no prompt). Returns the draft's id, or nil if `text` is blank.
+    @discardableResult
+    public mutating func upsertDraft(id: String?, text: String, engine: GrammarEngine, now: Date = Date()) -> String? {
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        pruneExpiredDrafts(now: now)
+        if let id, let idx = entries.firstIndex(where: { $0.id == id && $0.isDraft }) {
+            var e = entries.remove(at: idx)
+            e.original = text; e.engine = engine; e.createdAt = now
+            entries.insert(e, at: 0)
+            return e.id
+        }
+        if let idx = entries.firstIndex(where: { $0.isDraft && $0.original == text }) {
+            var e = entries.remove(at: idx)
+            e.engine = engine; e.createdAt = now
+            entries.insert(e, at: 0)
+            return e.id
+        }
+        let draft = Entry(createdAt: now, engine: engine, original: text, polished: "", durationSeconds: 0, isDraft: true)
+        add(draft)
+        return draft.id
+    }
 
     public static var defaultURL: URL {
         if let p = ProcessInfo.processInfo.environment["LENS_GRAMMAR_HISTORY"], !p.isEmpty { return URL(fileURLWithPath: p) }
@@ -256,8 +307,9 @@ public struct GrammarHistory: Codable, Equatable, Sendable {
         return (e, d)
     }
     /// A missing or unreadable file is an empty history (never a crash, never a thrown error at the UI).
-    public static func load(from url: URL = defaultURL) -> GrammarHistory {
-        guard let data = try? Data(contentsOf: url), let h = try? coder().1.decode(GrammarHistory.self, from: data) else { return GrammarHistory() }
+    public static func load(from url: URL = defaultURL, now: Date = Date()) -> GrammarHistory {
+        guard let data = try? Data(contentsOf: url), var h = try? coder().1.decode(GrammarHistory.self, from: data) else { return GrammarHistory() }
+        h.pruneExpiredDrafts(now: now)
         return GrammarHistory(entries: h.entries)
     }
     @discardableResult

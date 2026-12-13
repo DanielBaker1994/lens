@@ -134,4 +134,29 @@ struct GrammarEngineTests {
         try "not json".write(to: url, atomically: true, encoding: .utf8)
         #expect(GrammarHistory.load(from: url).entries.isEmpty, "a broken file is an empty history")
     }
+
+    @Test func draftsAutoSaveExpireAt48HoursAndRemoveCleanly() throws {
+        let now = Date(timeIntervalSince1970: 1_765_000_000)
+        var h = GrammarHistory()
+        // Blank text never creates a draft
+        #expect(h.upsertDraft(id: nil, text: "   \n", engine: .haiku, now: now) == nil)
+        // New draft created
+        let rawID1 = h.upsertDraft(id: nil, text: "Hi team, quick update", engine: .haiku, now: now)
+        let id1 = try #require(rawID1)
+        #expect(h.entries.count == 1 && h.entries[0].isDraft && h.entries[0].original == "Hi team, quick update")
+        // Editing the same draft updates it in place (no duplicate)
+        let id1b = h.upsertDraft(id: id1, text: "Hi team, quick update v2", engine: .sonnet, now: now.addingTimeInterval(60))
+        #expect(id1b == id1 && h.entries.count == 1 && h.entries[0].original == "Hi team, quick update v2" && h.entries[0].engine == .sonnet)
+        // Add an old polished entry (>48h) and an old draft (>48h)
+        h.add(GrammarHistory.Entry(id: "old-polish", createdAt: now.addingTimeInterval(-72 * 3600), engine: .haiku, original: "old", polished: "Old", durationSeconds: 1, isDraft: false))
+        h.add(GrammarHistory.Entry(id: "old-draft", createdAt: now.addingTimeInterval(-49 * 3600), engine: .haiku, original: "stale", polished: "", durationSeconds: 0, isDraft: true))
+        let pruned = h.pruneExpiredDrafts(now: now)
+        #expect(pruned == 1)
+        #expect(!h.entries.contains { $0.id == "old-draft" }, "draft > 48h expires")
+        #expect(h.entries.contains { $0.id == "old-polish" }, "completed polish > 48h stays")
+        #expect(h.entries.contains { $0.id == id1 }, "fresh draft < 48h stays")
+        // Simple × delete removes immediately
+        h.remove(id: id1)
+        #expect(!h.entries.contains { $0.id == id1 })
+    }
 }

@@ -215,16 +215,24 @@ import Foundation
         #expect(FormatText.toGrep("10.0.0.1 err[1]", wrapCommand: false, escapeRegex: true).output == "10\\.0\\.0\\.1|err\\[1\\]")
     }
 
+    @Test func grepStripsPriorDelimiters() {
+        #expect(FormatText.toGrep("101, 102; 103 | 104", wrapCommand: false).output == "101|102|103|104")
+        #expect(FormatText.toGrep("- prod-web1\n- prod-web2\n• prod-web3", wrapCommand: false).output == "prod-web1|prod-web2|prod-web3")
+        #expect(FormatText.toGrep("('alpha', 'beta')", wrapCommand: false).output == "alpha|beta")
+    }
+
     // MARK: To SQL
 
-    @Test func sqlNumbersStayBare() {
+    @Test func sqlDefaultsToQuotedForBulletproofNumbers() {
         let r = FormatText.toSQL("101\n102\n103")
-        #expect(r.output == "IN (101, 102, 103)" && r.count == 3 && !r.quoted)
-        #expect(FormatText.toSQL("101,102 , 103", includeIN: false).output == "(101, 102, 103)")
-        #expect(FormatText.toSQL("-5 0 0.5 12.25").output == "IN (-5, 0, 0.5, 12.25)")
+        #expect(r.output == "IN ('101', '102', '103')" && r.count == 3 && r.quoted)
+        #expect(FormatText.toSQL("101,102 , 103", includeIN: false).output == "('101', '102', '103')")
+        #expect(FormatText.toSQL("- 101\n- 102 | 103; 104").output == "IN ('101', '102', '103', '104')")
+        // Auto mode still keeps clean numbers unquoted when explicitly chosen
+        #expect(FormatText.toSQL("-5 0 0.5 12.25", quoteMode: .auto).output == "IN (-5, 0, 0.5, 12.25)")
     }
     @Test func sqlLeadingZerosAreStrings() {
-        let r = FormatText.toSQL("00123 45")
+        let r = FormatText.toSQL("00123 45", quoteMode: .auto)
         #expect(r.output == "IN ('00123', '45')" && r.quoted, "one non-number quotes them all")
         for t in ["00123", "007", "-007", "01.5", "1.", ".5", "1e5", "+1", "0x1F"] { #expect(!FormatText.isCleanNumber(t), Comment(rawValue: t)) }
         for t in ["0", "0.5", "-0.25", "10", "9007199254740993"] { #expect(FormatText.isCleanNumber(t), Comment(rawValue: t)) }
@@ -240,12 +248,13 @@ import Foundation
         #expect(FormatText.sqlTokens("'123', '456'") == ["123", "456"])
         #expect(FormatText.sqlTokens("\"a\",\"b\"\n\"c\"") == ["a", "b", "c"])
         #expect(FormatText.sqlTokens(" , ,\n''  ") == [])
-        #expect(FormatText.toSQL("'123', '456'").output == "IN (123, 456)")
+        #expect(FormatText.toSQL("'123', '456'").output == "IN ('123', '456')")
+        #expect(FormatText.toSQL("'123', '456'", quoteMode: .auto).output == "IN (123, 456)")
     }
     @Test func sqlDedupeAndEmpty() {
         let r = FormatText.toSQL("1\n2\n1\n1,3")
-        #expect(r.output == "IN (1, 2, 3)" && r.count == 3 && r.dupesRemoved == 2)
-        #expect(FormatText.toSQL("1 1", dedupe: false).output == "IN (1, 1)")
+        #expect(r.output == "IN ('1', '2', '3')" && r.count == 3 && r.dupesRemoved == 2)
+        #expect(FormatText.toSQL("1 1", dedupe: false).output == "IN ('1', '1')")
         let e = FormatText.toSQL("")
         #expect(e.output == "" && e.count == 0 && !e.quoted)
     }

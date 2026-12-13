@@ -599,6 +599,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func hide(restoreFocus: Bool = true) {
         if case .result = model.mode { parkPreview() }
+        if case .grammarFast = model.mode { model.saveGrammarDraftIfNeeded() }
         model.fromDrawer = false
         // closing the popup on a running action never throws its work away: it goes on in the background
         if case .running = model.mode, let id = runJobID, runTask != nil, JobCenter.shared.isForeground(id) {
@@ -678,6 +679,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func stepBack() {
         if case .result = model.mode { parkPreview() }
+        if case .grammarFast = model.mode { model.saveGrammarDraftIfNeeded() }
         runID &+= 1
         runTask?.cancel()
         runTask = nil
@@ -984,15 +986,16 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { model.grammarError = GrammarFast.emptyMessage; return }
         guard model.grammarBusy == nil else { return }   // one polish at a time
         let engine = model.grammarEngine
+        let draftToReplace = model.grammarHistory.entries.first(where: { $0.id == model.grammarCurrentEntry && $0.isDraft })?.id
         model.grammarOutput = nil; model.grammarSummary = nil; model.grammarError = nil; model.grammarCurrentEntry = nil
         model.grammarShowPrompt = false
         model.grammarBusy = engine
         let ctx = model.ctx
         Log.info("grammar", "started (\(engine.title)): \(text.count) chars")
-        Task { @MainActor [weak self] in await self?.runGrammar(text, engine: engine, ctx: ctx) }
+        Task { @MainActor [weak self] in await self?.runGrammar(text, engine: engine, ctx: ctx, replaceDraftID: draftToReplace) }
     }
 
-    private func runGrammar(_ text: String, engine: GrammarEngine, ctx: AppContext) async {
+    private func runGrammar(_ text: String, engine: GrammarEngine, ctx: AppContext, replaceDraftID: String? = nil) async {
         grammar.start()
         syncGrammarOrb()
         let t0 = Date()
@@ -1024,6 +1027,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.grammarBusy = nil
         switch verdict {
         case .ok(let polished):
+            if let draftID = replaceDraftID { model.grammarHistory.remove(id: draftID) }
             let entry = GrammarHistory.Entry(engine: engine, original: text, polished: polished, durationSeconds: seconds)
             model.grammarHistory.add(entry)
             model.grammarHistory.save()
