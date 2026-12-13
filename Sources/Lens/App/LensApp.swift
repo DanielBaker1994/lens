@@ -422,7 +422,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .fileSet: return .fileSet
         case .sshForm, .scpLine: return .form
         case .grammarFast: return .grammarFast
-        case .tool: return .tool
+        case .tool(let t): return t.tool.keyScope
         default: return .palette
         }
     }
@@ -916,6 +916,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return true
         }
         if NavigationKey.classify(k) == .escape { escapeBack(); return true }
+        // Tab has nowhere to go (one box): left alone it types a tab over the selected clipboard text and the text is gone
+        if k.keyCode == NavigationKey.Code.tab, !k.cmd, !k.ctrl, !k.opt { return true }
         return false
     }
 

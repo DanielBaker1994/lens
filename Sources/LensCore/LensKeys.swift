@@ -10,7 +10,7 @@ public struct KeyRow: Codable, Equatable, Sendable {
 
 /// Where a key sheet is asked for: the step of the palette (or the other Lens panel) in front.
 public enum KeyScope: String, CaseIterable, Sendable {
-    case global, palette, tools, recent, screenshots, ssh, here, mark, fileSet, form, grammarFast, tool, review, activity, toast, overlay
+    case global, palette, tools, recent, screenshots, ssh, here, mark, fileSet, form, grammarFast, createFile, tool, findWindow, review, activity, toast, overlay
 
     public var title: String {
         switch self {
@@ -25,7 +25,9 @@ public enum KeyScope: String, CaseIterable, Sendable {
         case .fileSet: "A set's files"
         case .form: "SSH / SCP boxes"
         case .grammarFast: "Grammar fast"
-        case .tool: "Tools (paste boxes)"
+        case .createFile: "Create File"
+        case .tool: "Format Text"
+        case .findWindow: "Find Window"
         case .review: "Review Drawer"
         case .activity: "Activity"
         case .toast: "Change toast"
@@ -61,10 +63,10 @@ public enum LensKeys {
         r(.palette, "↑ ↓  ⌃N ⌃P", "Move"), r(.palette, "Tab  ⇧Tab", "Next / previous tab, wrapping: Tools → Recent Files → Recent Screenshots → SSH → Here (in forms and steps: next / previous box)"), r(.palette, "⌘↑ ⌘↓  Home End", "First / last row"),
         r(.palette, "⏎", "Run the row"), r(.palette, "⌘1–⌘9", "Run row 1–9 (also with a filter typed; every numbered tab and Recent list)"), r(.palette, "1–9", "Run row 1–9 while the filter is empty"),
         r(.palette, "Esc", "Clear the filter, then back one step, then close"), r(.palette, "⌘W", "Close at once"),
-        r(.palette, "⌘K", "The row menu (Recent Files, Recent Screenshots, sets) or the ⚙ menu (Here)"), r(.palette, "⌘,", "Open settings.toml"), r(.palette, "⌘L", "Focus the filter"),
+        r(.palette, "⌘K", "The row menu (Recent Files, Recent Screenshots, sets) or the ⚙ menu (Tools, SSH, Here)"), r(.palette, "⌘,", "Open settings.toml"), r(.palette, "⌘L", "Focus the filter"),
         r(.palette, "⌃Tab  ⌃⇧Tab  ← →", "Switch tab too (← → while the filter is empty)"), r(.palette, "⌘/", "The keys of this step"),
         r(.palette, "⌘C ⌘X ⌘V ⌘A ⌘Z ⇧⌘Z", "Edit keys, in every field"), r(.palette, "⌃W", "Delete the word before the cursor"),
-        r(.tools, "⏎", "Run the tool"), r(.tools, "1–9  ⌘1–⌘9", "Run row 1–9 at once: 1 Create File, 2 Grammar fast…, 3 Format Text …"),
+        r(.tools, "⏎", "Run the tool"), r(.tools, "1–9  ⌘1–⌘9", "Run row 1–9 at once: 1 Create File, 2 Grammar fast…, 3 Format Text, 4 Find Window, 5 Pane Shot"),
         r(.ssh, "⏎", "Run the row"), r(.ssh, "1–3  ⌘1–⌘3", "Run row 1–3 at once: 1 SSH to server…, 2 SCP remote → local, 3 SCP local → remote"),
         r(.here, "⌘Y", "Activity"), r(.here, "⌃C  ⌘C", "Copy the full path of a path row (⌘C with an empty filter)"),
         r(.recent, "Space", "Mark the row (with a filter typed: press ↑ ↓ first to give the list the keyboard)"), r(.recent, "⌃A", "Mark every row shown"),
@@ -83,10 +85,15 @@ public enum LensKeys {
         r(.form, "⏎", "Connect / run"), r(.form, "Tab", "Next part"), r(.form, "⌃Y", "Complete (SCP line)"), r(.form, "⌃R", "Swap direction (SCP line)"),
         r(.form, "⌫", "Forget the highlighted remembered path (SCP line)"),
         r(.grammarFast, "⌘⏎", "Polish → clipboard"), r(.grammarFast, "⌘E", "Open the box (or the clipboard) as an Outlook draft"), r(.grammarFast, "⌘V", "Paste"),
-        r(.tool, "⌘⏎", "The tool's main action"), r(.tool, "⌘S", "Save the box to a file"), r(.tool, "⌘⇧C", "Copy the result"),
-        r(.tool, "⌘⇧⏎", "Save as Markdown (Format Text: Table)"), r(.tool, "⌘E", "Open as Outlook draft (Format Text: Table)"), r(.tool, "Tab", "Name ↔ Text (Create File); next mode (Format Text: Pretty Print → Table → To Grep → To SQL, wrapping)"),
-        r(.tool, "⇧Tab", "Previous mode (Format Text)"), r(.tool, "⌘1–⌘4", "Jump to Pretty Print / Table / To Grep / To SQL (Format Text)"),
+        r(.grammarFast, "⏎", "New line in the box"), r(.grammarFast, "Tab", "Nothing (one box: the text stays)"), r(.grammarFast, "Esc", "Back to Tools"),
+        r(.createFile, "⏎", "In Name: save (new line in Text)"), r(.createFile, "⌘⏎  ⌘S", "Save the file, copy its path, close"), r(.createFile, "Tab", "Name ↔ Text"),
+        r(.createFile, "⌘V", "Paste"), r(.createFile, "Esc", "Back to Tools"),
+        r(.tool, "⌘⏎", "The mode's main action: copy + close (Table: HTML for Outlook)"), r(.tool, "⌘S", "Save the box to a file (path copied; the box stays open)"), r(.tool, "⌘⇧C", "Copy the result (stays open)"),
+        r(.tool, "⌘⇧⏎", "Save as Markdown (Table)"), r(.tool, "⌘E", "Open as Outlook draft (Table)"), r(.tool, "Tab", "Next mode: Pretty Print → Table → To Grep → To SQL, wrapping"),
+        r(.tool, "⇧Tab", "Previous mode"), r(.tool, "⌘1–⌘4", "Jump to Pretty Print / Table / To Grep / To SQL"),
         r(.tool, "⌘G", "grep -E '…' ↔ pattern only (To Grep)"), r(.tool, "⌘I", "IN (…) ↔ (…) (To SQL)"), r(.tool, "⌘'", "Quotes: Auto → Quoted → Unquoted (To SQL; never ⌘Q, that quits)"),
+        r(.findWindow, "↑ ↓  ⌃N ⌃P", "Move in the candidates"), r(.findWindow, "⏎", "Pick the window, then ⏎ again kills its app"), r(.findWindow, "⌘R", "Look again (2 s countdown)"),
+        r(.findWindow, "Esc", "Back one step: Kill? → list → Tools"),
         r(.review, "⏎", "Fix this issue"), r(.review, "⇧⏎", "Fix all safe issues"), r(.review, "D  ⌫", "Dismiss"), r(.review, "A", "Add the word to the dictionary"),
         r(.review, "J K  ↑ ↓", "Move"), r(.review, "Tab", "Back to the palette"),
         r(.activity, "J K  ↑ ↓", "Move"), r(.activity, "⌘.", "Cancel the job"), r(.activity, "C", "Copy the result"), r(.activity, "R", "Retry"),
@@ -153,6 +160,17 @@ public enum SystemShortcuts {
         return plan.entries.compactMap { e in
             guard let p = try? HotkeySpec.parse(e.spec), let name = system["\(p.code)/\(p.mods)"] else { return nil }
             return "Hotkey \(e.slot.rawValue): \(HotkeyFormat.display(e.spec)) is \(name) in macOS"
+        }
+    }
+}
+
+extension PasteTool {
+    /// The key sheet scope of this tool's step (`⌘/` inside it). Format Text keeps the old `tool` scope.
+    public var keyScope: KeyScope {
+        switch self {
+        case .createFile: .createFile
+        case .formatText: .tool
+        case .findWindow: .findWindow
         }
     }
 }

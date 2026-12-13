@@ -132,6 +132,16 @@ import Foundation
         #expect(FormatTextMode.allCases.allSatisfy { !$0.footer.contains("⌘Q") })
     }
 
+    @Test func eachToolSheetShowsItsOwnKeys() {
+        #expect(PasteTool.createFile.keyScope == .createFile && PasteTool.formatText.keyScope == .tool && PasteTool.findWindow.keyScope == .findWindow)
+        let create = LensKeys.rows(for: .createFile).map(\.keys), find = LensKeys.rows(for: .findWindow).map(\.keys)
+        #expect(!create.contains("⌘G") && !create.contains("⌘1–⌘4"), "Create File's sheet has no Format Text keys")
+        #expect(find.contains("⌘R") && find.contains("Esc"))
+        #expect(LensKeys.rows(for: .grammarFast).map(\.keys).contains("Tab"))
+        let tools = LensKeys.rows(for: .tools).map(\.does).joined()
+        #expect(tools.contains("4 Find Window") && tools.contains("5 Pane Shot"))
+    }
+
     @Test func filterPicksTheMode() {
         #expect(FormatTextMode.mode(forQuery: "grep") == .toGrep)
         #expect(FormatTextMode.mode(forQuery: "to SQL") == .toSQL)

@@ -108,6 +108,20 @@ check "typing grep in the filter opens To Grep" 'new | grep -q "tool: open forma
 key 5 cmd; sleep 0.4; snap 6e-grep-pattern-only
 key 36 cmd; sleep 1
 check "⌘G toggled to the bare pattern" '[ "$(pbpaste)" = "alpha|beta" ]'
+# 3e. audit 2026-12-13: a mode switch builds a new box; typing right after Tab / ⌘3 must land in it (it was dropped)
+printf 'alpha' | pbcopy
+open_tool "format"; sleep 1; key 48; key 48; sleep 0.5
+~/lens/bin/typekeys "ZQ"; sleep 0.4; pbcopy < /dev/null; key 8 cmd+shift
+check "typing after a Tab mode switch lands in the box" 'pbpaste | grep -q "ZQ"'
+close_palette
+open_tool "format"; sleep 1; ~/lens/bin/click 360 164; sleep 0.5; ~/lens/bin/typekeys "YW"; sleep 0.4; pbcopy < /dev/null; key 8 cmd+shift
+check "typing after clicking a mode chip lands in the box" 'pbpaste | grep -q "YW"'
+close_palette
+# Grammar fast: Tab must not replace the pasted text with a tab character
+printf 'keep me\n' | pbcopy
+~/lens/bin/keytap 1 hyper; sleep 1; ~/lens/bin/typekeys "grammar"; sleep 0.4; key 36; sleep 1; key 48; sleep 0.3; key 0 cmd; key 8 cmd; sleep 0.3
+check "Grammar fast: Tab leaves the text alone" '[ "$(pbpaste)" = "keep me" ]'
+close_palette
 printf "101\n102\n102\n00123\n" | pbcopy
 open_tool "sql"; sleep 1
 check "typing sql in the filter opens To SQL" 'new | grep -q "tool: open format-text as to-sql"'

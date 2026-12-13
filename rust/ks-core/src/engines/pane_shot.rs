@@ -380,10 +380,7 @@ impl Rex {
                         }
                         many => {
                             let names: Vec<&str> = many.iter().map(|(_, l)| l.as_str()).collect();
-                            return Err(Failure::new(format!(
-                                "several Rex sessions ({}): run Pane Shot from the terminal, or pass --pane BLOCK",
-                                names.join(", ")
-                            )));
+                            return Err(Failure::new(several_sessions_message(&names)));
                         }
                     }
                 }
@@ -411,6 +408,14 @@ impl Rex {
         let out = Self::run(bin, &Self::args(&["capture", "-b", id, "--format=vt", "--trim"]))?;
         Ok(Self::tail(&out, lines))
     }
+}
+
+/// The toast / CLI text when no pane is named and Rex has several sessions (nothing says which one the user means).
+pub fn several_sessions_message(names: &[&str]) -> String {
+    format!(
+        "Several Rex sessions ({}): open Lens (Hyper+S) with the Rex window in front, then Pane Shot. CLI: --pane BLOCK",
+        names.join(", ")
+    )
 }
 
 fn current_environment() -> HashMap<String, String> {
@@ -452,6 +457,12 @@ mod tests {
             .iter()
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect()
+    }
+
+    #[test]
+    fn several_sessions_says_what_to_do() {
+        let m = several_sessions_message(&["Onboarding", "silent-narrows"]);
+        assert!(m.contains("Onboarding, silent-narrows") && m.contains("Hyper+S") && m.contains("--pane BLOCK"));
     }
 
     #[test]

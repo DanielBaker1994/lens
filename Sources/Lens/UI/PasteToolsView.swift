@@ -39,7 +39,20 @@ struct PasteToolsView: View {
             }
         }
         .onChange(of: session.field) { _, f in focus = f }
+        .onChange(of: session.mode) { _, _ in refocusAfterModeSwitch() }
         .onChange(of: focus) { _, f in if let f, session.field != f { session.field = f } }
+    }
+
+    /// A mode switch builds a new TextEditor; `focus` already says `.box`, so SwiftUI never focuses it and typing is dropped
+    /// (audit 2026-12-13). Clear, then ask again once the new box exists.
+    private func refocusAfterModeSwitch() {
+        focus = nil
+        Task { @MainActor in
+            for ms in [30, 120, 300] {
+                try? await Task.sleep(for: .milliseconds(ms))
+                if focus != session.field { focus = session.field }
+            }
+        }
     }
 
     // MARK: pieces
