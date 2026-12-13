@@ -118,6 +118,17 @@ import Testing
         #expect(!Rex.ordered([a], windowTitle: nil).titled)
     }
 
+    @Test func aBlankRexBlockIsNotTheTerminalInFront() {
+        // Terminal.app in front, a blank Rex session "Onboarding" running beside it: its folder and paths must not leak in (audit 03)
+        #expect(!Rex.isFrontBlock(recentText: "  \n", onScreen: true, titledFirst: false, candidates: 3))
+        #expect(!Rex.isFrontBlock(recentText: "", onScreen: nil, titledFirst: false, candidates: 1))
+        #expect(Rex.isFrontBlock(recentText: "", onScreen: true, titledFirst: true, candidates: 3))      // Rex.app's title names it
+        #expect(Rex.isFrontBlock(recentText: "ls\nfile", onScreen: true, titledFirst: false, candidates: 3))
+        #expect(!Rex.isFrontBlock(recentText: "ls\nfile", onScreen: false, titledFirst: true, candidates: 3))
+        #expect(Rex.isFrontBlock(recentText: "ls", onScreen: nil, titledFirst: false, candidates: 1))   // no screen text, one session
+        #expect(!Rex.isFrontBlock(recentText: "ls", onScreen: nil, titledFirst: false, candidates: 2))
+    }
+
     @Test func rexIsATerminal() {
         #expect(DefaultActions.terminalIDs.contains(Rex.bundleID))
         #expect(Rex.bundleID == "com.superlogical.rex")

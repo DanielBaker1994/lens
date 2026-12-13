@@ -170,6 +170,21 @@ import Testing
         #expect(m.markedFiles.count == 2)   // nothing that was hidden got marked
     }
 
+    @Test func selectAllSkipsAFolderWhoseFilesAreShownToo() {
+        // `cd up && ls`: the folder row and its 4 files. Marking all of them uploaded every file twice (audit 03).
+        var rows = [ScreenFile(display: "/r/up/", path: "/r/up", isFolder: true)]
+        rows += ["a.txt", "b.txt"].map { ScreenFile(display: $0, path: "/r/up/" + $0) }
+        rows.append(ScreenFile(display: "/r/other/", path: "/r/other", isFolder: true))
+        var m = FileMarks(rows)
+        m.toggleAllShown()
+        #expect(m.markedFiles.map(\.path) == ["/r/up/a.txt", "/r/up/b.txt", "/r/other"])   // /r/up has its files marked; /r/other has none shown
+        m.toggleAllShown()
+        #expect(m.markedFiles.isEmpty)
+        var lone = FileMarks([ScreenFile(display: "/r/up/", path: "/r/up", isFolder: true)])
+        lone.toggleAllShown()
+        #expect(lone.markedFiles.count == 1)   // nothing inside it shown: the folder itself is the choice
+    }
+
     @Test func selectAllAgainUnmarksOnlyWhatIsShownAndKeepsHiddenMarks() {
         var m = FileMarks(files)
         m.toggleCurrent()                   // Makefile
