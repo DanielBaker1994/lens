@@ -4,7 +4,8 @@
 //!
 //! Socket `$TMPDIR/lens-shot.sock` (lock beside it). Verbs: `ping`, `state`, `quit`,
 //! `screenshot[\tWORDS]` (`--recents`, `--region WxH+X+Y`, `--copy`, …), `pane-shot[\tWORDS]`,
-//! `edit\tPATH`, `merge\tPATH\tPATH…`, `copy-text\tPATH…`, `screenshot-permission`.
+//! `edit\tPATH`, `merge\tPATH\tPATH…`, `copy-text\tPATH…`, `preview\tPATH` (the floating picture popup; the reply
+//! `closed` comes when it closes, so the caller can hold the connection), `screenshot-permission`.
 //! Every request is one main-queue dispatch; there is no timer.
 //!
 //! The pure half (verbs, the socket handler) is platform independent and unit tested; the AppKit
@@ -43,6 +44,8 @@ pub enum QuickCmd {
     Merge { paths: Vec<String> },
     /// `copy-text\tPATH…`: Copy Text from Picture on files.
     CopyText { paths: Vec<String> },
+    /// `preview\tPATH`: the floating popup of one picture; `reply` is sent when it closes.
+    Preview { path: String, reply: Reply },
 }
 
 /// What the socket thread shares with the main thread.
@@ -136,6 +139,13 @@ impl CommandHandler for QuickHandler {
                 paths_cmd(|paths| QuickCmd::CopyText { paths }, reply);
                 None
             }
+            "preview" => {
+                match path_words(rest).into_iter().next() {
+                    Some(path) => (self.sink)(QuickCmd::Preview { path, reply }),
+                    None => reply.send("error: no path"),
+                }
+                None
+            }
             _ => Some(reply),
         }
     }
@@ -216,6 +226,15 @@ mod appkit {
                     if let Ok(mut c) = self.shot.lock() {
                         c.set_config(Self::shot_config(&crate::app::config::read_config_text_pure().unwrap_or_default()));
                         c.open_images_in_editor(&paths);
+                    }
+                }
+                QuickCmd::Preview { path, reply } => {
+                    log(&format!("preview {path}"));
+                    if crate::views::file_popup::show_picture(&path) {
+                        // answered when the popup closes (Esc, a click elsewhere): Lens holds the connection until then
+                        crate::views::file_popup::set_on_close(Box::new(move || reply.send("closed")));
+                    } else {
+                        reply.send("error: not a picture Lens can show");
                     }
                 }
                 QuickCmd::CopyText { paths } => {
@@ -364,6 +383,10 @@ mod tests {
                     QuickCmd::Edit { paths } => format!("edit {paths:?}"),
                     QuickCmd::Merge { paths } => format!("merge {paths:?}"),
                     QuickCmd::CopyText { paths } => format!("copy-text {paths:?}"),
+                    QuickCmd::Preview { path, reply } => {
+                        reply.send("closed");
+                        format!("preview {path}")
+                    }
                 };
                 seen.lock().unwrap().push(s);
             }),

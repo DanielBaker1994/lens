@@ -49,7 +49,7 @@ public enum DefaultActions {
     public static let reviewIssuesRun = "lens:review-issues"
     public static func reviewTitle(_ n: Int) -> String { "Review \(n) issue\(n == 1 ? "" : "s")" }
 
-    /// The terminal row that opens a Rex session of ssh blocks ("SSH to server…"); typing a server's name finds it.
+    /// The row that opens a Rex session of ssh blocks ("SSH to server…", in the SSH tab, `SSHRows`); typing a server's name finds it.
     public static let sshSpaceRun = "lens:ssh-space"
 
     public static let toml = """
@@ -233,44 +233,7 @@ public enum DefaultActions {
     priority = 10
     run = "lens:mark-files"
 
-    [[action]]
-    id = "terminal-scp-up"
-    title = "SCP local → remote"
-    icon = "arrow.up.doc"
-    keywords = ["scp", "ssh", "upload", "send", "server", "files", "put", "copy", "local", "remote"]
-    apps = \(terminals)
-    needs = "local-screen-files"
-    priority = 9
-    run = "lens:mark-upload"
-
-    [[action]]
-    id = "terminal-scp-down"
-    title = "SCP remote → local"
-    icon = "arrow.down.doc"
-    keywords = ["scp", "ssh", "fetch", "download", "server", "files", "get", "pull", "copy", "remote", "local"]
-    apps = \(terminals)
-    needs = "download-ready"
-    priority = 8
-    run = "lens:mark-download"
-
-    [[action]]
-    id = "terminal-ssh-space"
-    title = "SSH to server…"
-    icon = "rectangle.split.1x2"
-    keywords = ["ssh", "connect", "login", "server", "shell", "panes", "space", "workspace", "rex", "split"]
-    apps = \(terminals)
-    run = "lens:ssh-space"
-
     # ---- Finder (selected files) ----
-
-    [[action]]
-    id = "finder-scp"
-    title = "SCP local → remote"
-    icon = "arrow.up.doc"
-    keywords = ["scp", "ssh", "upload", "send", "server", "copy", "local", "remote"]
-    apps = ["com.apple.finder"]
-    input = "files"
-    run = "lens:mark-upload"
 
     [[action]]
     id = "finder-eml"

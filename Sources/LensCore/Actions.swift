@@ -138,7 +138,7 @@ public enum ActionConfig {
         public var hotkeys: [String: TOMLValue] = [:]
         /// the `[screenshot]` / `[pane-shot]` tables (lens-shot's settings, Bansho's keys)
         public var shot: [String: [String: TOMLValue]] = [:]
-        /// the `[recent]` table (`ignore`, `days`, `limit`: the Recent pill)
+        /// the `[recent]` table (`ignore`, `days`, `limit`: Recent Files)
         public var recent: [String: TOMLValue] = [:]
         /// the `[theme]` table (panel colours, Bansho's keys)
         public var theme: [String: TOMLValue] = [:]

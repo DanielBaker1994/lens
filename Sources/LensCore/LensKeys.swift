@@ -10,15 +10,17 @@ public struct KeyRow: Codable, Equatable, Sendable {
 
 /// Where a key sheet is asked for: the step of the palette (or the other Lens panel) in front.
 public enum KeyScope: String, CaseIterable, Sendable {
-    case global, palette, tools, here, recent, mark, fileSet, form, grammarFast, tool, review, activity, toast, overlay
+    case global, palette, tools, recent, screenshots, ssh, here, mark, fileSet, form, grammarFast, tool, review, activity, toast, overlay
 
     public var title: String {
         switch self {
         case .global: "Everywhere on the Mac"
         case .palette: "Every palette step"
-        case .tools: "Tools pill"
-        case .here: "Here pill"
-        case .recent: "Recent pill"
+        case .tools: "Tools tab"
+        case .recent: "Recent Files tab"
+        case .screenshots: "Recent Screenshots tab"
+        case .ssh: "SSH tab"
+        case .here: "Here tab"
         case .mark: "Marking files"
         case .fileSet: "A set's files"
         case .form: "SSH / SCP boxes"
@@ -49,26 +51,31 @@ public enum LensKeys {
     /// Global keys come from the user's `[hotkeys]` (a key turned off is not listed).
     public static func globalRows(plan: HotkeyPlan) -> [KeyRow] {
         let what: [HotkeySlot: String] = [
-            .palette: "Open Lens on Tools (again: next pill)", .here: "Open Lens on Here", .screenshot: "Screenshot (Hyper+X again stops a recording)",
-            .recent: "Open Lens on Recent", .tools: "Open Lens on Tools", .keys: "Every Lens key (this sheet)",
+            .palette: "Open Lens on Tools (again: next tab)", .here: "Open Lens on Here", .screenshot: "Screenshot (Hyper+X again stops a recording)",
+            .recent: "Open Lens on Recent Files", .tools: "Open Lens on Tools", .keys: "Every Lens key (this sheet)",
         ]
         return plan.entries.compactMap { e in what[e.slot].map { r(.global, HotkeyFormat.display(e.spec), $0) } }
     }
 
     public static let table: [KeyRow] = [
-        r(.palette, "↑ ↓  ⌃N ⌃P", "Move"), r(.palette, "Tab  ⇧Tab", "Next / previous pill, wrapping: Tools → Recent → Here (in forms and steps: next / previous box)"), r(.palette, "⌘↑ ⌘↓  Home End", "First / last row"),
-        r(.palette, "⏎", "Run the row"), r(.palette, "⌘1–⌘9", "Run row 1–9 (also with a filter typed; every pill)"), r(.palette, "1–9", "Run row 1–9 while the filter is empty"),
+        r(.palette, "↑ ↓  ⌃N ⌃P", "Move"), r(.palette, "Tab  ⇧Tab", "Next / previous tab, wrapping: Tools → Recent Files → Recent Screenshots → SSH → Here (in forms and steps: next / previous box)"), r(.palette, "⌘↑ ⌘↓  Home End", "First / last row"),
+        r(.palette, "⏎", "Run the row"), r(.palette, "⌘1–⌘9", "Run row 1–9 (also with a filter typed; every numbered tab and Recent list)"), r(.palette, "1–9", "Run row 1–9 while the filter is empty"),
         r(.palette, "Esc", "Clear the filter, then back one step, then close"), r(.palette, "⌘W", "Close at once"),
-        r(.palette, "⌘K", "The row menu (Recent, sets) or the ⚙ menu (Here)"), r(.palette, "⌘,", "Open settings.toml"), r(.palette, "⌘L", "Focus the filter"),
-        r(.palette, "⌃Tab  ⌃⇧Tab  ← →", "Switch pill too (← → while the filter is empty)"), r(.palette, "⌘/", "The keys of this step"),
+        r(.palette, "⌘K", "The row menu (Recent Files, Recent Screenshots, sets) or the ⚙ menu (Here)"), r(.palette, "⌘,", "Open settings.toml"), r(.palette, "⌘L", "Focus the filter"),
+        r(.palette, "⌃Tab  ⌃⇧Tab  ← →", "Switch tab too (← → while the filter is empty)"), r(.palette, "⌘/", "The keys of this step"),
         r(.palette, "⌘C ⌘X ⌘V ⌘A ⌘Z ⇧⌘Z", "Edit keys, in every field"), r(.palette, "⌃W", "Delete the word before the cursor"),
-        r(.tools, "⏎", "Open Recent (row 1) or run the tool"), r(.tools, "1–9  ⌘1–⌘9", "Run row 1–9 at once: 1 Recent Files, 2 Screenshot, 3 Create File …"),
-        r(.tools, "Esc", "From the Recent list Tools opened: back to Tools"),
+        r(.tools, "⏎", "Run the tool"), r(.tools, "1–9  ⌘1–⌘9", "Run row 1–9 at once: 1 Create File, 2 Grammar fast…, 3 Pretty Print …"),
+        r(.ssh, "⏎", "Run the row"), r(.ssh, "1–3  ⌘1–⌘3", "Run row 1–3 at once: 1 SSH to server…, 2 SCP remote → local, 3 SCP local → remote"),
         r(.here, "⌘Y", "Activity"), r(.here, "⌃C  ⌘C", "Copy the full path of a path row (⌘C with an empty filter)"),
         r(.recent, "Space", "Mark the row (with a filter typed: press ↑ ↓ first to give the list the keyboard)"), r(.recent, "⌃A", "Mark every row shown"),
         r(.recent, "⌘F", "Not here? Search all files changed today (Spotlight, same filter, same rows)"),
-        r(.recent, "⇧Space", "Quick Look"), r(.recent, "⌘O", "Open"), r(.recent, "⌘⇧R", "Reveal in Finder"), r(.recent, "⌘R", "Rename…"),
+        r(.recent, "⏎  ⌘O  double-click", "On one picture: the floating preview (Esc comes back to this list); on other files: what the footer says"),
+        r(.recent, "⇧Space", "Quick Look"), r(.recent, "⌘⇧R", "Reveal in Finder"), r(.recent, "⌘R", "Rename…"),
         r(.recent, "⌘⇧C", "Copy the file itself"), r(.recent, "⌃C  ⌘C", "Copy the path"), r(.recent, "⌘⌫", "Forget"), r(.recent, "⌃U", "Upload the marked files (in a terminal)"),
+        r(.screenshots, "Space", "Mark the row"), r(.screenshots, "⏎  ⌘O  double-click", "On one picture: the floating preview (Esc comes back to this list); on several marked: as the footer says"),
+        r(.screenshots, "⇧Space", "Quick Look"), r(.screenshots, "⌘E", "Open in the screenshot editor"), r(.screenshots, "⌘M", "Merge the marked pictures"),
+        r(.screenshots, "⌘T", "Copy the text from the picture"), r(.screenshots, "⌘⇧M", "Copy as Markdown"),
+        r(.screenshots, "⌘⇧R  ⌘R  ⌘⇧C  ⌃C", "Reveal · Rename · Copy file · Copy path (no Forget: the list is the folder)"),
         r(.mark, "Space  Tab", "Mark and step (⇧ steps up)"), r(.mark, "⌃A", "Mark every row shown"), r(.mark, "⏎", "Add the marks to the set"),
         r(.mark, "⌃U", "Upload the marks"), r(.mark, "→ ←", "Open / close a folder (Upload)"),
         r(.fileSet, "Space", "Mark the row"), r(.fileSet, "⌫", "Take out of the set (the files stay)"), r(.fileSet, "⌘Z", "Undo"), r(.fileSet, "⌃A", "Mark every row shown"),
@@ -144,6 +151,19 @@ public enum SystemShortcuts {
         return plan.entries.compactMap { e in
             guard let p = try? HotkeySpec.parse(e.spec), let name = system["\(p.code)/\(p.mods)"] else { return nil }
             return "Hotkey \(e.slot.rawValue): \(HotkeyFormat.display(e.spec)) is \(name) in macOS"
+        }
+    }
+}
+
+extension Pill {
+    /// The key sheet scope of this tab (`⌘/` on the list step).
+    public var keyScope: KeyScope {
+        switch self {
+        case .tools: .tools
+        case .recent: .recent
+        case .screenshots: .screenshots
+        case .ssh: .ssh
+        case .here: .here
         }
     }
 }

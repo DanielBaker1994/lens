@@ -26,10 +26,14 @@ struct LensKeysTests {
         #expect(LensKeys.everything(plan: plan).count > rows.count)
     }
 
-    @Test func noShotsScopeAndTabIsAPillKey() {
+    @Test func fiveTabScopesAndTabIsATabKey() {
         #expect(KeyScope(rawValue: "shots") == nil)
+        #expect([KeyScope.tools, .recent, .screenshots, .ssh, .here].map(\.title) == ["Tools tab", "Recent Files tab", "Recent Screenshots tab", "SSH tab", "Here tab"])
+        #expect(LensKeys.rows(for: .screenshots).contains { $0.keys == "⌘E" } && LensKeys.rows(for: .screenshots).contains { $0.keys.contains("double-click") })
+        #expect(!LensKeys.rows(for: .screenshots).contains { $0.keys == "⌘⌫" }, "no Forget on Recent Screenshots")
+        #expect(LensKeys.rows(for: .ssh).count >= 2)
         #expect(LensKeys.rows(for: .recent).contains { $0.keys == "⌘⌫" })
-        #expect(LensKeys.rows(for: .palette).contains { $0.keys == "Tab  ⇧Tab" && $0.does.contains("pill") })
+        #expect(LensKeys.rows(for: .palette).contains { $0.keys == "Tab  ⇧Tab" && $0.does.contains("tab") })
         let g = LensKeys.globalRows(plan: HotkeyPlan.resolve(top: [:], table: ["shots": .string("hyper+r")]))
         #expect(!g.contains { $0.does.contains("Shots") })
     }
@@ -38,7 +42,7 @@ struct LensKeysTests {
         let rows = LensKeys.everything(plan: plan)
         let back = try JSONDecoder().decode([KeyRow].self, from: Data(LensKeys.json(rows).utf8))
         #expect(back == rows)
-        #expect(LensKeys.text(rows).contains("Recent pill"))
+        #expect(LensKeys.text(rows).contains("Recent Files tab"))
     }
 
     /// Every key a classifier claims is on the sheet (K11).

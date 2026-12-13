@@ -2,13 +2,14 @@ import AppKit
 import SwiftUI
 import LensCore
 
-/// The Recent pill's state: what is marked, the line under the header, and the two callbacks LensApp fills in (⏎ and the
+/// The Recent tabs' state (Recent Files, Recent Screenshots): what is marked, the line under the header, and the two callbacks LensApp fills in (⏎ and the
 /// row menu). The list itself is `RecentService.shared.entries` filtered by the palette's query (`PaletteModel.recentRows`).
 /// Usage: `model.recent.marks`, `model.recentRows`, `model.recentTargets`.
 @MainActor @Observable
 final class RecentPillState {
     static let width: CGFloat = 720
     static let rowHeight: CGFloat = 44
+    static let shotRowHeight: CGFloat = 60
 
     /// Marked rows, by path (they survive filtering and a changing list).
     var marks: Set<String> = []
@@ -27,22 +28,27 @@ final class RecentPillState {
 }
 
 extension PaletteModel {
-    /// The Recent pill is showing its own list (the list step, not from the drawer).
+    /// A Recent tab is showing its own list (the list step, not from the drawer).
     var showsRecentList: Bool {
-        if case .list = mode { return pills.current == .recent && !fromDrawer }
+        if case .list = mode { return pills.current.isFileList && !fromDrawer }
         return false
     }
 
-    var listRowHeight: CGFloat { RecentPillState.rowHeight }
+    /// Recent Screenshots: the same list over the screenshot history folder, with thumbnails (`ShotList`).
+    var showsShots: Bool { showsRecentList && pills.current == .screenshots }
+    var listRowHeight: CGFloat { pills.current == .screenshots ? RecentPillState.shotRowHeight : RecentPillState.rowHeight }
 
     /// Rows the cursor can reach: the Recent list, or the action list.
     var listCount: Int { showsRecentList ? recentRows.count : items.count }
 
     var recentRows: [RecentList.Row] {
         _ = recent.tick
+        if pills.current == .screenshots { return ShotList.rows(shotFiles, query: query, now: Date()) }
         let found = recent.foundQuery == query ? recent.found : nil
         return RecentList.rows(RecentService.shared.entries, query: query, now: Date(), found: found, offerSearch: true)
     }
+
+    var shotFiles: [ShotList.File] { ShotsService.shared.files(config: config) }
 
     /// Marked rows, else the one under the cursor.
     var recentTargets: [RecentList.Row] { RecentList.targets(recentRows, marked: recent.marks, cursor: selected) }
@@ -50,11 +56,22 @@ extension PaletteModel {
     /// What ⏎ does in the app in front (the footer verb).
     var recentEnter: RecentEnter { RecentEnter.resolve(bundleID: ctx.bundleID, url: ctx.url) }
 
+    /// ⏎ on exactly one picture opens the floating preview (lens-shot's popup), never the Preview app; the footer says so.
+    var recentOpensPreview: Bool {
+        guard ShotHelperService.shared.usable else { return false }
+        let t = recentTargets
+        return t.count == 1 && RecentList.opensPreview(targets: 1, isImage: LensApp.isImageFile(t[0].path))
+    }
+
+    /// The footer verb of ⏎: Preview on one picture, else what the app in front needs.
+    var recentEnterVerb: String { recentOpensPreview ? "Preview" : recentEnter.verb }
+
     func recentFooter(esc: String) -> String {
         let n = recent.marks.count
-        var parts = ["⏎ \(recentEnter.verb)\(n > 1 ? " \(n)" : "")", "Space Mark", "⇧Space Look", "⌘K Actions", "⌘F Search today"]
+        if pills.current == .screenshots { return ShotList.footer(marked: n, verb: recentEnterVerb, esc: esc) }
+        var parts = ["⏎ \(recentEnterVerb)\(n > 1 ? " \(n)" : "")", "Space Mark", "⇧Space Look", "⌘K Actions", "⌘F Search today"]
         if inTerminal { parts.append("⌃U SCP") }
-        parts += ["Tab Next pill", esc]
+        parts += ["Tab Next tab", esc]
         return parts.joined(separator: "   ")
     }
 }
@@ -94,7 +111,7 @@ struct RecentListView: View {
                                             model.recent.marks = RecentList.toggle(row.id, in: model.recent.marks)
                                         }
                                     },
-                                    onDoubleClick: { model.selected = i; model.recent.enter() },
+                                    onDoubleClick: { model.selected = i; model.recent.enter() },   // a double click is ⏎
                                     menu: {
                                         if !model.recent.marks.contains(row.id) { model.recent.marks = []; model.selected = i }
                                         return model.recent.menu()
@@ -110,7 +127,7 @@ struct RecentListView: View {
                     if rows.indices.contains(s) { withAnimation(nil) { proxy.scrollTo(rows[s].id) } }
                 }
             }
-            if let cov = RecentService.shared.watch?.coverage { coverageLine(cov, now: now) }
+            if !model.showsShots, let cov = RecentService.shared.watch?.coverage { coverageLine(cov, now: now) }
         }
         .onAppear { _ = now }
     }
@@ -131,11 +148,18 @@ struct RecentListView: View {
     private func headerLine(_ rows: [RecentList.Row]) -> String? {
         if let n = model.recent.note { return n }
         let m = model.recent.marks.count
+        if m > 0, model.showsShots { return ShotList.markedLine(m, verb: model.recentEnterVerb) }
         if m > 0 { return "\(m) marked · drag one of them to take all \(m) · ⏎ \(model.recentEnter.verb) them" }
         return nil
     }
 
     private var emptyState: some View {
+        if model.showsShots {
+            let d = ShotsService.historyDir(config: model.config)
+            return Text(ShotList.emptyMessage(query: model.query, folder: d.replacingOccurrences(of: NSHomeDirectory(), with: "~"),
+                                              folderExists: FileManager.default.fileExists(atPath: d)))
+                .foregroundStyle(.secondary).padding(12)
+        }
         let msg = model.query.isEmpty
             ? (RecentService.shared.running ? "Nothing yet: files you create, download or copy under ~ show up here."
                                             : "The file watcher is not running (see Lens doctor).")
@@ -162,7 +186,11 @@ struct RecentListView: View {
                 .font(.system(size: 14))
                 .foregroundStyle(marked ? AnyShapeStyle(Color.orange) : cursor ? AnyShapeStyle(LensInk.dim) : AnyShapeStyle(.quaternary))
                 .frame(width: 16)
-            Image(nsImage: NSWorkspace.shared.icon(forFile: row.path)).resizable().frame(width: 26, height: 26)
+            if model.showsShots, let f = model.shotFiles.first(where: { $0.path == row.path }) {
+                ShotThumbView(file: f)
+            } else {
+                Image(nsImage: NSWorkspace.shared.icon(forFile: row.path)).resizable().frame(width: 26, height: 26)
+            }
             VStack(alignment: .leading, spacing: 1) {
                 Text(row.name).font(.system(size: 14)).foregroundStyle(ink).lineLimit(1).truncationMode(.middle)
                 HStack(spacing: 5) {
@@ -186,5 +214,25 @@ struct RecentListView: View {
         .help(row.entry.path)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(row.name), \(row.folder), \(row.why), \(row.age)\(marked ? ", marked" : "")"))
+    }
+}
+
+/// One thumbnail: from the cache at once, else loaded off the main thread (so the tab opens immediately).
+struct ShotThumbView: View {
+    let file: ShotList.File
+    @State private var image: NSImage?
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 4).fill(Color.primary.opacity(0.08))
+            if let image { Image(nsImage: image).resizable().aspectRatio(contentMode: .fit) }
+        }
+        .frame(width: 84, height: 48)
+        .clipShape(RoundedRectangle(cornerRadius: 4))
+        .task(id: ShotList.thumbKey(file)) {
+            if let c = ShotThumbs.shared.cached(file) { image = c; return }
+            image = nil
+            image = await withCheckedContinuation { k in ShotThumbs.shared.load(file) { k.resume(returning: $0) } }
+        }
     }
 }

@@ -188,23 +188,21 @@ struct MatcherTests {
         #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["grammar-fast"])
     }
 
-    @Test func terminalWithoutPathShowsOnlySSH() {
-        // SSH to server… belongs to the terminal itself (approved 2026-12-09); nothing else without files on screen
+    @Test func terminalWithoutPathShowsNoServerRows() {
+        // SSH / SCP rows moved to the SSH tab (any app): Here keeps only what is tied to the app in front
         let c = ctx { $0.bundleID = "com.mitchellh.ghostty"; $0.focusedEditable = true; $0.selectionReliable = true }
-        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["terminal-ssh-space", "grammar-fast"])
+        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["grammar-fast"])
     }
 
-    @Test func sshRowIsTerminalOnly() {
-        for app in ["com.google.Chrome", "com.apple.finder", "Cisco-Systems.Spark", "com.microsoft.Outlook", "com.apple.Safari"] {
-            let c = ctx { $0.bundleID = app; $0.focusedEditable = true; $0.selectionReliable = true }
-            #expect(!ActionMatcher.items(actions, for: c).contains { $0.action.id == "terminal-ssh-space" }, "SSH to server… is not global: \(app)")
+    @Test func hereHasNoSSHOrSCPRowInAnyApp() {
+        for app in ["com.google.Chrome", "com.apple.finder", "Cisco-Systems.Spark", "com.microsoft.Outlook", "com.apple.Safari"] + DefaultActions.terminalIDs {
+            let c = ctx { $0.bundleID = app; $0.focusedEditable = true; $0.selectionReliable = true; $0.selectedFiles = ["/a.md"]; $0.selectedFilesReliable = true; $0.hasSavedRemoteDirs = true }
+            let titles = ActionMatcher.items(actions, for: c).map(\.action.title)
+            #expect(!titles.contains { $0.contains("SSH") || $0.contains("SCP") }, "\(app): \(titles)")
         }
-        for app in DefaultActions.terminalIDs {
-            let c = ctx { $0.bundleID = app }
-            #expect(ActionMatcher.items(actions, for: c).contains { $0.action.id == "terminal-ssh-space" }, "\(app)")
-        }
-        let c = ctx { $0.bundleID = "com.apple.Terminal" }
-        #expect(ActionMatcher.filter(ActionMatcher.items(actions, for: c), query: "ssh").first?.action.id == "terminal-ssh-space")
+        #expect(!actions.contains { SSHRows.isRow(id: $0.id) || $0.run == DefaultActions.sshSpaceRun || $0.run == "lens:mark-upload" || $0.run == "lens:mark-download" })
+        let found = ActionMatcher.filter(SSHRows.actions.map { PaletteItem(action: $0, entity: nil, score: 0) }, query: "ssh")
+        #expect(found.first?.action.id == "terminal-ssh-space", "the SSH tab filters")
     }
 
     @Test func webexTokenFreeActions() {
@@ -222,7 +220,7 @@ struct MatcherTests {
     @Test func localPathOffersUploadNotDownload() {
         let c = ctx { $0.bundleID = "com.mitchellh.ghostty"; $0.selection = "/Users/me/q3.pdf"; $0.selectionReliable = true }
         let ids = ActionMatcher.items(actions, for: c, fileExists: { $0 == "/Users/me/q3.pdf" }).map(\.action.id)
-        #expect(ids == ["terminal-ssh-space", "grammar-fast"])   // one selected path, nothing listed on screen: no upload row (it picks from the screen)
+        #expect(ids == ["grammar-fast"])   // one selected path, nothing listed on screen: no upload row (it picks from the screen)
     }
 
     @Test func remotePathHasNoPerPathRow() {
@@ -240,7 +238,7 @@ struct MatcherTests {
         c.refreshEntities(fileExists: { $0 == "/Users/me/proj/docs/ACTIONS.md" })
         let items = ActionMatcher.items(actions, for: c, fileExists: { $0 == "/Users/me/proj/docs/ACTIONS.md" })
         #expect(c.entities.first?.value == "/Users/me/proj/docs/ACTIONS.md")
-        #expect(items.map(\.action.id) == ["terminal-ssh-space", "grammar-fast"])
+        #expect(items.map(\.action.id) == ["grammar-fast"])
     }
 
     @Test func pathRowsOnlyInTheTerminal() {
@@ -266,18 +264,18 @@ struct MatcherTests {
 
         let pdf = ctx { $0.bundleID = "com.apple.finder"; $0.selectedFilesReliable = true; $0.selectedFiles = ["/Users/me/a.pdf"] }
         let pdfIDs = ActionMatcher.items(actions, for: pdf).map(\.action.id)
-        #expect(pdfIDs == ["finder-scp", "finder-add-to-set"])
+        #expect(pdfIDs == ["finder-add-to-set"])
         #expect(!pdfIDs.contains("finder-eml"))
 
         let mixed = ctx { $0.bundleID = "com.apple.finder"; $0.selectedFilesReliable = true; $0.selectedFiles = ["/Users/me/a.md", "/Users/me/b.pdf"] }
         #expect(!ActionMatcher.items(actions, for: mixed).map(\.action.id).contains("finder-eml"))
 
         let md = ctx { $0.bundleID = "com.apple.finder"; $0.selectedFilesReliable = true; $0.selectedFiles = ["/Users/me/note.md"] }
-        #expect(ActionMatcher.items(actions, for: md).map(\.action.id) == ["finder-scp", "finder-eml", "finder-add-to-set"])
+        #expect(ActionMatcher.items(actions, for: md).map(\.action.id) == ["finder-eml", "finder-add-to-set"])
 
         // Finder selection unreadable: offer Finder actions
         let unknown = ctx { $0.bundleID = "com.apple.finder" }
-        #expect(ActionMatcher.items(actions, for: unknown).map(\.action.id) == ["finder-scp", "finder-eml", "finder-add-to-set"])
+        #expect(ActionMatcher.items(actions, for: unknown).map(\.action.id) == ["finder-eml", "finder-add-to-set"])
     }
 
     @Test func rejectedRowsStayOut() {
@@ -285,14 +283,15 @@ struct MatcherTests {
         for gone in ["path-copy", "url-open", "url-download", "url-copy", "jira-copy", "email-new", "email-copy", "ssh",
                      "polish-email", "polish-email-desktop", "webex-polish", "polish-draft-eml", "chrome-tabs", "path-open", "path-reveal",
                      "scp-down", "path-scp-down", "terminal-scp-down-saved", "path-outlook", "finder-outlook", "webex-files", "webex-connect", "path-webex", "finder-webex", "terminal-webex-code",
+                     "terminal-scp-down", "terminal-scp-up", "terminal-ssh-space", "finder-scp",   // the SSH tab's rows (SSHRows)
                      "fix-grammar-email-desktop", "rewrite-email-desktop", "draft-reply-desktop", "paste-md-outlook-desktop"] {
             #expect(!ids.contains(gone), "Pruned action still present: \(gone)")
         }
         #expect(ids == Set(["fix-grammar-email", "rewrite-email", "draft-reply", "paste-md-outlook", "paste-table-outlook", "strip-formatting",
                             "webex-fix-grammar", "webex-rewrite", "webex-attach",
-                            "terminal-scp-down", "finder-scp", "finder-eml", "jira-open",
-                            "terminal-mark-files", "finder-add-to-set", "email-file-set", "terminal-scp-up", "review-issues",
-                            "terminal-ssh-space", "browser-file-set", "grammar-fast"]))
+                            "finder-eml", "jira-open",
+                            "terminal-mark-files", "finder-add-to-set", "email-file-set", "review-issues",
+                            "browser-file-set", "grammar-fast"]))
     }
 
     @Test func sshHostsFollowIncludesAndGlobs() {

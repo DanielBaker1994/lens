@@ -342,13 +342,15 @@ Set `jira_url = "https://your-org.atlassian.net"` in `~/external/lens/settings.t
 
 ## 7b. Pills: Tools · Recent · Here
 
-One palette, three pills under the header, always the same size and centred on the screen with the mouse (`Tab` / `⇧Tab`, `⌃Tab`, or `←` `→` on an empty filter; each pill keeps its filter and selection until the palette closes). `hyper+s` opens on Tools, `hyper+space` on Here, `hyper+x` is the screenshot overlay.
+One palette, five tabs under the header, always the same size and centred on the screen with the mouse (`Tab` / `⇧Tab`, `⌃Tab`, or `←` `→` on an empty filter; each tab keeps its filter and selection until the palette closes). `hyper+s` opens on Tools, `hyper+space` on Here, `hyper+x` is the screenshot overlay.
 
-| Pill | What it lists | Keys worth knowing |
+| Tab | What it lists | Keys worth knowing |
 |---|---|---|
+| **Tools** | Create File · Grammar fast… · Pretty Print · Text to Table · Find Window · Pane Shot (Rex) | `1`–`9` run a row, `⌘⏎` the tool's main action, `⌘S` save the box, `⌘⇧C` copy the result, `⌘E` open the box as an Outlook draft (Text to Table, Grammar fast…) |
+| **Recent Files** | Files that changed or arrived (downloads, Desktop, Documents, `/tmp`, folders Lens saves to), newest first, with why and where from | `⏎` does the right thing for the app in front (attach, insert path, reveal, copy); on one picture it opens the floating preview (`Esc` comes back). `Space` marks, `⌘O` open, `⌘⇧R` reveal, `⌘R` rename, `⌘⇧C` copy file |
+| **Recent Screenshots** | The screenshot history, newest first, with thumbnails | `⏎` / `⌘O` / double-click the floating preview, `⌘E` editor, `⌘M` merge marked, `⌘T` Copy Text |
+| **SSH** | SSH to server… · SCP remote → local · SCP local → remote, from any app | `1`–`3` run a row, type to filter (a server's name finds `SSH to server…`) |
 | **Here** | The actions for the app in front, the selection or the item under the mouse (everything above in this guide) | `⏎` runs, `⌘1`–`⌘9` run a row |
-| **Recent** | Files that changed or arrived (downloads, Desktop, Documents, `/tmp`, folders Lens saves to), newest first, with why and where from | `⏎` does the right thing for the app in front (attach, insert path, open), `Space` marks, `⌘O` open, `⌘⇧R` reveal, `⌘R` rename, `⌘⇧C` copy file |
-| **Tools** | Screenshot · Screenshot Recents · Pane Shot (Rex) · Create File · Pretty Print · Text to Table · Find Window · Grammar fast… | `⌘⏎` the tool's main action, `⌘S` save the box, `⌘⇧C` copy the result, `⌘E` open the box as an Outlook draft (Text to Table, Grammar fast…) |
 
 `⌘/` shows the keys of the step you are in; `hyper+/` shows every key (`Lens keys --json` prints them). Bansho is not needed for any of this.
 

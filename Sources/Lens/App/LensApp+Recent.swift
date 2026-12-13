@@ -25,7 +25,7 @@ enum RecentQuickLook {
     }
 }
 
-/// The Recent pill: keys, the row menu, and context ⏎ (BANSHO-MERGE-PLAN §4.1, §4.3).
+/// The Recent Files and Recent Screenshots tabs: keys, the row menu, and context ⏎ (BANSHO-MERGE-PLAN §4.1, §4.3).
 extension LensApp {
     func wireRecent() {
         model.recent.enter = { [weak self] in self?.recentEnter() }
@@ -41,7 +41,7 @@ extension LensApp {
     func handleRecent(_ k: KeyStroke) -> Bool {
         let empty = model.query.isEmpty
         let rows = model.recentRows
-        if let key = RecentKey.classify(k, queryEmpty: empty, listFocus: model.listFocus == .list) {
+        if let key = RecentKey.classify(k, queryEmpty: empty, shots: model.showsShots, listFocus: model.listFocus == .list) {
             switch key {
             case .mark:
                 if rows.indices.contains(model.selected), !rows[model.selected].isSearch {
@@ -94,7 +94,7 @@ extension LensApp {
 
     /// ⌘F (or ⏎ on the last row of a filtered list): Spotlight for every file changed today that matches the filter, shown in the same rows.
     func searchAllToday() {
-        guard let w = RecentService.shared.watch, model.pill == .recent else { return }
+        guard let w = RecentService.shared.watch, model.pill == .recent else { return }   // Recent Files only: the screenshot folder is not searched
         let q = model.query
         model.recent.note = "Searching Spotlight for files changed today…"
         Log.info("recent", "⌘F: Spotlight search of today for “\(q)”")
@@ -111,8 +111,44 @@ extension LensApp {
         }
     }
 
+    /// ⏎, ⌘O and a double click. One picture → the floating preview; anything else → what the app in front needs (`recentUseHere`).
     func recentEnter() {
         if model.pill == .recent, model.recentRows.indices.contains(model.selected), model.recentRows[model.selected].isSearch { searchAllToday(); return }
+        if model.recentOpensPreview, let row = model.recentTargets.first { recentPreview(row.path); return }
+        recentUseHere()
+    }
+
+    /// The floating preview of lens-shot (`file_popup`, never the Preview app). The palette stays up, with this tab, filter and
+    /// selection; lens-shot answers when the preview closes (Esc, or a click elsewhere) and the palette takes the keyboard back.
+    func recentPreview(_ path: String) {
+        guard FileManager.default.fileExists(atPath: path) else { model.recent.note = "That file is gone"; return }
+        guard ShotHelperService.shared.usable else { model.recent.note = ShotHelper.needsHelper; return }
+        guard !previewing else { return }
+        previewing = true
+        Log.info("recent", "preview: \((path as NSString).lastPathComponent)")
+        Task.detached {
+            let reply = ShotHelperClient.send(.preview(path), seconds: 86_400)   // held open until the preview closes
+            await MainActor.run { [weak self] in self?.previewClosed(reply) }
+        }
+    }
+
+    private func previewClosed(_ reply: ShotHelper.Reply?) {
+        previewing = false
+        Log.info("recent", "preview closed: \(reply.map { "\($0)" } ?? "no answer")")
+        guard panel.isVisible else { return }
+        switch reply {
+        case nil: model.recent.note = ShotHelperService.shared.gaveUp ? ShotHelper.gaveUpMessage : ShotHelper.notRunningWarning
+        case .failed(let m)?: model.recent.note = "Preview: \(m)"
+        case .ok?: break
+        }
+        ignoreResignUntil = Date().addingTimeInterval(0.45)
+        NSApp.activate(ignoringOtherApps: true)
+        panel.makeKeyAndOrderFront(nil)
+        model.focusTick += 1
+    }
+
+    /// What ⏎ did before the preview: attach, paste the path, reveal or copy (`RecentEnter`).
+    func recentUseHere() {
         let t = model.recentTargets.map(\.path).filter { FileManager.default.fileExists(atPath: $0) }
         guard !t.isEmpty else { model.recent.note = "Those files are gone"; return }
         let ctx = model.ctx
@@ -183,14 +219,15 @@ extension LensApp {
         let t = model.recentTargets
         guard !t.isEmpty else { return nil }
         let images = t.allSatisfy { Self.isImageFile($0.path) }
-        let cmds = RecentCommand.menu(count: t.count, allImages: images, helper: ShotHelperService.shared.usable)
+        let cmds = RecentCommand.menu(count: t.count, allImages: images, helper: ShotHelperService.shared.usable, shots: model.showsShots)
         Log.info("recent", "row menu: \(cmds.count) commands for \(t.count) file(s)\(images ? ", pictures" : "")")
         let m = NSMenu()
         for c in cmds {
             if c == .editScreenshot || c == .rename || c == .forget { m.addItem(.separator()) }
-            let item = ClosureMenuItem(c.title, symbol: c.symbol) { [weak self] in self?.recentRun(c) }
+            let title = c.title(verb: model.recentEnter.verb)
+            let item = ClosureMenuItem(title, symbol: c.symbol) { [weak self] in self?.recentRun(c) }
             if let h = c.hint {
-                let s = NSMutableAttributedString(string: c.title + "    ")
+                let s = NSMutableAttributedString(string: title + "    ")
                 s.append(NSAttributedString(string: h, attributes: [.foregroundColor: NSColor.secondaryLabelColor]))
                 item.attributedTitle = s
             }
@@ -213,7 +250,12 @@ extension LensApp {
         let urls = paths.map { URL(fileURLWithPath: $0) }
         let pid = model.ctx.pid
         switch c {
+        case .preview:
+            recentPreview(paths[0])
+        case .useHere:
+            recentUseHere()
         case .open:
+            if model.recentOpensPreview { return recentPreview(paths[0]) }   // ⌘O on a picture: the floating preview, never the Preview app
             hide(restoreFocus: false)
             for u in urls { NSWorkspace.shared.open(u) }
         case .reveal:

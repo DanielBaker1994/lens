@@ -42,11 +42,13 @@ import Foundation
 
 @Suite struct PillTests {
     @Test func cycleWraps() {
-        #expect(Pill.allCases == [.tools, .recent, .here])
-        #expect(Pill.tools.next == .recent && Pill.recent.next == .here && Pill.here.next == .tools)
-        #expect(Pill.here.previous == .recent && Pill.tools.previous == .here)
+        #expect(Pill.allCases == [.tools, .recent, .screenshots, .ssh, .here], "Tab order")
+        #expect(Pill.allCases.map(\.title) == ["Tools", "Recent Files", "Recent Screenshots", "SSH", "Here"], "one name per tab, everywhere")
+        #expect(Pill.tools.next == .recent && Pill.recent.next == .screenshots && Pill.screenshots.next == .ssh && Pill.ssh.next == .here && Pill.here.next == .tools)
+        #expect(Pill.here.previous == .ssh && Pill.tools.previous == .here && Pill.recent.previous == .tools)
         #expect(Pill(rawValue: "shots") == nil)
-        #expect(Pill.tools.previous == .here && Pill.recent.previous == .tools)
+        #expect(Pill.allCases.filter(\.isFileList) == [.recent, .screenshots] && Pill.allCases.filter(\.isNumbered) == [.tools, .ssh])
+        #expect(Pill.allCases.map(\.keyScope.title) == ["Tools tab", "Recent Files tab", "Recent Screenshots tab", "SSH tab", "Here tab"])
     }
     @Test func eachPillKeepsItsFilterAndSelectionUntilClose() {
         var s = PillState()
@@ -64,7 +66,8 @@ import Foundation
     @Test func hotkeys() {
         #expect(PillKeys.press(.palette, open: false, current: .here) == .open(.tools), "Hyper+S opens on Tools")
         #expect(PillKeys.press(.recent, open: false, current: .here) == .open(.recent))
-        #expect(PillKeys.press(.palette, open: true, current: .recent) == .switchTo(.here))
+        #expect(PillKeys.press(.palette, open: true, current: .recent) == .switchTo(.screenshots))
+        #expect(PillKeys.press(.palette, open: true, current: .ssh) == .switchTo(.here))
         #expect(PillKeys.press(.palette, open: true, current: .tools) == .switchTo(.recent))
         #expect(PillKeys.press(.palette, open: true, current: .here) == .switchTo(.tools))
         #expect(PillKeys.press(.here, open: false, current: .tools) == .open(.here))
@@ -95,11 +98,12 @@ import Foundation
     @Test func rowsPerPill() {
         func ids(_ p: Pill, rex: Bool = true) -> [String] { ToolRows.actions(for: p, rex: rex).map(\.title) }
         #expect(ids(.here).isEmpty)
-        #expect(ids(.recent).isEmpty, "Recent is the native list, no forwarded row")
-        #expect(ids(.tools) == ["Recent Files", "Screenshot", "Create File", "Grammar fast…", "Pretty Print", "Text to Table", "Find Window", "Pane Shot", "Screenshot Recents"])
+        #expect(ids(.recent).isEmpty && ids(.screenshots).isEmpty, "the Recent tabs are native lists, no forwarded row")
+        #expect(ids(.ssh).isEmpty, "SSH's rows are SSHRows")
+        #expect(ids(.tools) == ["Create File", "Grammar fast…", "Pretty Print", "Text to Table", "Find Window", "Pane Shot"])
         #expect(!ids(.tools, rex: false).contains("Pane Shot"))
         let all = ToolRows.rows.map(\.command)
-        #expect(Set(all) == ["recent", "screenshot-recents", "filefast", "grammar-fast", "text-table", "prettyprint", "find-window", "pane-shot", "screenshot"])
+        #expect(Set(all) == ["filefast", "grammar-fast", "text-table", "prettyprint", "find-window", "pane-shot"])
     }
     /// The Tab key's two meanings: a pill key on every list step; filter ↔ list only in the palette opened from the Review Drawer.
     @Test func tabInTheDrawerPaletteTogglesTheControl() {
@@ -107,10 +111,10 @@ import Foundation
     }
     @Test func runStringsGoToLensOwnSteps() {
         let a = ToolRows.actions(for: .tools, rex: false)
-        // Screenshot goes to lens-shot, Create File / Pretty Print / Text to Table / Find Window are Lens's own steps
+        // Pane Shot goes to lens-shot, Create File / Pretty Print / Text to Table / Find Window are Lens's own steps
         #expect(a.compactMap { PasteTool.tool(ofRun: $0.run) } == [.createFile, .prettyPrint, .textTable, .findWindow])
-        #expect(a.compactMap { ShotHelper.request(ofRun: $0.run) } == [.screenshot([]), .screenshot(["--recents"])])
-        #expect(ToolRows.actions(for: .tools, rex: true).compactMap { ShotHelper.request(ofRun: $0.run) } == [.screenshot([]), .paneShot([]), .screenshot(["--recents"])])
+        #expect(a.compactMap { ShotHelper.request(ofRun: $0.run) }.isEmpty)
+        #expect(ToolRows.actions(for: .tools, rex: true).compactMap { ShotHelper.request(ofRun: $0.run) } == [.paneShot([])])
         #expect(ShotHelper.request(ofRun: GrammarFast.run) == nil && PasteTool.tool(ofRun: GrammarFast.run) == nil)
     }
 }
@@ -130,6 +134,7 @@ import Foundation
         #expect(ShotHelper.line(.edit("/a b.png")) == "edit\t/a b.png\n")
         #expect(ShotHelper.line(.merge(["/a.png", "/b.png"])) == "merge\t/a.png\t/b.png\n")
         #expect(ShotHelper.line(.copyText(["/a.png"])) == "copy-text\t/a.png\n")
+        #expect(ShotHelper.line(.preview("/a b.png")) == "preview\t/a b.png\n")
     }
     @Test func replies() {
         #expect(ShotHelper.parse("ok\n") == .ok && ShotHelper.parse("") == .ok)

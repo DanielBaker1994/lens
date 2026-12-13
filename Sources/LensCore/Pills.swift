@@ -1,10 +1,25 @@
 import Foundation
 
-/// The palette's pill strip: `Tools · Recent · Here`. Tools is the flat numbered home (Hyper+S opens on it); Here is
-/// today's list (rows tied to the app in front); Recent is the file list the first Tools row opens.
+/// The palette's tab strip (a `pill` in code), in Tab order: `Tools · Recent Files · Recent Screenshots · SSH · Here`.
+/// Tools is the flat numbered home (Hyper+S opens on it); Here is today's list (rows tied to the app in front);
+/// the two Recent tabs are file lists; SSH is the three server rows, from any app.
+/// `.recent` is the tab named "Recent Files" (the case keeps its old name: the `[hotkeys] recent` key and `recent.json` use it).
 public enum Pill: String, CaseIterable, Sendable {
-    case tools, recent, here
-    public var title: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
+    case tools, recent, screenshots, ssh, here
+    /// The one name every surface uses (strip, footer, key sheet, doctor, docs).
+    public var title: String {
+        switch self {
+        case .tools: "Tools"
+        case .recent: "Recent Files"
+        case .screenshots: "Recent Screenshots"
+        case .ssh: "SSH"
+        case .here: "Here"
+        }
+    }
+    /// The two file lists share one view (`RecentListView`).
+    public var isFileList: Bool { self == .recent || self == .screenshots }
+    /// Tools and SSH are numbered lists: bare 1–9 / ⌘1–⌘9 run the row.
+    public var isNumbered: Bool { self == .tools || self == .ssh }
     /// Next in the strip, wrapping (Here → Tools).
     public var next: Pill { let a = Pill.allCases; return a[(a.firstIndex(of: self)! + 1) % a.count] }
     public var previous: Pill { let a = Pill.allCases; return a[(a.firstIndex(of: self)! + a.count - 1) % a.count] }
@@ -62,8 +77,8 @@ public enum PillKeys {
 /// Which control of a list step has the keyboard: the filter (typing) or the list (Space marks while a filter is typed).
 public enum ListFocus: Equatable, Sendable { case filter, list }
 
-/// Tab / ⇧Tab in the palette opened from the Review Drawer (it has no pills): next / previous control (filter → list → filter).
-/// On every other list step Tab is `PillKeys.move` (next / previous pill).
+/// Tab / ⇧Tab in the palette opened from the Review Drawer (it has no tabs): next / previous control (filter → list → filter).
+/// On every other list step Tab is `PillKeys.move` (next / previous tab).
 /// Usage: `TabKey.next(focus: .filter)` → `.list`
 public enum TabKey {
     public static func next(focus: ListFocus) -> ListFocus { focus == .filter ? .list : .filter }

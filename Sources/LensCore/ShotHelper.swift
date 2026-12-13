@@ -11,6 +11,8 @@ public enum ShotHelper {
         case edit(String)
         case merge([String])
         case copyText([String])
+        /// the floating picture preview (`file_popup`): the reply comes when the preview closes (Esc or a click elsewhere)
+        case preview(String)
     }
 
     public static func socketPath(tmpdir: String? = ProcessInfo.processInfo.environment["TMPDIR"]) -> String {
@@ -31,6 +33,7 @@ public enum ShotHelper {
         case .edit(let p): return join("edit", [p])
         case .merge(let p): return join("merge", p)
         case .copyText(let p): return join("copy-text", p)
+        case .preview(let p): return join("preview", [p])
         }
     }
 
@@ -121,7 +124,7 @@ public enum ShotHelper {
         }
     }
 
-    // MARK: palette rows (Tools `Screenshot`, Tools `Screenshot Recents`, Tools `Pane Shot`)
+    // MARK: palette rows (Tools `Pane Shot`; Hyper+X is the screenshot key)
 
     public static let runPrefix = "lens:shot:"
 
@@ -149,7 +152,7 @@ public enum ShotHelper {
         public var doctorLine: (mark: String, text: String) {
             guard let s = state else {
                 return binaryExists
-                    ? ("!!", "not answering on \(socketPath()): Hyper+X, Screenshot Recents and Pane Shot say the helper isn't running (Lens restarts it after 1 s, then 5 s, then stops)")
+                    ? ("!!", "not answering on \(socketPath()): Hyper+X, Pane Shot and the picture preview say the helper isn't running (Lens restarts it after 1 s, then 5 s, then stops)")
                     : ("!!", "lens-shot is missing from the bundle: rebuild with make (needs cargo)")
             }
             var text = "running, pid \(s.pid)" + (s.ppid.map { ", started by pid \($0)" } ?? "") + ", socket \(socketPath())"

@@ -81,12 +81,12 @@ final class LensPanel: LensMovablePanel {
 
     /// The size each mode wants: list fits its rows; preview takes most of the window so a whole reply fits.
     private static let sectionHeaderStepMark: CGFloat = PaletteView.sectionHeaderStep
-    /// The list step's one size, on Tools, Recent and Here: the largest list, Recent with 10 rows (header and strip 120, rows,
+    /// The list step's one size, on all five tabs: the largest list, Recent with 10 rows (header and strip 120, rows,
     /// the coverage line 24), whatever the row count, filter or empty state.
     static let listSize = NSSize(width: RecentPillState.width, height: 120 + 10 * RecentPillState.rowHeight + 8 + 24)
     @MainActor static func size(for model: PaletteModel, window axFrame: CGRect?) -> NSSize {
         let w: CGFloat = 600, chrome: CGFloat = 120
-        let row: CGFloat = model.pill == .tools ? 37 : 33   // Tools rows carry a number badge
+        let row: CGFloat = model.pill.isNumbered ? 37 : 33   // Tools and SSH rows carry a number badge
         switch model.mode {
         case .list:
             if !model.fromDrawer { return listSize }   // one size on every pill: switching pills never moves or resizes the window
@@ -525,7 +525,7 @@ final class PaletteModel {
         switch item.action.id {
         case "email-file-set": return "Attach"
         case "browser-file-set": return "Drag files"
-        case "finder-scp": return "Upload \(Self.count(ctx.selectedFiles.count, "file"))"
+        case SSHRows.upID where ctx.bundleID == "com.apple.finder": return "Upload \(Self.count(ctx.selectedFiles.count, "file"))"
         default:
             var t = item.title
             for cut in ["…", " to server", " from server"] { t = t.replacingOccurrences(of: cut, with: "") }
@@ -555,8 +555,9 @@ final class PaletteModel {
     var acceptVerb: String {
         switch mode {
         case .list:
-            if showsRecentList { return recentEnter.verb }
+            if showsRecentList { return recentEnterVerb }
             guard let item = selectedItem else { return "Open" }
+            if let v = SSHRows.verb(id: item.action.id) { return v }
             if item.action.id == "email-file-set" { return "Attach" }
             return item.title.split(separator: " ").first.map(String.init) ?? "Open"
         case .pick(let item, _, _, let spec):
@@ -638,12 +639,10 @@ final class PaletteModel {
         return false
     }
 
-    /// The pill strip: Tools (the flat numbered home) · Recent · Here (today's rows).
+    /// The tab strip: Tools (the flat numbered home) · Recent Files · Recent Screenshots · SSH · Here (today's rows).
     var pills = PillState()
     /// Which control has the keyboard (Tab / ⇧Tab move it): the filter, or the list (Space marks while a filter is typed).
     var listFocus: ListFocus = .filter
-    /// Esc on the list that Tools opened (Recent Files) goes back to Tools before it closes.
-    var pillBack: Pill?
     var pill: Pill { pills.current }
     /// rex found (Pane Shot only shows then); read when the palette opens
     var rexFound = false
@@ -656,37 +655,29 @@ final class PaletteModel {
         let m = pills.switchTo(target, query: query, selected: selected)
         Log.info("pill", "→ \(target.rawValue)")
         listFocus = .filter
-        pillBack = nil
         query = m.query   // resets `selected` and re-lays the panel out
         selected = m == PillState.Memory() ? firstEnabledIndex() : max(0, min(m.selected, listCount - 1))
         onLayout?()
     }
 
-    /// The Tools row's one-line detail: live for Recent Files, fixed text for the rest.
+    /// The numbered row's one-line detail (Tools, SSH): fixed text.
     func toolDetail(_ item: PaletteItem) -> String {
-        _ = recent.tick   // re-read when the watcher changed
-        switch item.action.id {
-        case ToolRows.recentFilesID: return ToolRows.recentFilesDetail(RecentService.shared.entries, days: config.recent.days, now: Date())
-        default: return ToolRows.detail(id: item.action.id)
-        }
-    }
-
-    /// The global key shown beside a Tools row (Screenshot: its `[hotkeys]` key).
-    func toolHint(_ item: PaletteItem) -> String? {
-        ToolRows.hint(id: item.action.id, screenshotKey: config.hotkeys.entries.first { $0.slot == .screenshot }.map { HotkeyFormat.display($0.spec) })
+        pills.current == .ssh ? SSHRows.detail(id: item.action.id) : ToolRows.detail(id: item.action.id)
     }
 
     var allItems: [PaletteItem] {
-        if pills.current == .recent { return [] }   // that pill is its own list (`recentRows`)
+        if pills.current.isFileList { return [] }   // those tabs are their own lists (`recentRows`)
+        if pills.current == .ssh {
+            return SSHRows.actions.map { a in
+                var a = a
+                if a.run == DefaultActions.sshSpaceRun { a.keywords += sshHostKeywords }   // a server's name finds the row
+                return PaletteItem(action: a, entity: nil, score: 0)
+            }
+        }
         if pills.current != .here {
             return ToolRows.actions(for: pills.current, rex: rexFound).map { PaletteItem(action: $0, entity: nil, score: 0) }
         }
         return ActionMatcher.items(config.actions, for: ctx).map { item in
-            if item.action.run == DefaultActions.sshSpaceRun, !sshHostKeywords.isEmpty {   // a server's name finds the row
-                var a = item.action
-                a.keywords += sshHostKeywords
-                return PaletteItem(action: a, entity: item.entity, score: item.score)
-            }
             guard item.action.run == DefaultActions.reviewIssuesRun else { return item }
             var a = item.action
             a.title = DefaultActions.reviewTitle(reviewIssueCount)   // "Review 4 issues"
@@ -856,7 +847,7 @@ struct PaletteView: View {
         return false
     }
 
-    /// `Tools · Recent · Here`: click one, or Tab / ⇧Tab / ⌃Tab / ← →.
+    /// The strip: click a tab, or Tab / ⇧Tab / ⌃Tab / ← →.
     private var pillStrip: some View {
         HStack(spacing: 2) {
             ForEach(Pill.allCases, id: \.self) { p in
@@ -875,7 +866,7 @@ struct PaletteView: View {
                 .buttonStyle(.plain)
                 .focusEffectDisabled()
                 .help("\(p.title) (Tab)")
-                .accessibilityLabel("\(p.title) pill")
+                .accessibilityLabel("\(p.title) tab")
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
@@ -961,7 +952,7 @@ struct PaletteView: View {
                                 let reason = model.disabledReason(for: item)
                                 row(item, selected: i == model.selected && reason == nil, disabledReason: reason,
                                     grouped: section.header != nil && section.header != PaletteSections.more,
-                                    number: model.pill == .tools ? i + 1 : nil)
+                                    number: model.pill.isNumbered ? i + 1 : nil)
                                     .id(i)
                                     .onTapGesture {
                                         guard reason == nil else { return }
@@ -1368,7 +1359,7 @@ struct PaletteView: View {
                         .lineLimit(1).truncationMode(.head)
                 }
             }
-        } else if model.pill == .tools {
+        } else if model.pill.isNumbered {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(item.title).lineLimit(1).truncationMode(.middle).layoutPriority(1)
                 Text(model.toolDetail(item))
@@ -1381,13 +1372,12 @@ struct PaletteView: View {
         }
     }
 
-    /// `number` (Tools only): the badge of the row 1–9 that bare `1`–`9` / `⌘1`–`⌘9` run; the title gets its one-line detail and the
-    /// global key (Screenshot: Hyper+X) beside it.
+    /// `number` (Tools and SSH): the badge of the row 1–9 that bare `1`–`9` / `⌘1`–`⌘9` run; the title gets its one-line detail beside it.
     private func row(_ item: PaletteItem, selected: Bool, disabledReason: String?, grouped: Bool, number: Int? = nil) -> some View {
         let disabled = disabledReason != nil
         let fullPath = item.path?.full
         return HStack(spacing: 10) {
-            if model.pill == .tools {
+            if model.pill.isNumbered {
                 Text(number.map { $0 <= 9 ? "\($0)" : "" } ?? "")
                     .font(.system(size: 11, weight: .semibold, design: .rounded))
                     .foregroundStyle(selected ? LensInk.text : .secondary)
@@ -1399,11 +1389,6 @@ struct PaletteView: View {
                 .foregroundStyle(disabled ? AnyShapeStyle(.tertiary) : (selected ? AnyShapeStyle(LensInk.text) : AnyShapeStyle(.secondary)))
             rowLabel(item, selected: selected, disabled: disabled, grouped: grouped)
             Spacer(minLength: 8)
-            if model.pill == .tools, disabledReason == nil, let hint = model.toolHint(item) {
-                Text(hint).font(.system(size: 10, weight: .medium)).foregroundStyle(selected ? LensInk.dim : .secondary)
-                    .padding(.horizontal, 6).padding(.vertical, 2)
-                    .background(selected ? Color.white.opacity(0.18) : Color.primary.opacity(0.06), in: Capsule())
-            }
             if let reason = disabledReason {
                 let short = reason.hasPrefix("Needs ") ? reason : reason.lowercased().contains("not installed") ? "Not set up" : "Unavailable"
                 Text(short)
@@ -1479,16 +1464,16 @@ struct PaletteView: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 
-    /// The pill strip's key (the palette opened from the Review Drawer has no pills).
-    private var pillHint: String { model.fromDrawer ? "" : "Tab Next pill   " }
+    /// The tab strip's key (the palette opened from the Review Drawer has no tabs).
+    private var pillHint: String { model.fromDrawer ? "" : "Tab Next tab   " }
 
     private var footerText: String {
         let esc = "Esc \(model.escapeWord)"   // Back while a step is behind, Close only when none is
         switch model.mode {
         case .list where model.showsRecentList:
             return model.recentFooter(esc: esc)
-        case .list where model.pill == .tools && !model.fromDrawer:
-            return "⏎ Open   1–9 Run   Tab Next pill   ⌘/ Keys"
+        case .list where model.pill.isNumbered && !model.fromDrawer:
+            return "⏎ \(model.acceptVerb)   1–9 Run   Tab Next tab   ⌘/ Keys"
         case .list:
             return model.selectedItem?.entity?.kind == .path
                 ? "⏎ \(model.acceptVerb)   ⌃C Copy path   ↑↓ Select   \(pillHint)⌘Y Activity   \(esc)"
@@ -1541,6 +1526,7 @@ struct PaletteView: View {
         case .fileSet(let name): "Filter \(name)…"
         case .saveTo: "New set name"
         case .ask(let item, _, _, let prompt, _): item.action.askPlaceholder ?? prompt
+        case .list where model.pill == .screenshots: "Filter screenshots:  shot-2026   *.png   !draft"
         case .list where model.showsRecentList: "Filter:  *.png   **.pdf   !draft"
         default: "Filter actions…"
         }

@@ -62,7 +62,9 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// While Lens itself posts ⌘A/⌘C/⌘V the panel is hidden on purpose: don't treat that as "closed".
     private var busyHidden = false
     /// Grace window right after opening `LensPanel` so a trailing focus event from Chrome doesn't slam it shut.
-    private var ignoreResignUntil: Date = .distantPast
+    var ignoreResignUntil: Date = .distantPast
+    /// The floating picture preview (lens-shot's popup) is up over the palette: the palette stays while it has the keyboard.
+    var previewing = false
     /// True while the ⚙ menu or its Add Word… alert is up: the palette and the drawer stay open.
     var isPresentingMenu = false
     /// While a file set shows in the palette: re-checks which of its files still exist.
@@ -116,7 +118,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.panel.resize(to: LensPanel.size(for: self.model, window: self.model.ctx.windowFrame))
         }
         panel.onResignKey = { [weak self] in
-            guard let self, !self.busyHidden, !self.isPresentingMenu, !self.keySheet.isVisible, self.panel.isVisible else { return }   // the key sheet sits on top: the palette stays
+            guard let self, !self.busyHidden, !self.previewing, !self.isPresentingMenu, !self.keySheet.isVisible, self.panel.isVisible else { return }   // the key sheet sits on top: the palette stays
             if case .running = self.model.mode { return }   // keep a running action visible
             if Date() < self.ignoreResignUntil {
                 NSApp.activate(ignoringOtherApps: true)
@@ -415,7 +417,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if activity.isVisible && !panel.isKeyWindow { return .activity }
         if reviewDrawer.isVisible && !panel.isKeyWindow { return .review }
         switch model.mode {
-        case .list: return model.showsRecentList ? .recent : model.pill == .tools && !model.fromDrawer ? .tools : .here
+        case .list: return model.fromDrawer ? .here : model.pill.keyScope
         case .mark: return .mark
         case .fileSet: return .fileSet
         case .sshForm, .scpLine: return .form
@@ -469,7 +471,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         paletteReview = reviewable(pid: ctx.pid)
         model.reviewIssueCount = paletteReview?.issues.count ?? 0
         if model.reviewIssueCount > 0 { ctx.capabilities.append(AppContext.writingIssuesCapability) }
-        model.sshHostKeywords = DefaultActions.terminalIDs.contains(ctx.bundleID) ? History.shared.sshTargets() : []
+        model.sshHostKeywords = History.shared.sshTargets()   // the SSH tab: a server's name finds SSH to server…, from any app
         model.ctx = ctx
         model.pills.open(on: pill)
         Log.info("pill", "opened on \(pill.rawValue)")
@@ -484,8 +486,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel.dragOutContent = nil
         model.recent.reset()
         model.listFocus = .filter
-        model.pillBack = nil
-        if model.showsRecentList { Log.info("recent", "palette: \(model.recentRows.count) rows, first \(model.recentRows.prefix(3).map(\.name).joined(separator: ", ")); ⏎ \(model.recentEnter.verb)") }
+        if model.showsRecentList { ShotsService.shared.refresh(config: model.config) }
+        if model.showsRecentList { Log.info(model.pill == .screenshots ? "shots" : "recent", "palette: \(model.recentRows.count) rows, first \(model.recentRows.prefix(3).map(\.name).joined(separator: ", ")); ⏎ \(model.recentEnter.verb)") }
         Log.info("show", "\(model.ctx.summary)\(model.ctx.capabilities.isEmpty ? "" : " [\(model.ctx.capabilities.joined(separator: ","))]") → \(model.items.map(\.action.id).joined(separator: " "))")
         model.focusTick += 1
         panel.place(size: LensPanel.size(for: model, window: model.ctx.windowFrame))
@@ -507,6 +509,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Test hook: open the popup over the app in front, run row `id`, and with `accept` press Replace when the result is in.
     private func devRun(_ id: String, accept auto: Bool, input: String? = nil) {
         if !panel.isVisible { toggle() }
+        if SSHRows.isRow(id: id) { model.pills.open(on: .ssh); model.query = "" }   // the SSH tab's rows: from any app
         guard let item = model.items.first(where: { $0.action.id == id }) else {
             Log.error("dev", "dev-run \(id): not offered here (\(model.items.map(\.action.id).joined(separator: " ")))")
             return hide()
@@ -619,27 +622,14 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// The one Esc rule (docs/UI-SURFACES.md §2.3), after the caller cleared a typed filter: back one step, and
     /// close only when there is no step behind. A palette opened from the Review Drawer (Tab) has the drawer behind it.
-    /// Tab / ⇧Tab in the palette opened from the Review Drawer (no pills there): filter ↔ list. Everywhere else Tab is a pill key (`PillKeys.move`).
+    /// Tab / ⇧Tab in the palette opened from the Review Drawer (no tabs there): filter ↔ list. Everywhere else Tab is a pill key (`PillKeys.move`).
     func handleDrawerTab() {
         model.listFocus = TabKey.next(focus: model.listFocus)
         if model.listFocus == .filter { model.focusTick += 1 }
         Log.info("keys", "Tab → \(model.listFocus == .list ? "list" : "filter")")
     }
 
-    /// Recent Files (⏎, a click, bare 1): the Recent pill, with Esc leading back to Tools.
-    func openPillFromTools(_ p: Pill) {
-        model.switchPill(to: p)
-        model.pillBack = .tools
-        model.focusTick += 1
-        Log.info("pill", "Tools row opened \(p.rawValue)")
-    }
-
     func escapeBack() {
-        if let back = model.pillBack, navStack.isEmpty, case .list = model.mode, !model.fromDrawer {
-            model.switchPill(to: back)   // Esc: a list that Tools opened goes back to Tools; the next Esc closes
-            model.focusTick += 1
-            return
-        }
         if !navStack.isEmpty { stepBack() }
         else if model.fromDrawer, case .list = model.mode { backToDrawer() }
         else { hide() }
@@ -800,8 +790,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 model.switchPill(to: move == .next ? model.pill.next : model.pill.previous)
                 return true
             }
-            if k.keyCode == NavigationKey.Code.tab, !k.cmd, !k.ctrl, !k.opt { handleDrawerTab(); return true }   // (only the palette from the drawer gets here: elsewhere Tab is a pill key)
-            if model.showsRecentList { return handleRecent(k) }   // the Recent pill's own keys (LensApp+Recent.swift)
+            if k.keyCode == NavigationKey.Code.tab, !k.cmd, !k.ctrl, !k.opt { handleDrawerTab(); return true }   // (only the palette from the drawer gets here: elsewhere Tab is a tab key)
+            if model.showsRecentList { return handleRecent(k) }   // the Recent tabs' own keys (LensApp+Recent.swift)
             let intent = NavigationKey.classify(k, isQueryEmpty: queryEmpty, allowBareDigits: true)
             switch intent {
             case .escape:
@@ -2069,7 +2059,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         if let tool = PasteTool.tool(ofRun: item.action.run) { openTool(tool); return }   // Create File, Pretty Print, Text to Table, Find Window
-        if let p = ToolRows.pill(ofRun: item.action.run) { openPillFromTools(p); return }   // Recent Files / Recent Screenshots
         if item.action.run == "lens:mark-files" { openMarking(); return }
         if item.action.run == "lens:mark-upload" {   // SCP local → remote: terminals mark the files first (Send)
             if DefaultActions.terminalIDs.contains(model.ctx.bundleID) { openMarking(upload: true); return }
@@ -2237,7 +2226,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         changeToast.hide()
         if panel.isVisible { hide(restoreFocus: false) }
         model.ctx = ContextCapture.capture(mouse: false, config: model.config)
-        guard let item = ActionMatcher.items(model.config.actions, for: model.ctx).first(where: { ids.contains($0.action.id) }) else {
+        let candidates = ActionMatcher.items(model.config.actions, for: model.ctx) + SSHRows.actions.map { PaletteItem(action: $0, entity: nil, score: 0) }   // SSH rows: from any app
+        guard let item = candidates.first(where: { ids.contains($0.action.id) }) else {
             Log.info("widget", "direct run \(ids.joined(separator: "/")): not offered in \(model.ctx.bundleID)")
             navStack.removeAll()
             model.query = ""
@@ -3639,7 +3629,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                           hint: "It needs an ssh pane, or server folders Lens knows (ssh.ini or an earlier copy).")
     }
     @objc private func menuSCPUpload() {
-        runActionDirectly(ids: ["terminal-scp-up", "finder-scp"], fallbackTitle: SCPDirection.upload.title,
+        runActionDirectly(ids: ["terminal-scp-up"], fallbackTitle: SCPDirection.upload.title,
                           hint: "It needs files on screen in a local terminal pane, or files selected in Finder.")
     }
 

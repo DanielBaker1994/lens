@@ -131,6 +131,19 @@ pub fn close() {
     appkit::close();
 }
 
+/// Lens's picture preview: show `path` as a picture in the floating popup (main thread), never handing off to the
+/// Preview app. `false` = not a picture we can load (nothing shown).
+#[cfg(target_os = "macos")]
+pub fn show_picture(path: &str) -> bool {
+    appkit::show_picture(path)
+}
+
+/// Run `f` once, the next time the popup closes (Esc, a click elsewhere, `close()`); replaces an earlier hook.
+#[cfg(target_os = "macos")]
+pub fn set_on_close(f: Box<dyn FnOnce()>) {
+    appkit::set_on_close(f);
+}
+
 // ---------------------------------------------------------------------------
 // The live window (macOS)
 // ---------------------------------------------------------------------------
@@ -170,6 +183,18 @@ mod appkit {
 
     thread_local! {
         static LIVE: RefCell<Option<LivePopup>> = const { RefCell::new(None) };
+        static ON_CLOSE: RefCell<Option<Box<dyn FnOnce()>>> = const { RefCell::new(None) };
+    }
+
+    pub fn set_on_close(f: Box<dyn FnOnce()>) {
+        ON_CLOSE.with(|c| *c.borrow_mut() = Some(f));
+    }
+
+    /// The picture only: an unloadable file shows nothing (and never opens the Preview app).
+    pub fn show_picture(path: &str) -> bool {
+        let Some(img) = load_image(path) else { return false };
+        show_image(img, None, path);
+        is_live()
     }
 
     pub fn is_live() -> bool {
@@ -178,11 +203,20 @@ mod appkit {
 
     /// `FilePopup.close()` — order out the live popup, if any.
     pub fn close() {
-        LIVE.with(|l| {
+        let was_live = LIVE.with(|l| {
             if let Some(live) = l.borrow_mut().take() {
                 live.panel.orderOut(None);
+                true
+            } else {
+                false
             }
         });
+        if was_live {
+            let hook = ON_CLOSE.with(|c| c.borrow_mut().take());
+            if let Some(f) = hook {
+                f();
+            }
+        }
     }
 
     /// `FilePopup.open` routing.

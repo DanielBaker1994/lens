@@ -36,7 +36,7 @@ const SEND_TIMEOUT_SECS: i64 = 5;
 const READ_MAX: usize = 2048;
 const LISTEN_BACKLOG: i32 = 64;
 
-const RAW_VERBS: [&str; 6] = ["screenshot", "screenshot-permission", "pane-shot", "edit", "merge", "copy-text"];
+const RAW_VERBS: [&str; 7] = ["screenshot", "screenshot-permission", "pane-shot", "edit", "merge", "copy-text", "preview"];
 
 /// The reply side of one raw-verb connection: a dup of the client fd that the
 /// handler may answer now or later, from any thread (Swift keeps `cfd` open

@@ -1,6 +1,6 @@
 import Foundation
 
-/// The Tools-pill tools that were Bansho's paste boxes and window finder (docs/BANSHO-MERGE-PLAN.md §4.4, Phase 3c / 3d).
+/// The Tools-tab tools that were Bansho's paste boxes and window finder (docs/BANSHO-MERGE-PLAN.md §4.4, Phase 3c / 3d).
 /// Pure half: names, rows, save paths, Pretty Print highlighting, Find Window's candidate rules. The app half is
 /// `ToolSession` + `PasteToolsView` + `LensApp+Tools`.
 /// Usage: `PasteTool.tool(ofRun: "lens:tool:create-file")` → `.createFile`.

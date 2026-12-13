@@ -1,6 +1,6 @@
 import Foundation
 
-/// The Recent pill's pure half (BANSHO-MERGE-PLAN §4.1, §4.3): rows from the ledger, the filter, what ⏎ does in the app in
+/// The two Recent tabs' pure half (Recent Files, Recent Screenshots) (BANSHO-MERGE-PLAN §4.1, §4.3): rows from the ledger, the filter, what ⏎ does in the app in
 /// front, the keys, the row menu. No AppKit, no disk (the image check reads bytes handed to it).
 /// Usage: `RecentList.rows(entries, query: "*.png", now: t)` → the rows shown; `RecentEnter.resolve(bundleID:url:)` → `.reveal`.
 public enum RecentList {
@@ -78,6 +78,10 @@ public enum RecentList {
             .joined(separator: "\n")
     }
 
+    /// ⏎, ⌘O and a double click open the floating preview (never the Preview app) when exactly one row is the target and it is a
+    /// picture; non-pictures and several marked rows keep what ⏎ did before (`RecentEnter`).
+    public static func opensPreview(targets: Int, isImage: Bool) -> Bool { targets == 1 && isImage }
+
     /// A picture by its first bytes (never the name): PNG, JPEG, GIF, TIFF, BMP, WebP, HEIC.
     public static func isImage(header b: [UInt8]) -> Bool {
         func has(_ p: [UInt8], at o: Int = 0) -> Bool { b.count >= o + p.count && Array(b[o..<(o + p.count)]) == p }
@@ -129,7 +133,7 @@ public enum RecentEnter: Equatable, Sendable {
     }
 }
 
-/// The keys of the Recent pill (D7, D8, K2–K5). Tab is not here: it is the next control (`TabKey`), never a mark. Typing into the filter is never taken: bare keys need an empty filter.
+/// The keys of the two Recent tabs (D7, D8, K2–K5). Tab is not here: it is the next control (`TabKey`), never a mark. Typing into the filter is never taken: bare keys need an empty filter.
 public enum RecentKey: Equatable, Sendable {
     case mark, markAll, quickLook, menu, copyFile, copyPath, open, reveal, rename, forget
     /// Pictures (§4.2): ⌘E editor, ⌘M merge (2+ marked), ⌘T Copy Text, ⌘⇧M Copy as Markdown
@@ -139,7 +143,8 @@ public enum RecentKey: Equatable, Sendable {
     /// bare 1–9 on an empty filter, ⌘1–⌘9 always: row 0–8
     case row(Int)
 
-    public static func classify(_ k: KeyStroke, queryEmpty: Bool, listFocus: Bool = false) -> RecentKey? {
+    /// `shots`: Recent Screenshots (⌘⌫ is not Forget there: the list is the screenshot folder).
+    public static func classify(_ k: KeyStroke, queryEmpty: Bool, shots: Bool = false, listFocus: Bool = false) -> RecentKey? {
         let c = k.characters.lowercased()
         switch k.keyCode {
         case 49 where queryEmpty || listFocus:                      // Space (with a filter typed: only when the list has the focus)
@@ -147,7 +152,7 @@ public enum RecentKey: Equatable, Sendable {
             if k.shift && !k.cmd && !k.ctrl && !k.opt { return .quickLook }
             return nil
         case NavigationKey.Code.delete:
-            return k.cmdOnly ? .forget : nil
+            return k.cmdOnly && !shots ? .forget : nil
         default: break
         }
         if k.ctrlOnly, NavigationKey.key(k, "a", 0, control: "\u{01}") { return .markAll }
@@ -176,10 +181,15 @@ public enum RecentKey: Equatable, Sendable {
 
 /// One entry of the row menu (⌘K and right-click): the same list in both, with its key.
 public enum RecentCommand: String, CaseIterable, Sendable {
-    case open, reveal, copyPath, copyFile, quickLook, addToSet, upload, copyMarkdown, editScreenshot, mergeScreenshots, copyText, rename, forget
+    case preview, open, useHere, reveal, copyPath, copyFile, quickLook, addToSet, upload, copyMarkdown, editScreenshot, mergeScreenshots, copyText, rename, forget
+
+    /// `verb` = what ⏎ does in the app in front (`RecentEnter.verb`): the menu keeps that reachable for a picture, whose ⏎ is Preview.
+    public func title(verb: String) -> String { self == .useHere ? verb : title }
 
     public var title: String {
         switch self {
+        case .preview: "Preview"
+        case .useHere: "Use in App in Front"
         case .open: "Open"
         case .reveal: "Reveal in Finder"
         case .copyPath: "Copy Path"
@@ -199,6 +209,7 @@ public enum RecentCommand: String, CaseIterable, Sendable {
     /// The key shown beside it (nil = menu only).
     public var hint: String? {
         switch self {
+        case .preview: "⏎"
         case .open: "⌘O"
         case .reveal: "⌘⇧R"
         case .copyPath: "⌃C"
@@ -216,6 +227,8 @@ public enum RecentCommand: String, CaseIterable, Sendable {
 
     public var symbol: String {
         switch self {
+        case .preview: "eye.circle"
+        case .useHere: "arrow.turn.down.right"
         case .open: "arrow.up.forward.app"
         case .reveal: "folder"
         case .copyPath: "link"
@@ -233,12 +246,18 @@ public enum RecentCommand: String, CaseIterable, Sendable {
     }
 
     public var imageOnly: Bool { self == .editScreenshot || self == .copyText || self == .mergeScreenshots }
+    /// Only for one picture (the preview, and ⏎'s old action that the preview took over).
+    public var onePictureOnly: Bool { self == .preview || self == .useHere }
+    /// Not on Recent Screenshots: that list is the screenshot folder, so "forget" would do nothing there.
+    public var notOnShots: Bool { self == .forget }
     /// Works on one file only (the viewer, the rename box).
     public var singleOnly: Bool { self == .rename }
 
     /// The menu for `count` targets: image rows only when every target is a picture and the screenshot helper can take them.
-    public static func menu(count: Int, allImages: Bool, helper: Bool) -> [RecentCommand] {
+    public static func menu(count: Int, allImages: Bool, helper: Bool, shots: Bool = false) -> [RecentCommand] {
         allCases.filter { c in
+            if c.onePictureOnly && !(count == 1 && allImages && helper) { return false }
+            if c.notOnShots && shots { return false }
             if c.imageOnly && !(allImages && helper) { return false }
             if c == .mergeScreenshots && count < 2 { return false }
             if c.singleOnly && count != 1 { return false }

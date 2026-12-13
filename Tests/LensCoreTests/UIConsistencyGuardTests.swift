@@ -221,7 +221,7 @@ struct UIConsistencyGuardTests {
 
     @Test func directRunIDsAreRealActions() {
         // menu bar / orb / drawer shortcuts run default actions by id: a renamed action must not silently break them
-        let ids = Set(ActionConfig.load(user: nil).actions.map(\.id))
+        let ids = Set(ActionConfig.load(user: nil).actions.map(\.id)).union(SSHRows.ids)   // the SSH tab's rows are runnable by id too
         let lists = Self.lensApp.matches(of: /ids:\s*\[([^\]]*)\]/).map { String($0.1) }
         #expect(!lists.isEmpty, "LensApp.swift: no runActionDirectly(ids:) calls found; update the guard")
         for list in lists {
@@ -315,13 +315,14 @@ struct UIConsistencyGuardTests {
         #expect(palette.contains("model.breadcrumb"), "Palette header must show PaletteModel.breadcrumb after the list step (docs/UI-SURFACES.md §2.3)")
     }
 
-    // MARK: 4e. SSH to server…: the terminal's own row, keys through NavigationKey, the password never logged
+    // MARK: 4e. SSH to server…: a row of the SSH tab (any app), keys through NavigationKey, the password never logged
 
-    @Test func sshToServerStaysWithTheTerminal() {
-        guard let a = ActionConfig.load(user: nil).actions.first(where: { $0.id == "terminal-ssh-space" }) else {
-            Issue.record("SSH to server… (terminal-ssh-space) is gone from DefaultActions.swift: docs/UI-SURFACES.md §2.2"); return
+    @Test func sshToServerIsAnSSHTabRow() {
+        guard let a = SSHRows.actions.first(where: { $0.id == "terminal-ssh-space" }) else {
+            Issue.record("SSH to server… (terminal-ssh-space) is gone from SSHRows.swift: docs/UI-SURFACES.md §2.2"); return
         }
-        #expect(Set(a.apps) == Set(DefaultActions.terminalIDs), "SSH to server… belongs to terminals only (never a generic row)")
+        #expect(a.apps.isEmpty && a.needs == nil, "SSH to server… is listed in the SSH tab from any app")
+        #expect(!ActionConfig.load(user: nil).actions.contains { $0.id == a.id }, "SSH rows never go back into Here (DefaultActions.swift)")
         let keys = Self.body(of: "handleSSHForm", in: Self.lensApp) ?? ""
         #expect(keys.contains("NavigationKey.classify(") && keys.contains("escapeBack()"),
                 "LensApp.handleSSHForm must classify keys with NavigationKey and go back through escapeBack (docs/UI-SURFACES.md §2.3)")
@@ -365,13 +366,13 @@ struct UIConsistencyGuardTests {
     // MARK: 4f. SCP lines: the terminal / Finder rows, one name on every surface, keys through NavigationKey
 
     @Test func scpLinesStayInStepOnEverySurface() {
-        let actions = ActionConfig.load(user: nil).actions
-        for (id, dir) in [("terminal-scp-up", SCPDirection.upload), ("terminal-scp-down", .download), ("finder-scp", .upload)] {
+        let actions = SSHRows.actions
+        for (id, dir) in [("terminal-scp-up", SCPDirection.upload), ("terminal-scp-down", .download)] {
             guard let a = actions.first(where: { $0.id == id }) else { Issue.record("\(id) is gone: docs/UI-SURFACES.md §2.2"); continue }
             #expect(a.title == dir.title, "\(id) must be called “\(dir.title)” (docs/UI-SURFACES.md §2.2)")
             #expect(a.keywords.contains("scp") && a.keywords.contains(dir == .upload ? "upload" : "download"), "\(id) keeps its old keywords plus scp")
         }
-        #expect(Set(actions.first { $0.id == "terminal-scp-down" }?.apps ?? []) == Set(DefaultActions.terminalIDs), "SCP remote → local belongs to terminals")
+        #expect(actions.allSatisfy { $0.apps.isEmpty }, "the SSH tab lists SCP in every app")
         let keys = Self.body(of: "handleSCPLine", in: Self.lensApp) ?? ""
         #expect(keys.contains("NavigationKey.classify(") && keys.contains("escapeBack()"),
                 "LensApp.handleSCPLine must classify keys with NavigationKey and go back through escapeBack (docs/UI-SURFACES.md §2.3)")
@@ -450,7 +451,7 @@ struct UIConsistencyGuardTests {
         func norm(_ s: String) -> String {
             s.replacingOccurrences(of: "`", with: "").replacing(/\{[a-z]+\}/, with: "{entity}")
         }
-        let titles = Set(ActionConfig.load(user: nil).actions.map { norm($0.title) } + [DefaultActions.reviewTitle(2).replacingOccurrences(of: "2", with: "N")])
+        let titles = Set((ActionConfig.load(user: nil).actions + SSHRows.actions).map { norm($0.title) } + [DefaultActions.reviewTitle(2).replacingOccurrences(of: "2", with: "N")])
         var named = 0
         for line in showcase[a.upperBound..<b.lowerBound].split(separator: "\n") where line.hasPrefix("| **") {
             let cols = line.split(separator: "|", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
@@ -531,8 +532,8 @@ struct UIConsistencyGuardTests {
     @Test func pillsHotkeysAndForwardedRowsStayInStep() {
         let palette = Self.read("Sources/Lens/UI/Palette.swift")
         let section = "docs/UI-SURFACES.md §2.7 Pills, Tools rows and global hotkeys"
-        Self.expectOrder(["Tools", "Recent", "Here"], in: Pill.allCases.map(\.title).joined(separator: " "), surface: "Pill order", section: section)
-        #expect(palette.contains("pillStrip") && palette.contains("Tab Next pill"), "Palette header / footer lost the pill strip: \(section)")
+        Self.expectOrder(["Tools", "Recent Files", "Recent Screenshots", "SSH", "Here"], in: Pill.allCases.map(\.title).joined(separator: " | "), surface: "Tab order", section: section)
+        #expect(palette.contains("pillStrip") && palette.contains("Tab Next tab"), "Palette header / footer lost the tab strip: \(section)")
         #expect(Self.lensApp.contains("PillKeys.move") && Self.lensApp.contains("hotkeyPressed"), "palette keys / hotkeys: \(section)")
         Self.expectOrder(["addOpenLens(to: m)", "addScreenshot(to: m)"], in: Self.lensApp, surface: "Menu bar group B", section: section)
         #expect(Body.has("Hotkey Not Registered", in: Self.body(of: "addHealth", in: Self.lensApp)), "menu bar health group lost the per-key hotkey rows: \(section)")
@@ -556,17 +557,17 @@ struct UIConsistencyGuardTests {
         #expect(palette.contains("showsRecentList") && palette.contains("RecentListView") && palette.contains("recentFooter"), "Palette lost the Recent list / footer: \(section)")
         #expect(Self.lensApp.contains("handleRecent(k)") && Self.lensApp.contains("RecentService.shared.start") && Self.lensApp.contains("RecentService.shared.stop()"),
                 "LensApp must route keys to handleRecent and start / stop the watcher: \(section)")
-        #expect(Self.read("Sources/Lens/Support/Doctor.swift").contains("recentStatus"), "`Lens doctor` lost the Recent files line: \(section)")
+        #expect(Self.read("Sources/Lens/Support/Doctor.swift").contains("recentStatus"), "`Lens doctor` lost the Recent Files line: \(section)")
         #expect(DoctorReport.formatText({
             var r = DoctorReport(accessibility: true, ai: .init(usable: true, status: ""), mdgenPath: nil, rexPath: nil,
                                  settings: .init(exists: false, actionCount: 0), dictionaryWords: 0,
                                  ssh: .init(iniExists: false, iniHosts: 0, iniFolders: 0, sshConfigHosts: 0), hotkey: "x")
             r.recent = RecentStatus(storePath: "~/r.json", storeExists: true, entries: 3, ownIgnoreRules: 0, days: 14)
             return r
-        }()).contains("Recent files"), "Doctor text lost the Recent files line: \(section)")
+        }()).contains("Recent Files"), "Doctor text lost the Recent Files line: \(section)")
         // every row-menu command is wired, and its key shows in the docs
         for c in RecentCommand.allCases { #expect(recentApp.contains(".\(c.rawValue)"), "LensApp+Recent.swift does not run `\(c.rawValue)`: \(section)") }
-        for needle in ["Recent pill", "RecentListView", "RecentKey", "RecentEnter", "RecentCommand", "recent.json", "[recent]", "Recent files",
+        for needle in ["Recent Files", "RecentListView", "RecentKey", "RecentEnter", "RecentCommand", "recent.json", "[recent]",
                        "Attach to this chat", "Paste path", "⇧Space", "⌘⇧C", "⌘⇧R", "⌘⌫"] {
             #expect(Self.doc.contains(needle), "docs/UI-SURFACES.md lost `\(needle)`: \(section)")
         }
@@ -575,31 +576,38 @@ struct UIConsistencyGuardTests {
         #expect(ActionConfig.load(user: nil).actions.allSatisfy { !$0.id.hasPrefix("recent") }, "no generic Recent row in Here (CLAUDE.md): \(section)")
     }
 
-    /// Tab pills, one fixed centred size, no Shots pill (owner, 2026-12-12): on every surface.
-    @Test func tabPillsFixedSizeCentredAndNoShotsStayInStep() {
-        let section = "docs/UI-SURFACES.md §2.7 Pills"
+    /// Five tabs (owner, 2026-12-13): Tab cycles all of them, one fixed centred size, one name per tab on every surface.
+    @Test func fiveTabsFixedSizeCentredStayInStep() {
+        let section = "docs/UI-SURFACES.md §2.7 Tabs"
         let palette = Self.read("Sources/Lens/UI/Palette.swift")
         let recentApp = Self.read("Sources/Lens/App/LensApp+Recent.swift")
-        #expect(Pill.allCases.map(\.rawValue) == ["tools", "recent", "here"], "the Shots pill is gone: \(section)")
-        #expect(!HotkeySlot.allCases.map(\.rawValue).contains("shots"), "no `shots` hotkey slot: \(section)")
-        for gone in ["ShotsService", "ShotList", "showsShots", "ShotThumbView", "shotHistory"] {
-            for f in ["Sources/Lens/UI/Palette.swift", "Sources/Lens/UI/RecentPillView.swift", "Sources/Lens/App/LensApp.swift", "Sources/Lens/App/LensApp+Recent.swift", "Sources/Lens/Support/Doctor.swift"] {
-                #expect(!Self.read(f).contains(gone), "`\(gone)` is back in \(f): \(section)")
-            }
-        }
-        #expect(ToolRows.rows.allSatisfy { $0.pill != .recent && $0.id != "tools-recent-shots" }, "no Recent Screenshots row: \(section)")
-        #expect(ToolRows.rows.contains { $0.id == "shot-screenshot-recents" && $0.pill == .tools }, "the overlay's Recents grid must stay reachable: \(section)")
-        for k in ["case .edit", "case .merge", "case .copyText", "case .copyMarkdown"] {
+        #expect(Pill.allCases.map(\.rawValue) == ["tools", "recent", "screenshots", "ssh", "here"], "Tab order: \(section)")
+        #expect(Pill.allCases.map(\.title) == ["Tools", "Recent Files", "Recent Screenshots", "SSH", "Here"], "one name per tab: \(section)")
+        #expect(!HotkeySlot.allCases.map(\.rawValue).contains("shots"), "no `shots` hotkey slot (an old line is ignored): \(section)")
+        #expect(ToolRows.rows.map(\.title) == ["Create File", "Grammar fast…", "Pretty Print", "Text to Table", "Find Window", "Pane Shot"], "Tools rows: \(section)")
+        #expect(ToolRows.rows.allSatisfy { !["shot-screenshot", "shot-screenshot-recents", "tools-recent-files"].contains($0.id) }, "no Screenshot / Recent rows in Tools: \(section)")
+        for k in ["case .edit", "case .merge", "case .copyText", "case .copyMarkdown", "case .preview", "case .useHere"] {
             #expect(recentApp.contains(k), "LensApp+Recent.swift does not handle `\(k)`: \(section)")
         }
-        // Tab = next pill (drawer palette excepted), one size, centred on the mouse's screen
-        #expect(Self.lensApp.contains("handleDrawerTab") && Self.lensApp.contains("PillKeys.move"), "Tab / ⇧Tab must switch pills: \(section)")
+        // Tab = next tab (drawer palette excepted), one size, centred on the mouse's screen
+        #expect(Self.lensApp.contains("handleDrawerTab") && Self.lensApp.contains("PillKeys.move"), "Tab / ⇧Tab must switch tabs: \(section)")
         #expect(palette.contains("listSize") && palette.contains("func place(size:") && palette.contains("v.midX"), "fixed size / centring: \(section)")
         #expect(recentApp.contains("model.listFocus = .list"), "↑ ↓ must give the Recent list the keyboard (Space marks): \(section)")
-        for needle in ["Tools · Recent · Here", "Tab / ⇧Tab", "centred", "No Shots pill", "Hyper+X"] {
+        // Recent Screenshots: the screenshot folder with thumbnails, no grid; ⏎ / ⌘O / double-click on one picture = the floating preview
+        #expect(palette.contains("ShotList") || Self.read("Sources/Lens/UI/RecentPillView.swift").contains("ShotList.rows"), "Recent Screenshots lost its list: \(section)")
+        #expect(!Self.read("Sources/LensCore/RecentPill.swift").contains("recentsGrid"), "the overlay's grid is not a Recent key any more: \(section)")
+        let enter = Self.body(of: "recentEnter", in: recentApp) ?? ""
+        #expect(enter.contains("recentOpensPreview") && enter.contains("recentPreview("), "⏎ on a picture opens the preview: \(section)")
+        let open = Self.body(of: "recentRun", in: recentApp) ?? ""
+        #expect(open.contains("recentOpensPreview"), "⌘O on a picture opens the preview, never the Preview app: \(section)")
+        let pv = Self.body(of: "recentPreview", in: recentApp) ?? ""
+        #expect(pv.contains(".preview(") && !pv.contains("NSWorkspace"), "the preview goes through lens-shot, never NSWorkspace / Preview: \(section)")
+        #expect(Self.read("rust/ks-core/src/views/file_popup.rs").contains("pub fn show_picture") && Self.read("rust/ks-core/src/app/quick.rs").contains("\"preview\""), "lens-shot serves `preview`: \(section)")
+        for needle in ["Tools · Recent Files · Recent Screenshots · SSH · Here", "Tab / ⇧Tab", "centred", "Hyper+X", "floating preview"] {
             #expect(Self.doc.contains(needle), "docs/UI-SURFACES.md lost `\(needle)`: \(section)")
         }
-        #expect(!Self.doc.contains("Tools · Recent · Shots"), "docs still name the Shots pill: \(section)")
+        #expect(!Self.doc.contains("Tools · Recent · Here") && !Self.doc.contains("Tools · Recent · Shots"), "docs still name the old strip: \(section)")
+        #expect(Self.doc.contains("Screenshot history") == false || Self.doc.contains("Recent Screenshots"), "doctor line name: \(section)")
     }
 
     /// Bansho merge Phase 2: Hyper+X, the Shots / Tools screenshot rows and the doctor line go to lens-shot, on every surface.

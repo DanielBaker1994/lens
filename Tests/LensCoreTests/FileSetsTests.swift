@@ -329,7 +329,7 @@ import Testing
         c.refreshEntities(home: "/Users/me", fileExists: { $0.hasPrefix("/Users/me/src/lens/") }, isFolder: { _ in false })
         #expect(c.capabilities.contains(AppContext.screenFilesCapability))
         let rows = ActionMatcher.items(ActionConfig.load(user: nil).actions, for: c) { _ in true }.map(\.action.id)
-        #expect(Array(rows.prefix(2)) == ["terminal-mark-files", "terminal-scp-up"])   // the one upload row comes right after
+        #expect(rows.first == "terminal-mark-files")   // the upload row is the SSH tab's now
     }
 
     @Test func noMarkRowWhenTheScreenShowsNoFiles() {
@@ -354,7 +354,8 @@ import Testing
 
     @Test func oneUploadRowAndNoOldOnes() {
         let ids = Set(ActionConfig.load(user: nil).actions.map(\.id))
-        #expect(ids.contains("terminal-scp-up"))
+        #expect(!ids.contains("terminal-scp-up"), "SCP local → remote is a row of the SSH tab (SSHRows)")
+        #expect(SSHRows.actions.contains { $0.id == "terminal-scp-up" })
         #expect(!ids.contains("path-scp-up") && !ids.contains("terminal-scp-set"))
     }
 

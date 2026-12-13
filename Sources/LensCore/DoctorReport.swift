@@ -2,7 +2,7 @@ import Foundation
 
 /// Plain data + text formatting for `Lens doctor` (the live checks are in the app's Doctor.swift).
 /// Usage: `print(DoctorReport.formatText(report))`
-/// What `Lens doctor` says about the Recent pill: the saved list and its rules (the CLI is not the app, so it cannot see the watcher).
+/// What `Lens doctor` says about Recent Files: the saved list and its rules (the CLI is not the app, so it cannot see the watcher).
 public struct RecentStatus: Encodable, Sendable, Equatable {
     public var storePath: String
     public var storeExists: Bool
@@ -20,7 +20,7 @@ public struct RecentStatus: Encodable, Sendable, Equatable {
         self.ownIgnoreRules = ownIgnoreRules; self.days = days; self.watching = watching; self.misses = misses; self.includes = includes
     }
     public var doctorLine: (mark: String, text: String) {
-        if watching == false { return ("!!", "the file watcher is not running: the Recent pill stays empty") }
+        if watching == false { return ("!!", "the file watcher is not running: Recent Files stays empty") }
         let rules = ownIgnoreRules == 0 ? "default ignore rules" : "default + \(ownIgnoreRules) own ignore rule\(ownIgnoreRules == 1 ? "" : "s") ([recent] ignore)"
         guard storeExists else { return ("--", "no \(storePath) yet (the app writes it a few seconds after files change); \(rules), last \(days) days") }
         let inc = includes == 0 ? "" : ", \(includes) [recent] include"
@@ -28,6 +28,18 @@ public struct RecentStatus: Encodable, Sendable, Equatable {
         return (misses ?? 0) > 0 && watching != false
             ? ("!!", "\(entries) file\(entries == 1 ? "" : "s") in \(storePath); \(rules)\(inc), last \(days) days\(watching == true ? "; watching ~, cloud folders, /private/tmp" : "")\(miss)")
             : ("ok", "\(entries) file\(entries == 1 ? "" : "s") in \(storePath); \(rules)\(inc), last \(days) days\(watching == true ? "; watching ~, cloud folders, /private/tmp" : "")\(miss)")
+    }
+}
+
+/// What `Lens doctor` says about Recent Screenshots: the screenshot history folder it lists.
+public struct ShotHistoryStatus: Encodable, Sendable, Equatable {
+    public var folder: String
+    public var exists: Bool
+    public var count: Int
+    public init(folder: String, exists: Bool, count: Int) { self.folder = folder; self.exists = exists; self.count = count }
+    public var doctorLine: (mark: String, text: String) {
+        guard exists else { return ("--", "\(folder) does not exist yet (the first Hyper+X screenshot creates it); Recent Screenshots is empty") }
+        return ("ok", "\(count) picture\(count == 1 ? "" : "s") in \(folder) (Recent Screenshots lists the newest \(ShotList.limit))")
     }
 }
 
@@ -107,8 +119,10 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
     public var toolXmllint: Bool?
     /// the Screenshot helper (lens-shot) as the CLI sees it (nil = not checked)
     public var shotHelper: ShotHelper.Status?
-    /// The Recent pill's file list (nil = not checked)
+    /// The Recent Files list (nil = not checked)
     public var recent: RecentStatus?
+    /// The Recent Screenshots folder (nil = not checked)
+    public var shotHistory: ShotHistoryStatus?
     /// `claude` on PATH (Grammar fast runs `claude -p`)
     public var claudePath: String?
     /// LENS_GRAMMAR_AGENT test stub in effect
@@ -184,7 +198,8 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
         for p in r.hotkeyProblems { line("!!", "Hotkey", p) }
         for c in r.hotkeyClashes { line("!!", "Hotkey", c) }
         if r.keyCount > 0 { line("ok", "Keys", "\(r.keyCount) keys on the ⌘/ sheet (Hyper+/: all; `Lens keys` or `Lens keys --json` prints them)") }
-        if let rc = r.recent { let d = rc.doctorLine; line(d.mark, "Recent files", d.text) }
+        if let rc = r.recent { let d = rc.doctorLine; line(d.mark, "Recent Files", d.text) }
+        if let sh = r.shotHistory { let d = sh.doctorLine; line(d.mark, "Recent Screenshots", d.text) }
         if let h = r.shotHelper {
             let d = h.doctorLine
             line(d.mark, "Screenshot helper", d.text)

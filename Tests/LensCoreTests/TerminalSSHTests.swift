@@ -248,8 +248,8 @@ import Testing
         c.refreshEntities(home: "/Users/me", fileExists: { _ in true })
         #expect(c.entities.first == Entity(.path, "/srv/media/notes.md"))
         let items = ActionMatcher.items(ActionConfig.load(user: nil).actions, for: c, fileExists: { _ in true })
-        #expect(items.contains { $0.action.id == "terminal-scp-down" })   // the download row: straight to this folder's listing
-        #expect(!items.contains { $0.action.id == "terminal-scp-up" })   // server files: nothing to upload from here
+        #expect(!items.contains { SSHRows.isRow(id: $0.action.id) }, "server rows live in the SSH tab, not in Here")
+        #expect(c.capabilities.contains(AppContext.downloadCapability))   // the download line starts at this folder's listing
     }
 
     @Test func localPaneOffersUploadForExistingFile() {
@@ -258,7 +258,7 @@ import Testing
         c.terminalRecent = "~/src/lens ❯ ls\nCLAUDE.md"
         c.refreshEntities(home: "/Users/me", fileExists: { $0 == "/Users/me/src/lens/CLAUDE.md" }, isFolder: { _ in false })
         let items = ActionMatcher.items(ActionConfig.load(user: nil).actions, for: c, fileExists: { $0 == "/Users/me/src/lens/CLAUDE.md" })
-        #expect(items.contains { $0.action.id == "terminal-scp-up" })
-        #expect(!items.contains { $0.action.id == "terminal-scp-down" })   // a local pane, no server folders known yet
+        #expect(!items.contains { SSHRows.isRow(id: $0.action.id) }, "server rows live in the SSH tab, not in Here")
+        #expect(!c.capabilities.contains(AppContext.downloadCapability))   // a local pane, no server folders known yet
     }
 }

@@ -191,21 +191,17 @@ import Foundation
 
     @Test func toolsRowsAreOneNumberedList() {
         let a = ToolRows.actions(for: .tools, rex: true)
-        #expect(a.prefix(9).map(\.title) == ["Recent Files", "Screenshot", "Create File", "Grammar fast…", "Pretty Print", "Text to Table", "Find Window", "Pane Shot", "Screenshot Recents"])
-        #expect(a.count == 9 && a[8].title == "Screenshot Recents")
-        #expect(ToolRows.actions(for: .tools, rex: false).map(\.title).count == 8, "no rex: Pane Shot is gone, nothing else moves")
-        #expect(ToolRows.pill(ofRun: a[0].run) == .recent && ToolRows.pill(ofRun: a[1].run) == nil && ToolRows.pill(ofRun: "lens:pill:shots") == nil)
-        #expect(ToolRows.opens(id: a[0].id) == .recent && ToolRows.opens(id: a[2].id) == nil)
+        #expect(a.map(\.title) == ["Create File", "Grammar fast…", "Pretty Print", "Text to Table", "Find Window", "Pane Shot"])
+        #expect(ToolRows.actions(for: .tools, rex: false).map(\.title).count == 5, "no rex: Pane Shot is gone, nothing else moves")
+        #expect(!a.contains { ["Recent Files", "Screenshot", "Screenshot Recents"].contains($0.title) }, "Hyper+X and the two Recent tabs replace them")
         #expect(a.allSatisfy { !ToolRows.detail(id: $0.id).isEmpty }, "every row has a one-line detail")
-        #expect(ToolRows.hint(id: "shot-screenshot", screenshotKey: "Hyper+X") == "Hyper+X" && ToolRows.hint(id: "bansho-filefast", screenshotKey: "Hyper+X") == nil)
     }
 
-    @Test func liveDetails() {
-        let now = Date(timeIntervalSince1970: 1_000_000)
-        let es = [RecentEntry(path: "/Users/t/Documents/report-q4.xlsx", at: now.timeIntervalSince1970 - 180, why: .created)] + (1..<48).map { RecentEntry(path: "/Users/t/f\($0)", at: 1, why: .created) }
-        #expect(ToolRows.recentFilesDetail(es, days: 14, now: now) == "48 in 14 days · newest report-q4.xlsx, 3 m")
-        #expect(ToolRows.recentFilesDetail([], days: 14, now: now) == "nothing yet in 14 days")
-        #expect(RecentFiles.shortAge(now, now: now) == "now" && RecentFiles.shortAge(now.addingTimeInterval(-7200), now: now) == "2 h" && RecentFiles.shortAge(now.addingTimeInterval(-86400 * 2), now: now) == "2 d")
+    @Test func sshRowsAreOneNumberedList() {
+        #expect(SSHRows.actions.map(\.title) == ["SSH to server…", "SCP remote → local", "SCP local → remote"])
+        #expect(SSHRows.actions.map(\.id) == ["terminal-ssh-space", "terminal-scp-down", "terminal-scp-up"], "ids kept: jobs, `Lens run`, menus")
+        #expect(SSHRows.actions.allSatisfy { !SSHRows.detail(id: $0.id).isEmpty && $0.apps.isEmpty && $0.needs == nil }, "from any app, no gating")
+        #expect(SSHRows.actions.map(\.run) == [DefaultActions.sshSpaceRun, "lens:mark-download", "lens:mark-upload"])
     }
 
     // MARK: Tab
@@ -218,8 +214,8 @@ import Foundation
         }
         for empty in [true, false] { #expect(mv(false, empty: empty) == .tools && mv(true, empty: empty) == .here) }
         var p = Pill.tools; var seen: [Pill] = []
-        for _ in 0..<4 { p = p.next; seen.append(p) }
-        #expect(seen == [.recent, .here, .tools, .recent], "one press, one pill: Tools → Recent → Here → Tools")
+        for _ in 0..<6 { p = p.next; seen.append(p) }
+        #expect(seen == [.recent, .screenshots, .ssh, .here, .tools, .recent], "one press, one tab: all five, wrapping")
     }
 
     @Test func tabNoLongerCyclesRowsOrMarks() {
@@ -232,7 +228,7 @@ import Foundation
         let all = LensKeys.table.map { "\($0.scope) \($0.keys) \($0.does)" }.joined(separator: "\n")
         #expect(!LensKeys.rows(for: .recent).contains { $0.keys == "Tab" }, "Recent has no Tab mark row any more")
         #expect(LensKeys.rows(for: .recent).contains { $0.keys == "⌘F" })
-        #expect(LensKeys.rows(for: .tools).count >= 2 && all.contains("Next / previous pill"))
+        #expect(LensKeys.rows(for: .tools).count >= 2 && all.contains("Next / previous tab"))
         #expect(KeyScope.tools.sheet == [.tools, .palette, .global])
         let plan = HotkeyPlan.resolve(top: [:], table: [:])
         #expect(LensKeys.globalRows(plan: plan).first { $0.keys.lowercased().contains("s") && $0.does.hasPrefix("Open Lens on Tools") } != nil)

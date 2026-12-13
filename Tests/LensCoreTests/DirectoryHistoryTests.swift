@@ -401,23 +401,22 @@ struct DirectoryHistoryTests {
     }
 
     @Test func downloadRowOnlyInAnSSHPaneOrWithSavedFolders() {
-        // UI audit F14: one "Download files from server…" row, gated by `download-ready`
-        let actions = ActionConfig.load(user: nil).actions
-        let down = actions.first { $0.id == "terminal-scp-down" }
-        #expect(down?.needs == AppContext.downloadCapability)
-        #expect(down?.run == "lens:mark-download")
+        // SCP remote → local is a row of the SSH tab (always listed, any app); the capability still says whether the line can start
+        // at a known server (an ssh pane, or saved server folders)
+        let down = SSHRows.actions.first { $0.id == "terminal-scp-down" }
+        #expect(down?.needs == nil && down?.run == "lens:mark-download")
+        #expect(!ActionConfig.load(user: nil).actions.contains { $0.id == "terminal-scp-down" })
         var ctx = AppContext()
         ctx.bundleID = "com.mitchellh.ghostty"
-        #expect(!ActionMatcher.items(actions, for: ctx).contains { $0.action.id == "terminal-scp-down" })
+        ctx.updateDownloadCapability()
+        #expect(!ctx.capabilities.contains(AppContext.downloadCapability))
         ctx.hasSavedRemoteDirs = true
-        #expect(ActionMatcher.items(actions, for: ctx).contains { $0.action.id == "terminal-scp-down" })
+        ctx.updateDownloadCapability()
+        #expect(ctx.capabilities.contains(AppContext.downloadCapability))
         ctx.hasSavedRemoteDirs = false
-        #expect(ctx.capabilities.isEmpty)
         ctx.terminalSSHHost = "mediaserver"
         ctx.updateDownloadCapability()
-        #expect(ActionMatcher.items(actions, for: ctx).contains { $0.action.id == "terminal-scp-down" })
-        ctx.bundleID = "com.microsoft.Outlook"
-        #expect(!ActionMatcher.items(actions, for: ctx).contains { $0.action.id == "terminal-scp-down" })
+        #expect(ctx.capabilities.contains(AppContext.downloadCapability))
     }
 
 }
