@@ -521,7 +521,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func devRun(_ id: String, accept auto: Bool, input: String? = nil) {
         if !panel.isVisible { toggle() }
         model.query = ""
-        // the three server rows keep their ids (from any app); the SSH & SCP panel is Tools row 6
+        // the three server rows keep their ids (from any app); the SSH & SCP panel is Tools row 3
         let direct = SSHRows.actions.first { $0.id == id }.map { PaletteItem(action: $0, entity: nil, score: 0) }
         guard let item = direct ?? model.items.first(where: { $0.action.id == id }) else {
             Log.error("dev", "dev-run \(id): not offered here (\(model.items.map(\.action.id).joined(separator: " ")))")
@@ -921,94 +921,133 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Grammar fast…
 
-    /// ⏎ is a new line (the box gets it), ⌘⏎ polishes, ⌘V pastes, ⌘A selects all, Esc closes.
+    /// ⏎ is a new line (the box gets it), ⌘⏎ polishes in the window, ⌘1–⌘3 engine, ⌘P prompt, ⌘H history, ⌘N new,
+    /// ⌃C / ⌘⇧C copy the result (⌘C too while the result has the keyboard), ⌘E Outlook draft, Esc back / closes.
     private func handleGrammarFast(_ k: KeyStroke) -> Bool {
+        let chars = k.characters.lowercased()
         if k.cmdOnly && (k.keyCode == 36 || k.keyCode == 76) { polishGrammar(); return true }
+        if k.cmdOnly, let n = ["1": 1, "2": 2, "3": 3][chars] ?? [18: 1, 19: 2, 20: 3][k.keyCode], let e = GrammarEngine.forNumber(n) {
+            model.setGrammarEngine(e)
+            return true
+        }
+        if k.cmdOnly && NavigationKey.key(k, "p", 35) {
+            model.grammarShowPrompt.toggle()
+            Log.info("grammar", "prompt: \(model.grammarShowPrompt ? "shown" : "hidden") (\(model.grammarEngine.title))")
+            return true
+        }
+        if k.cmdOnly && NavigationKey.key(k, "h", 4) {
+            model.grammarShowHistory.toggle()
+            Log.info("grammar", "history: \(model.grammarShowHistory ? "shown" : "hidden") (\(model.grammarHistory.entries.count) entries)")
+            return true
+        }
+        if k.cmdOnly && NavigationKey.key(k, "n", 45) { model.newGrammar(); Log.info("grammar", "new polish"); return true }
+        let isC = chars == "c" || chars == "\u{03}" || k.keyCode == 8
+        if isC && (k.ctrlOnly || (k.cmd && k.shift && !k.ctrl && !k.opt)) { model.copyGrammarOutput(); return true }   // ⌃C / ⌘⇧C: always the result
+        if isC && k.cmdOnly && model.grammarOutputFocused { model.copyGrammarOutput(); return true }                  // ⌘C on the result pane
         if k.cmdOnly && NavigationKey.key(k, "e", 14) {
-            let box = model.grammarText
+            let box = model.grammarOutput ?? model.grammarText   // the polished text when there is one
             openOutlookDraft(markdown: box.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? (NSPasteboard.general.string(forType: .string) ?? "") : box)
             return true
         }
-        if NavigationKey.classify(k) == .escape { escapeBack(); return true }
-        // Tab has nowhere to go (one box): left alone it types a tab over the selected clipboard text and the text is gone
-        if k.keyCode == NavigationKey.Code.tab, !k.cmd, !k.ctrl, !k.opt { return true }
+        if NavigationKey.classify(k) == .escape {
+            if model.grammarShowPrompt { model.grammarShowPrompt = false; Log.info("grammar", "prompt: hidden (Esc)"); return true }   // the prompt view: back to the text first
+            escapeBack()
+            return true
+        }
+        // Tab: input ⇄ result when there is a result; otherwise nowhere to go (left alone it would type a tab over the selected text)
+        if k.keyCode == NavigationKey.Code.tab, !k.cmd, !k.ctrl, !k.opt {
+            if model.grammarOutput != nil && !model.grammarShowPrompt { model.grammarFocusRequest = model.grammarOutputFocused ? .input : .output }
+            return true
+        }
         return false
     }
 
     /// The row: the clipboard's text (when it is text) in the box, all selected, so ⌘⏎ polishes it straight away.
+    /// A polish still running keeps its text and result pane.
     private func openGrammarFast() {
         navStack.append((model.mode, model.query))
-        model.grammarText = NSPasteboard.general.string(forType: .string) ?? ""
+        if model.grammarBusy == nil {
+            model.grammarText = NSPasteboard.general.string(forType: .string) ?? ""
+            model.grammarOutput = nil; model.grammarSummary = nil; model.grammarCurrentEntry = nil
+        }
         model.grammarError = nil
+        model.grammarShowPrompt = false
+        model.grammarEngine = GrammarEngine.stored()
+        let fm = LocalAI.status(config: model.config)
+        model.grammarFMReason = fm.isUsable ? nil : "Apple FM can't run here: " + fm.summary
+        model.grammarHistory = GrammarHistory.load()
         model.query = ""
         model.mode = .grammarFast
         model.focusTick += 1
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil) }
     }
 
-    /// ⌘⏎: the palette closes at once, the job polishes in the background, the clipboard gets the result (or keeps the original).
+    /// ⌘⏎: stays in the window, shows the engine working, then the result under the text. The clipboard is not touched
+    /// (⌃C / Copy does that); every success is kept in the history rail.
     private func polishGrammar() {
         let text = model.grammarText
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { model.grammarError = GrammarFast.emptyMessage; return }
+        guard model.grammarBusy == nil else { return }   // one polish at a time
+        let engine = model.grammarEngine
+        model.grammarOutput = nil; model.grammarSummary = nil; model.grammarError = nil; model.grammarCurrentEntry = nil
+        model.grammarShowPrompt = false
+        model.grammarBusy = engine
         let ctx = model.ctx
-        var rec = JobRecord(actionID: GrammarFast.actionID, title: "Grammar fast", kind: .command, appName: ctx.displayAppName, bundleID: ctx.bundleID)
-        rec.key = "grammar-fast"
-        rec.subject = String(text.prefix(60))
-        hide()
-        let (id, started) = JobCenter.shared.start(rec) { [weak self] in
-            guard let self else { return .failed("Lens quit") }
-            return await self.runGrammar(text, ctx: ctx)
-        }
-        Log.info("grammar", "\(started ? "started" : "already running"): \(text.count) chars")
-        if !started { showActivity(id) }
+        Log.info("grammar", "started (\(engine.title)): \(text.count) chars")
+        Task { @MainActor [weak self] in await self?.runGrammar(text, engine: engine, ctx: ctx) }
     }
 
-    private func runGrammar(_ text: String, ctx: AppContext) async -> Executor.Outcome {
+    private func runGrammar(_ text: String, engine: GrammarEngine, ctx: AppContext) async {
         grammar.start()
         syncGrammarOrb()
         let t0 = Date()
-        var result = await GrammarAgent.polish(text)
-        // the lines came back in another shape (a dropped or joined line): one retry that names the shape to keep
-        if case .success(let first) = result, GrammarFast.shapeProblem(original: text, result: GrammarFast.stripWrapper(first.text, original: text)) != nil {
+        let config = model.config
+        var result = await GrammarAgent.polish(text, engine: engine, config: config)
+        // the lines came back in another shape (a dropped or joined line): one retry that names the shape to keep (Claude engines)
+        if engine.runsClaude || GrammarAgent.stubMode != nil, case .success(let first) = result,
+           GrammarFast.shapeProblem(original: text, result: GrammarFast.stripWrapper(first.text, original: text)) != nil {
             Log.info("grammar", "line shape changed; retrying once with the shape")
-            result = await GrammarAgent.polish(text, note: GrammarFast.shapeNote(text))
+            result = await GrammarAgent.polish(text, note: GrammarFast.shapeNote(text), engine: engine, config: config)
         }
-        let secs = String(format: "%.1f", Date().timeIntervalSince(t0))
+        let seconds = Date().timeIntervalSince(t0)
+        let secs = String(format: "%.1f", seconds)
         var verdict = GrammarFast.Verdict.refused("")
-        var fileNote = ""
         var way = ""
         switch result {
-        case .failure(.message(let why, let file)):
+        case .failure(.message(let why, _)):
             verdict = .refused(why)
-            fileNote = file.map { "\nAgent's file: \($0.path)" } ?? ""
         case .success(let reply):
-            verdict = GrammarFast.check(original: text, result: reply.text)
-            fileNote = "\nAgent's file: \(reply.file.path)"
+            if engine.runsClaude || GrammarAgent.stubMode != nil { verdict = GrammarFast.check(original: text, result: reply.text) }
+            else {   // Apple FM: its own sanity guard ran; chunks join with blank lines, so the line-shape rules don't apply
+                let t = reply.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                verdict = t.isEmpty ? .refused("Apple FM returned nothing") : .ok(t)
+            }
             way = "\(reply.way), \(reply.warm ? "warm" : "cold")"
         }
         grammar.finish(verdict)
         syncGrammarOrb()
-        let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? ctx.pid   // whatever app is in front when the reply lands
+        model.grammarBusy = nil
         switch verdict {
         case .ok(let polished):
-            TextIO.setClipboard(polished)
-            Log.info("grammar", "polished in \(secs) s (\(way)): \(text.count) → \(polished.count) chars")
-            grammarUndo = { [weak self] in
-                TextIO.setClipboard(text)
-                self?.changeToast.show(title: "Original copied to clipboard", subtitle: "⌘V to paste it", changes: [], anchorPill: self?.button.currentFrame,
-                                       windowFrame: ctx.windowFrame, targetPID: pid, canUndo: false)
-            }
-            changeToast.show(title: GrammarFast.toastTitle, subtitle: GrammarFast.toastSubtitle + " · \(secs) s",
-                             changes: ChangeDiff.pairs(original: text, revised: polished), anchorPill: button.currentFrame,
-                             windowFrame: ctx.windowFrame, targetPID: pid, canUndo: true)
-            return .done("Polished text copied · \(secs) s · \(way)\(fileNote)")
-        case .refused(let why):
-            TextIO.setClipboard(text)   // the clipboard keeps the user's original
+            let entry = GrammarHistory.Entry(engine: engine, original: text, polished: polished, durationSeconds: seconds)
+            model.grammarHistory.add(entry)
+            model.grammarHistory.save()
+            model.grammarOutput = polished
+            model.grammarCurrentEntry = entry.id
+            model.grammarSummary = GrammarFast.summary(seconds: seconds, engine: engine, changes: GrammarFast.changeCount(original: text, polished: polished))
             grammarUndo = nil
-            Log.error("grammar", "refused after \(secs) s: \(why)")
-            changeToast.show(title: "Grammar fast: not copied", subtitle: "\(why) · your original is on the clipboard", changes: [],
-                             anchorPill: button.currentFrame, windowFrame: ctx.windowFrame, targetPID: pid, canUndo: false)
-            return .failed("Not polished: \(why). Your original text is still on the clipboard.\(fileNote)")
+            Log.info("grammar", "polished in \(secs) s (\(way)): \(text.count) → \(polished.count) chars (\(engine.title), clipboard untouched)")
+            if !panel.isVisible {   // the window was closed meanwhile: the result waits in the history
+                changeToast.show(title: "Grammar fast: polished", subtitle: "\(secs) s · open Grammar fast… (⌘H) to copy it", changes: [], anchorPill: button.currentFrame,
+                                 windowFrame: ctx.windowFrame, targetPID: ctx.pid, canUndo: false)
+            }
+        case .refused(let why):
+            model.grammarError = "Not polished: \(why)"
+            Log.error("grammar", "refused after \(secs) s (\(engine.title)): \(why)")
+            if !panel.isVisible {
+                changeToast.show(title: "Grammar fast: not polished", subtitle: why, changes: [], anchorPill: button.currentFrame,
+                                 windowFrame: ctx.windowFrame, targetPID: ctx.pid, canUndo: false)
+            }
         }
     }
 
@@ -1034,7 +1073,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for r in JobCenter.shared.store.records where r.actionID == GrammarFast.actionID && r.state.isFinished && !r.seen { JobCenter.shared.markSeen(r.id) }
     }
 
-    // MARK: SSH & SCP (Tools row 6): one panel, three modes
+    // MARK: SSH & SCP (Tools row 3): one panel, three modes
 
     /// SCP local → remote from a row: terminals mark the files first (Send); Finder's selection is what Send copies.
     private func openSCPUpload() {
@@ -2246,7 +2285,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if let tool = PasteTool.tool(ofRun: item.action.run) { openTool(tool); return }   // Create File, Pretty Print, Text to Table, Find Window
         if item.action.run == "lens:mark-files" { openMarking(); return }
-        if item.action.run == ToolRows.sshScpRun { openSSHScp(query: model.query); return }   // Tools row 6
+        if item.action.run == ToolRows.sshScpRun { openSSHScp(query: model.query); return }   // Tools row 3
         if item.action.run == "lens:mark-upload" { openSCPUpload(); return }
         if item.action.run == "lens:mark-download" { openSCPDownload(); return }
         if item.action.run == GrammarFast.run { openGrammarFast(); return }
@@ -3684,7 +3723,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func buildWritingSettings(_ m: NSMenu, email: Bool) {
         let words = PersonalDictionary.shared.sortedWords
         if GrammarFast.isOffered(bundleID: model.ctx.bundleID) {
-            addItem(GrammarFast.menuTitle, #selector(menuGrammarFast), to: m, symbol: "wand.and.sparkles", tip: "Paste a block; Haiku polishes it; the result lands on the clipboard")
+            addItem(GrammarFast.menuTitle, #selector(menuGrammarFast), to: m, symbol: "wand.and.sparkles", tip: "Paste a block; Haiku, Sonnet or Apple FM polishes it in the window; ⌃C copies the result")
             m.addItem(.separator())
         }
         let dict = addSubmenu("Personal Dictionary", to: m) { sub in

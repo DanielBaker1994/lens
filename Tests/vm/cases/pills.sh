@@ -23,10 +23,10 @@ SCREEN=$(osascript -l JavaScript -e 'ObjC.import("AppKit"); var f=$.NSScreen.mai
 centred() { local g; g=$(lens_palette); [ -n "$g" ] || return 1
   echo "$g $SCREEN" | awk '{dx=$1+$3/2-$5; dy=$2+$4/2-$6; if (dx<0) dx=-dx; if (dy<0) dy=-dy; exit !(dx<=3 && dy<=3)}'; }
 
-# 1. Hyper+S opens on Tools: rows 1–6 (Create File … SSH & SCP; no Recent Files, no Screenshot, no Screenshot Recents)
+# 1. Hyper+S opens on Tools: rows 1–6 (Create File, Grammar fast…, SSH & SCP, Format Text, Find Window, Pane Shot; no Recent Files, no Screenshot, no Screenshot Recents)
 hyper 1                                       # S
 check "Hyper+S opens the palette on Tools" 'new | grep -q "pill: opened on tools" && [ -n "$(lens_palette)" ]'
-check "Tools lists Create File … Find Window in order, no Recent / Screenshot rows" 'new | grep "show:" | tail -1 | grep -qE "→ tool-create-file grammar-fast tool-format-text tool-find-window (shot-pane-shot )?tool-ssh-scp" && ! new | grep "show:" | tail -1 | grep -qE "recent|shot-screenshot"'
+check "Tools lists Create File, Grammar fast…, SSH & SCP, Format Text, Find Window (, Pane Shot) in order, no Recent / Screenshot rows" 'new | grep "show:" | tail -1 | grep -qE "→ tool-create-file grammar-fast tool-ssh-scp tool-format-text tool-find-window( shot-pane-shot)?" && ! new | grep "show:" | tail -1 | grep -qE "recent|shot-screenshot"'
 GT=$(lens_palette); echo "Tools: $GT (visible centre $SCREEN)"
 snap 1-tools
 check "the palette is centred on the screen" 'centred'
@@ -46,7 +46,7 @@ check "⇧Tab goes back to Recent Screenshots" '[ "$(lastpill)" = screenshots ] 
 check "⇧Tab again goes back to Recent Files" '[ "$(lastpill)" = recent ] && [ "$(moves)" = 5 ]'
 ~/lens/bin/keytap 48 shift; sleep 0.8
 check "⇧Tab again goes back to Tools" '[ "$(lastpill)" = tools ] && [ "$(moves)" = 6 ]'
-# Tools is numbered and filterable; SSH & SCP is row 6 and found by "scp" (typed with real key codes)
+# Tools is numbered and filterable; SSH & SCP is row 3 and found by "scp" (typed with real key codes)
 ~/lens/bin/typekeys "scp"; sleep 0.6
 snap 6-tools-scp-filtered
 check "typing scp on Tools filters to SSH & SCP (no resize)" '[ "$(lens_palette)" = "$GT" ]'

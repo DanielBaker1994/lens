@@ -17,7 +17,7 @@ Screenshots of these flows: the "Lens in action" artifact. Spec of the rows: `do
 
 ## 0. Pills, Tools home and Recent (2026-12-12)
 
-`hyper+s` opens on **Tools** (rows 1–6: Create File, Grammar fast…, Format Text, Find Window, Pane Shot (Rex), SSH & SCP; then the app in front's rows under `IN <APP>`, numbered on from 7); bare `1`–`9` / `⌘1`–`⌘9` run a row; `hyper+space` opens on Tools too. Tabs: Tools · Recent Files · Recent Screenshots, one fixed size, centred on the screen with the mouse. Tab / ⇧Tab = next / previous pill; Space marks; Esc = clear filter, back, close. **Recent** replays the FSEvents journal from the saved event id, fills gaps and cross-checks (every 5 minutes) from Spotlight, covers `~`, OneDrive / Dropbox / Google Drive (not iCloud Drive), git-repo dot folders and `[recent] include`, Lens's screenshot folder and `$TMPDIR` documents, shows a coverage line, and ends a filtered list with `Not here? Search all files changed today (⌘F)`. Screenshot: `docs/images/tools-pill.png`.
+`hyper+s` opens on **Tools** (rows 1–6: Create File, Grammar fast…, SSH & SCP, Format Text, Find Window, Pane Shot (Rex, last); then the app in front's rows under `IN <APP>`, numbered on from 7); bare `1`–`9` / `⌘1`–`⌘9` run a row; `hyper+space` opens on Tools too. Tabs: Tools · Recent Files · Recent Screenshots, one fixed size, centred on the screen with the mouse. Tab / ⇧Tab = next / previous pill; Space marks; Esc = clear filter, back, close. **Recent** replays the FSEvents journal from the saved event id, fills gaps and cross-checks (every 5 minutes) from Spotlight, covers `~`, OneDrive / Dropbox / Google Drive (not iCloud Drive), git-repo dot folders and `[recent] include`, Lens's screenshot folder and `$TMPDIR` documents, shows a coverage line, and ends a filtered list with `Not here? Search all files changed today (⌘F)`. Screenshot: `docs/images/tools-pill.png`.
 
 ---
 
@@ -342,13 +342,18 @@ tested. "Copy" = the Outlook Web copy in `Tests/fixtures/` (real Outlook Web mar
 
 ### 4.5b Grammar fast… (email, Webex, browsers, Slack, Teams, Notes, TextEdit, Messages, terminals)
 
-- **Grammar fast…** (last row; keywords grammar, fast, polish, fix, spelling, paste, clipboard, haiku) opens one large
-  box (720 pt wide, 10 lines, scrolls), prefilled with the clipboard's text and all selected. ⏎ is a new line,
-  **⌘⏎ polishes**, ⌘V pastes, Esc closes. Footer: `⌘⏎ Polish → clipboard   ⌘V Paste   Esc`.
-- ⌘⏎ closes the palette at once. A job `Grammar fast` shows in Activity; the orb (and the pip) show working, then a
-  **green ✓** with the polished text on the clipboard (plain text, line breaks kept) and a toast "Polished text copied ·
-  ⌘V to paste" with **Undo** (the original back on the clipboard) and the diff. Red ✕ on failure, the original stays on
-  the clipboard. Green / red stay until you next use Lens or 2 minutes.
+- **Grammar fast…** (Tools row 2; keywords grammar, fast, polish, fix, spelling, paste, clipboard, haiku, sonnet, apple, fm) opens
+  the one 800 × 592 card: an engine strip **Haiku ⌘1 · Sonnet ⌘2 · Apple FM ⌘3** (remembered; Apple FM is dimmed with the
+  reason when it can't run on this Mac), a **Prompt ⌘P** pill, the text box (prefilled with the clipboard, all selected),
+  **⌘⏎ polishes in the window**: a spinner with the engine's name, then the result under the text with
+  `Polished · 1.2s · Haiku · 3 changes` (or the refusal inline). **The clipboard stays as it is until you copy**:
+  the **Copy** button, `⌃C` / `⌘⇧C` (always), `⌘C` while the result has the keyboard → `Copied ✓`. Tab moves text ↔ result,
+  `⌘E` opens the polished text as an Outlook draft, Esc closes the prompt view, then goes back.
+- `⌘P` shows the prompt the engine follows (Haiku / Sonnet: `grammar-agent/CLAUDE.md`; Apple FM: `LocalAI`'s instructions), read-only.
+- `⌘H` opens a slim history rail on the left (30 newest polishes, `~/Library/Application Support/lens/grammar-history.json`):
+  click one to get its text, result and engine back (copy it, or re-polish with another engine); `+ New` (`⌘N`) starts afresh.
+- The orb (and the pip) show working, then a **green ✓** (red ✕ on failure) until you next use Lens or 2 minutes. A polish that
+  lands after you closed the window shows a toast and waits in the history.
 - The agent: headless Haiku (low effort) with its own rules, `Contents/Resources/grammar-agent/CLAUDE.md` +
   `.claude/settings.json`, copied to `~/Library/Application Support/Lens/grammar-agent/` (rebuilt whenever the bundle's
   copy differs). Run with `claude -p` in that folder (no warm agent).

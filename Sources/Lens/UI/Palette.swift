@@ -266,8 +266,60 @@ final class PaletteModel {
     }
     /// Grammar fast…: the paste box's text (prefilled with the clipboard)
     var grammarText = ""
-    /// Grammar fast…: why the last ⌘⏎ did nothing ("Nothing to polish: the box is empty")
+    /// Grammar fast…: why the last ⌘⏎ did nothing ("Nothing to polish: the box is empty"), or why a polish was refused
     var grammarError: String?
+    /// Grammar fast…: the engine (kept across openings), the polished text shown under the input (never on the clipboard
+    /// until a copy), the busy engine, the one-line summary, the transient "Copied ✓", the ⌘P prompt view, the ⌘H history rail.
+    var grammarEngine = GrammarEngine.stored()
+    var grammarOutput: String?
+    var grammarBusy: GrammarEngine?
+    var grammarSummary: String?
+    var grammarCopied = false
+    var grammarShowPrompt = false
+    var grammarShowHistory = false
+    var grammarHistory = GrammarHistory.load()
+    var grammarCurrentEntry: String?
+    /// which pane has the keyboard (⌘C copies the result when it is the output); `grammarFocusRequest` moves it (Tab)
+    var grammarOutputFocused = false
+    var grammarFocusRequest: GrammarPane?
+    /// Apple FM's status when the window opened (dimmed with the reason when it can't run)
+    var grammarFMReason: String?
+    enum GrammarPane { case input, output }
+
+    /// ⌘1–⌘3 / a click: the engine for the next polish, remembered. Apple FM that can't run says why (strip + hover), never silently.
+    func setGrammarEngine(_ e: GrammarEngine) {
+        grammarEngine = e
+        e.store()
+        grammarError = nil
+        Log.info("grammar", "engine: \(e.title)")
+    }
+    /// ⌘N / "+ New": a fresh polish, the clipboard text is not re-read (the box starts empty, ready to paste).
+    func newGrammar() {
+        grammarText = ""; grammarOutput = nil; grammarSummary = nil; grammarError = nil; grammarCurrentEntry = nil
+        grammarShowPrompt = false
+        grammarFocusRequest = .input
+    }
+    /// A history entry: its original, result and engine are back, ready to copy (⌃C) or re-polish with another engine.
+    func recallGrammar(_ e: GrammarHistory.Entry) {
+        grammarText = e.original; grammarOutput = e.polished; grammarEngine = e.engine; e.engine.store()
+        grammarCurrentEntry = e.id; grammarError = nil; grammarShowPrompt = false
+        grammarSummary = GrammarFast.summary(seconds: e.durationSeconds, engine: e.engine, changes: GrammarFast.changeCount(original: e.original, polished: e.polished))
+            .replacingOccurrences(of: "Polished", with: "From history")
+        Log.info("grammar", "history: recalled \(e.engine.title), \(e.original.count) chars")
+    }
+    /// ⌃C / ⌘⇧C / the Copy button: the polished text goes to the clipboard, only now. Returns false when there is none.
+    @discardableResult
+    func copyGrammarOutput() -> Bool {
+        guard let out = grammarOutput, !out.isEmpty else {
+            grammarError = grammarBusy != nil ? "Still polishing: copy when the result appears" : "Nothing to copy yet: ⌘⏎ polishes the text first"
+            return false
+        }
+        TextIO.setClipboard(out)
+        grammarCopied = true
+        Log.info("grammar", "copied the polished text (\(out.count) chars)")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { [weak self] in self?.grammarCopied = false }
+        return true
+    }
 
     /// The text of a part (Send shows its label).
     func scpText(_ p: SCPPart) -> String {
@@ -366,15 +418,12 @@ final class PaletteModel {
     var ctx = AppContext() {
         didSet {
             guard modeIsList else { return }
-            let prev = PaletteSections.build(ActionMatcher.filter(ActionMatcher.items(config.actions, for: oldValue), query: query),
-                                             sshHost: oldValue.terminalSSHHost).flatMap(\.items)
-            let prevID = prev.indices.contains(selected) ? prev[selected].id : nil
-            let next = items
-            if let prevID, let idx = next.firstIndex(where: { $0.id == prevID }) {
-                selected = idx
-            } else {
-                selected = min(selected, max(0, next.count - 1))
-            }
+            // Recent Files / Screenshots are their own lists: a context refresh (the async terminal enrichment) leaves them alone.
+            if pills.current.isFileList { onLayout?(); return }
+            // The old list is built by the very path `sections` uses (Tools: the own rows first), so index 0 stays
+            // "Create File" instead of resolving to the first app row ("IN TERMINAL") and jumping the highlight there.
+            let prev = sections(for: oldValue).flatMap(\.items)
+            selected = PaletteSections.reselect(selected, previous: prev, next: items)
             onLayout?()
         }
     }
@@ -611,7 +660,7 @@ final class PaletteModel {
         case .saveTo:
             let rows = saveRows
             return rows.indices.contains(selected) && rows[selected].isNew ? "Create set" : "Add to set"
-        case .grammarFast: return "Polish → clipboard"
+        case .grammarFast: return "Polish"
         case .tool(let session): return session.tool.taskName
         case .scpLine:
             if scp.part == .server { return "Use this server" }
@@ -706,7 +755,8 @@ final class PaletteModel {
         }
     }
     /// The rows tied to the app in front (the old Here list): under the six on Tools, alone in the palette from the Review Drawer.
-    var appItems: [PaletteItem] {
+    var appItems: [PaletteItem] { appItems(for: ctx) }
+    func appItems(for ctx: AppContext) -> [PaletteItem] {
         ActionMatcher.items(config.actions, for: ctx).map { item in
             guard item.action.run == DefaultActions.reviewIssuesRun else { return item }
             var a = item.action
@@ -717,10 +767,13 @@ final class PaletteModel {
     /// The list as shown: filtered; on Tools its six rows, then the app's rows under "IN <APP>" (numbering carries on);
     /// from the drawer only the app's rows. Path rows of one action gather under a header. `items` is the same rows flat
     /// (in display order), so `selected` indexes both.
-    var sections: [PaletteSection] {
+    var sections: [PaletteSection] { sections(for: ctx) }
+    /// `sections` as they were (or will be) for another context: `ctx.didSet` rebuilds the old list through here.
+    func sections(for ctx: AppContext) -> [PaletteSection] {
         if pills.current.isFileList { return [] }   // those tabs are their own lists (`recentRows`)
-        if fromDrawer { return PaletteSections.build(ActionMatcher.filter(appItems, query: query), sshHost: ctx.terminalSSHHost) }
-        return PaletteSections.tools(toolItems, appItems: appItems, appName: ctx.displayAppName, query: query, sshHost: ctx.terminalSSHHost)
+        let app = appItems(for: ctx)
+        if fromDrawer { return PaletteSections.build(ActionMatcher.filter(app, query: query), sshHost: ctx.terminalSSHHost) }
+        return PaletteSections.tools(toolItems, appItems: app, appName: ctx.displayAppName, query: query, sshHost: ctx.terminalSSHHost)
     }
     var items: [PaletteItem] { sections.flatMap(\.items) }
     /// The highlighted list row, if any.
@@ -844,6 +897,7 @@ struct PaletteView: View {
     @FocusState private var sshFocus: PaletteModel.SSHField?
     @FocusState private var scpFocus: SCPPart?
     @FocusState private var grammarFocused: Bool
+    @FocusState private var grammarOutFocused: Bool
     private let colorScheme = ColorScheme.dark   // cards are always dark (lensCard)
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -1548,7 +1602,7 @@ struct PaletteView: View {
         case .saved:
             return "⏎ Done   ↑↓ Select   Esc Close"
         case .grammarFast:
-            return GrammarFast.footer
+            return model.grammarShowPrompt ? GrammarFast.promptFooter : GrammarFast.footer
         case .tool(let session):
             return session.footer
         case .scpLine:
@@ -1591,31 +1645,238 @@ struct PaletteView: View {
 
     // MARK: Grammar fast…
 
-    /// One large box: ⏎ = new line, ⌘⏎ polishes (`LensApp.handleGrammarFast`), ⌘V pastes, scrolls past 10 lines.
+    /// Input on top, the polished result under it (never on the clipboard until a copy), an engine strip over both,
+    /// a slim history rail on the left (⌘H), the prompt Markdown instead of both (⌘P). ⏎ = new line, ⌘⏎ polishes.
+    static let grammarRailWidth: CGFloat = 168
+
     @ViewBuilder private var grammarFastContent: some View {
         VStack(spacing: 8) {
-        TextEditor(text: $model.grammarText)
-            .font(.system(size: 14))
-            .scrollContentBackground(.hidden)
-            .focused($grammarFocused)
-            .padding(8)
-            .frame(width: CGFloat(GrammarFast.boxWidth), height: CGFloat(GrammarFast.boxLines) * 20 + 16)
-            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
-            .overlay(alignment: .topLeading) {
-                if model.grammarText.isEmpty {
-                    Text("Paste or type the text to polish").foregroundStyle(.tertiary).font(.system(size: 14)).padding(14).allowsHitTesting(false)
+            grammarToolbar
+            HStack(alignment: .top, spacing: 10) {
+                if model.grammarShowHistory { grammarRail }
+                Group {
+                    if model.grammarShowPrompt { grammarPrompt } else { grammarEditor }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-        Group {
-            if let e = model.grammarError {
-                Label(e, systemImage: "exclamationmark.triangle").font(.system(size: 12)).foregroundStyle(.orange).lineLimit(1)
-            } else { Text("⌘⏎ polishes · the result lands on the clipboard").font(.system(size: 12)).foregroundStyle(.tertiary) }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading).frame(height: 18)
+            Group {
+                if let e = model.grammarError {
+                    Label(e, systemImage: "exclamationmark.triangle").font(.system(size: 12)).foregroundStyle(.orange).lineLimit(1)
+                } else if let reason = model.grammarFMReason, model.grammarEngine == .appleFM {
+                    Label(reason, systemImage: "info.circle").font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                } else { Text(GrammarFast.hint).font(.system(size: 12)).foregroundStyle(.tertiary) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading).frame(height: 18)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .padding(16)
         .onChange(of: model.grammarText) { model.grammarError = nil }
+        .onChange(of: model.grammarOutputFocused) { _, on in if on != grammarOutFocused { grammarOutFocused = on } }
+        .onChange(of: grammarOutFocused) { model.grammarOutputFocused = grammarOutFocused }
+        .onChange(of: model.grammarFocusRequest) { _, want in
+            guard let want else { return }
+            model.grammarFocusRequest = nil
+            grammarFocused = want == .input
+            grammarOutFocused = want == .output
+        }
+    }
+
+    /// `[clock]  Haiku ⌘1 · Sonnet ⌘2 · Apple FM ⌘3 ………… Prompt ⌘P`
+    private var grammarToolbar: some View {
+        HStack(spacing: 8) {
+            Button { model.grammarShowHistory.toggle() } label: {
+                Image(systemName: "sidebar.left").font(.system(size: 13))
+                    .foregroundStyle(model.grammarShowHistory ? LensInk.accent : LensInk.dim)
+                    .frame(width: 26, height: 24).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).focusable(false).focusEffectDisabled()
+            .help("History (⌘H)").accessibilityLabel("History")
+            HStack(spacing: 2) {
+                ForEach(GrammarEngine.allCases, id: \.self) { e in
+                    let on = e == model.grammarEngine
+                    let dim = e == .appleFM && model.grammarFMReason != nil
+                    Button { model.setGrammarEngine(e) } label: {
+                        HStack(spacing: 5) {
+                            Text(e.title).font(.system(size: 12, weight: on ? .semibold : .medium))
+                            Text("⌘\(e.number)").font(.system(size: 10)).opacity(0.55)
+                        }
+                        .foregroundStyle(on ? AnyShapeStyle(LensInk.background) : AnyShapeStyle(LensInk.dim))
+                        .opacity(dim && !on ? 0.55 : 1)
+                        .padding(.horizontal, 11).padding(.vertical, 4)
+                        .background(on ? LensInk.accent : .clear, in: Capsule())
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain).focusable(false).focusEffectDisabled()
+                    .help(dim ? "\(e.title) (⌘\(e.number)): \(model.grammarFMReason ?? "")" : "\(e.title) (⌘\(e.number))")
+                    .accessibilityLabel("\(e.title) engine")
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }
+            .padding(3)
+            .background(LensInk.header, in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.08)))
+            Spacer()
+            Button { model.grammarShowPrompt.toggle() } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "doc.text").font(.system(size: 11))
+                    Text("Prompt").font(.system(size: 12, weight: .medium))
+                    Text("⌘P").font(.system(size: 10)).opacity(0.55)
+                }
+                .foregroundStyle(model.grammarShowPrompt ? AnyShapeStyle(LensInk.background) : AnyShapeStyle(LensInk.dim))
+                .padding(.horizontal, 11).padding(.vertical, 5)
+                .background(model.grammarShowPrompt ? LensInk.accent : Color.primary.opacity(0.06), in: Capsule())
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain).focusable(false).focusEffectDisabled()
+            .help("Show the prompt \(model.grammarEngine.title) follows (⌘P)").accessibilityLabel("Prompt")
+        }
+        .frame(height: 30)
+    }
+
+    /// The left rail: `+ New` (⌘N) and the last polishes, newest first (click recalls original, result and engine).
+    private var grammarRail: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button { model.newGrammar() } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "plus").font(.system(size: 11, weight: .semibold))
+                    Text("New").font(.system(size: 12, weight: .medium))
+                    Spacer()
+                    Text("⌘N").font(.system(size: 10)).opacity(0.55)
+                }
+                .foregroundStyle(LensInk.dim)
+                .padding(.horizontal, 9).padding(.vertical, 5)
+                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 7))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).focusable(false).focusEffectDisabled()
+            .help("Start a new polish (⌘N)").accessibilityLabel("New polish")
+            if model.grammarHistory.entries.isEmpty {
+                Text("Polishes you make\nappear here").font(.system(size: 11)).foregroundStyle(.tertiary).padding(.top, 8).padding(.horizontal, 4)
+                Spacer(minLength: 0)
+            } else {
+                ScrollView {
+                    VStack(spacing: 2) {
+                        ForEach(model.grammarHistory.entries) { e in
+                            let on = e.id == model.grammarCurrentEntry
+                            Button { model.recallGrammar(e) } label: {
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(e.title).font(.system(size: 12)).lineLimit(1).foregroundStyle(on ? Color.primary : Color.primary.opacity(0.85))
+                                    Text("\(e.engine.title) · \(RecentFiles.age(e.createdAt, now: Date()))").font(.system(size: 10)).foregroundStyle(.tertiary)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 8).padding(.vertical, 5)
+                                .background(on ? LensInk.accent.opacity(0.22) : .clear, in: RoundedRectangle(cornerRadius: 7))
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain).focusable(false).focusEffectDisabled()
+                            .accessibilityLabel("History: \(e.title)")
+                        }
+                    }
+                }
+            }
+        }
+        .frame(width: Self.grammarRailWidth)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .padding(.trailing, 6)
+        .overlay(alignment: .trailing) { Rectangle().fill(Color.white.opacity(0.07)).frame(width: 1) }
+    }
+
+    private var grammarHasResult: Bool { model.grammarOutput != nil || model.grammarBusy != nil }
+
+    /// Input; once a polish is running or done, the result sits under it with its summary and the Copy button.
+    private var grammarEditor: some View {
+        VStack(spacing: 8) {
+            TextEditor(text: $model.grammarText)
+                .font(.system(size: 14))
+                .scrollContentBackground(.hidden)
+                .focused($grammarFocused)
+                .padding(8)
+                .frame(maxWidth: .infinity, maxHeight: grammarHasResult ? 150 : .infinity)
+                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+                .overlay(alignment: .topLeading) {
+                    if model.grammarText.isEmpty {
+                        Text("Paste or type the text to polish").foregroundStyle(.tertiary).font(.system(size: 14)).padding(14).allowsHitTesting(false)
+                    }
+                }
+            if grammarHasResult { grammarResult }
+        }
+    }
+
+    private var grammarResult: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                if let busy = model.grammarBusy {
+                    ProgressView().controlSize(.small)
+                    Text("Polishing with \(busy.title)…").font(.system(size: 12)).foregroundStyle(.secondary)
+                } else {
+                    Text(model.grammarSummary ?? "Polished").font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer()
+                if model.grammarCopied {
+                    Label(GrammarFast.copiedMessage, systemImage: "checkmark").labelStyle(.titleOnly)
+                        .font(.system(size: 12, weight: .semibold)).foregroundStyle(LensInk.accent)
+                }
+                Button { model.copyGrammarOutput() } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "doc.on.doc").font(.system(size: 11))
+                        Text("Copy").font(.system(size: 12, weight: .medium))
+                        Text("⌃C").font(.system(size: 10)).opacity(0.55)
+                    }
+                    .foregroundStyle(model.grammarOutput == nil ? AnyShapeStyle(LensInk.dim) : AnyShapeStyle(LensInk.background))
+                    .padding(.horizontal, 11).padding(.vertical, 4)
+                    .background(model.grammarOutput == nil ? Color.primary.opacity(0.06) : LensInk.accent, in: Capsule())
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain).focusable(false).focusEffectDisabled()
+                .disabled(model.grammarOutput == nil)
+                .help("Copy the polished text to the clipboard (⌃C)").accessibilityLabel("Copy polished text")
+            }
+            .frame(height: 24)
+            Group {
+                if let out = model.grammarOutput {
+                    TextEditor(text: .constant(out))   // read-only: edits are discarded, selecting works
+                        .font(.system(size: 14))
+                        .scrollContentBackground(.hidden)
+                        .focused($grammarOutFocused)
+                        .padding(8)
+                } else {
+                    Color.clear
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(LensInk.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(LensInk.accent.opacity(0.25)))
+        }
+        .frame(maxHeight: .infinity)
+    }
+
+    /// ⌘P: the Markdown the current engine follows, read-only, monospaced, selectable.
+    private var grammarPrompt: some View {
+        let engine = model.grammarEngine
+        let text = GrammarAgent.prompt(for: engine)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: "doc.text").font(.system(size: 11)).foregroundStyle(.secondary)
+                Text(engine.runsClaude ? "\(engine.title) prompt · grammar-agent/CLAUDE.md" : "Apple FM prompt · LocalAI instructions")
+                    .font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
+                Spacer()
+                Text("read-only").font(.system(size: 10)).foregroundStyle(.tertiary)
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(Array(text.components(separatedBy: "\n").enumerated()), id: \.offset) { _, line in
+                        let heading = line.hasPrefix("#")
+                        Text(line.isEmpty ? " " : line)
+                            .font(.system(size: 12, weight: heading ? .semibold : .regular, design: .monospaced))
+                            .foregroundStyle(heading ? LensInk.accent : Color.primary.opacity(0.88))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .textSelection(.enabled)
+                .padding(10)
+            }
+            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+        }
     }
 
     // MARK: SSH to server…

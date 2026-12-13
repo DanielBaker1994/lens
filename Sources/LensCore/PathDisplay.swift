@@ -164,6 +164,15 @@ public enum PaletteSections {
         return out
     }
 
+    /// Where the highlight goes when the list is rebuilt (a late context refresh): the same row id if it is still there,
+    /// else the old index clamped to the new list. `previous` and `next` must be built by the same path (Tools: the
+    /// own rows first), otherwise index 0 resolves to a different row than the one on screen.
+    /// Usage: `selected = PaletteSections.reselect(selected, previous: oldRows, next: newRows)`
+    public static func reselect(_ selected: Int, previous: [PaletteItem], next: [PaletteItem]) -> Int {
+        if previous.indices.contains(selected), let idx = next.firstIndex(where: { $0.id == previous[selected].id }) { return idx }
+        return min(selected, max(0, next.count - 1))
+    }
+
     /// How many headers (and dividers) sit among the first `limit` rows (popup height).
     public static func headerCount(_ sections: [PaletteSection], within limit: Int) -> Int {
         var seen = 0, count = 0

@@ -22,27 +22,27 @@ public enum ToolRows {
         public var keywords: [String] = []
     }
 
-    /// Tools row 6: the SSH / SCP ↓ / SCP ↑ panel (`SSHPanelMode`).
+    /// Tools row 3: the SSH / SCP ↓ / SCP ↑ panel (`SSHPanelMode`).
     public static let sshScpID = "tool-ssh-scp"
     public static let sshScpRun = "lens:ssh-scp"
 
-    /// The Tools list: rows 1–6 are what bare `1`–`9` / `⌘1`–`⌘9` run, always in this order (Pane Shot is Rex only: without it SSH & SCP is row 5).
+    /// The Tools list: rows 1–6 are what bare `1`–`9` / `⌘1`–`⌘9` run, always in this order (Pane Shot is Rex only and last, so without it nothing else moves).
     /// The rows of the app in front follow as 7, 8, 9… (`PaletteModel.sections`).
     public static let rows: [Row] = [
         Row(pill: .tools, id: "bansho-filefast", title: "Create File", command: "filefast", icon: "doc.badge.plus", detail: "paste text, save it as a file", tool: .createFile),
-        Row(pill: .tools, id: GrammarFast.actionID, title: GrammarFast.title, command: "grammar-fast", icon: "wand.and.sparkles", detail: "polish text → clipboard"),
+        Row(pill: .tools, id: GrammarFast.actionID, title: GrammarFast.title, command: "grammar-fast", icon: "wand.and.sparkles", detail: GrammarFast.detail),
+        Row(pill: .tools, id: sshScpID, title: "SSH & SCP", command: "ssh-scp", icon: "terminal", detail: SSHPanelMode.stripTitle,
+            keywords: ["ssh", "scp", "connect", "login", "server", "shell", "panes", "rex", "download", "fetch", "pull", "get", "upload", "send", "put", "remote", "local"]),
         Row(pill: .tools, id: "tool-format-text", title: "Format Text", command: "format-text", icon: "text.alignleft", detail: FormatTextMode.stripTitle, tool: .formatText,
             keywords: ["format", "pretty", "print", "json", "xml", "table", "grep", "sql", "in", "text", "list", "csv"]),
         Row(pill: .tools, id: "bansho-find-window", title: "Find Window", command: "find-window", icon: "macwindow", detail: "point at a window, then close it", tool: .findWindow),
         Row(pill: .tools, id: "shot-pane-shot", title: "Pane Shot", command: "pane-shot", icon: "rectangle.split.2x1", detail: "a Rex pane as a picture", needsRex: true, toShotHelper: true),
-        Row(pill: .tools, id: sshScpID, title: "SSH & SCP", command: "ssh-scp", icon: "terminal", detail: SSHPanelMode.stripTitle,
-            keywords: ["ssh", "scp", "connect", "login", "server", "shell", "panes", "rex", "download", "fetch", "pull", "get", "upload", "send", "put", "remote", "local"]),
     ]
 
     /// The one-line detail of a row. `id` is the palette row's action id (`Row.tool?.rowID ?? Row.id`).
     public static func detail(id: String) -> String { rows.first { ($0.tool?.rowID ?? $0.id) == id }?.detail ?? "" }
 
-    /// The rows of one pill as palette actions (only Tools has any; the Recent tabs are native file lists, `RecentPillView`; SSH & SCP is row 6 and opens the panel, `SSHPanelMode`).
+    /// The rows of one pill as palette actions (only Tools has any; the Recent tabs are native file lists, `RecentPillView`; SSH & SCP is row 3 and opens the panel, `SSHPanelMode`).
     public static func actions(for pill: Pill, rex: Bool) -> [Action] {
         rows.filter { $0.pill == pill && (rex || !$0.needsRex) }.map { r in
             let run: String

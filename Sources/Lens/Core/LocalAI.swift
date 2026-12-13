@@ -27,7 +27,8 @@ enum LocalAI {
     }
 
     // Compact, direct instructions keep prompt tokens small for faster on-device prefill & decode.
-    private static let emailGrammarInstructions = """
+    /// Apple FM's prompt for email / chat text; Grammar fast… shows it under ⌘P when the engine is Apple FM.
+    static let emailGrammarInstructions = """
     Fix spelling, grammar, and punctuation only. \
     Never change names, @mentions, email addresses, links, file paths, code, Markdown, or technical names \
     (camelCase, PascalCase, snake_case, kebab-case, service or class names). \

@@ -2,7 +2,7 @@ import Foundation
 
 /// The palette's tab strip (a `pill` in code), in Tab order: `Tools · Recent Files · Recent Screenshots`.
 /// Tools is the numbered home (Hyper+S and Hyper+Space open on it): its fixed rows 1–6, then the rows tied to the app in
-/// front under an "IN <APP>" divider; the two Recent tabs are file lists. SSH & SCP is Tools row 6 (a panel, not a tab).
+/// front under an "IN <APP>" divider; the two Recent tabs are file lists. SSH & SCP is Tools row 3 (a panel, not a tab).
 /// `.recent` is the tab named "Recent Files" (the case keeps its old name: the `[hotkeys] recent` key and `recent.json` use it).
 public enum Pill: String, CaseIterable, Sendable {
     case tools, recent, screenshots

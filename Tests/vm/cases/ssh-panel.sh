@@ -1,5 +1,5 @@
 # ssh-panel: the 3-tab palette's Tools tab over Finder and Terminal (rows 1–6 + the app's rows under IN <APP>, numbered on)
-# and Tools row 6 "SSH & SCP": one panel, three modes (SSH ⌘1 · SCP ↓ Download ⌘2 · SCP ↑ Upload ⌘3).
+# and Tools row 3 "SSH & SCP": one panel, three modes (SSH ⌘1 · SCP ↓ Download ⌘2 · SCP ↑ Upload ⌘3).
 #   - the mode follows the typed filter (`upload` → ↑, `get` → ↓, empty → SSH), ⌘1–⌘3 switch in place, the Server carries over,
 #     Esc goes back to Tools in one step (no stack growth), the old row ids still run (dev-run terminal-scp-up).
 # Needs no server (nothing is connected or copied). Screenshots: ~/lens/runs/ssh-panel-*.png (visually inspected by the owner).
@@ -21,7 +21,7 @@ close_palette() { key 53; key 53; key 53; key 53; }
 mkdir -p /tmp/ssh-panel-src; echo hi > /tmp/ssh-panel-src/a.txt
 osascript -e 'tell application "Finder" to activate' -e 'tell application "Finder" to reveal POSIX file "/tmp/ssh-panel-src/a.txt"'; sleep 1.5
 hyper 1; snap 1-tools-finder
-check "Tools over Finder: rows 1–6 first" 'shows | grep -qE "→ tool-create-file grammar-fast tool-format-text tool-find-window (shot-pane-shot )?tool-ssh-scp"'
+check "Tools over Finder: rows 1–6 first" 'shows | grep -qE "→ tool-create-file grammar-fast tool-ssh-scp tool-format-text tool-find-window( shot-pane-shot)?"'
 check "…Grammar fast… is listed once" '[ "$(shows | tr " " "\n" | grep -c "^grammar-fast$")" = 1 ]'
 check "…Finder's own rows follow (after the six)" '[ "$(shows | sed -E "s/.*→ //" | wc -w)" -ge 7 ]'
 GT=$(lens_palette)
@@ -30,9 +30,9 @@ close_palette
 # 2. Tools over Terminal: rows 1–6, then the terminal rows (IN TERMINAL)
 open -a Terminal; sleep 1.2; ~/lens/bin/typekeys $'clear && ls -1 /tmp/ssh-panel-src\n'; sleep 1.5
 hyper 1; snap 2-tools-terminal
-check "Tools over Terminal: rows 1–6 first, then terminal-mark-files" 'shows | grep -qE "tool-ssh-scp .*terminal-mark-files"'
+check "Tools over Terminal: rows 1–6 first, then terminal-mark-files" 'shows | grep -qE "tool-find-window( shot-pane-shot)? .*terminal-mark-files"'
 check "…the palette keeps the fixed size on every app" '[ "$(lens_palette)" = "$GT" ]'
-# bare 6 on an empty filter opens SSH & SCP in SSH mode (no Rex / server needed to open the form)
+# the bare digit of SSH & SCP (3) on an empty filter opens SSH & SCP in SSH mode (no Rex / server needed to open the form)
 SIX=$(shows | sed -E 's/.*→ //' | tr ' ' '\n' | grep -n "^tool-ssh-scp$" | cut -d: -f1)
 ~/lens/bin/typekeys "$SIX"; sleep 1.2; snap 3-ssh-mode
 check "row $SIX SSH & SCP opens the panel in SSH mode" 'new | grep -q "ssh: SSH & SCP: ssh (typed \"\""'

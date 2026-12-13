@@ -346,7 +346,7 @@ One palette, three tabs under the header, always the same size and centred on th
 
 | Tab | What it lists | Keys worth knowing |
 |---|---|---|
-| **Tools** | Create File · Grammar fast… · Format Text (Pretty Print · Table · To Grep · To SQL) · Find Window · Pane Shot (Rex) · SSH & SCP (`SSH ⌘1 · SCP ↓ Download ⌘2 · SCP ↑ Upload ⌘3`); below them, under `IN <APP>`, the actions for the app in front, the selection or the item under the mouse (everything above in this guide), numbered on from 7 | `1`–`9` run a row, `⌘⏎` the tool's main action, `⌘S` save the box, `⌘⇧C` copy the result, `⌘E` open the box as an Outlook draft (Text to Table, Grammar fast…) |
+| **Tools** | Create File · Grammar fast… · SSH & SCP (`SSH ⌘1 · SCP ↓ Download ⌘2 · SCP ↑ Upload ⌘3`) · Format Text (Pretty Print · Table · To Grep · To SQL) · Find Window · Pane Shot (Rex, last); below them, under `IN <APP>`, the actions for the app in front, the selection or the item under the mouse (everything above in this guide), numbered on from 7 | `1`–`9` run a row, `⌘⏎` the tool's main action, `⌘S` save the box, `⌘⇧C` copy the result, `⌘E` open the box as an Outlook draft (Text to Table, Grammar fast…) |
 | **Recent Files** | Files that changed or arrived (downloads, Desktop, Documents, `/tmp`, folders Lens saves to), newest first, with why and where from | `⏎` does the right thing for the app in front (attach, insert path, reveal, copy); on one picture it opens the floating preview (`Esc` comes back). `Space` marks, `⌘O` open, `⌘⇧R` reveal, `⌘R` rename, `⌘⇧C` copy file |
 | **Recent Screenshots** | The screenshot history, newest first, with thumbnails | `⏎` / `⌘O` / double-click the floating preview, `⌘E` editor, `⌘M` merge marked, `⌘T` Copy Text |
 
