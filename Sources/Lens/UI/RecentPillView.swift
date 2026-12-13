@@ -7,7 +7,7 @@ import LensCore
 /// Usage: `model.recent.marks`, `model.recentRows`, `model.recentTargets`.
 @MainActor @Observable
 final class RecentPillState {
-    static let width: CGFloat = 720
+    static let width: CGFloat = 800
     static let rowHeight: CGFloat = 44
     static let shotRowHeight: CGFloat = 60
 
@@ -21,10 +21,14 @@ final class RecentPillState {
     var found: [RecentEntry]?
     var foundQuery = ""
 
+    /// ⌘R: the inline rename bar (nil = not renaming). `text` is the box, `error` what the last ⏎ refused (the box keeps the text).
+    var rename: Rename?
+    struct Rename { var path: String; var text: String; var error: String? }
+
     @ObservationIgnored var enter: () -> Void = {}
     @ObservationIgnored var menu: () -> NSMenu? = { nil }
 
-    func reset() { marks = []; note = nil; found = nil; foundQuery = "" }
+    func reset() { rename = nil; marks = []; note = nil; found = nil; foundQuery = "" }
 }
 
 extension PaletteModel {
@@ -73,11 +77,10 @@ extension PaletteModel {
 
     func recentFooter(esc: String) -> String {
         let n = markedShown
-        if pills.current == .screenshots { return ShotList.footer(marked: n, verb: recentEnterVerb, esc: esc) }
-        var parts = ["⏎ \(recentEnterVerb)\(n > 1 ? " \(n)" : "")", "Space Mark", "⇧Space Look", "⌘K Actions", "⌘F Search today"]
-        if inTerminal { parts.append("⌃U SCP") }
-        parts += ["Tab Next tab", esc]
-        return parts.joined(separator: "   ")
+        if recent.rename != nil { return "⏎ Rename   Esc Cancel" }
+        let typed = !query.isEmpty && listFocus == .filter
+        if pills.current == .screenshots { return ShotList.footer(marked: n, verb: recentEnterVerb, esc: esc, filterTyped: typed) }
+        return RecentList.filesFooter(marked: n, verb: recentEnterVerb, filterTyped: typed, onePicture: recentOpensPreview, inTerminal: inTerminal, esc: esc)
     }
 }
 
@@ -90,7 +93,9 @@ struct RecentListView: View {
         let rows = model.recentRows
         let now = Date()
         VStack(alignment: .leading, spacing: 0) {
-            if let line = headerLine(rows) {
+            if let r = model.recent.rename {
+                renameBar(r)
+            } else if let line = headerLine(rows) {
                 Text(line).font(.system(size: 11.5)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                     .padding(.horizontal, 18).padding(.top, 6).padding(.bottom, 2)
             }
@@ -135,6 +140,24 @@ struct RecentListView: View {
             if !model.showsShots, let cov = RecentService.shared.watch?.coverage { coverageLine(cov, now: now) }
         }
         .onAppear { _ = now }
+    }
+
+    /// ⌘R: the name in a box with the stem selected; ⏎ renames (an error stays here, with the text), Esc cancels (`LensApp.handleRename`).
+    private func renameBar(_ r: RecentPillState.Rename) -> some View {
+        let old = (r.path as NSString).lastPathComponent
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 8) {
+                Image(systemName: "pencil").font(.system(size: 12)).foregroundStyle(LensInk.accent)
+                RenameField(initial: r.text, stem: RecentRename.stemRange(r.text)) { model.recent.rename?.text = $0; model.recent.rename?.error = nil }
+                    .frame(height: 24)
+            }
+            .padding(.horizontal, 8).padding(.vertical, 3)
+            .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 7))
+            .overlay(RoundedRectangle(cornerRadius: 7).stroke(r.error == nil ? LensInk.accent.opacity(0.6) : Color.orange, lineWidth: 1))
+            Text(r.error ?? "Rename “\(old)” · ⏎ Rename · Esc Cancel")
+                .font(.system(size: 11.5)).foregroundStyle(r.error == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color.orange)).lineLimit(1)
+        }
+        .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 4)
     }
 
     /// Green: what is watched and since when there is no gap; orange: the last gap, filled from Spotlight. Always says what is not covered.
@@ -241,5 +264,34 @@ struct ShotThumbView: View {
             image = nil
             image = await withCheckedContinuation { k in ShotThumbs.shared.load(file) { k.resume(returning: $0) } }
         }
+    }
+}
+
+/// The rename box: an NSTextField that takes the keyboard when it appears, with the stem (before the last `.ext`) selected.
+struct RenameField: NSViewRepresentable {
+    let initial: String
+    let stem: NSRange
+    let onChange: (String) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(onChange) }
+    func makeNSView(context: Context) -> NSTextField {
+        let f = NSTextField(string: initial)
+        f.isBordered = false; f.drawsBackground = false; f.focusRingType = .none
+        f.font = .systemFont(ofSize: 14)
+        f.delegate = context.coordinator
+        f.setAccessibilityLabel("New name")
+        DispatchQueue.main.async { [weak f] in
+            guard let f, let w = f.window else { return }
+            w.makeFirstResponder(f)
+            (f.currentEditor())?.selectedRange = stem
+        }
+        return f
+    }
+    func updateNSView(_ f: NSTextField, context: Context) {}
+
+    final class Coordinator: NSObject, NSTextFieldDelegate {
+        let onChange: (String) -> Void
+        init(_ c: @escaping (String) -> Void) { onChange = c }
+        func controlTextDidChange(_ n: Notification) { if let f = n.object as? NSTextField { onChange(f.stringValue) } }
     }
 }

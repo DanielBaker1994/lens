@@ -611,6 +611,10 @@ struct UIConsistencyGuardTests {
         #expect(enter.contains("recentOpensPreview") && enter.contains("recentPreview("), "⏎ on a picture opens the preview: \(section)")
         let open = Self.body(of: "recentRun", in: recentApp) ?? ""
         #expect(open.contains("recentOpensPreview"), "⌘O on a picture opens the preview, never the Preview app: \(section)")
+        #expect(!recentApp.contains("NSAlert") && !recentApp.contains("runModal"), "Rename is inline, never a modal dialog: \(section)")
+        #expect(recentApp.contains("handleRename") && recentApp.contains("RecentRename.validate"), "inline rename rules: \(section)")
+        #expect(open.contains("case .quickLook:") && (open.range(of: "case .quickLook:[^}]*recentOpensPreview", options: .regularExpression) != nil), "⇧Space on one picture is the floating preview: \(section)")
+        #expect(palette.contains("standardSize") && palette.contains("case .list, .pick, .ask, .saveTo, .sshForm, .scpLine, .grammarFast, .tool: return standardSize"), "one fixed card size across list and tool / form steps: \(section)")
         let pv = Self.body(of: "recentPreview", in: recentApp) ?? ""
         #expect(pv.contains(".preview(") && !pv.contains("NSWorkspace"), "the preview goes through lens-shot, never NSWorkspace / Preview: \(section)")
         #expect(Self.read("rust/ks-core/src/views/file_popup.rs").contains("pub fn show_picture") && Self.read("rust/ks-core/src/app/quick.rs").contains("\"preview\""), "lens-shot serves `preview`: \(section)")

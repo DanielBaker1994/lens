@@ -84,8 +84,17 @@ final class LensPanel: LensMovablePanel {
     /// The list step's one size, on all three tabs: the largest list, Recent with 10 rows (header and strip 120, rows,
     /// the coverage line 24), whatever the row count, filter or empty state.
     static let listSize = NSSize(width: RecentPillState.width, height: 120 + 10 * RecentPillState.rowHeight + 8 + 24)
+    /// The one card size for the list tabs AND every Tools / form step (Create File, Format Text, Find Window, SSH, SCP, Grammar fast):
+    /// stepping in and out never resizes or moves the window. Drag-out steps (.mark, .fileSet), results and the Review Drawer keep their own.
+    static let standardSize = listSize
     @MainActor static func size(for model: PaletteModel, window axFrame: CGRect?) -> NSSize {
         let w: CGFloat = 600, chrome: CGFloat = 120
+        if !model.fromDrawer {
+            switch model.mode {
+            case .list, .pick, .ask, .saveTo, .sshForm, .scpLine, .grammarFast, .tool: return standardSize
+            default: break
+            }
+        }
         let row: CGFloat = model.pill.isNumbered && !model.fromDrawer ? 37 : 33   // Tools rows carry a number badge
         switch model.mode {
         case .list:
@@ -251,6 +260,8 @@ final class PaletteModel {
     }
     /// Grammar fast…: the paste box's text (prefilled with the clipboard)
     var grammarText = ""
+    /// Grammar fast…: why the last ⌘⏎ did nothing ("Nothing to polish: the box is empty")
+    var grammarError: String?
 
     /// The text of a part (Send shows its label).
     func scpText(_ p: SCPPart) -> String {
@@ -1551,6 +1562,7 @@ struct PaletteView: View {
 
     /// One large box: ⏎ = new line, ⌘⏎ polishes (`LensApp.handleGrammarFast`), ⌘V pastes, scrolls past 10 lines.
     @ViewBuilder private var grammarFastContent: some View {
+        VStack(spacing: 8) {
         TextEditor(text: $model.grammarText)
             .font(.system(size: 14))
             .scrollContentBackground(.hidden)
@@ -1563,8 +1575,16 @@ struct PaletteView: View {
                     Text("Paste or type the text to polish").foregroundStyle(.tertiary).font(.system(size: 14)).padding(14).allowsHitTesting(false)
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .padding(16)
+        Group {
+            if let e = model.grammarError {
+                Label(e, systemImage: "exclamationmark.triangle").font(.system(size: 12)).foregroundStyle(.orange).lineLimit(1)
+            } else { Text("⌘⏎ polishes · the result lands on the clipboard").font(.system(size: 12)).foregroundStyle(.tertiary) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading).frame(height: 18)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .padding(16)
+        .onChange(of: model.grammarText) { model.grammarError = nil }
     }
 
     // MARK: SSH to server…
@@ -1686,11 +1706,11 @@ struct PaletteView: View {
 
     // MARK: SCP remote → local / SCP local → remote (one line, scp's order)
 
-    static let scpLineWidth: CGFloat = 920
+    static let scpLineWidth: CGFloat = RecentPillState.width
     static let scpRowHeight: CGFloat = 28
     static let scpListRows = 8
     /// fixed part widths (Remote path takes the rest), so the list can sit under its part
-    static let scpPartWidth: [SCPPart: CGFloat] = [.send: 250, .server: 190, .saveTo: 230]
+    static let scpPartWidth: [SCPPart: CGFloat] = [.send: 210, .server: 160, .saveTo: 200]
     static let scpJoinWidth: CGFloat = 22
 
     @ViewBuilder private var scpLineContent: some View {

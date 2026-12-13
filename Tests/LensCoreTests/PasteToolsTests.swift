@@ -152,6 +152,23 @@ import Foundation
         #expect(FormatTextMode.initial(query: "sql", clipboard: "{\"a\":1}") == .toSQL)
     }
 
+    @Test func autoDetectSmartBranches() {
+        #expect(FormatTextMode.autoDetect(clipboard: "1001\n1002\n1003") == .toSQL, "numbers list")
+        #expect(FormatTextMode.autoDetect(clipboard: "12, 34, 56") == .toSQL)
+        #expect(FormatTextMode.autoDetect(clipboard: "42") == .prettyPrint, "one number is not a list")
+        #expect(FormatTextMode.autoDetect(clipboard: "web-01\nweb-02\ndb-01") == .toGrep, "ids / hosts")
+        #expect(FormatTextMode.autoDetect(clipboard: "a.txt\nb.txt") == .toGrep)
+        #expect(FormatTextMode.autoDetect(clipboard: "This is a sentence.\nAnd another one.") == .prettyPrint, "prose")
+        #expect(FormatTextMode.autoDetect(clipboard: "one two three four\nfive six") == .prettyPrint, "a line with > 3 words")
+        #expect(FormatTextMode.autoDetect(clipboard: String(repeating: "x", count: 60) + "\nshort") == .prettyPrint, "a line over 48 chars")
+        #expect(FormatTextMode.autoDetect(clipboard: "{\"a\":1}") == .prettyPrint)
+        #expect(FormatTextMode.autoDetect(clipboard: "<a><b/></a>") == .prettyPrint)
+        #expect(FormatTextMode.autoDetect(clipboard: "id\tname\n1\tAda\n2\tBob") == .table, "TSV beats numbers")
+        #expect(FormatTextMode.autoDetect(clipboard: "id,name\n1,Ada\n2,Bob") == .table, "CSV")
+        #expect(FormatTextMode.initial(query: "grep", clipboard: "1\n2\n3") == .toGrep, "the filter still wins")
+        #expect(FormatTextMode.initial(query: "", clipboard: "1\n2\n3") == .toSQL)
+    }
+
     @Test func autoDetectFromTheClipboard() {
         #expect(FormatTextMode.autoDetect(clipboard: "{\"a\":1}") == .prettyPrint)
         #expect(FormatTextMode.autoDetect(clipboard: "  [1,2]") == .prettyPrint)

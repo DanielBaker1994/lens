@@ -63,10 +63,10 @@ public enum PasteTool: String, CaseIterable, Sendable {
         }
     }
     public static let boxWidth = 760
-    public static let boxLines = 9
+    public static let boxLines = 16
     /// Format Text: one fixed content size for all four modes (the palette adds its header and footer); Tab never resizes it
     public static let formatWidth = 800
-    public static let formatHeight = 440
+    public static let formatHeight = 472
 }
 
 // MARK: Create File
@@ -412,10 +412,18 @@ public enum FormatTextMode: String, CaseIterable, Sendable {
         return nil
     }
 
-    /// Empty filter: JSON / XML → Pretty Print, a table-looking clipboard → Table, anything else → Pretty Print (tab 1).
+    /// Empty filter, looks at the clipboard: JSON / XML → Pretty Print · a table → Table · a list of 2+ clean numbers → To SQL ·
+    /// 2+ short lines (ids, hosts, file names; no sentences) → To Grep · anything else → Pretty Print (tab 1).
     public static func autoDetect(clipboard: String) -> FormatTextMode {
         if PrettyPrint.kind(of: clipboard) != .text { return .prettyPrint }
-        return TextTable.looksLikeTable(clipboard) ? .table : .prettyPrint
+        if TextTable.looksLikeTable(clipboard) { return .table }
+        let tokens = clipboard.split(whereSeparator: { $0 == "\n" || $0 == "\r" || $0 == " " || $0 == "\t" || $0 == "," }).map(String.init)
+        if tokens.count >= 2, tokens.allSatisfy(FormatText.isCleanNumber) { return .toSQL }
+        let lines = clipboard.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        if lines.count >= 2, lines.allSatisfy({ l in
+            l.count <= 48 && !(l.last.map { ".!?".contains($0) } ?? false) && l.split(separator: " ").count <= 3
+        }) { return .toGrep }
+        return .prettyPrint
     }
 
     /// The mode a Format Text opens in: the typed filter first, else the clipboard.

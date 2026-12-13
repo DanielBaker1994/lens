@@ -39,6 +39,7 @@ extension LensApp {
     /// ⌘⇧C copy file, ⌘O open, ⌘⇧R reveal, ⌘R rename, ⌘⌫ forget, ⌘F Spotlight for today, bare 1–9 on an empty filter, ⌘1–⌘9
     /// always, ⏎ the app's verb. Tab / ⇧Tab only move between the controls (`handleTab`). Typing filters (words, globs, `!x`).
     func handleRecent(_ k: KeyStroke) -> Bool {
+        if let r = model.recent.rename { return handleRename(k, r) }
         let empty = model.query.isEmpty
         let rows = model.recentRows
         if let key = RecentKey.classify(k, queryEmpty: empty, shots: model.showsShots, listFocus: model.listFocus == .list) {
@@ -289,6 +290,7 @@ extension LensApp {
             hide()
             recentToast("Markdown copied", subtitle: paths.count == 1 ? RecentList.markdown(paths) : "\(paths.count) image links", pid: pid)
         case .quickLook:
+            if model.recentOpensPreview { return recentPreview(paths[0]) }   // ⇧Space on one picture: the same floating preview, the palette stays up
             RecentQuickLook.open(paths)
         case .addToSet:
             let files = paths.map { p -> ScreenFile in
@@ -328,44 +330,48 @@ extension LensApp {
         }
     }
 
-    /// Rename… on one file: a small dialog with the name; the Recent entry keeps its place and why.
+    /// ⌘R / Rename…: the inline box over the list (no dialog): the name with its stem selected. The filter, selection and marks stay as they are.
     private func renameRecent(_ path: String) {
-        let old = path as NSString
-        isPresentingMenu = true
-        defer { isPresentingMenu = false }
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
-        field.stringValue = old.lastPathComponent
-        let alert = NSAlert()
-        alert.messageText = "Rename “\(old.lastPathComponent)”"
-        alert.informativeText = old.deletingLastPathComponent.replacingOccurrences(of: NSHomeDirectory(), with: "~")
-        alert.accessoryView = field
-        alert.addButton(withTitle: "Rename")
-        alert.addButton(withTitle: "Cancel")
-        alert.window.initialFirstResponder = field
-        NSApp.activate(ignoringOtherApps: true)
-        let answer = alert.runModal()
-        panel.makeKeyAndOrderFront(nil)
-        model.focusTick += 1
-        keepFilterAfterRefocus()
-        let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard answer == .alertFirstButtonReturn, name != old.lastPathComponent else { return }   // Cancel / unchanged: nothing to say
-        guard !name.isEmpty else { model.recent.note = "Rename: type a name"; return }
-        guard !name.contains("/") else { model.recent.note = "Rename: a name can't contain “/”"; return }
-        let new = old.deletingLastPathComponent + "/" + name
-        guard !FileManager.default.fileExists(atPath: new) || name.lowercased() == old.lastPathComponent.lowercased() else {
-            model.recent.note = "“\(name)” already exists"
-            return
+        model.recent.note = nil
+        model.recent.rename = .init(path: path, text: (path as NSString).lastPathComponent, error: nil)
+    }
+
+    /// Keys while the rename box is up: ⏎ renames (an error keeps the box and the text), Esc closes it; everything else is typing.
+    func handleRename(_ k: KeyStroke, _ r: RecentPillState.Rename) -> Bool {
+        switch NavigationKey.classify(k, isQueryEmpty: false) {
+        case .escape: endRename(); return true
+        case .accept: commitRename(r); return true
+        default: return false
         }
-        do {
-            try FileManager.default.moveItem(atPath: path, toPath: new)
-            RecentService.shared.watch?.ownChange(old: path, new: new)
-            RecentService.shared.watch?.flush()
-            if model.recent.marks.remove(path) != nil { model.recent.marks.insert(new) }
-            model.recent.tick += 1
-            model.recent.note = "Renamed to \(name)"
-            Log.info("recent", "renamed \(old.lastPathComponent) → \(name)")
-        } catch {
-            model.recent.note = "Couldn't rename: \(error.localizedDescription)"
+    }
+
+    private func endRename() {
+        model.recent.rename = nil
+        panel.makeKeyAndOrderFront(nil)
+        model.focusTick += 1   // the filter again, caret kept at its end
+        keepFilterAfterRefocus()
+    }
+
+    private func commitRename(_ r: RecentPillState.Rename) {
+        let old = r.path as NSString
+        let dir = old.deletingLastPathComponent
+        switch RecentRename.validate(typed: r.text, old: old.lastPathComponent, exists: { FileManager.default.fileExists(atPath: dir + "/" + $0) }) {
+        case .unchanged: endRename()
+        case .invalid(let why): model.recent.rename?.error = why
+        case .ok(let name):
+            let new = dir + "/" + name
+            do {
+                try FileManager.default.moveItem(atPath: r.path, toPath: new)
+                RecentService.shared.watch?.ownChange(old: r.path, new: new)
+                RecentService.shared.watch?.flush()
+                if model.recent.marks.remove(r.path) != nil { model.recent.marks.insert(new) }
+                model.recent.tick += 1
+                endRename()
+                model.recent.note = "Renamed to \(name)"
+                Log.info("recent", "renamed \(old.lastPathComponent) → \(name)")
+            } catch {
+                model.recent.rename?.error = "Couldn't rename: \(error.localizedDescription)"
+            }
         }
     }
 }

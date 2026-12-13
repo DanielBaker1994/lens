@@ -11,8 +11,10 @@ public enum GrammarFast {
     public static let toastTitle = "Polished text copied"
     public static let toastSubtitle = "⌘V to paste"
     /// the paste box: 720 pt wide, at least 10 lines
-    public static let boxWidth = 720
-    public static let boxLines = 10
+    public static let boxWidth = 768
+    public static let boxLines = 16
+    /// ⌘⏎ on an empty box: said under the box instead of doing nothing
+    public static let emptyMessage = "Nothing to polish: the box is empty"
     /// the orb stays green / red this long when you don't use Lens first
     public static let outcomeSeconds: TimeInterval = 120
 
