@@ -61,7 +61,7 @@ public enum ShotList {
     public static func footer(marked: Int, verb: String, esc: String, filterTyped: Bool = false) -> String {
         var p = ["⏎ \(verb)\(marked > 1 ? " \(marked)" : "")", RecentList.markLabel(filterTyped: filterTyped), "⇧Space Look", "⌘E Edit"]
         if marked > 1 { p.append("⌘M Merge") }
-        p += ["⌘T Text", "⌘K Actions", "⌃U SCP", "Tab Next tab", esc]
+        p += ["⌘T Text", "⌃U SCP", "Tab Next tab", esc]
         return p.joined(separator: "   ")
     }
 }

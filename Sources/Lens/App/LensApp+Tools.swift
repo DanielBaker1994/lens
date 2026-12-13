@@ -16,11 +16,11 @@ extension LensApp {
         return doc.tables.compactMapValues { $0.first }
     }
 
-    func openTool(_ tool: PasteTool) {
+    func openTool(_ tool: PasteTool, mode forced: FormatTextMode? = nil) {
         let clip = tool == .findWindow ? "" : (NSPasteboard.general.string(forType: .string) ?? "")
         let tables = Self.settingsTables()
         // Format Text: what was typed in the Tools filter names the mode (`grep`, `sql`, …), else the clipboard decides
-        let mode = tool == .formatText ? FormatTextMode.initial(query: model.query, clipboard: clip) : .prettyPrint
+        let mode = tool == .formatText ? (forced ?? FormatTextMode.initial(query: model.query, clipboard: clip)) : .prettyPrint
         let session = ToolSession(tool, text: clip, saveDir: tool.saveDir(tables), mode: mode, settings: tables)
         if tool == .createFile { session.field = .name }
         navStack.append((model.mode, model.query))

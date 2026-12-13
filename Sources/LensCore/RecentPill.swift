@@ -141,7 +141,7 @@ extension RecentList {
     public static func filesFooter(marked: Int, verb: String, filterTyped: Bool, onePicture: Bool, esc: String) -> String {
         var parts = ["⏎ \(verb)\(marked > 1 ? " \(marked)" : "")", markLabel(filterTyped: filterTyped), "⇧Space Look"]
         if onePicture { parts += ["⌘E Edit", "⌘T Text"] }
-        parts += ["⌘K Actions", "⌘F Search today"]
+        parts += ["⌘F Search today"]
         parts.append("⌃U SCP")
         parts += ["Tab Next tab", esc]
         return parts.joined(separator: "   ")

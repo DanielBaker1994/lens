@@ -1,7 +1,7 @@
 # ssh-scp-polish: the SSH / SCP / Pane Shot polish of 2026-12-13, live (the ⏎ Switch / ⌘⏎ Replace half is ssh-multi.sh 2b):
 #   1. ⌃U on Recent Files with Finder in front opens SCP local → remote with the file in Send (it was terminals only)
 #   2. a download that fails (a path that does not exist on selftest) shows the warning toast `Download failed`
-#   3. Pane Shot from Finder with 2+ Rex sessions: the inline `Pane Shot › Pick Rex session` step, ⏎ captures that block
+#   3. Pane Shot from Terminal with 2+ Rex sessions: the inline `Pane Shot › Pick Rex session` step, ⏎ captures that block
 #   (⌃O / Pick files… open a native dialog: covered by the guard and the footer)
 # Needs the ssh alias `selftest` (Tests/vm/README.md) and Rex. Screenshots: ~/lens/runs/polish-*.png.
 # Usage: Tests/vm/lens-vm run ssh-scp-polish 240
@@ -41,9 +41,9 @@ check "the failed download logs the warning toast" 'new | grep -q "scp: Download
 snap 3-download-failed
 ~/lens/bin/keytap 53; sleep 1
 
-# 3. Pane Shot from Finder with 2 Rex sessions
+# 3. Pane Shot from Terminal (not Rex; it is terminal-only now) with 2 Rex sessions
 for l in polA polB; do $REX new $l --json >/dev/null; done
-osascript -e 'tell application "Finder" to activate'; sleep 1.5
+osascript -e 'tell application "Terminal" to activate'; sleep 1.5
 L dev-run shot-pane-shot; sleep 3
 check "Pane Shot offers the inline session picker" 'new | grep -qE "shot: Pane Shot: [2-9][0-9]* Rex sessions, picking"'
 snap 4-pane-shot-picker

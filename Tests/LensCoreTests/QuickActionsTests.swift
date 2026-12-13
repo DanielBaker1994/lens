@@ -1,0 +1,137 @@
+import Testing
+@testable import LensCore
+
+@Suite struct QuickActionFilterTests {
+    let list = [
+        QuickAction(id: "a", title: "SSH — Connect to Server", symbol: "terminal", shortcut: "⌘1", keywords: ["login"]),
+        QuickAction(id: "b", title: "SCP ↓ Download from Server", subtitle: "fetch files", symbol: "arrow.down.doc", shortcut: "⌘2"),
+        QuickAction(id: "c", title: "Open in Screenshot Editor", symbol: "pencil", shortcut: "⌘E", keywords: ["edit"]),
+        QuickAction(id: "d", title: "Reveal in Finder", symbol: "folder", shortcut: "⌘⇧R", disabledReason: "no local file"),
+    ]
+
+    @Test func emptyQueryKeepsEverythingInOrder() {
+        #expect(QuickActionFilter.filter(list, query: "  ").map(\.id) == ["a", "b", "c", "d"])
+    }
+    @Test func substringTitleSubtitleKeywordAndShortcut() {
+        #expect(QuickActionFilter.filter(list, query: "download").map(\.id) == ["b"])
+        #expect(QuickActionFilter.filter(list, query: "fetch").map(\.id) == ["b"], "subtitle")
+        #expect(QuickActionFilter.filter(list, query: "login").map(\.id) == ["a"], "keyword")
+        #expect(QuickActionFilter.filter(list, query: "⌘2").map(\.id) == ["b"], "shortcut")
+        #expect(QuickActionFilter.filter(list, query: "edit").map(\.id) == ["c"], "title word + keyword, as the Recent screenshot menu is filtered")
+    }
+    @Test func fuzzyLettersInOrderAndEveryWordMustMatch() {
+        #expect(QuickActionFilter.filter(list, query: "dwnld").map(\.id) == ["b"])
+        #expect(QuickActionFilter.filter(list, query: "server dow").map(\.id) == ["b"])
+        #expect(QuickActionFilter.filter(list, query: "server zzz").isEmpty)
+    }
+    @Test func prefixRanksAboveSubstring() {
+        let l = [QuickAction(id: "x", title: "Copy Path", symbol: "link", keywords: ["reveal"]), QuickAction(id: "y", title: "Reveal in Finder", symbol: "folder")]
+        #expect(QuickActionFilter.filter(l, query: "rev").map(\.id) == ["y", "x"])
+    }
+    @Test func resultsKeepTheirShortcutAndReason() {
+        let r = QuickActionFilter.filter(list, query: "reveal")
+        #expect(r.count == 1 && r[0].shortcut == "⌘⇧R" && r[0].disabledReason == "no local file")
+    }
+    @Test func cursorSkipsDisabledRows() {
+        var l = list; l[0].disabledReason = "off"; l[2].disabledReason = "off"
+        #expect(QuickActionCursor.first(l) == 1)
+        #expect(QuickActionCursor.move(l, from: 1, delta: 1) == 1, "c and d are off: stays on b")
+        #expect(QuickActionCursor.move(list, from: 1, delta: 1) == 2)
+        #expect(QuickActionCursor.move(list, from: 2, delta: 1) == 2, "d is disabled: stays")
+        #expect(QuickActionCursor.move(list, from: 2, delta: -1) == 1)
+        #expect(QuickActionCursor.move(list, from: 0, delta: -1) == 0)
+        #expect(QuickActionCursor.first([]) == nil)
+    }
+}
+
+@Suite struct QuickCatalogTests {
+    func ids(_ a: [QuickAction]) -> [String] { a.map(\.id) }
+    func shortcut(_ a: [QuickAction], _ id: String) -> String? { a.first { $0.id == id }?.shortcut }
+
+    @Test func rowKinds() {
+        #expect(QuickRowKind.of(run: ToolRows.sshScpRun, id: ToolRows.sshScpID) == .sshScp)
+        #expect(QuickRowKind.of(run: GrammarFast.run, id: GrammarFast.actionID) == .grammar)
+        #expect(QuickRowKind.of(run: PasteTool.formatText.run, id: "tool-format-text") == .formatText)
+        #expect(QuickRowKind.of(run: PasteTool.createFile.run, id: "tool-create-file") == .other)
+    }
+    @Test func sshScpRowOffersTheThreeModesAndTheConfigs() {
+        let a = QuickCatalog.toolsRow(kind: .sshScp, title: "SSH & SCP", appleFMReason: nil)
+        #expect(ids(a) == ["open", "ssh.connect", "ssh.download", "ssh.upload", "ssh.servers", "ssh.config"])
+        #expect(shortcut(a, "open") == "⏎" && shortcut(a, "ssh.connect") == "⌘1" && shortcut(a, "ssh.download") == "⌘2" && shortcut(a, "ssh.upload") == "⌘3")
+        #expect(a.contains { $0.title == "Edit Servers & Folders…" } && a.contains { $0.title == "Edit SSH Config…" })
+    }
+    @Test func grammarRowDimsAppleFMWithItsReason() {
+        let a = QuickCatalog.toolsRow(kind: .grammar, title: "Grammar fast…", appleFMReason: "Apple Intelligence is turned off")
+        #expect(a.first { $0.id == "grammar.open.appleFM" }?.disabledReason == "Apple Intelligence is turned off")
+        #expect(a.first { $0.id == "grammar.open.haiku" }?.isEnabled == true)
+        #expect(QuickCatalog.toolsRow(kind: .grammar, title: "Grammar fast…", appleFMReason: nil).allSatisfy { $0.isEnabled })
+        #expect(a.contains { $0.title == "Edit Grammar Prompt…" })
+    }
+    @Test func formatTextRowHasTheFourModes() {
+        let a = QuickCatalog.toolsRow(kind: .formatText, title: "Format Text", appleFMReason: nil)
+        #expect(a.prefix(4).map(\.title) == ["Pretty Print", "Text to Table", "To Grep", "To SQL"])
+        #expect(a.prefix(4).compactMap(\.shortcut) == ["⌘1", "⌘2", "⌘3", "⌘4"])
+    }
+    @Test func otherRowsRunTheRowAndPathRowsCopy() {
+        let plain = QuickCatalog.toolsRow(kind: .other, title: "Create File", appleFMReason: nil)
+        #expect(plain.first?.title == "Run Create File" && plain.first?.shortcut == "⏎")
+        #expect(shortcut(plain, "keys") == "⌘/" && shortcut(plain, "settings") == "⌘,")
+        #expect(!ids(plain).contains("path.copy"))
+        let remote = QuickCatalog.toolsRow(kind: .other, title: "Open /x", appleFMReason: nil, path: true, localPath: false)
+        #expect(shortcut(remote, "path.copy") == "⌃C" && !ids(remote).contains("path.reveal"))
+        #expect(ids(QuickCatalog.toolsRow(kind: .other, title: "Open /x", appleFMReason: nil, path: true, localPath: true)).contains("path.reveal"))
+    }
+    @Test func grammarPanelRows() {
+        let fresh = QuickCatalog.grammar(engine: .haiku, appleFMReason: "off", hasOutput: false, hasHistory: false, showPrompt: false, showHistory: false, busy: false)
+        #expect(!ids(fresh).contains("grammar.copy") && !ids(fresh).contains("grammar.clear-history"))
+        #expect(shortcut(fresh, "grammar.polish") == "⌘⏎" && shortcut(fresh, "grammar.engine.sonnet") == "⌘2" && shortcut(fresh, "grammar.engine.appleFM") == "⌘3")
+        #expect(fresh.first { $0.id == "grammar.engine.appleFM" }?.disabledReason == "off")
+        let full = QuickCatalog.grammar(engine: .sonnet, appleFMReason: nil, hasOutput: true, hasHistory: true, showPrompt: true, showHistory: true, busy: false)
+        #expect(ids(full).contains("grammar.copy") && ids(full).contains("grammar.clear-history"))
+        #expect(full.first { $0.id == "grammar.prompt" }?.title == "Hide Prompt Markdown" && full.first { $0.id == "grammar.history" }?.title == "Hide History Rail")
+        #expect(shortcut(full, "grammar.new") == "⌘N" && shortcut(full, "grammar.outlook") == "⌘E" && shortcut(full, "grammar.copy") == "⌃C")
+        #expect(QuickCatalog.grammar(engine: .haiku, appleFMReason: nil, hasOutput: false, hasHistory: false, showPrompt: false, showHistory: false, busy: true)
+            .first { $0.id == "grammar.polish" }?.disabledReason != nil)
+    }
+    @Test func sshPanelRowsFollowTheMode() {
+        #expect(ids(QuickCatalog.ssh(mode: .ssh)).filter { $0.hasPrefix("scp.") }.isEmpty)
+        #expect(ids(QuickCatalog.ssh(mode: .upload)).contains("scp.pick") && ids(QuickCatalog.ssh(mode: .upload)).contains("scp.swap"))
+        let down = QuickCatalog.ssh(mode: .download)
+        #expect(!ids(down).contains("scp.pick") && ids(down).contains("scp.swap"))
+        #expect(shortcut(QuickCatalog.ssh(mode: .upload), "scp.pick") == "⌃O" && shortcut(down, "scp.swap") == "⌃R")
+    }
+    @Test func formatTextPanelRows() {
+        let a = QuickCatalog.tool(.formatText, mode: .prettyPrint)
+        #expect(ids(a).contains("tool.copy-close") && shortcut(a, "tool.copy-close") == "⌘⏎" && shortcut(a, "tool.save") == "⌘S" && shortcut(a, "tool.copy") == "⌘⇧C")
+        #expect(a.first { $0.id == "format.pretty-print" }?.subtitle == "Current mode")
+    }
+    @Test func recentRowsAreTheRightClickMenu() {
+        let cmds = RecentCommand.menu(count: 1, allImages: true, helper: true, shots: true)
+        let a = QuickCatalog.recent(cmds, useHereVerb: "Paste")
+        #expect(a.count == cmds.count)
+        #expect(shortcut(a, "recent.preview") == "⏎" && shortcut(a, "recent.editScreenshot") == "⌘E" && shortcut(a, "recent.copyPath") == "⌃C" && shortcut(a, "recent.upload") == "⌃U")
+        #expect(shortcut(a, "recent.forget") == nil, "Recent Screenshots has no Forget")
+        let two = QuickCatalog.recent(RecentCommand.menu(count: 2, allImages: true, helper: true), useHereVerb: "Reveal")
+        #expect(shortcut(two, "recent.mergeScreenshots") == "⌘M" && !two.contains { $0.id == "recent.useHere" })
+    }
+}
+
+@Suite struct GrammarEngineCycleTests {
+    @Test func tabCyclesAllThreeWhenAppleFMRuns() {
+        #expect(GrammarEngine.haiku.cycled(forward: true, appleFMAvailable: true) == .sonnet)
+        #expect(GrammarEngine.sonnet.cycled(forward: true, appleFMAvailable: true) == .appleFM)
+        #expect(GrammarEngine.appleFM.cycled(forward: true, appleFMAvailable: true) == .haiku)
+    }
+    @Test func shiftTabGoesBackwards() {
+        #expect(GrammarEngine.haiku.cycled(forward: false, appleFMAvailable: true) == .appleFM)
+        #expect(GrammarEngine.appleFM.cycled(forward: false, appleFMAvailable: true) == .sonnet)
+        #expect(GrammarEngine.sonnet.cycled(forward: false, appleFMAvailable: true) == .haiku)
+    }
+    @Test func withoutAppleFMOnlyHaikuAndSonnet() {
+        #expect(GrammarEngine.haiku.cycled(forward: true, appleFMAvailable: false) == .sonnet)
+        #expect(GrammarEngine.sonnet.cycled(forward: true, appleFMAvailable: false) == .haiku)
+        #expect(GrammarEngine.haiku.cycled(forward: false, appleFMAvailable: false) == .sonnet)
+        #expect(GrammarEngine.appleFM.cycled(forward: true, appleFMAvailable: false) == .haiku, "a remembered Apple FM that can't run is left")
+        #expect(GrammarEngine.appleFM.cycled(forward: false, appleFMAvailable: false) == .sonnet)
+    }
+}

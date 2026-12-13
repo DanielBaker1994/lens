@@ -137,10 +137,10 @@ import Foundation
         let create = LensKeys.rows(for: .createFile).map(\.keys), find = LensKeys.rows(for: .findWindow).map(\.keys)
         #expect(!create.contains("⌘G") && !create.contains("⌘1–⌘4"), "Create File's sheet has no Format Text keys")
         #expect(find.contains("⌘R") && find.contains("Esc"))
-        #expect(LensKeys.rows(for: .grammarFast).map(\.keys).contains("Tab"))
+        #expect(LensKeys.rows(for: .grammarFast).map(\.keys).contains("Tab  ⇧Tab"))
         #expect(LensKeys.rows(for: .grammarFast).map(\.keys).contains("⌃C  ⌘⇧C") && LensKeys.rows(for: .grammarFast).map(\.keys).contains("⌘P"))
         let tools = LensKeys.rows(for: .tools).map(\.does).joined()
-        #expect(tools.contains("5 Find Window") && tools.contains("6 Pane Shot"))
+        #expect(tools.contains("5 Find Window") && tools.contains("Pane Shot") && !tools.contains("6 Pane Shot"))
     }
 
     @Test func filterPicksTheMode() {

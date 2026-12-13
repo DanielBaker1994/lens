@@ -23,7 +23,7 @@ html_on_clipboard() { osascript -e 'clipboard info' | grep -q "HTML"; }
 
 # 0. the rows are on the Tools tab and nothing says Needs Bansho (no stub is running)
 ~/lens/bin/keytap 1 hyper; sleep 1; snap 0-tools
-check "Hyper+S opens on the Tools tab: Create File, Grammar fast…, SSH & SCP, Format Text, Find Window, (Pane Shot,) no Recent Files / Screenshot rows" 'new | grep "show:" | tail -1 | grep -qE "→ tool-create-file grammar-fast tool-ssh-scp tool-format-text tool-find-window( shot-pane-shot)?" && ! new | grep "show:" | tail -1 | grep -qE "recent|shot-screenshot"'
+check "Hyper+S opens on the Tools tab: Create File, Grammar fast…, SSH & SCP, Format Text, Find Window (exactly 5, never Pane Shot), no Recent Files / Screenshot rows" 'new | grep "show:" | tail -1 | grep -qE "→ tool-create-file grammar-fast tool-ssh-scp tool-format-text tool-find-window( |$)" && ! new | grep "show:" | tail -1 | grep -qE "recent|shot-screenshot|shot-pane-shot"'
 close_palette
 
 # 1. Create File: name + box, ⏎ in the name saves, the path is copied
@@ -121,6 +121,7 @@ close_palette
 printf 'keep me\n' | pbcopy
 ~/lens/bin/keytap 1 hyper; sleep 1; ~/lens/bin/typekeys "grammar"; sleep 0.4; key 36; sleep 1; key 48; sleep 0.3; key 0 cmd; key 8 cmd; sleep 0.3
 check "Grammar fast: Tab leaves the text alone" '[ "$(pbpaste)" = "keep me" ]'
+check "Grammar fast: Tab cycles the engine (logged)" 'new | grep -qE "grammar: Tab: [A-Za-z ]+ → [A-Za-z ]+"'
 close_palette
 printf "101\n102\n102\n00123\n" | pbcopy
 open_tool "sql"; sleep 1

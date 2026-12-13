@@ -285,6 +285,22 @@ final class PaletteModel {
     /// Apple FM's status when the window opened (dimmed with the reason when it can't run)
     var grammarFMReason: String?
     enum GrammarPane { case input, output }
+    /// The Apple FM ⓘ card (why it can't run, where Lens looks) is up: Esc or a click anywhere else closes it.
+    var grammarShowFMInfo = false
+
+    // MARK: ⌘K action menu (Raycast style; `LensApp+QuickActions.swift` builds and runs the rows)
+
+    /// The rows of the open menu (`QuickCatalog`); nil = closed.
+    var quickActions: [QuickAction]?
+    /// the Tools row the menu was opened on (its ids `open`, `ssh.*`, `grammar.open.*` act on it)
+    var quickRow: PaletteItem?
+    var quickQuery = "" { didSet { if oldValue != quickQuery { quickSelected = QuickActionCursor.first(quickShown) ?? 0 } } }
+    var quickSelected = 0
+    var quickFocusTick = 0
+    var quickOpen: Bool { quickActions != nil }
+    var quickShown: [QuickAction] { QuickActionFilter.filter(quickActions ?? [], query: quickQuery) }
+    func closeQuick() { quickActions = nil; quickRow = nil; quickQuery = ""; quickSelected = 0 }
+    func moveQuick(_ delta: Int) { if let i = QuickActionCursor.move(quickShown, from: quickSelected, delta: delta) { quickSelected = i } }
 
     /// ⌘1–⌘3 / a click: the engine for the next polish, remembered. Apple FM that can't run says why (strip + hover), never silently.
     func setGrammarEngine(_ e: GrammarEngine) {
@@ -746,7 +762,7 @@ final class PaletteModel {
     /// The numbered row's one-line detail (Tools rows): fixed text; the app's own rows say nothing here.
     func toolDetail(_ item: PaletteItem) -> String { ToolRows.detail(id: item.action.id) }
 
-    /// Tools rows 1–6 (Pane Shot only with Rex), SSH & SCP's keywords carry the server names.
+    /// Tools rows 1–5, SSH & SCP's keywords carry the server names.
     var toolItems: [PaletteItem] {
         ToolRows.actions(for: .tools, rex: rexFound).map { a in
             var a = a
@@ -757,12 +773,18 @@ final class PaletteModel {
     /// The rows tied to the app in front (the old Here list): under the six on Tools, alone in the palette from the Review Drawer.
     var appItems: [PaletteItem] { appItems(for: ctx) }
     func appItems(for ctx: AppContext) -> [PaletteItem] {
-        ActionMatcher.items(config.actions, for: ctx).map { item in
+        var out = ActionMatcher.items(config.actions, for: ctx).map { item -> PaletteItem in
             guard item.action.run == DefaultActions.reviewIssuesRun else { return item }
             var a = item.action
             a.title = DefaultActions.reviewTitle(reviewIssueCount)   // "Review 4 issues"
             return PaletteItem(action: a, entity: item.entity, score: item.score)
         }
+        // Pane Shot: only with a terminal in front and Rex found, right after `Mark files on screen…` (never a global Tools row)
+        if !fromDrawer, let pane = ToolRows.paneShotAction(bundleID: ctx.bundleID, rex: rexFound) {
+            let at = out.firstIndex { $0.action.id == "terminal-mark-files" }.map { $0 + 1 } ?? out.count
+            out.insert(PaletteItem(action: pane, entity: nil, score: 0), at: at)
+        }
+        return out
     }
     /// The list as shown: filtered; on Tools its six rows, then the app's rows under "IN <APP>" (numbering carries on);
     /// from the drawer only the app's rows. Path rows of one action gather under a header. `items` is the same rows flat
@@ -887,6 +909,9 @@ struct PaletteView: View {
     var pickUploadFiles: () -> Void = {}
     /// ⚙ in the header: the action settings menu for the app in front.
     var openSettingsMenu: () -> Void = {}
+    /// ⌘K Actions (footer cue): open or close the action menu; a row of it chosen.
+    var toggleQuickMenu: () -> Void = {}
+    var runQuick: (QuickAction) -> Void = { _ in }
     /// Right-click menu of a file set (or some of its files) in the palette.
     var fileSetMenu: (String, [FileSetItem]) -> NSMenu? = { _, _ in nil }
     /// Save to…: row i chosen (click); Saved: option i chosen.
@@ -918,11 +943,28 @@ struct PaletteView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipShape(RoundedRectangle(cornerRadius: LensRadius.panel, style: .continuous))
         .lensCard(cornerRadius: LensRadius.panel)
+        .overlay(alignment: .bottomTrailing) { quickLayer }
         .onAppear { focusField() }
         .onChange(of: model.focusTick) { focusField() }
         .onChange(of: model.ssh.field) { _, f in if case .sshForm = model.mode { sshFocus = f } }
         .onChange(of: sshFocus) { _, f in if let f, case .sshForm = model.mode, model.ssh.field != f { model.ssh.field = f } }
         .onChange(of: model.scp.part) { _, p in if case .scpLine = model.mode { scpFocus = p.isText ? p : nil } }
+    }
+
+    /// ⌘K: the action card at the bottom right above the footer; a click anywhere else closes it. Same layer: the Apple FM ⓘ card.
+    @ViewBuilder private var quickLayer: some View {
+        if model.quickOpen {
+            ZStack(alignment: .bottomTrailing) {
+                Color.black.opacity(0.22).contentShape(Rectangle()).onTapGesture { model.closeQuick(); model.focusTick += 1 }
+                QuickMenuCard(model: model, run: runQuick).padding(.trailing, 12).padding(.bottom, 40)
+            }
+            .transition(.opacity)
+        } else if model.grammarShowFMInfo, let reason = model.grammarFMReason {
+            ZStack(alignment: .topLeading) {
+                Color.black.opacity(0.22).contentShape(Rectangle()).onTapGesture { model.grammarShowFMInfo = false }
+                AppleFMInfoCard(reason: reason).padding(.leading, 120).padding(.top, 118)
+            }
+        }
     }
 
     /// The window keeps one size between steps, so the new step's boxes may not exist yet on the first assignment: ask again a few
@@ -1026,7 +1068,7 @@ struct PaletteView: View {
                     .buttonStyle(.plain)
                     .focusEffectDisabled()
                     .frame(height: 18)   // the 20 pt chip may overhang the 18 pt row: the header height stays the same
-                    .help("Settings for \(model.ctx.appName.isEmpty ? "this app" : model.ctx.appName) (⌘K)")
+                    .help("Settings for \(model.ctx.appName.isEmpty ? "this app" : model.ctx.appName)")
             }
             if showsSearch {
                 TextField(placeholder, text: $model.query)
@@ -1542,6 +1584,19 @@ struct PaletteView: View {
         HStack {
             footerShortcuts
             Spacer()
+            if showsQuickCue {
+                Button(action: toggleQuickMenu) {
+                    HStack(spacing: 4) {
+                        Keycaps("⌘K")
+                        Text("Actions").font(.system(size: 11, weight: .medium))
+                    }
+                    .foregroundStyle(model.quickOpen ? LensInk.accent : LensInk.dim)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).focusable(false).focusEffectDisabled()
+                .help("Search the actions of this row or panel (⌘K)").accessibilityLabel("Actions")
+                .padding(.trailing, 8)
+            }
             if !model.isDragOutStep {   // compact steps give the keys the whole width (two lines)
                 HStack(spacing: 4) {
                     LensIrisIcon(size: 11)
@@ -1571,6 +1626,14 @@ struct PaletteView: View {
         }
         return Text(out).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(model.isDragOutStep ? 2 : 1)
             .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// The ⌘K Actions cue shows on every step the menu opens on.
+    private var showsQuickCue: Bool {
+        switch model.mode {
+        case .running, .mark, .fileSet, .saveTo, .saved: false
+        default: true
+        }
     }
 
     /// The tab strip's key (the palette opened from the Review Drawer has no tabs).
@@ -1695,7 +1758,8 @@ struct PaletteView: View {
                 ForEach(GrammarEngine.allCases, id: \.self) { e in
                     let on = e == model.grammarEngine
                     let dim = e == .appleFM && model.grammarFMReason != nil
-                    Button { model.setGrammarEngine(e) } label: {
+                    HStack(spacing: 0) {
+                    Button { if dim { model.grammarShowFMInfo = true } else { model.setGrammarEngine(e) } } label: {
                         HStack(spacing: 5) {
                             Text(e.title).font(.system(size: 12, weight: on ? .semibold : .medium))
                             Text("⌘\(e.number)").font(.system(size: 10)).opacity(0.55)
@@ -1710,6 +1774,16 @@ struct PaletteView: View {
                     .help(dim ? "\(e.title) (⌘\(e.number)): \(model.grammarFMReason ?? "")" : "\(e.title) (⌘\(e.number))")
                     .accessibilityLabel("\(e.title) engine")
                     .accessibilityAddTraits(on ? .isSelected : [])
+                    if dim {   // Apple FM can't run: a small ⓘ says why (click it, or the greyed segment)
+                        Button { model.grammarShowFMInfo.toggle() } label: {
+                            Image(systemName: "info.circle").font(.system(size: 12))
+                                .foregroundStyle(model.grammarShowFMInfo ? LensInk.accent : LensInk.warning)
+                                .frame(width: 22, height: 22).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).focusable(false).focusEffectDisabled()
+                        .help("Why Apple FM isn't available").accessibilityLabel("Why Apple FM isn't available")
+                    }
+                    }
                 }
             }
             .padding(3)

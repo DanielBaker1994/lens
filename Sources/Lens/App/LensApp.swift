@@ -108,6 +108,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 guard let self else { return }
                 self.showActionSettingsMenu(self.paletteSettingsScope())
             },
+            toggleQuickMenu: { [weak self] in self?.toggleQuickMenu() },
+            runQuick: { [weak self] in self?.runQuick($0) },
             fileSetMenu: { [weak self] name, items in self?.fileSetMenu(name, items) },
             chooseSaveRow: { [weak self] in self?.chooseSaveRow($0) },
             chooseSaved: { [weak self] in self?.chooseSaved($0) }
@@ -609,6 +611,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         runTask = nil
         readyJobID = nil   // a ready result not applied stays ready in Activity
         navStack.removeAll()
+        model.closeQuick()
+        model.grammarShowFMInfo = false
         markingForSCPLine = false
         let wasVisible = panel.isVisible
         let targetPID = model.ctx.pid
@@ -740,7 +744,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Menu bar, orb menu, ⚙ menu: the sheet of every key (the Hyper+/ one).
     @objc func menuKeys() { DispatchQueue.main.async { [weak self] in self?.showKeySheet(scope: nil) } }
 
-    @objc private func menuKeysHere() { DispatchQueue.main.async { [weak self] in self.map { $0.showKeySheet(scope: $0.currentKeyScope()) } } }
+    @objc func menuKeysHere() { DispatchQueue.main.async { [weak self] in self.map { $0.showKeySheet(scope: $0.currentKeyScope()) } } }
 
     @objc private func menuKeysFront() {
         if keySheet.isVisible { keySheet.hide() } else { showKeySheet(scope: currentKeyScope()) }
@@ -758,20 +762,10 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    /// ⌘K over the palette: the header ⚙ menu, dropped from the chip (next turn, outside the key monitor).
-    private func openSettingsMenuFromKeyboard() {
-        let f = panel.frame
-        let at = NSPoint(x: f.maxX - 36, y: f.maxY - 32)
-        DispatchQueue.main.async { [weak self] in
-            guard let self, self.panel.isVisible else { return }
-            self.showActionSettingsMenu(self.paletteSettingsScope(), at: at)
-        }
-    }
-
-    /// Keys shared by every palette step that has them: ⌘K ⚙ menu, ⌘, settings.toml, ⌘L search field.
+    /// Keys shared by every palette step that has them: ⌘K action menu, ⌘, settings.toml, ⌘L search field.
     func handleCommon(_ intent: NavigationIntent?) -> Bool {
         switch intent {
-        case .actionMenu: openSettingsMenuFromKeyboard(); return true
+        case .actionMenu: toggleQuickMenu(); return true
         case .openSettings: menuEdit(); return true
         case .focusSearch: model.focusTick += 1; return true
         default: return false
@@ -788,6 +782,9 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .deleteWordBack: NSApp.sendAction(#selector(NSResponder.deleteWordBackward(_:)), to: nil, from: nil); return true
         default: break
         }
+        if model.quickOpen { return handleQuick(k) }   // ⌘K menu: it owns ↑ ↓ ⌃P ⌃N ⏎ Esc ⌘K, typing goes to its search field
+        if model.grammarShowFMInfo, NavigationKey.classify(k) == .escape { model.grammarShowFMInfo = false; return true }
+        if NavigationKey.classify(k) == .actionMenu, quickMenuAvailable { openQuickMenu(); return true }
         switch model.mode {
         case .list:
             if model.showsRecentList, let r = model.recent.rename { return handleRename(k, r) }   // the inline rename box owns every key but ⏎ / Esc
@@ -923,7 +920,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// ⏎ is a new line (the box gets it), ⌘⏎ polishes in the window, ⌘1–⌘3 engine, ⌘P prompt, ⌘H history, ⌘N new,
     /// ⌃C / ⌘⇧C copy the result (⌘C too while the result has the keyboard), ⌘E Outlook draft, Esc back / closes.
-    private func handleGrammarFast(_ k: KeyStroke) -> Bool {
+    func handleGrammarFast(_ k: KeyStroke) -> Bool {
         let chars = k.characters.lowercased()
         if k.cmdOnly && (k.keyCode == 36 || k.keyCode == 76) { polishGrammar(); return true }
         if k.cmdOnly, let n = ["1": 1, "2": 2, "3": 3][chars] ?? [18: 1, 19: 2, 20: 3][k.keyCode], let e = GrammarEngine.forNumber(n) {
@@ -944,19 +941,17 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let isC = chars == "c" || chars == "\u{03}" || k.keyCode == 8
         if isC && (k.ctrlOnly || (k.cmd && k.shift && !k.ctrl && !k.opt)) { model.copyGrammarOutput(); return true }   // ⌃C / ⌘⇧C: always the result
         if isC && k.cmdOnly && model.grammarOutputFocused { model.copyGrammarOutput(); return true }                  // ⌘C on the result pane
-        if k.cmdOnly && NavigationKey.key(k, "e", 14) {
-            let box = model.grammarOutput ?? model.grammarText   // the polished text when there is one
-            openOutlookDraft(markdown: box.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? (NSPasteboard.general.string(forType: .string) ?? "") : box)
-            return true
-        }
+        if k.cmdOnly && NavigationKey.key(k, "e", 14) { grammarOutlookDraft(); return true }
         if NavigationKey.classify(k) == .escape {
             if model.grammarShowPrompt { model.grammarShowPrompt = false; Log.info("grammar", "prompt: hidden (Esc)"); return true }   // the prompt view: back to the text first
             escapeBack()
             return true
         }
-        // Tab: input ⇄ result when there is a result; otherwise nowhere to go (left alone it would type a tab over the selected text)
+        // Tab / ⇧Tab: next / previous engine (Haiku → Sonnet → Apple FM, Apple FM skipped while it can't run); never types a tab over the text
         if k.keyCode == NavigationKey.Code.tab, !k.cmd, !k.ctrl, !k.opt {
-            if model.grammarOutput != nil && !model.grammarShowPrompt { model.grammarFocusRequest = model.grammarOutputFocused ? .input : .output }
+            let next = model.grammarEngine.cycled(forward: !k.shift, appleFMAvailable: model.grammarFMReason == nil)
+            Log.info("grammar", "\(k.shift ? "⇧Tab" : "Tab"): \(model.grammarEngine.title) → \(next.title)")
+            model.setGrammarEngine(next)
             return true
         }
         return false
@@ -964,7 +959,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// The row: the clipboard's text (when it is text) in the box, all selected, so ⌘⏎ polishes it straight away.
     /// A polish still running keeps its text and result pane.
-    private func openGrammarFast() {
+    func openGrammarFast() {
         navStack.append((model.mode, model.query))
         if model.grammarBusy == nil {
             model.grammarText = NSPasteboard.general.string(forType: .string) ?? ""
@@ -984,7 +979,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// ⌘⏎: stays in the window, shows the engine working, then the result under the text. The clipboard is not touched
     /// (⌃C / Copy does that); every success is kept in the history rail.
-    private func polishGrammar() {
+    func polishGrammar() {
         let text = model.grammarText
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { model.grammarError = GrammarFast.emptyMessage; return }
         guard model.grammarBusy == nil else { return }   // one polish at a time
@@ -1076,7 +1071,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: SSH & SCP (Tools row 3): one panel, three modes
 
     /// SCP local → remote from a row: terminals mark the files first (Send); Finder's selection is what Send copies.
-    private func openSCPUpload() {
+    func openSCPUpload() {
         if DefaultActions.terminalIDs.contains(model.ctx.bundleID) { openMarking(upload: true); return }
         let files = model.ctx.selectedFiles
         model.uploadFiles = files
@@ -1085,7 +1080,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// SCP remote → local from a row: in an ssh pane that server, Remote path starting at the folder of its prompt.
-    private func openSCPDownload(server: String = "", replacing: Bool = false) {
+    func openSCPDownload(server: String = "", replacing: Bool = false) {
         if server.isEmpty, model.ctx.inRemoteShell, let host = model.ctx.terminalSSHHost {
             let dir = model.ctx.terminalRecent.flatMap(TerminalText.lastPromptFolder).map(TransferPaths.cleanRemote)
             return openSCPLine(.download, server: host, path: dir.map { $0 == "/" ? "/" : $0 + "/" } ?? "", replacing: replacing)
@@ -1094,13 +1089,19 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// The row "SSH & SCP": opens the mode the typed filter asks for (`SSHPanelMode.initial`), a server named in it filled in.
-    private func openSSHScp(query: String) {
+    func openSSHScp(query: String) {
         let ctx = model.ctx
         let hosts = model.sshHostKeywords
         let hasLocal = ctx.bundleID == "com.apple.finder" ? !ctx.selectedFiles.isEmpty : ctx.capabilities.contains(AppContext.localScreenFilesCapability)
         let mode = SSHPanelMode.initial(query: query, sshHosts: hosts, inRemoteShell: ctx.inRemoteShell, hasLocalFiles: hasLocal)
         let host = SSHPanelMode.matchingHost(query: query, sshHosts: hosts) ?? ""
         Log.info("ssh", "SSH & SCP: \(mode.rawValue) (typed \"\(query)\"\(host.isEmpty ? "" : ", server \(host)"))")
+        openSSHScp(mode: mode, host: host)
+    }
+
+    /// The row's three modes opened directly (⌘K on the row, or the mode the typed filter named).
+    func openSSHScp(mode: SSHPanelMode, host: String = "") {
+        let ctx = model.ctx
         switch mode {
         case .ssh: openSSHForm(host: host)
         case .download: openSCPDownload(server: host)
@@ -1283,7 +1284,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// ⌃R: the other direction, same server and Remote path; local → remote with nothing to send asks for files at Send.
-    private func swapSCPDirection() {
+    func swapSCPDirection() {
         let from = model.scp.part
         model.scp.completion.leave()
         model.scp.direction = model.scp.direction.swapped
@@ -1446,7 +1447,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// SSH to server…: the boxes, Server first (the query typed on the list fills it when a server starts with it).
-    private func openSSHForm(host: String = "", replacing: Bool = false) {
+    func openSSHForm(host: String = "", replacing: Bool = false) {
         let typed = host.isEmpty ? model.query.trimmingCharacters(in: .whitespaces) : host
         if !replacing { navStack.append((model.mode, model.query)) }
         var f = PaletteModel.SSHForm()
@@ -2268,7 +2269,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// First step: pick if set, else ask if set, otherwise straight on. Ignores greyed-out unavailable actions.
-    private func run(_ item: PaletteItem) {
+    func run(_ item: PaletteItem) {
         if let reason = model.disabledReason(for: item) {
             Log.info("run", "\(item.action.id) disabled: \(reason)")
             return
@@ -2440,7 +2441,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// ⌃C / ⌘C on a path row: the full path on the clipboard (local: expanded, absolute; in an ssh pane or for a
     /// remote row: the server path as written), a short confirmation, then the popup closes.
-    private func copyAbsolutePath(_ item: PaletteItem) {
+    func copyAbsolutePath(_ item: PaletteItem) {
         guard let e = item.entity, e.kind == .path else { return }
         let remote = model.ctx.inRemoteShell || item.action.pathScope == .remote
         let path = TransferPaths.copyable(e.value, remote: remote)
@@ -3765,13 +3766,13 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Log.info("grammar", "prompt: \(model.grammarShowPrompt ? "shown" : "hidden") (\(model.grammarEngine.title))")
     }
 
-    @objc private func menuEditGrammarPrompt() {
+    @objc func menuEditGrammarPrompt() {
         GrammarAgent.install()
         closeSurfaces()
         NSWorkspace.shared.open(GrammarAgent.folder.appendingPathComponent("CLAUDE.md"))
     }
 
-    @objc private func menuClearGrammarHistory() {
+    @objc func menuClearGrammarHistory() {
         model.grammarHistory = GrammarHistory()
         model.grammarHistory.save()
         model.grammarCurrentEntry = nil
@@ -4024,10 +4025,10 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         TextIO.setClipboard(orig)
         Log.info("undo", "copied pre-edit text (\(orig.count) chars) to clipboard")
     }
-    @objc private func menuEdit() { closeSurfaces(); Config.ensureFile(); NSWorkspace.shared.open(Config.url) }
+    @objc func menuEdit() { closeSurfaces(); Config.ensureFile(); NSWorkspace.shared.open(Config.url) }
     @objc private func menuReload() { reload() }
-    @objc private func menuServersINI() { closeSurfaces(); History.openServersINI() }
-    @objc private func menuSSHConfig() { closeSurfaces(); History.openSSHConfigFile() }
+    @objc func menuServersINI() { closeSurfaces(); History.openServersINI() }
+    @objc func menuSSHConfig() { closeSurfaces(); History.openSSHConfigFile() }
     @objc private func menuPermissions() { Permissions.request(openPane: true) }
     @objc private func menuLog() { NSWorkspace.shared.open(Log.url) }
     @objc private func menuQuit() { NSApp.terminate(nil) }
