@@ -161,8 +161,10 @@ public enum QuickCatalog {
             let table = mode == .table
             return formatModes(section: "Mode", current: mode) + [
                 QuickAction(id: "tool.copy-close", title: "Copy & Close", subtitle: table ? "HTML for Outlook" : nil, symbol: "doc.on.clipboard", shortcut: "⌘⏎", section: "Result"),
-                QuickAction(id: "tool.save", title: table ? "Save as Markdown" : "Save to File", symbol: "square.and.arrow.down", shortcut: "⌘S", keywords: ["file"]),
                 QuickAction(id: "tool.copy", title: "Copy Result", subtitle: table ? "as Markdown" : nil, symbol: "doc.on.doc", shortcut: "⌘⇧C", keywords: ["clipboard"]),
+                QuickAction(id: "tool.save", title: table ? "Save as Markdown…" : "Save to File…", subtitle: "name bar, path is copied", symbol: "square.and.arrow.down", shortcut: "⌘S", section: "File", keywords: ["file", "write"]),
+                QuickAction(id: "tool.find", title: "Find in Preview", symbol: "magnifyingglass", shortcut: "⌘F", section: "Preview", keywords: ["search", "highlight"]),
+                QuickAction(id: "tool.expand", title: "Expand Preview", subtitle: "bigger window to demo", symbol: "arrow.up.left.and.arrow.down.right", keywords: ["pop out", "window", "demo", "large"]),
                 keysRow]
         case .createFile:
             return [QuickAction(id: "tool.save", title: "Save File", subtitle: "path is copied", symbol: "square.and.arrow.down", shortcut: "⌘S", keywords: ["create", "write"]), keysRow, settingsRow]

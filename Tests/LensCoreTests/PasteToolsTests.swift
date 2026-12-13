@@ -125,17 +125,19 @@ import Foundation
 
     @Test func keysAreDocumentedAndNeverShadowQuit() {
         let keys = LensKeys.table.filter { $0.scope == "tool" }.map(\.keys)
-        for k in ["⌘G", "⌘I", "⌘'", "⌘1–⌘4", "⇧Tab", "Tab"] { #expect(keys.contains(k), Comment(rawValue: "\(k) is on the key sheet")) }
+        for k in ["⌘G", "⌘I", "⌘'", "⌘F  ⌃F", "⇧Tab", "Tab"] { #expect(keys.contains(k), Comment(rawValue: "\(k) is on the key sheet")) }
         #expect(!keys.contains("⌘Q"))
-        for m in FormatTextMode.allCases { #expect(m.footer.contains("Tab Next mode") && m.footer.contains("Esc")) }
-        #expect(FormatTextMode.toGrep.footer.contains("⌘G") && FormatTextMode.toSQL.footer.contains("⌘I") && FormatTextMode.toSQL.footer.contains("⌘'"))
+        for m in FormatTextMode.allCases {   // docs/RAYCAST-UI-PRINCIPLES.md §1: four quiet anchors
+            #expect(m.footer.hasSuffix("⌘S Save   ⌘F Find   Tab Mode") && m.footer.hasPrefix("⌘⏎ Copy") && !m.footer.contains("⌘1") && m.footer.components(separatedBy: "   ").count == 4)
+        }
+        #expect(FormatTextMode.table.footer.hasPrefix("⌘⏎ Copy for Outlook") && FormatTextMode.prettyPrint.footer.hasPrefix("⌘⏎ Copy & close"))
         #expect(FormatTextMode.allCases.allSatisfy { !$0.footer.contains("⌘Q") })
     }
 
     @Test func eachToolSheetShowsItsOwnKeys() {
         #expect(PasteTool.createFile.keyScope == .createFile && PasteTool.formatText.keyScope == .tool && PasteTool.findWindow.keyScope == .findWindow)
         let create = LensKeys.rows(for: .createFile).map(\.keys), find = LensKeys.rows(for: .findWindow).map(\.keys)
-        #expect(!create.contains("⌘G") && !create.contains("⌘1–⌘4"), "Create File's sheet has no Format Text keys")
+        #expect(!create.contains("⌘G") && !create.contains("⌘F  ⌃F"), "Create File's sheet has no Format Text keys")
         #expect(find.contains("⌘R") && find.contains("Esc"))
         #expect(LensKeys.rows(for: .grammarFast).map(\.keys).contains("Tab  ⇧Tab"))
         #expect(LensKeys.rows(for: .grammarFast).map(\.keys).contains("⌃C  ⌘⇧C") && LensKeys.rows(for: .grammarFast).map(\.keys).contains("⌘P"))

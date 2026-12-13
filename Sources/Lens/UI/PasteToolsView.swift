@@ -39,7 +39,8 @@ struct PasteToolsView: View {
             }
         }
         .onChange(of: session.field) { _, f in focus = f }
-        .onChange(of: session.mode) { _, _ in refocusAfterModeSwitch() }
+        .onChange(of: session.mode) { _, _ in if !session.preview.barOpen { refocusAfterModeSwitch() } }
+        .onChange(of: session.preview.barOpen) { _, open in if !open { session.field = .box; refocusAfterModeSwitch() } }
         .onChange(of: focus) { _, f in if let f, session.field != f { session.field = f } }
     }
 
@@ -115,37 +116,47 @@ struct PasteToolsView: View {
                 case .prettyPrint:
                     HStack(alignment: .top, spacing: 10) {
                         box(height: Self.areaHeight, placeholder: "Paste JSON or XML")
-                        preview.frame(height: Self.areaHeight)
+                        result(height: Self.areaHeight)
                     }
                 case .table:
                     VStack(spacing: 8) {
                         box(height: 118, placeholder: "Paste text: tabs, | pipes, commas, dashes, columns of spaces…")
-                        tablePreview(session.table, height: Self.areaHeight - 126)
+                        result(height: Self.areaHeight - 126)
                     }
                 case .toGrep:
                     HStack(alignment: .top, spacing: 10) {
                         box(height: Self.areaHeight, placeholder: "Paste words, ids or file names: spaces or lines")
-                        listPreview(session.grep.output, empty: "grep -E pattern")
+                        result(height: Self.areaHeight)
                     }
                 case .toSQL:
                     HStack(alignment: .top, spacing: 10) {
                         box(height: Self.areaHeight, placeholder: "Paste ids or values: lines, spaces or commas")
-                        listPreview(session.sql.output, empty: "IN (…) list")
+                        result(height: Self.areaHeight)
                     }
                 }
             }
             .frame(height: Self.areaHeight)
-            HStack(spacing: 6) {
-                chips
-                Spacer()
-                statusLine
+            if let bar = session.preview.saveBar {
+                FormatSaveBar(state: session.preview, bar: bar).frame(height: 44 + 4, alignment: .top)
+            } else {
+                HStack(spacing: 6) {
+                    chips
+                    Spacer()
+                    statusLine
+                }
+                .frame(height: 24)
+                Text(infoLine).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    .frame(height: 16, alignment: .leading)
             }
-            .frame(height: 24)
-            Text(infoLine).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                .frame(height: 16, alignment: .leading)
         }
         .padding(16)
         .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    /// the rendered result with Find highlights and the Expand chip (`FormatPreviewWindow.swift`)
+    private func result(height: CGFloat) -> some View {
+        FormatResultView(snapshot: session.snapshot, state: session.preview, onExpand: session.onExpand)
+            .frame(maxWidth: .infinity).frame(height: height)
     }
 
     /// `Pretty Print · Table · To Grep · To SQL`: the palette's tab strip in a dark card; the active mode takes the accent
@@ -158,10 +169,7 @@ struct PasteToolsView: View {
                     session.field = .box
                     focus = .box
                 } label: {
-                    HStack(spacing: 5) {
-                        Text(m.title).font(.system(size: 12, weight: on ? .semibold : .medium))
-                        Text("⌘\(m.index + 1)").font(.system(size: 10)).opacity(0.55)
-                    }
+                    Text(m.title).font(.system(size: 12, weight: on ? .semibold : .medium))
                     .foregroundStyle(on ? AnyShapeStyle(LensInk.background) : AnyShapeStyle(LensInk.dim))
                     .padding(.horizontal, 11).padding(.vertical, 4)
                     .background(on ? LensInk.accent : .clear, in: Capsule())
@@ -170,7 +178,7 @@ struct PasteToolsView: View {
                 .buttonStyle(.plain)
                 .focusable(false)
                 .focusEffectDisabled()
-                .help("\(m.title) (⌘\(m.index + 1), Tab)")
+                .help("\(m.title) (Tab switches mode)")
                 .accessibilityLabel("\(m.title) mode")
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
@@ -231,39 +239,6 @@ struct PasteToolsView: View {
         }
     }
 
-    /// To Grep / To SQL: the result, monospace, selectable, wrapping
-    private func listPreview(_ out: String, empty: String) -> some View {
-        ScrollView(.vertical) {
-            Group {
-                if out.isEmpty { Text(empty).foregroundStyle(.tertiary).font(.system(size: 13)) }
-                else { Text(out).font(.system(size: 12, design: .monospaced)).textSelection(.enabled) }
-            }
-            .frame(maxWidth: .infinity, alignment: .topLeading)
-            .padding(8)
-        }
-        .frame(height: Self.areaHeight)
-        .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.primary.opacity(0.08)))
-    }
-
-    @ViewBuilder private var preview: some View {
-        Group {
-            if let err = session.formatError {
-                Text(err).font(.system(size: 12)).foregroundStyle(.orange).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            } else if let f = session.formatted {
-                ScrollView([.vertical, .horizontal]) {
-                    Text(Self.highlighted(f)).font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .topLeading)
-                }
-            } else {
-                Text("Formatted preview").foregroundStyle(.tertiary).font(.system(size: 13)).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            }
-        }
-        .padding(8)
-        .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.primary.opacity(0.08)))
-    }
-
     static func color(_ t: PrettyPrint.Token) -> Color {
         switch t {
         case .key, .tag: Color(red: 0.12, green: 0.40, blue: 0.80)
@@ -282,33 +257,6 @@ struct PasteToolsView: View {
             out[lo..<hi].foregroundColor = color(span.token)
         }
         return out
-    }
-
-    private func tablePreview(_ t: TextTable.Table, height: CGFloat) -> some View {
-        let num = t.numericColumns
-        return ScrollView([.vertical, .horizontal]) {
-            Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
-                GridRow {
-                    ForEach(Array(t.header.enumerated()), id: \.offset) { i, h in cell(h, bold: true, right: num[i]) }
-                }
-                ForEach(Array(t.rows.prefix(60).enumerated()), id: \.offset) { _, r in
-                    GridRow { ForEach(Array(r.enumerated()), id: \.offset) { i, c in cell(c, bold: false, right: i < num.count && num[i]) } }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .topLeading)
-        }
-        .frame(height: height)
-        .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.primary.opacity(0.08)))
-        .overlay { if t.isEmpty { Text("Table preview").foregroundStyle(.tertiary).font(.system(size: 13)) } }
-    }
-
-    private func cell(_ s: String, bold: Bool, right: Bool) -> some View {
-        Text(s).font(.system(size: 12, weight: bold ? .semibold : .regular)).lineLimit(2)
-            .padding(.horizontal, 8).padding(.vertical, 4)
-            .frame(minWidth: 70, alignment: right ? .trailing : .leading)
-            .background(bold ? Color.primary.opacity(0.07) : .clear)
-            .overlay(Rectangle().stroke(Color.primary.opacity(0.12), lineWidth: 0.5))
     }
 
     // MARK: Find Window

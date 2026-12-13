@@ -129,12 +129,16 @@ extension LensApp {
         case "grammar.outlook": grammarOutlookDraft()
         case "grammar.edit-prompt": menuEditGrammarPrompt()
         case "grammar.clear-history": menuClearGrammarHistory()
+        case "tool.find", "tool.expand":
+            guard case .tool(let s) = model.mode, s.tool == .formatText else { return }
+            if id == "tool.find" { runFormatKey(.openFind, s) } else { expandPreview(s) }
         case "tool.copy-close", "tool.save", "tool.copy":
             guard case .tool(let s) = model.mode else { return }
             switch (s.tool, id) {
             case (.createFile, _): saveFile(s)
             case (_, "tool.copy-close"): s.mode == .table ? copyTableForOutlook(s) : copyFormatted(s, close: true)
-            case (_, "tool.save"): s.mode == .table ? saveTable(s) : saveFormatted(s)
+            case (.formatText, "tool.save"): runFormatKey(.openSave, s)
+            case (_, "tool.save"): saveFile(s)
             default: s.mode == .table ? copyMarkdown(s) : copyFormatted(s, close: false)
             }
         default: Log.error("quick", "no handler for \(id)")

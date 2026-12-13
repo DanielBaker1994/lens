@@ -16,7 +16,7 @@ final class ToolSession {
     var text = "" { didSet { if tool == .formatText, mode == .prettyPrint, oldValue != text { scheduleFormat() } } }
     /// Format Text: the mode shown (Tab / ⌘1–⌘4 / a click change it; the text stays) and the two chips of To Grep / To SQL
     var mode: FormatTextMode = .prettyPrint {
-        didSet { if mode != oldValue { status = nil; if mode == .prettyPrint { scheduleFormat() } } }
+        didSet { if mode != oldValue { status = nil; preview.saveBar = nil; if mode == .prettyPrint { scheduleFormat() } } }
     }
     var grepWrap = true
     var sqlIN = true
@@ -37,6 +37,10 @@ final class ToolSession {
     let saveDir: String
     /// where this mode saves (`[prettyprint]` / `[text-table]` `save-dir`)
     var modeSaveDir: String { tool == .formatText ? mode.saveDir(settings) : saveDir }
+    /// Format Text: the preview's Find and Save-bar state (⌘F, ⌘S; `FormatPreviewWindow.swift`)
+    let preview = FormatPreviewState()
+    /// the Expand chip (set by `LensApp.openTool`)
+    @ObservationIgnored var onExpand: (() -> Void)?
     @ObservationIgnored private var formatTask: Task<Void, Never>?
     @ObservationIgnored private var countdownTask: Task<Void, Never>?
 
@@ -55,7 +59,7 @@ final class ToolSession {
     func stop() { formatTask?.cancel(); countdownTask?.cancel() }
 
     var footer: String {
-        if tool == .formatText { return mode.footer }
+        if tool == .formatText { return preview.saveBar != nil ? FormatTextMode.saveFooter : preview.findOpen ? FormatTextMode.findFooter : mode.footer }
         guard tool == .findWindow else { return tool.footer }
         switch phase {
         case .countdown: return "Esc Back"
@@ -63,6 +67,13 @@ final class ToolSession {
         case .confirm: return "⏎ Kill   Esc Back"
         default: return "Esc Back"
         }
+    }
+
+    /// What the preview shows now (only the current mode's result is computed)
+    var snapshot: FormatSnapshot {
+        FormatSnapshot(mode: mode, rawText: text, formatted: formatted, error: formatError,
+                       grepOut: mode == .toGrep ? grep.output : "", sqlOut: mode == .toSQL ? sql.output : "",
+                       table: mode == .table ? table : TextTable.Table.empty, saveDir: modeSaveDir)
     }
 
     // MARK: Text to Table

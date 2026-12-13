@@ -870,4 +870,30 @@ struct QuickMenuGuardTests {
         // Space in Recent marks AND advances selection to the next row
         #expect(recent.contains("if model.selected + 1 < rows.count, !rows[model.selected + 1].isSearch { model.selected += 1 }"))
     }
+
+    // MARK: Format Text: Find, Expand, inline Save (docs/UI-SURFACES.md §2.10)
+
+    @Test func formatTextFindExpandSaveAreOnEverySurface() {
+        let doc = UIConsistencyGuardTests.read("docs/UI-SURFACES.md")
+        let pasteView = UIConsistencyGuardTests.read("Sources/Lens/UI/PasteToolsView.swift")
+        let window = UIConsistencyGuardTests.read("Sources/Lens/UI/FormatPreviewWindow.swift")
+        let tools = UIConsistencyGuardTests.read("Sources/Lens/App/LensApp+Tools.swift")
+        let quick = UIConsistencyGuardTests.read("Sources/Lens/App/LensApp+QuickActions.swift")
+        for s in ["FormatPreviewWindow.swift", "FormatPreviewKey", "PreviewFind", "FormatSaveName", "Expand Preview", "Find in Preview", "1040 × 720"] {
+            #expect(doc.contains(s), "docs/UI-SURFACES.md §1 / §2.10 must mention \(s)")
+        }
+        // palette and window run the same key intents; the window is the theme's dark card, never the system accent or glass
+        #expect(tools.contains("FormatPreviewKey.intent(") && window.contains("FormatPreviewKey.intent("))
+        #expect(!window.contains("Color.accentColor") && !window.contains(".glassEffect") && !window.contains("lensGlass") && !window.contains("NSSavePanel") && !window.contains("NSAlert"))
+        #expect(window.contains("width: 1040, height: 720") && window.contains(".darkAqua") && window.contains("LensInk."))
+        // ⌘K rows run the same code as the keys
+        #expect(quick.contains("\"tool.find\"") && quick.contains("\"tool.expand\"") && quick.contains("expandPreview(s)"))
+        // Raycast principles: no ⌘1–⌘4 badges on the pills, the Expand chip is in the palette's pane
+        #expect(!pasteView.contains("\"⌘\\(m.index + 1)\"") && !pasteView.contains("(⌘\\(m.index + 1)"), "no ⌘1–⌘4 on the mode pills")
+        #expect(pasteView.contains("FormatResultView(") && pasteView.contains("FormatSaveBar("))
+        #expect(!LensKeys.rows(for: .tool).contains { $0.keys.contains("⌘1") }, "no ⌘1–⌘4 row on the key sheet")
+        #expect(LensKeys.rows(for: .tool).contains { $0.keys == "⌘F  ⌃F" })
+        let ids = QuickCatalog.tool(.formatText, mode: .prettyPrint).map(\.id)
+        #expect(ids.contains("tool.find") && ids.contains("tool.expand") && ids.contains("tool.save"))
+    }
 }

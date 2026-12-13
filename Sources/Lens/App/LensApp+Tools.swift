@@ -22,6 +22,7 @@ extension LensApp {
         // Format Text: what was typed in the Tools filter names the mode (`grep`, `sql`, …), else the clipboard decides
         let mode = tool == .formatText ? (forced ?? FormatTextMode.initial(query: model.query, clipboard: clip)) : .prettyPrint
         let session = ToolSession(tool, text: clip, saveDir: tool.saveDir(tables), mode: mode, settings: tables)
+        session.onExpand = { [weak self, weak session] in if let session { self?.expandPreview(session) } }
         if tool == .createFile { session.field = .name }
         navStack.append((model.mode, model.query))
         model.query = ""
@@ -43,6 +44,11 @@ extension LensApp {
     func handleTool(_ k: KeyStroke, _ s: ToolSession) -> Bool {
         let cmdShift = k.cmd && k.shift && !k.ctrl && !k.opt
         let isReturn = k.keyCode == 36 || k.keyCode == 76
+        // Format Text's Find and Save bars own ⌘F ⌃F ⌘S, ⏎ ⇧⏎ ⌘G ⌘⇧G and Esc while they are open (Esc closes the bar, not the palette)
+        if s.tool == .formatText, let key = FormatPreviewKey.intent(k, findOpen: s.preview.findOpen, saveOpen: s.preview.saveBar != nil) {
+            runFormatKey(key, s)
+            return true
+        }
         if NavigationKey.classify(k) == .escape {
             if case .confirm = s.phase { s.phase = .list; model.onLayout?(); return true }
             s.stop()
@@ -54,20 +60,20 @@ extension LensApp {
             s.field = s.field == .name ? .box : .name
             return true
         }
-        let save = k.cmdOnly && NavigationKey.key(k, "s", 1)
+        let save = k.cmdOnly && NavigationKey.key(k, "s", 1)   // Create File's; Format Text's ⌘S is the Save bar above
         let copyOnly = cmdShift && NavigationKey.key(k, "c", 8)
         switch s.tool {
         case .createFile:
             if (k.cmdOnly && isReturn) || (isReturn && k.noModifiers && s.field == .name) || save { saveFile(s); return true }
         case .formatText:
-            if handleFormatText(k, s, save: save, copyOnly: copyOnly, cmdShift: cmdShift, isReturn: isReturn) { return true }
+            if handleFormatText(k, s, copyOnly: copyOnly, cmdShift: cmdShift, isReturn: isReturn) { return true }
         case .findWindow: break
         }
         return false
     }
 
-    /// Format Text: Tab / ⇧Tab / ⌘1–⌘4 switch mode (the text stays), ⌘G / ⌘I / ⌘' are the chips, the rest is per mode.
-    private func handleFormatText(_ k: KeyStroke, _ s: ToolSession, save: Bool, copyOnly: Bool, cmdShift: Bool, isReturn: Bool) -> Bool {
+    /// Format Text: Tab / ⇧Tab (and ⌘1–⌘4, not advertised) switch mode (the text stays), ⌘G / ⌘I / ⌘' are the chips, the rest is per mode.
+    private func handleFormatText(_ k: KeyStroke, _ s: ToolSession, copyOnly: Bool, cmdShift: Bool, isReturn: Bool) -> Bool {
         if k.keyCode == NavigationKey.Code.tab, !k.cmd, !k.ctrl, !k.opt {
             setFormatMode(s, k.shift ? s.mode.previous : s.mode.next); return true
         }
@@ -82,7 +88,6 @@ extension LensApp {
             if cmdShift && isReturn { saveTable(s); return true }
             if k.cmdOnly && isReturn { copyTableForOutlook(s); return true }
             if copyOnly { copyMarkdown(s); return true }
-            if save { saveTable(s); return true }
             if k.cmdOnly && NavigationKey.key(k, "e", 14) {
                 guard !s.table.isEmpty else { say(s, "No table in the box", error: true); return true }
                 openOutlookDraft(markdown: TextTable.markdown(s.table)); return true
@@ -91,7 +96,6 @@ extension LensApp {
         }
         if k.cmdOnly && isReturn { copyFormatted(s, close: true); return true }
         if copyOnly { copyFormatted(s, close: false); return true }
-        if save { saveFormatted(s); return true }
         return false
     }
 
@@ -166,22 +170,22 @@ extension LensApp {
         if close { hide(); announce(s.mode.copiedTitle, "⌘V to paste") } else { say(s, "Copied") }
     }
 
-    func saveFormatted(_ s: ToolSession) {
-        guard !empty(s.text) else { return say(s, "Nothing to save: the box is empty", error: true) }
-        let out = s.output
-        guard !out.isEmpty else { return say(s, "Nothing to save: no items found", error: true) }
-        do {
-            let path: String
-            if s.mode == .prettyPrint { path = try PrettyPrint.save(out, dir: s.modeSaveDir) }
-            else {
-                path = s.mode.listSavePath(dir: s.modeSaveDir)
-                try FileManager.default.createDirectory(atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
-                try Data(out.utf8).write(to: URL(fileURLWithPath: path), options: .atomic)
-            }
-            TextIO.setClipboard(path)
-            NotificationCenter.default.post(name: .lensRecentAdd, object: nil, userInfo: ["path": path, "why": "filefast"])
-            say(s, "Saved, path copied: \(path)")
-        } catch { say(s, "Could not save: \(error.localizedDescription)", error: true) }
+    /// The Format Text bars (`FormatPreviewKey`): Find (⌘F / ⌃F), Save name (⌘S). The view takes the keyboard back when the last bar closes.
+    func runFormatKey(_ key: FormatPreviewKey, _ s: ToolSession) {
+        s.preview.snapshot = s.snapshot
+        if key == .openFind, s.preview.snapshot.searchText.isEmpty, s.preview.findQuery.isEmpty { Log.info("tool", "format-text: find opened over an empty preview") }
+        s.preview.run(key)
+        if key == .confirmSave, let note = s.preview.note { say(s, note, error: s.preview.noteIsError) }
+        if key == .openSave, s.preview.saveBar == nil, let note = s.preview.note { say(s, note, error: true) }
+    }
+
+    /// Expand: the preview in its own big window (the palette closes; the window keeps a copy and the Find query)
+    func expandPreview(_ s: ToolSession) {
+        let snap = s.snapshot
+        guard !snap.isEmpty else { return say(s, "Nothing to expand: the box is empty", error: true) }
+        let find = s.preview
+        hide(restoreFocus: false)
+        FormatPreviewWindow.shared.show(snapshot: snap, findQuery: find.findQuery, findOpen: find.findOpen)
     }
 
     /// HTML (Outlook's inline-styled table) + Markdown as the plain twin.
