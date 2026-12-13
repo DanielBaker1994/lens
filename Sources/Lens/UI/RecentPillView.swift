@@ -66,8 +66,13 @@ extension PaletteModel {
     /// The footer verb of ⏎: Preview on one picture, else what the app in front needs.
     var recentEnterVerb: String { recentOpensPreview ? "Preview" : recentEnter.verb }
 
+    /// Marks that ⏎ and the row menu act on: the marked rows the filter shows (`RecentList.targets` ignores the others).
+    var markedShown: Int { recentRows.filter { !$0.isSearch && recent.marks.contains($0.id) }.count }
+    /// Marked rows the current filter hides (they stay marked, but nothing acts on them until the filter shows them).
+    var markedHidden: Int { max(0, recent.marks.count - markedShown) }
+
     func recentFooter(esc: String) -> String {
-        let n = recent.marks.count
+        let n = markedShown
         if pills.current == .screenshots { return ShotList.footer(marked: n, verb: recentEnterVerb, esc: esc) }
         var parts = ["⏎ \(recentEnterVerb)\(n > 1 ? " \(n)" : "")", "Space Mark", "⇧Space Look", "⌘K Actions", "⌘F Search today"]
         if inTerminal { parts.append("⌃U SCP") }
@@ -147,9 +152,11 @@ struct RecentListView: View {
 
     private func headerLine(_ rows: [RecentList.Row]) -> String? {
         if let n = model.recent.note { return n }
-        let m = model.recent.marks.count
-        if m > 0, model.showsShots { return ShotList.markedLine(m, verb: model.recentEnterVerb) }
-        if m > 0 { return "\(m) marked · drag one of them to take all \(m) · ⏎ \(model.recentEnter.verb) them" }
+        let m = model.markedShown, h = model.markedHidden
+        let hidden = h > 0 ? " · \(h) more marked, hidden by the filter" : ""
+        if m == 0, h > 0 { return "\(h) marked, hidden by the filter · clear it to see them" }
+        if m > 0, model.showsShots { return ShotList.markedLine(m, verb: model.recentEnterVerb) + hidden }
+        if m > 0 { return "\(m) marked · drag one of them to take all \(m) · ⏎ \(model.recentEnterVerb) \(m == 1 ? "it" : "them")" + hidden }
         return nil
     }
 

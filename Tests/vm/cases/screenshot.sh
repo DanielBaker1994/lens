@@ -28,12 +28,12 @@ check "lens-shot logs to lens-shot.log" 'grep -q "lens-shot 0.1.0: pid $P" $SHOT
 osascript -e 'tell application "Finder" to activate'; sleep 1
 pbcopy </dev/null
 HIST=~/Library/Application\ Support/Lens/screenshots
-BEFORE=$(ls $HIST 2>/dev/null | wc -l | tr -d ' ')
+MARK=$(mktemp /tmp/shot-mark.XXXXXX)   # the history is capped (history.max): a full folder keeps its count, so look for a newer file
 sock 'screenshot\t--region\t300x200+100+100' 5 >/dev/null; sleep 1.5
 screencapture -x ~/lens/runs/screenshot-region.png
 ~/lens/bin/keytap 36; sleep 2
 check "region capture puts a PNG on the clipboard" 'osascript -e "clipboard info" | grep -q "PNGf"'
-check "…and keeps it in the history folder" '[ "$(ls $HIST 2>/dev/null | wc -l | tr -d " ")" -gt "$BEFORE" ]'
+check "…and keeps it in the history folder" '[ -n "$(find "$HIST" -name "shot-*.png" -newer "$MARK" 2>/dev/null | head -1)" ]'
 check "lens-shot is idle again" '[ "$(sock state 3 | grep -c "\"screenshotBusy\":false")" = 1 ]'
 
 # 3. Copy Text over a known image
