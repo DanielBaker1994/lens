@@ -44,7 +44,7 @@ final class RecentService {
         w.onLog = { line in Log.info("recent", line) }
         w.start()
         watch = w
-        // Create File / Pretty Print / Text to Table ⌘S post `lens.recent.add` (path, why): the file shows in Recent at once
+        // Create File / Format Text ⌘S post `lens.recent.add` (path, why): the file shows in Recent at once
         addObserver = NotificationCenter.default.addObserver(forName: .lensRecentAdd, object: nil, queue: .main) { [weak self] n in
             guard let path = n.userInfo?["path"] as? String else { return }
             let why = (n.userInfo?["why"] as? String).flatMap(RecentWhy.init(rawValue:)) ?? .created

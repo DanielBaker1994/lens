@@ -165,7 +165,7 @@ final class PaletteModel {
         case scpLine
         /// Grammar fast…: one large multi-line box (`grammarText`), ⌘⏎ polishes it headless and the result lands on the clipboard
         case grammarFast
-        /// Create File / Pretty Print / Text to Table / Find Window (Tools pill; `PasteToolsView`, keys `LensApp.handleTool`)
+        /// Create File / Format Text / Find Window (Tools tab; `PasteToolsView`, keys `LensApp.handleTool`)
         case tool(ToolSession)
     }
 

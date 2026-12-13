@@ -21,7 +21,7 @@ import Foundation
         let t: [String: [String: TOMLValue]] = ["filefast": ["save-dir": .string("~/notes")], "text-table": ["save-dir": .string("  ")]]
         #expect(PasteTool.createFile.saveDir(t) == NSHomeDirectory() + "/notes")
         #expect(PasteTool.createFile.saveDir([:]) == "/tmp/filefast")
-        #expect(PasteTool.textTable.saveDir(t) == "/tmp/text-table")
+        #expect(PasteTool.formatText.saveDir(t) == "/tmp", "Format Text saves per mode: FormatTextMode.saveDir")
     }
 
     @Test func createFileDatedFolderAndNames() throws {
@@ -96,5 +96,131 @@ import Foundation
     @Test func refusals() {
         #expect(FindWindow.refusal(pid: 1, own: 9) != nil && FindWindow.refusal(pid: 9, own: 9) != nil && FindWindow.refusal(pid: 10, own: 9) == nil)
         #expect(FindWindow.countdown(2) == "Point at the window: 2 s")
+    }
+}
+
+@Suite struct FormatTextTests {
+    @Test func modesTabOrderAndWrap() {
+        #expect(FormatTextMode.allCases.map(\.title) == ["Pretty Print", "Table", "To Grep", "To SQL"])
+        #expect(FormatTextMode.allCases.map(\.rawValue) == ["pretty-print", "table", "to-grep", "to-sql"])
+        #expect(FormatTextMode.prettyPrint.next == .table && FormatTextMode.toSQL.next == .prettyPrint)
+        #expect(FormatTextMode.prettyPrint.previous == .toSQL && FormatTextMode.table.previous == .prettyPrint)
+        #expect(FormatTextMode.mode(digit: 1) == .prettyPrint && FormatTextMode.mode(digit: 4) == .toSQL)
+        #expect(FormatTextMode.mode(digit: 0) == nil && FormatTextMode.mode(digit: 5) == nil)
+        #expect(FormatTextMode.stripTitle == "Pretty Print · Table · To Grep · To SQL")
+    }
+
+    @Test func rowIsOneFormatTextRowWithKeywords() {
+        let a = ToolRows.actions(for: .tools, rex: true)
+        let f = a.first { $0.title == "Format Text" }!
+        #expect(f.id == "tool-format-text" && f.run == "lens:tool:format-text" && f.icon == "text.alignleft")
+        #expect(ToolRows.detail(id: f.id) == "Pretty Print · Table · To Grep · To SQL")
+        #expect(PasteTool.tool(ofRun: f.run) == .formatText)
+        #expect(!a.contains { $0.title == "Pretty Print" || $0.title == "Text to Table" })
+        for q in ["format", "pretty", "json", "xml", "table", "grep", "sql", "in"] {
+            let items = a.map { PaletteItem(action: $0, entity: nil, score: 0) }
+            #expect(ActionMatcher.filter(items, query: q).contains { $0.title == "Format Text" }, "`\(q)` finds Format Text")
+        }
+    }
+
+    @Test func keysAreDocumentedAndNeverShadowQuit() {
+        let keys = LensKeys.table.filter { $0.scope == "tool" }.map(\.keys)
+        for k in ["⌘G", "⌘I", "⌘'", "⌘1–⌘4", "⇧Tab", "Tab"] { #expect(keys.contains(k), Comment(rawValue: "\(k) is on the key sheet")) }
+        #expect(!keys.contains("⌘Q"))
+        for m in FormatTextMode.allCases { #expect(m.footer.contains("Tab Next mode") && m.footer.contains("Esc")) }
+        #expect(FormatTextMode.toGrep.footer.contains("⌘G") && FormatTextMode.toSQL.footer.contains("⌘I") && FormatTextMode.toSQL.footer.contains("⌘'"))
+        #expect(FormatTextMode.allCases.allSatisfy { !$0.footer.contains("⌘Q") })
+    }
+
+    @Test func filterPicksTheMode() {
+        #expect(FormatTextMode.mode(forQuery: "grep") == .toGrep)
+        #expect(FormatTextMode.mode(forQuery: "to SQL") == .toSQL)
+        #expect(FormatTextMode.mode(forQuery: "table") == .table)
+        for q in ["pretty", "json", "xml"] { #expect(FormatTextMode.mode(forQuery: q) == .prettyPrint) }
+        #expect(FormatTextMode.mode(forQuery: "") == nil && FormatTextMode.mode(forQuery: "in") == nil && FormatTextMode.mode(forQuery: "format") == nil)
+        // the filter beats the clipboard
+        #expect(FormatTextMode.initial(query: "sql", clipboard: "{\"a\":1}") == .toSQL)
+    }
+
+    @Test func autoDetectFromTheClipboard() {
+        #expect(FormatTextMode.autoDetect(clipboard: "{\"a\":1}") == .prettyPrint)
+        #expect(FormatTextMode.autoDetect(clipboard: "  [1,2]") == .prettyPrint)
+        #expect(FormatTextMode.autoDetect(clipboard: "<a><b/></a>") == .prettyPrint)
+        #expect(FormatTextMode.autoDetect(clipboard: "Name\tPoints\nAda\t5\nBob\t12\n") == .table)
+        #expect(FormatTextMode.autoDetect(clipboard: "") == .prettyPrint)
+        #expect(FormatTextMode.autoDetect(clipboard: "foo bar baz") == .prettyPrint, "arbitrary text lands on tab 1")
+        #expect(FormatTextMode.initial(query: "", clipboard: "Name\tPoints\nAda\t5\n") == .table)
+    }
+
+    @Test func saveDirsKeepTheOldSettings() {
+        let t: [String: [String: TOMLValue]] = ["prettyprint": ["save-dir": .string("~/pp")], "text-table": ["save-dir": .string("/var/tt")]]
+        #expect(FormatTextMode.prettyPrint.saveDir(t) == NSHomeDirectory() + "/pp")
+        #expect(FormatTextMode.toGrep.saveDir(t) == NSHomeDirectory() + "/pp" && FormatTextMode.toSQL.saveDir(t) == NSHomeDirectory() + "/pp")
+        #expect(FormatTextMode.table.saveDir(t) == "/var/tt")
+        #expect(FormatTextMode.prettyPrint.saveDir([:]) == "/tmp" && FormatTextMode.toGrep.saveDir([:]) == "/tmp")
+        #expect(FormatTextMode.table.saveDir([:]) == "/tmp/text-table")
+        let d = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 13, hour: 9, minute: 5, second: 7))!
+        #expect(FormatTextMode.toGrep.listSavePath(dir: "/tmp/", date: d) == "/tmp/to-grep-20261213-090507.txt")
+        #expect(FormatTextMode.toSQL.listSavePath(dir: "/tmp", date: d) == "/tmp/to-sql-20261213-090507.sql")
+    }
+
+    // MARK: To Grep
+
+    @Test func grepJoinsAndWraps() {
+        let r = FormatText.toGrep("foo bar\nbaz\t qux  ")
+        #expect(r.output == "grep -E 'foo|bar|baz|qux'" && r.count == 4 && r.dupesRemoved == 0)
+        #expect(FormatText.toGrep("12345\n67890", wrapCommand: false).output == "12345|67890")
+    }
+    @Test func grepDedupesInFirstSeenOrder() {
+        let r = FormatText.toGrep("b a b c a b", wrapCommand: false)
+        #expect(r.output == "b|a|c" && r.count == 3 && r.dupesRemoved == 3)
+        let k = FormatText.toGrep("b a b", wrapCommand: false, dedupe: false)
+        #expect(k.output == "b|a|b" && k.count == 3 && k.dupesRemoved == 0)
+    }
+    @Test func grepEmptyAndShellQuoting() {
+        for e in ["", "  \n\t "] { let r = FormatText.toGrep(e); #expect(r.output == "" && r.count == 0) }
+        #expect(FormatText.toGrep("it's ok", wrapCommand: true).output == "grep -E 'it'\\''s|ok'")
+        // raw by default: a dot or bracket is the user's regex
+        #expect(FormatText.toGrep("10.0.0.1 err[1]", wrapCommand: false).output == "10.0.0.1|err[1]")
+        #expect(FormatText.toGrep("10.0.0.1 err[1]", wrapCommand: false, escapeRegex: true).output == "10\\.0\\.0\\.1|err\\[1\\]")
+    }
+
+    // MARK: To SQL
+
+    @Test func sqlNumbersStayBare() {
+        let r = FormatText.toSQL("101\n102\n103")
+        #expect(r.output == "IN (101, 102, 103)" && r.count == 3 && !r.quoted)
+        #expect(FormatText.toSQL("101,102 , 103", includeIN: false).output == "(101, 102, 103)")
+        #expect(FormatText.toSQL("-5 0 0.5 12.25").output == "IN (-5, 0, 0.5, 12.25)")
+    }
+    @Test func sqlLeadingZerosAreStrings() {
+        let r = FormatText.toSQL("00123 45")
+        #expect(r.output == "IN ('00123', '45')" && r.quoted, "one non-number quotes them all")
+        for t in ["00123", "007", "-007", "01.5", "1.", ".5", "1e5", "+1", "0x1F"] { #expect(!FormatText.isCleanNumber(t), Comment(rawValue: t)) }
+        for t in ["0", "0.5", "-0.25", "10", "9007199254740993"] { #expect(FormatText.isCleanNumber(t), Comment(rawValue: t)) }
+    }
+    @Test func sqlQuotesAndEscapes() {
+        let r = FormatText.toSQL("abc def O'Brien")
+        #expect(r.output == "IN ('abc', 'def', 'O''Brien')" && r.quoted)
+        #expect(FormatText.toSQL("1 2", quoteMode: .quoted).output == "IN ('1', '2')")
+        #expect(FormatText.toSQL("abc def", quoteMode: .unquoted, includeIN: false).output == "(abc, def)")
+        #expect(FormatText.toSQL("abc", quoteMode: .auto, includeIN: false).output == "('abc')")
+    }
+    @Test func sqlTokenizesAlreadyQuotedLists() {
+        #expect(FormatText.sqlTokens("'123', '456'") == ["123", "456"])
+        #expect(FormatText.sqlTokens("\"a\",\"b\"\n\"c\"") == ["a", "b", "c"])
+        #expect(FormatText.sqlTokens(" , ,\n''  ") == [])
+        #expect(FormatText.toSQL("'123', '456'").output == "IN (123, 456)")
+    }
+    @Test func sqlDedupeAndEmpty() {
+        let r = FormatText.toSQL("1\n2\n1\n1,3")
+        #expect(r.output == "IN (1, 2, 3)" && r.count == 3 && r.dupesRemoved == 2)
+        #expect(FormatText.toSQL("1 1", dedupe: false).output == "IN (1, 1)")
+        let e = FormatText.toSQL("")
+        #expect(e.output == "" && e.count == 0 && !e.quoted)
+    }
+    @Test func quoteModeCycle() {
+        #expect(SQLQuoteMode.auto.next == .quoted && SQLQuoteMode.quoted.next == .unquoted && SQLQuoteMode.unquoted.next == .auto)
+        #expect(SQLQuoteMode.allCases.map(\.title) == ["Auto", "Quoted", "Unquoted"])
     }
 }

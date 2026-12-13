@@ -1,8 +1,8 @@
 import LensCore
 import SwiftUI
 
-/// The Tools-pill steps that are not a list: Create File (name + paste box), Pretty Print (box + highlighted preview),
-/// Text to Table (box + table preview), Find Window (countdown, then the candidate list). Shown by `PaletteView` in `.tool`.
+/// The Tools-tab steps that are not a list: Create File (name + paste box), Format Text (one fixed-size panel with a mode strip:
+/// Pretty Print · Table · To Grep · To SQL), Find Window (countdown, then the candidate list). Shown by `PaletteView` in `.tool`.
 /// Keys are `LensApp.handleTool`; the pure rules are `PasteTools.swift` / `TextTable.swift`.
 struct PasteToolsView: View {
     let session: ToolSession
@@ -16,8 +16,7 @@ struct PasteToolsView: View {
         let box = CGFloat(PasteTool.boxLines) * 20 + 16
         switch session.tool {
         case .createFile: return CGSize(width: w, height: 40 + box + 56)
-        case .prettyPrint: return CGSize(width: w, height: box + 40 + 34)
-        case .textTable: return CGSize(width: w, height: 160 + 40 + 230 + 34)
+        case .formatText: return CGSize(width: CGFloat(PasteTool.formatWidth), height: CGFloat(PasteTool.formatHeight))   // the same in all four modes: Tab never resizes
         case .findWindow:
             let n = max(1, min(session.candidates.count, 8))
             return CGSize(width: 600, height: session.phase == .list ? CGFloat(n) * rowHeight + 70 : 190)
@@ -28,8 +27,7 @@ struct PasteToolsView: View {
         Group {
             switch session.tool {
             case .createFile: createFile
-            case .prettyPrint: prettyPrint
-            case .textTable: textTable
+            case .formatText: formatText
             case .findWindow: findWindow
             }
         }
@@ -92,23 +90,147 @@ struct PasteToolsView: View {
         .frame(maxHeight: .infinity, alignment: .top)
     }
 
-    // MARK: Pretty Print
+    // MARK: Format Text
 
-    private var prettyPrint: some View {
+    static let areaHeight: CGFloat = 296
+
+    private var formatText: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 10) {
-                box(height: CGFloat(PasteTool.boxLines) * 20 + 16, placeholder: "Paste JSON or XML")
-                preview.frame(height: CGFloat(PasteTool.boxLines) * 20 + 16)
+            modeStrip
+            Group {
+                switch session.mode {
+                case .prettyPrint:
+                    HStack(alignment: .top, spacing: 10) {
+                        box(height: Self.areaHeight, placeholder: "Paste JSON or XML")
+                        preview.frame(height: Self.areaHeight)
+                    }
+                case .table:
+                    VStack(spacing: 8) {
+                        box(height: 118, placeholder: "Paste text: tabs, | pipes, commas, dashes, columns of spaces…")
+                        tablePreview(session.table, height: Self.areaHeight - 126)
+                    }
+                case .toGrep:
+                    HStack(alignment: .top, spacing: 10) {
+                        box(height: Self.areaHeight, placeholder: "Paste words, ids or file names: spaces or lines")
+                        listPreview(session.grep.output, empty: "grep -E pattern")
+                    }
+                case .toSQL:
+                    HStack(alignment: .top, spacing: 10) {
+                        box(height: Self.areaHeight, placeholder: "Paste ids or values: lines, spaces or commas")
+                        listPreview(session.sql.output, empty: "IN (…) list")
+                    }
+                }
             }
-            HStack {
-                Text(PrettyPrint.kind(of: session.text) == .text ? "JSON via jq · XML via xmllint" : "\(PrettyPrint.ext(session.text).uppercased()) · saves to \(session.saveDir)")
-                    .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+            .frame(height: Self.areaHeight)
+            HStack(spacing: 6) {
+                chips
                 Spacer()
                 statusLine
             }
+            .frame(height: 24)
+            Text(infoLine).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                .frame(height: 16, alignment: .leading)
         }
         .padding(16)
         .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    /// `Pretty Print · Table · To Grep · To SQL`: the palette's tab strip in a dark card; the active mode takes the accent
+    private var modeStrip: some View {
+        HStack(spacing: 2) {
+            ForEach(FormatTextMode.allCases, id: \.self) { m in
+                let on = m == session.mode
+                Button {
+                    session.mode = m
+                    session.field = .box
+                    focus = .box
+                } label: {
+                    HStack(spacing: 5) {
+                        Text(m.title).font(.system(size: 12, weight: on ? .semibold : .medium))
+                        Text("⌘\(m.index + 1)").font(.system(size: 10)).opacity(0.55)
+                    }
+                    .foregroundStyle(on ? AnyShapeStyle(LensInk.background) : AnyShapeStyle(LensInk.dim))
+                    .padding(.horizontal, 11).padding(.vertical, 4)
+                    .background(on ? LensInk.accent : .clear, in: Capsule())
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .focusable(false)
+                .focusEffectDisabled()
+                .help("\(m.title) (⌘\(m.index + 1), Tab)")
+                .accessibilityLabel("\(m.title) mode")
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+            Spacer()
+        }
+        .padding(3)
+        .background(LensInk.header, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.08)))
+    }
+
+    private func chip(_ label: String, key: String, help: String, action: @escaping () -> Void) -> some View {
+        Button {
+            action()
+            session.field = .box
+            focus = .box
+        } label: {
+            HStack(spacing: 5) {
+                Text(key).font(.system(size: 10)).opacity(0.6)
+                Text(label).font(.system(size: 11, weight: .medium, design: .monospaced))
+            }
+            .padding(.horizontal, 9).padding(.vertical, 3)
+            .background(LensInk.accent.opacity(0.18), in: Capsule())
+            .overlay(Capsule().stroke(LensInk.accent.opacity(0.5), lineWidth: 0.75))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .focusable(false)
+        .focusEffectDisabled()
+        .help(help)
+        .accessibilityLabel(help)
+    }
+
+    @ViewBuilder private var chips: some View {
+        switch session.mode {
+        case .toGrep:
+            chip(session.grepWrap ? "grep -E '…'" : "Pattern only", key: "⌘G", help: "Toggle grep -E wrapper / pattern only") { session.grepWrap.toggle() }
+        case .toSQL:
+            chip(session.sqlIN ? "IN (…)" : "(…)", key: "⌘I", help: "Toggle IN (…) / (…)") { session.sqlIN.toggle() }
+            chip("Quotes: \(session.sqlQuote.title)", key: "⌘'", help: "Cycle quotes: Auto / Quoted / Unquoted") { session.sqlQuote = session.sqlQuote.next }
+        default: EmptyView()
+        }
+    }
+
+    private var infoLine: String {
+        func counts(_ n: Int, _ dupes: Int) -> String { "\(n) item\(n == 1 ? "" : "s")" + (dupes > 0 ? " · \(dupes) duplicate\(dupes == 1 ? "" : "s") removed" : "") }
+        switch session.mode {
+        case .prettyPrint:
+            return PrettyPrint.kind(of: session.text) == .text ? "JSON via jq · XML via xmllint" : "\(PrettyPrint.ext(session.text).uppercased()) · saves to \(session.modeSaveDir)"
+        case .table:
+            let t = session.table
+            return t.isEmpty ? "No table yet" : "\(t.columns) columns · \(t.rows.count) rows · split on \(t.delimiterLabel)\(t.warnings.isEmpty ? "" : " · " + t.warnings.joined(separator: ", "))"
+        case .toGrep:
+            let g = session.grep
+            return g.count == 0 ? "Words are joined with | for grep -E · saves to \(session.modeSaveDir)" : counts(g.count, g.dupesRemoved) + " · saves to \(session.modeSaveDir)"
+        case .toSQL:
+            let q = session.sql
+            return q.count == 0 ? "Leading zeros stay text (00123) · saves to \(session.modeSaveDir)" : counts(q.count, q.dupesRemoved) + (q.quoted ? " · quoted" : " · numbers") + " · saves to \(session.modeSaveDir)"
+        }
+    }
+
+    /// To Grep / To SQL: the result, monospace, selectable, wrapping
+    private func listPreview(_ out: String, empty: String) -> some View {
+        ScrollView(.vertical) {
+            Group {
+                if out.isEmpty { Text(empty).foregroundStyle(.tertiary).font(.system(size: 13)) }
+                else { Text(out).font(.system(size: 12, design: .monospaced)).textSelection(.enabled) }
+            }
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .padding(8)
+        }
+        .frame(height: Self.areaHeight)
+        .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.primary.opacity(0.08)))
     }
 
     @ViewBuilder private var preview: some View {
@@ -149,25 +271,7 @@ struct PasteToolsView: View {
         return out
     }
 
-    // MARK: Text to Table
-
-    private var textTable: some View {
-        let t = session.table
-        return VStack(alignment: .leading, spacing: 8) {
-            box(height: 160, placeholder: "Paste text: tabs, | pipes, commas, dashes, columns of spaces…")
-            tablePreview(t)
-            HStack {
-                Text(t.isEmpty ? "No table yet" : "\(t.columns) columns · \(t.rows.count) rows · split on \(t.delimiterLabel)\(t.warnings.isEmpty ? "" : " · " + t.warnings.joined(separator: ", "))")
-                    .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
-                Spacer()
-                statusLine
-            }
-        }
-        .padding(16)
-        .frame(maxHeight: .infinity, alignment: .top)
-    }
-
-    private func tablePreview(_ t: TextTable.Table) -> some View {
+    private func tablePreview(_ t: TextTable.Table, height: CGFloat) -> some View {
         let num = t.numericColumns
         return ScrollView([.vertical, .horizontal]) {
             Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
@@ -180,7 +284,7 @@ struct PasteToolsView: View {
             }
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
-        .frame(height: 230)
+        .frame(height: height)
         .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.primary.opacity(0.08)))
         .overlay { if t.isEmpty { Text("Table preview").foregroundStyle(.tertiary).font(.system(size: 13)) } }
