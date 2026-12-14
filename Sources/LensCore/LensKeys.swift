@@ -67,7 +67,7 @@ public enum LensKeys {
         r(.palette, "⌃Tab  ⌃⇧Tab  ← →", "Switch tab too (← → while the filter is empty)"), r(.palette, "⌘/", "The keys of this step"),
         r(.palette, "⌘C ⌘X ⌘V ⌘A ⌘Z ⇧⌘Z", "Edit keys, in every field"), r(.palette, "⌃W", "Delete the word before the cursor"),
         r(.tools, "⏎", "Run the row"),
-        r(.tools, "1–9  ⌘1–⌘9", "Run row 1–9 at once: 1 Create File, 2 Grammar fast…, 3 SSH & SCP, 4 Format Text, 5 Find Window; 6, 7, 8… are this app's rows under “IN <APP>” (in a terminal with Rex that includes Pane Shot; the filter finds both)"),
+        r(.tools, "1–9  ⌘1–⌘9", "Run row 1–9 at once: 1 Create File, 2 Grammar fast…, 3 SSH & SCP, 4 File Sets, 5 Format Text, 6 Find Window; 7, 8, 9… are this app's rows under “IN <APP>” (in a terminal with Rex that includes Pane Shot; the filter finds both)"),
         r(.tools, "⌘Y", "Activity"), r(.tools, "⌃C  ⌘C", "Copy the full path of a path row (⌘C with an empty filter)"),
         r(.here, "⌘Y", "Activity"), r(.here, "⌃C  ⌘C", "Copy the full path of a path row (⌘C with an empty filter)"),
         r(.recent, "Space", "Mark the row (with a filter typed: press ↑ ↓ first to give the list the keyboard)"), r(.recent, "⌃A", "Mark every row shown"),
