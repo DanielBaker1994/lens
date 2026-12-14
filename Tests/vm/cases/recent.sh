@@ -1,7 +1,7 @@
 # recent: the native Recent Files tab (Bansho merge Phase 3a). Files created / downloaded (quarantine + rename) / renamed / moved in /
 # screenshot / ignored show up in recent.json with the right why; the palette lists them (Hyper+R opens on Recent), the Lens glob
-# filter narrows the list, Space marks, ⏎ in TextEdit copies the file(s), ⇧Space opens Quick Look, ⌘K shows the row menu,
-# ⌘R renames (the entry keeps its why), ⌘⌫ forgets, ⏎ in Finder reveals, in Terminal pastes the quoted path.
+# filter narrows the list, Space marks, ⏎ opens one text file in Lens's text viewer (Esc Esc closes) and anything else in its default app, ⌘K shows the grouped row menu,
+# ⌘R renames (the entry keeps its why), ⌘⌫ forgets, ⏎ in Finder opens too, in Terminal pastes the quoted path.
 # Screenshots: ~/lens/runs/recent-*.png.  Usage: Tests/vm/lens-vm run recent 240
 . ~/lens/bin/g.sh; . ~/lens/bin/term.sh
 mkdir -p ~/lens/runs
@@ -10,7 +10,7 @@ check() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; fails=$((fails
 snap() { screencapture -x ~/lens/runs/recent-$1.png; }
 D=~/lens-recent-case; STORE=~/lens/recent-test.json
 export LENS_RECENT=$STORE
-pkill -x qlmanage; rm -rf $D $STORE; mkdir -p $D
+rm -rf $D $STORE; mkdir -p $D
 sed 's/^hotkey = .*/hotkey = "hyper+space"/' ~/lens/test.toml > ~/lens/recent.toml
 printf '\n[recent]\nignore = ["*.skipme"]\n\n[hotkeys]\nrecent = "hyper+r"\n' >> ~/lens/recent.toml
 relaunch ~/lens/recent.toml
@@ -35,7 +35,7 @@ sleep 2
 
 # 1. the why of each kind of change
 echo hi > $D/created.txt; sleep 1.2
-echo x > $D/a.crdownload; xattr -w com.apple.quarantine "0083;5f3c;Safari;ABCD-1234" $D/a.crdownload; sleep 1.2
+printf '%%PDF-1.4\n' > $D/a.crdownload; xattr -w com.apple.quarantine "0083;5f3c;Safari;ABCD-1234" $D/a.crdownload; sleep 1.2
 mv $D/a.crdownload $D/report.pdf; sleep 1.2                      # a browser finishing a download: rename + quarantine
 mkdir -p $D/.stash; echo m > $D/.stash/m.txt; sleep 1.2
 mv $D/.stash/m.txt $D/moved.txt; sleep 1.2                       # moved in from a place the list never shows
@@ -55,7 +55,7 @@ check "Lens doctor has the Recent Files line"   'LENS_CONFIG=~/lens/recent.toml 
 # 2. TextEdit in front: Hyper+R opens on Recent, newest first (the screenshot), ⏎ = Copy
 osascript -e 'tell application "TextEdit" to activate' -e 'tell application "TextEdit" to make new document'; sleep 1.5
 hyper 15
-check "Hyper+R opens on Recent Files; ⏎ on the first row (a picture) is Preview" 'new | grep "recent: palette:" | tail -1 | grep -q "first Screenshot 2026-12-11 at 10.00.00.png.*⏎ Preview"'
+check "Hyper+R opens on Recent Files; ⏎ on the first row (a picture) is Open" 'new | grep "recent: palette:" | tail -1 | grep -q "first Screenshot 2026-12-11 at 10.00.00.png.*⏎ Open"'
 H_ALL=$(palette_h); G_ALL=$(lens_palette); snap 1-list
 check "the palette is up" '[ -n "$(lens_palette)" ]'
 ~/lens/bin/typekeys "*.pdf"; sleep 0.8; snap 2-filter
@@ -63,8 +63,8 @@ H_PDF=$(palette_h)
 check "a Lens glob (*.pdf) narrows the list but the palette keeps its size (one fixed size on every tab)" '[ -n "$H_ALL" ] && [ "$H_PDF" = "$H_ALL" ]'
 check "…and its whole frame (x y w h) is unchanged" '[ "$(lens_palette)" = "$G_ALL" ]'
 ~/lens/bin/keytap 36; sleep 1.5
-check "⏎ on report.pdf copies the file (file URL on the clipboard)" '[ "$(clipfiles)" = "$HOME/lens-recent-case/report.pdf" ]'
-check "⏎ logged Copy" 'new | grep -q "recent: ⏎ Copy: 1 file"'
+check "⏎ on report.pdf (not text, not a picture) opens it in its default app" 'new | grep -q "recent: open: 1 file(s) → system"'
+pkill -x Preview
 check "the palette closed" '[ -z "$(lens_palette)" ]'
 sleep 3; snap 3-toast
 
@@ -74,7 +74,8 @@ hyper 15
 ~/lens/bin/keytap 49; sleep 0.3; ~/lens/bin/keytap 125; sleep 0.3; ~/lens/bin/keytap 49; sleep 0.3   # mark row 0, down, mark row 1
 snap 4-marked
 ~/lens/bin/keytap 36; sleep 1.5
-check "two marked rows → two files copied together" '[ "$(clipfiles | wc -l | tr -d " ")" = 2 ]'
+check "two marked rows → both open in their default apps, never the viewer" 'new | grep -q "recent: open: 2 file(s) → system"'
+pkill -x Preview
 
 # 3b. Tab on Recent Files = the next tab (Recent Screenshots), in one press, with rows marked and with a filter typed; ↑↓ give the list the keyboard (Space marks)
 osascript -e 'tell application "TextEdit" to activate'; sleep 0.8
@@ -94,22 +95,22 @@ check "back on Recent, the filter is still there" 'new | grep "pill: →" | tail
 ~/lens/bin/keytap 125; sleep 0.3; ~/lens/bin/keytap 49; sleep 0.4; ~/lens/bin/keytap 126; sleep 0.3
 snap 4b-tab-marked
 ~/lens/bin/keytap 36; sleep 1.5
-check "↓ then Space marks with a filter typed: ⏎ copied the marked moved.txt, not the cursor row" '[ "$(clipfiles)" = "$HOME/lens-recent-case/moved.txt" ]'
+check "↓ then Space marks with a filter typed: ⏎ opened the marked moved.txt in the text viewer, not the cursor row" 'new | grep -q "recent: open: 1 file(s) → text" && new | grep -q "text-viewer: opened moved.txt"'
+snap 4c-text-viewer
+~/lens/bin/keytap 53; sleep 0.3; ~/lens/bin/keytap 53; sleep 0.8   # Esc Esc inside 0.8 s closes the viewer
+check "Esc Esc closed the text viewer" 'new | grep -q "text-viewer: closed moved.txt"'
 [ -z "$(lens_palette)" ] || { ~/lens/bin/keytap 53; sleep 0.8; ~/lens/bin/keytap 53; sleep 0.8; }
 
-# 4. Quick Look (⇧Space), the row menu (⌘K), 1–9
+# 4. the row menu (⌘K): grouped Open · Copy · Organize, Open With… swaps in the app rows, 1–9
 osascript -e 'tell application "TextEdit" to activate'; sleep 0.8
 hyper 15
-~/lens/bin/typekeys "report"; sleep 0.6; ~/lens/bin/keytap 125; sleep 0.3; ~/lens/bin/keytap 126; sleep 0.3   # report.pdf: not a picture (⇧Space on a picture is the floating preview)
-~/lens/bin/keytap 49 shift; sleep 2
-snap 5-quicklook
-check "⇧Space opens Quick Look" 'pgrep -x qlmanage >/dev/null && new | grep -q "recent: quick look: 1 file"'
-pkill -x qlmanage; sleep 0.8
-# Quick Look takes the keyboard from the palette, which closes (it never closes on a menu): open it again
-[ -z "$(lens_palette)" ] && hyper 15
+~/lens/bin/typekeys "report"; sleep 0.6; ~/lens/bin/keytap 125; sleep 0.3; ~/lens/bin/keytap 126; sleep 0.3   # report.pdf: not a picture
 ~/lens/bin/keytap 40 cmd; sleep 1
 snap 6-menu
-check "⌘K opens the searchable action menu with the row-menu commands (10+ for a file, plus Keyboard Shortcuts / Settings)" 'new | grep -qE "quick: ⌘K: 1[0-9] actions \(recent\."'
+check "⌘K opens the searchable action menu with the row-menu commands (Open, Open With…, Reveal… then Copy / Organize; no Quick Look / Preview / Merge)" 'new | grep -E "quick: ⌘K: [0-9]+ actions \(recent\.open, recent\.openWith, recent\.reveal" | grep -q .'
+~/lens/bin/keytap 53; sleep 0.5
+~/lens/bin/keytap 40 cmd; sleep 0.8; ~/lens/bin/typekeys "open with"; sleep 0.5; ~/lens/bin/keytap 36; sleep 1; snap 6b-open-with
+check "⌘K › Open With… lists the apps in the same menu (Esc goes back)" 'new | grep -q "quick: Open With…: [0-9]* rows"'
 ~/lens/bin/keytap 53; sleep 0.6
 ~/lens/bin/keytap 53; sleep 0.8; ~/lens/bin/keytap 53; sleep 0.6
 
@@ -127,10 +128,10 @@ snap 8-renamed
 check "⌘⌫ forgets: gone from recent.json, file still on disk" 'waitwhy renamed-by-lens.txt "" && [ -f $D/renamed-by-lens.txt ]'
 ~/lens/bin/keytap 53; sleep 0.4; ~/lens/bin/keytap 53; sleep 0.6
 
-# 6. the app in front decides ⏎: Finder = Reveal, a terminal = Paste path
+# 6. the app in front decides ⏎: Finder = Open, a terminal = Paste path
 osascript -e 'tell application "Finder" to activate'; sleep 1
 hyper 15
-check "Finder: the app verb is Reveal" 'new | grep "recent: palette:" | tail -1 | grep -q "app verb Reveal"'
+check "Finder: ⏎ is Open now (Reveal in Finder is a row)" 'new | grep "recent: palette:" | tail -1 | grep -q "app verb Open"'
 snap 9-finder
 ~/lens/bin/keytap 53; sleep 0.8
 term_setup
@@ -149,5 +150,4 @@ hyper 15
 check "Outlook Web: the verb is Attach" 'new | grep "recent: palette:" | tail -1 | grep -q "app verb Attach"'
 snap 11-outlook-web
 ~/lens/bin/keytap 53; sleep 0.5
-pkill -x qlmanage
 [ $fails = 0 ] && echo PASS || echo "FAIL ($fails)"

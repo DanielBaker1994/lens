@@ -10,7 +10,7 @@ public struct KeyRow: Codable, Equatable, Sendable {
 
 /// Where a key sheet is asked for: the step of the palette (or the other Lens panel) in front.
 public enum KeyScope: String, CaseIterable, Sendable {
-    case global, palette, tools, recent, screenshots, here, mark, fileSet, form, grammarFast, createFile, tool, findWindow, review, activity, toast, overlay
+    case global, palette, tools, recent, screenshots, here, mark, fileSet, form, grammarFast, createFile, tool, findWindow, textViewer, review, activity, toast, overlay
 
     public var title: String {
         switch self {
@@ -27,6 +27,7 @@ public enum KeyScope: String, CaseIterable, Sendable {
         case .createFile: "Create File"
         case .tool: "Format Text"
         case .findWindow: "Find Window"
+        case .textViewer: "Text viewer (Open on a text file)"
         case .review: "Review Drawer"
         case .activity: "Activity"
         case .toast: "Change toast"
@@ -71,12 +72,12 @@ public enum LensKeys {
         r(.here, "⌘Y", "Activity"), r(.here, "⌃C  ⌘C", "Copy the full path of a path row (⌘C with an empty filter)"),
         r(.recent, "Space", "Mark the row (with a filter typed: press ↑ ↓ first to give the list the keyboard)"), r(.recent, "⌃A", "Mark every row shown"),
         r(.recent, "⌘F", "Not here? Search all files changed today (Spotlight, same filter, same rows)"),
-        r(.recent, "⏎  ⌘O  double-click", "On one picture: the floating preview (Esc comes back to this list); on other files: what the footer says"),
-        r(.recent, "⇧Space", "Look: one picture opens the floating preview (the palette stays up, Esc comes back); other files and several marked: Quick Look"), r(.recent, "⌘⇧R", "Reveal in Finder"), r(.recent, "⌘R", "Rename… in place: the name without its extension is selected; ⏎ renames, Esc cancels"),
-        r(.recent, "⌘E  ⌘T", "On picture(s) (lens-shot running): Screenshot Editor (2+ numbered) · Copy Text"),
+        r(.recent, "⏎  ⌘O  double-click", "Open: one picture → the floating preview (Esc comes back to this list), one text file → the text viewer (j k gg G / n N, Esc Esc closes), anything else → its default app. In mail, Webex and terminals: Attach / Paste path (⌘O still opens)"),
+        r(.recent, "⌘K  right-click", "Actions: Open · Open With… (⌘K, then type an app: `textedit`) · Reveal in Finder · Copy · Pictures · Organize"), r(.recent, "⌘⇧R", "Reveal in Finder"), r(.recent, "⌘R", "Rename… in place: the name without its extension is selected; ⏎ renames, Esc cancels"),
+        r(.recent, "⌘E  ⌘T", "On picture(s) (lens-shot running): Screenshot Editor (2+ stacked and numbered; ⌘M does the same) · Copy Text"),
         r(.recent, "⌘⇧P", "Show / hide the preview pane on the right (filename | preview; on by default)"), r(.recent, "⌘⇧C", "Copy the file itself"), r(.recent, "⌃C  ⌘C", "Copy the path"), r(.recent, "⌘⌫", "Forget"), r(.recent, "⌃U", "Upload the marked files (SCP local → remote, any app)"),
-        r(.screenshots, "Space", "Mark the row"), r(.screenshots, "⏎  ⌘O  double-click", "On one picture: the floating preview (Esc comes back to this list); on several marked: as the footer says"),
-        r(.screenshots, "⇧Space", "Look: the floating preview of the picture (the palette stays up, Esc comes back)"), r(.screenshots, "⌘E", "Open in Screenshot Editor (2+ marked open numbered on the left, like Hyper+X)"), r(.screenshots, "⌘M", "Merge the marked pictures"),
+        r(.screenshots, "Space", "Mark the row"), r(.screenshots, "⏎  ⌘O  double-click", "Open: one picture → the floating preview (Esc comes back to this list); several marked: their default app"),
+        r(.screenshots, "⌘E", "Open in Screenshot Editor (2+ marked open stacked and numbered on the left, like Hyper+X; ⌘M does the same)"), r(.screenshots, "⌘K  right-click", "Actions: Open · Open With… · Reveal in Finder · Copy · Pictures · Organize"),
         r(.screenshots, "⌘⇧P", "Show / hide the large picture on the right (thumbnails | preview; on by default)"), r(.screenshots, "⌘T", "Copy the text from the picture"), r(.screenshots, "⌘⇧M", "Copy as Markdown"),
         r(.screenshots, "⌘⇧R  ⌘R  ⌘⇧C  ⌃C", "Reveal · Rename in place (stem selected, ⏎ renames, Esc cancels) · Copy file · Copy path (no Forget: the list is the folder)"),
         r(.mark, "Space  Tab", "Mark and step (⇧ steps up)"), r(.mark, "⌃A", "Mark every row shown"), r(.mark, "⏎", "Add the marks to the set"),
@@ -99,6 +100,11 @@ public enum LensKeys {
         r(.tool, "⌘G", "grep -E '…' ↔ pattern only (To Grep)"), r(.tool, "⌘I", "IN (…) ↔ (…) (To SQL)"), r(.tool, "⌘'", "Quotes: Auto → Quoted → Unquoted (To SQL; never ⌘Q, that quits)"),
         r(.findWindow, "↑ ↓  ⌃N ⌃P", "Move in the candidates"), r(.findWindow, "⏎", "Pick the window, then ⏎ again kills its app"), r(.findWindow, "⌘R", "Look again (2 s countdown)"),
         r(.findWindow, "Esc", "Back one step: Kill? → list → Tools"),
+        r(.textViewer, "j k  ↓ ↑  ⌃N ⌃P", "Move the cursor line down / up"), r(.textViewer, "h l  ← →", "Scroll long lines left / right"),
+        r(.textViewer, "gg  G", "Top / bottom (the first g waits a second for its second)"), r(.textViewer, "⌃D ⌃U  Space ⇧Space ⌃B", "Half page down / up · page down / up · page up"),
+        r(.textViewer, "/  ⌘F  ⌃F", "Find: ⏎ next, ⇧⏎ previous, Esc closes the bar and keeps the highlights"), r(.textViewer, "n  N", "Next / previous match (Find bar closed)"),
+        r(.textViewer, "Esc Esc", "First Esc: “Press Esc again to close” (0.8 s); second Esc closes. Esc also closes the Find bar and cancels a pending g"),
+        r(.textViewer, "q  ⌘W", "Close at once"), r(.textViewer, "⌃C  ⌘⇧C", "Copy the path · copy the text shown"),
         r(.review, "⏎", "Fix this issue"), r(.review, "⇧⏎", "Fix all safe issues"), r(.review, "D  ⌫", "Dismiss"), r(.review, "A", "Add the word to the dictionary"),
         r(.review, "J K  ↑ ↓", "Move"), r(.review, "Tab", "Back to the palette"),
         r(.activity, "J K  ↑ ↓", "Move"), r(.activity, "⌘.", "Cancel the job"), r(.activity, "C", "Copy the result"), r(.activity, "R", "Retry"),

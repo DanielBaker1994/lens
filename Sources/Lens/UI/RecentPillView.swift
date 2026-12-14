@@ -67,15 +67,8 @@ extension PaletteModel {
     /// What ⏎ does in the app in front (the footer verb).
     var recentEnter: RecentEnter { RecentEnter.resolve(bundleID: ctx.bundleID, url: ctx.url) }
 
-    /// ⏎ on exactly one picture opens the floating preview (lens-shot's popup), never the Preview app; the footer says so.
-    var recentOpensPreview: Bool {
-        guard ShotHelperService.shared.usable else { return false }
-        let t = recentTargets
-        return t.count == 1 && RecentList.opensPreview(targets: 1, isImage: LensApp.isImageFile(t[0].path))
-    }
-
-    /// The footer verb of ⏎: Preview on one picture, else what the app in front needs.
-    var recentEnterVerb: String { recentOpensPreview ? "Preview" : recentEnter.verb }
+    /// The footer verb of ⏎: Open, or Attach / Paste path where the app in front takes a file.
+    var recentEnterVerb: String { recentEnter.verb }
 
     /// Marks that ⏎ and the row menu act on: the marked rows the filter shows (`RecentList.targets` ignores the others).
     var markedShown: Int { recentRows.filter { !$0.isSearch && recent.marks.contains($0.id) }.count }
@@ -86,8 +79,8 @@ extension PaletteModel {
         let n = markedShown
         if recent.rename != nil { return "⏎ Rename   Esc Cancel" }
         let typed = !query.isEmpty && listFocus == .filter
-        if pills.current == .screenshots { return ShotList.footer(marked: n, verb: recentEnterVerb, esc: esc, filterTyped: typed) }
-        return RecentList.filesFooter(marked: n, verb: recentEnterVerb, filterTyped: typed, onePicture: recentOpensPreview, esc: esc)
+        if pills.current == .screenshots { return ShotList.footer(marked: n, verb: recentEnterVerb, filterTyped: typed) }
+        return RecentList.filesFooter(marked: n, verb: recentEnterVerb, filterTyped: typed)
     }
 }
 

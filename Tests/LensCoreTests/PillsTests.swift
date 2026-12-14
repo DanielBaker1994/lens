@@ -319,10 +319,11 @@ struct RecentRenameTests {
 @Suite("Recent Files footer")
 struct RecentFooterTests {
     @Test func filterTypedSaysDownFirst() {
-        let f = RecentList.filesFooter(marked: 0, verb: "Copy", filterTyped: true, onePicture: false, esc: "Esc")
-        #expect(f.contains("↓ Space Mark") && !f.contains("⌘E"))
-        let g = RecentList.filesFooter(marked: 2, verb: "Preview", filterTyped: false, onePicture: true, esc: "Esc")
-        #expect(g.hasPrefix("⏎ Preview 2   Space Mark   ⇧Space Look   ⌘E Edit   ⌘T Text") && g.contains("⌃U SCP") && f.contains("⌃U SCP"), "⌃U SCP in every app")
+        let f = RecentList.filesFooter(marked: 0, verb: "Open", filterTyped: true)
+        #expect(f == "⏎ Open   ↓ Space Mark   Tab Next tab")
+        let g = RecentList.filesFooter(marked: 2, verb: "Open", filterTyped: false)
+        #expect(g == "⏎ Open 2   Space Mark   Tab Next tab", "quiet footer (RAYCAST-UI-PRINCIPLES §1): no Look, Edit, Text, SCP, Esc clutter")
+        #expect(RecentList.filesFooter(marked: 0, verb: "Attach", filterTyped: false).hasPrefix("⏎ Attach"))
     }
 }
 

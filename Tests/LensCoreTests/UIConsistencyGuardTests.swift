@@ -538,7 +538,7 @@ struct UIConsistencyGuardTests {
             #expect(Self.doc.contains(needle), "docs/UI-SURFACES.md lost `\(needle)`: \(section)")
         }
         // every key the sheet lists for the Recent scope has a handler case
-        for k in ["case .quickLook", "case .copyFile", "case .open", "case .reveal", "case .rename", "case .forget"] {
+        for k in ["case .copyFile", "case .open", "case .reveal", "case .rename", "case .forget"] {
             #expect(Self.read("Sources/Lens/App/LensApp+Recent.swift").contains(k), "no handler for `\(k)`: \(section)")
         }
     }
@@ -600,7 +600,7 @@ struct UIConsistencyGuardTests {
         #expect(!HotkeySlot.allCases.map(\.rawValue).contains("shots"), "no `shots` hotkey slot (an old line is ignored): \(section)")
         #expect(ToolRows.rows.map(\.title) == ["Create File", "Grammar fast…", "SSH & SCP", "Format Text", "Find Window"], "Tools rows 1–5, Pane Shot only under IN <TERMINAL>: \(section)")
         #expect(ToolRows.rows.allSatisfy { !["shot-screenshot", "shot-screenshot-recents", "tools-recent-files"].contains($0.id) }, "no Screenshot / Recent rows in Tools: \(section)")
-        for k in ["case .edit", "case .merge", "case .copyText", "case .copyMarkdown", "case .preview", "case .useHere"] {
+        for k in ["case .edit", "case .copyText", "case .copyMarkdown", "case .open", "case .openWith"] {
             #expect(recentApp.contains(k), "LensApp+Recent.swift does not handle `\(k)`: \(section)")
         }
         // Tab = next tab (drawer palette excepted), one size, centred on the mouse's screen
@@ -611,12 +611,14 @@ struct UIConsistencyGuardTests {
         #expect(palette.contains("ShotList") || Self.read("Sources/Lens/UI/RecentPillView.swift").contains("ShotList.rows"), "Recent Screenshots lost its list: \(section)")
         #expect(!Self.read("Sources/LensCore/RecentPill.swift").contains("recentsGrid"), "the overlay's grid is not a Recent key any more: \(section)")
         let enter = Self.body(of: "recentEnter", in: recentApp) ?? ""
-        #expect(enter.contains("recentOpensPreview") && enter.contains("recentPreview("), "⏎ on a picture opens the preview: \(section)")
+        #expect(enter.contains("recentOpen()") && enter.contains("recentUseHere()"), "⏎ opens in Lens's viewer, or attaches / pastes where the app takes a file: \(section)")
+        let openFn = Self.body(of: "recentOpen", in: recentApp) ?? ""
+        #expect(openFn.contains("RecentList.viewer(") && openFn.contains("recentPreview(") && openFn.contains("TextPreviewWindow.shared.show"), "Open: picture → floating preview, text → TextPreviewWindow, else the default app: \(section)")
         let open = Self.body(of: "recentRun", in: recentApp) ?? ""
-        #expect(open.contains("recentOpensPreview"), "⌘O on a picture opens the preview, never the Preview app: \(section)")
+        #expect(!recentApp.contains("qlmanage") && !recentApp.contains("RecentQuickLook"), "Quick Look is gone: ⏎ opens Lens's own viewer: \(section)")
         #expect(!recentApp.contains("NSAlert") && !recentApp.contains("runModal"), "Rename is inline, never a modal dialog: \(section)")
         #expect(recentApp.contains("handleRename") && recentApp.contains("RecentRename.validate"), "inline rename rules: \(section)")
-        #expect(open.contains("case .quickLook:") && (open.range(of: "case .quickLook:[^}]*recentOpensPreview", options: .regularExpression) != nil), "⇧Space on one picture is the floating preview: \(section)")
+        #expect(open.contains("case .openWith:") && recentApp.contains("OpenWith.menu(for:") && recentApp.contains("recentOpenWith(appPath:"), "Open With: a real submenu on right-click, the app list in ⌘K: \(section)")
         #expect(palette.contains("standardSize") && palette.contains("case .list, .pick, .ask, .saveTo, .sshForm, .scpLine, .grammarFast, .tool: return standardSize"), "one fixed card size across list and tool / form steps: \(section)")
         let pv = Self.body(of: "recentPreview", in: recentApp) ?? ""
         #expect(pv.contains(".preview(") && !pv.contains("NSWorkspace"), "the preview goes through lens-shot, never NSWorkspace / Preview: \(section)")
@@ -830,7 +832,7 @@ struct QuickMenuGuardTests {
     @Test func theCardUsesTheThemeNeverTheSystemAccentOrGlass() {
         let v = UIConsistencyGuardTests.read("Sources/Lens/UI/QuickMenuView.swift")
         #expect(!v.contains("Color.accentColor") && !v.contains("lensGlass") && !v.contains(".glassEffect"), "theme ink only: \(Self.section)")
-        #expect(v.contains("LensInk.") && v.contains("width: CGFloat = 330") && v.contains("maxHeight: CGFloat = 460"))
+        #expect(v.contains("LensInk.") && v.contains("width: CGFloat = 330") && v.contains("maxHeight: CGFloat = 500"))
         #expect(v.contains("Divider()"), "distinct sections must be separated by a divider (docs/RAYCAST-UI-PRINCIPLES.md §3)")
     }
     @Test func theKeysAndTheDocsAreListed() {

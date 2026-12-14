@@ -54,7 +54,6 @@ struct LensKeysTests {
         let recent: [(KeyStroke, RecentKey, String)] = [
             (cmd(31, "o", false), .open, "⌘O"), (cmd(15, "r", true), .reveal, "⌘⇧R"), (cmd(15, "r", false), .rename, "⌘R"),
             (cmd(8, "c", true), .copyFile, "⌘⇧C"), (cmd(C.delete, "", false), .forget, "⌘⌫"),
-            (KeyStroke(keyCode: 49, characters: " ", shift: true), .quickLook, "⇧Space"),
         ]
         for (k, want, label) in recent {
             #expect(RecentKey.classify(k, queryEmpty: true) == want)

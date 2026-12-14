@@ -121,13 +121,31 @@ import Testing
         #expect(a.first { $0.id == "format.pretty-print" }?.subtitle == "Current mode")
     }
     @Test func recentRowsAreTheRightClickMenu() {
-        let cmds = RecentCommand.menu(count: 1, allImages: true, helper: true, shots: true)
-        let a = QuickCatalog.recent(cmds, useHereVerb: "Paste")
-        #expect(a.count == cmds.count)
-        #expect(shortcut(a, "recent.preview") == "⏎" && shortcut(a, "recent.editScreenshot") == "⌘E" && shortcut(a, "recent.copyPath") == "⌃C" && shortcut(a, "recent.upload") == "⌃U")
+        let groups = RecentCommand.groups(count: 1, allImages: true, helper: true, shots: true)
+        let a = QuickCatalog.recent(groups, verb: "Open")
+        #expect(a.count == groups.flatMap(\.commands).count + 1, "the commands, then Keyboard Shortcuts…")
+        #expect(shortcut(a, "recent.open") == "⏎" && shortcut(a, "recent.editScreenshot") == "⌘E" && shortcut(a, "recent.copyPath") == "⌃C" && shortcut(a, "recent.upload") == "⌃U")
         #expect(shortcut(a, "recent.forget") == nil, "Recent Screenshots has no Forget")
-        let two = QuickCatalog.recent(RecentCommand.menu(count: 2, allImages: true, helper: true), useHereVerb: "Reveal")
-        #expect(shortcut(two, "recent.mergeScreenshots") == "⌘M" && !two.contains { $0.id == "recent.useHere" })
+        let two = QuickCatalog.recent(RecentCommand.groups(count: 2, allImages: true, helper: true), verb: "Open")
+        #expect(shortcut(two, "recent.editScreenshot") == "⌘E" && !two.contains { $0.id == "recent.mergeScreenshots" || $0.id == "recent.useHere" || $0.id == "recent.quickLook" || $0.id == "recent.preview" })
+    }
+    @Test func recentGroupsAndOpenWith() {
+        let a = QuickCatalog.recent(RecentCommand.groups(count: 1, allImages: false, helper: true), verb: "Open")
+        #expect(a.compactMap(\.section) == ["Open", "Copy", "Organize", "Lens"], "one divider-headed section per group, none for Pictures on a text file")
+        #expect(a.first { $0.id == "recent.open" }?.section == "Open" && a.first { $0.id == "recent.copyPath" }?.section == "Copy" && a.first { $0.id == "recent.upload" }?.section == "Organize")
+        let apps = [OpenWithApp(name: "TextEdit", path: "/A/TextEdit.app", isDefault: true), OpenWithApp(name: "Xcode", path: "/A/Xcode.app")]
+        let withApps = QuickCatalog.recent(RecentCommand.groups(count: 1, allImages: false, helper: true), verb: "Open", apps: apps)
+        #expect(QuickActionFilter.filter(withApps, query: "").allSatisfy { !$0.id.hasPrefix(QuickCatalog.openWithPrefix) }, "no app rows until something is typed")
+        #expect(QuickActionFilter.filter(withApps, query: "").count == a.count && !a.contains { $0.id == QuickCatalog.settingsID }, "9 + 1 rows: one screen, zero scrollbar")
+        #expect(withApps.first { $0.id.hasPrefix(QuickCatalog.openWithPrefix) }?.appPath == "/A/TextEdit.app", "the row draws the app's own icon")
+        #expect(QuickActionFilter.filter(withApps, query: "textedit").first?.id == "openwith./A/TextEdit.app", "⌘K → textedit → ⏎")
+        #expect(QuickActionFilter.filter(withApps, query: "textedit").first?.title == "Open With: TextEdit (default)")
+        let list = QuickCatalog.openWith(apps)
+        #expect(list.map(\.title) == ["Open With: TextEdit (default)", "Open With: Xcode", "Other…"] && list[0].section == "Open With")
+        #expect(list.last?.id == QuickCatalog.openWithOtherID)
+        let ordered = OpenWithApp.ordered([OpenWithApp(name: "Zed", path: "/z"), OpenWithApp(name: "Xcode", path: "/x"), OpenWithApp(name: "Zed", path: "/z"), OpenWithApp(name: "Lens", path: "/l"), OpenWithApp(name: "TextEdit", path: "/t")],
+                                          defaultPath: "/t", excluding: ["/l"])
+        #expect(ordered.map(\.name) == ["TextEdit", "Xcode", "Zed"] && ordered[0].isDefault && !ordered[1].isDefault)
     }
 }
 

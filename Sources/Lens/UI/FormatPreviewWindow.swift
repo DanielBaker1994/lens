@@ -380,16 +380,17 @@ struct FormatFindBar: View {
 struct FindField: NSViewRepresentable {
     @Binding var text: String
     let focusTick: Int
+    var placeholder = "Find in preview"
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeNSView(context: Context) -> NSTextField {
         let f = NSTextField(string: text)
         f.isBordered = false; f.drawsBackground = false; f.focusRingType = .none
         f.font = .systemFont(ofSize: 12.5)
-        f.placeholderString = "Find in preview"
+        f.placeholderString = placeholder
         f.textColor = NSColor(LensInk.text)
         f.delegate = context.coordinator
-        f.setAccessibilityLabel("Find in preview")
+        f.setAccessibilityLabel(placeholder)
         context.coordinator.focus(f)
         return f
     }

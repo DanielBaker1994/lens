@@ -53,15 +53,12 @@ public enum ShotList {
 
     /// The line under the header while rows are marked.
     public static func markedLine(_ n: Int, verb: String) -> String {
-        n >= 2 ? "\(n) marked · ⌘M merge into one · ⏎ \(verb) them" : "1 marked · mark one more to merge · ⏎ \(verb) it"
+        n >= 2 ? "\(n) marked · ⌘E stacks them numbered in the editor · ⏎ \(verb) them" : "1 marked · ⏎ \(verb) it"
     }
 
-    /// The footer: ⌘M only once two are marked; `verb` is what ⏎ does (Preview on one picture).
+    /// The footer: the same three anchors as Recent Files; `verb` is what ⏎ does.
     /// `filterTyped`: a filter is typed and still has the keyboard, so Space types: the footer says `↓ Space Mark` (↓ gives the list the keyboard).
-    public static func footer(marked: Int, verb: String, esc: String, filterTyped: Bool = false) -> String {
-        var p = ["⏎ \(verb)\(marked > 1 ? " \(marked)" : "")", RecentList.markLabel(filterTyped: filterTyped), "⇧Space Look", "⌘E Edit"]
-        if marked > 1 { p.append("⌘M Merge") }
-        p += ["⌘T Text", "⌃U SCP", "Tab Next tab", esc]
-        return p.joined(separator: "   ")
+    public static func footer(marked: Int, verb: String, filterTyped: Bool = false) -> String {
+        RecentList.filesFooter(marked: marked, verb: verb, filterTyped: filterTyped)
     }
 }
