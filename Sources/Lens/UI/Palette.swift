@@ -1914,7 +1914,9 @@ struct PaletteView: View {
                 .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
                 .overlay(alignment: .topLeading) {
                     if model.grammarText.isEmpty {
-                        Text("Paste or type the text to polish").foregroundStyle(.tertiary).font(.system(size: 14)).padding(14).allowsHitTesting(false)
+                        // Align with macOS NSTextView's 5 pt horizontal lineFragmentPadding + 0 pt top inset inside `.padding(8)`
+                        Text("Paste or type the text to polish").foregroundStyle(.tertiary).font(.system(size: 14))
+                            .padding(.top, 8).padding(.leading, 13).allowsHitTesting(false)
                     }
                 }
             if grammarHasResult { grammarResult }

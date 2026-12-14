@@ -478,7 +478,9 @@ final class FormatPreviewWindow: NSObject, NSWindowDelegate {
         let w = NSWindow(contentRect: NSRect(origin: .zero, size: Self.defaultSize),
                          styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView], backing: .buffered, defer: false)
         w.title = "Format Preview"
+        w.titleVisibility = .hidden
         w.titlebarAppearsTransparent = true
+        w.isMovableByWindowBackground = true
         w.appearance = NSAppearance(named: .darkAqua)   // Bansho card: dark on any page, never glass
         w.backgroundColor = LensInk.nsColor(ThemeStore.current.background)
         w.isReleasedWhenClosed = false

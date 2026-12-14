@@ -51,14 +51,18 @@ final class ChangeToast {
         let host = ToastHost(rootView: view)
         host.wantsLayer = true
         host.layer?.backgroundColor = NSColor.clear.cgColor
+        let isSimpleConfirm = changes.isEmpty && !canUndo && !warning
+        let dismissAfter: TimeInterval = isSimpleConfirm ? 1.5 : warning ? 4.0 : 6.0
         host.onHover = { [weak self] isHovering in
             MainActor.assumeIsolated {
+                // Simple confirmations ("Path copied", "Saved…") always auto-dismiss quickly — never stall forever under the cursor.
+                guard !isSimpleConfirm else { return }
                 self?.hovering = isHovering
                 if isHovering {
                     self?.dismissTimer?.invalidate()
                     self?.dismissTimer = nil
                 } else {
-                    self?.scheduleDismiss(after: 3.0)
+                    self?.scheduleDismiss(after: 2.5)
                 }
             }
         }
@@ -104,7 +108,7 @@ final class ChangeToast {
                 self.hide()
             }
         }
-        scheduleDismiss(after: 9.0)
+        scheduleDismiss(after: dismissAfter)
         Log.info("toast", "shown beside orb: \(title) (\(changes.count) change(s))")
     }
 

@@ -92,14 +92,15 @@ final class FileSetWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NS
         let w = NSWindow(contentRect: NSRect(origin: .zero, size: Self.defaultSize),
                          styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView], backing: .buffered, defer: false)
         w.title = "File Sets"
+        w.titleVisibility = .hidden
         w.titlebarAppearsTransparent = true
+        w.isMovableByWindowBackground = true
         w.appearance = NSAppearance(named: .darkAqua)   // Bansho card: dark on any page
         w.backgroundColor = LensInk.nsColor(ThemeStore.current.background)
         w.isReleasedWhenClosed = false
         w.level = .floating   // over Outlook while you drag into it; normal over other apps (`updateLevel`, UI audit F17)
         w.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         w.minSize = NSSize(width: 460, height: 260)
-        w.maxSize = Self.maxSize   // zoom (green button) stops here: never a full-screen window over the app you drag into
         w.delegate = self
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
             let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication

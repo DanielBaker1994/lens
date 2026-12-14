@@ -69,7 +69,7 @@ struct PasteToolsView: View {
             .frame(maxWidth: width == nil ? .infinity : nil)
             .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
             .overlay(alignment: .topLeading) {
-                if session.text.isEmpty { Text(placeholder).foregroundStyle(.tertiary).font(.system(size: 13)).padding(14).allowsHitTesting(false) }
+                if session.text.isEmpty { Text(placeholder).foregroundStyle(.tertiary).font(.system(size: 13)).padding(.top, 8).padding(.leading, 13).allowsHitTesting(false) }
             }
     }
 

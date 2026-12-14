@@ -95,6 +95,7 @@ extension PaletteModel {
 struct RecentListView: View {
     @Bindable var model: PaletteModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage("recentCoverageHidden") private var coverageHidden = false
 
     var body: some View {
         let rows = model.recentRows
@@ -163,7 +164,7 @@ struct RecentListView: View {
     /// Under the list: the coverage line (Recent Files) and the preview pane's toggle (never takes the keyboard: ⌘⇧P does the same).
     private func bottomStrip(now: Date) -> some View {
         HStack(spacing: 0) {
-            if !model.showsShots, let cov = RecentService.shared.watch?.coverage { coverageLine(cov, now: now) }
+            if !model.showsShots, !coverageHidden, let cov = RecentService.shared.watch?.coverage { coverageLine(cov, now: now) }
             Spacer(minLength: 0)
             Button { model.recent.showPreview.toggle() } label: {
                 Image(systemName: "sidebar.right")
@@ -198,17 +199,25 @@ struct RecentListView: View {
         .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 4)
     }
 
-    /// Green: what is watched and since when there is no gap; orange: the last gap, filled from Spotlight. Always says what is not covered.
+    /// Dismissible status line under Recent Files (`×` hides it permanently so un-indexable folders never nag forever).
     private func coverageLine(_ cov: RecentCoverage, now: Date) -> some View {
         let t = cov.text(now: now)
         return HStack(spacing: 6) {
             Image(systemName: t.isGap ? "exclamationmark.circle.fill" : "checkmark.circle.fill").font(.system(size: 10))
             Text(t.line).lineLimit(1).truncationMode(.tail)
-            Text("· \(RecentCoverage.notCovered)").foregroundStyle(.tertiary).lineLimit(1).truncationMode(.tail).layoutPriority(-1)
+            Button { coverageHidden = true } label: {
+                Image(systemName: "xmark").font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 16, height: 16).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).focusable(false)
+            .help("Dismiss this notice permanently")
+            .accessibilityLabel("Dismiss coverage notice")
         }
         .font(.system(size: 11)).foregroundStyle(t.isGap ? Color.orange : Color.green)
         .padding(.leading, 18).padding(.vertical, 5)
-        .accessibilityLabel("Coverage: \(t.line). \(RecentCoverage.notCovered)")
+        .help("\(t.line) · \(RecentCoverage.notCovered)")
+        .accessibilityLabel("Coverage: \(t.line)")
     }
 
     private func headerLine(_ rows: [RecentList.Row]) -> String? {
