@@ -32,8 +32,7 @@ extension LensApp {
         model.onLayout?()
         Log.info("tool", "open \(tool.rawValue)\(tool == .formatText ? " as \(mode.rawValue)" : "")\(clip.isEmpty ? "" : ": \(clip.count) chars from the clipboard")")
         if tool == .findWindow {
-            let ctx = model.ctx
-            session.startCountdown(front: ctx.pid > 0 ? (ctx.pid, ctx.displayAppName) : nil) { [weak self] in self?.model.onLayout?() }
+            runFindWindowCountdown(session)
         } else if session.field == .box {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil) }
         }
@@ -106,11 +105,28 @@ extension LensApp {
         Log.info("tool", "format-text: mode \(mode.rawValue)")
     }
 
+    /// Ducks the palette out of the way during Find Window's 2 s countdown so hidden windows can be uncovered or hovered
+    /// freely without focus-loss cancellation, then pops the palette back up with the candidate list.
+    private func runFindWindowCountdown(_ session: ToolSession) {
+        let ctx = model.ctx
+        busyHidden = true
+        panel.orderOut(nil)
+        session.startCountdown(front: ctx.pid > 0 ? (ctx.pid, ctx.displayAppName) : nil) { [weak self] in
+            guard let self else { return }
+            self.busyHidden = false
+            guard case .tool(let cur) = self.model.mode, cur === session else { return }
+            self.panel.place(size: LensPanel.size(for: self.model, window: self.model.ctx.windowFrame))
+            self.ignoreResignUntil = Date().addingTimeInterval(0.45)
+            NSApp.activate(ignoringOtherApps: true)
+            self.panel.makeKeyAndOrderFront(nil)
+            self.installKeyMonitor()
+            self.model.onLayout?()
+        }
+    }
+
     private func handleFindWindow(_ k: KeyStroke, _ s: ToolSession) -> Bool {
         if k.cmdOnly && NavigationKey.key(k, "r", 15), s.phase == .list {
-            let ctx = model.ctx
-            s.startCountdown(front: ctx.pid > 0 ? (ctx.pid, ctx.displayAppName) : nil) { [weak self] in self?.model.onLayout?() }
-            model.onLayout?()
+            runFindWindowCountdown(s)
             return true
         }
         switch (s.phase, NavigationKey.classify(k)) {

@@ -129,7 +129,12 @@ final class ToolSession {
                 if left > 0 { self.phase = .countdown(left) }
             }
             guard !Task.isCancelled, let self else { return }
-            self.candidates = WindowSnapshot.candidates(front: front)
+            let liveFront: (pid: Int32, name: String)? = {
+                if let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != getpid(),
+                   let name = app.localizedName { return (app.processIdentifier, name) }
+                return front
+            }()
+            self.candidates = WindowSnapshot.candidates(front: liveFront)
             self.phase = .list
             done()
         }

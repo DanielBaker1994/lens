@@ -59,8 +59,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var lastUndoSnapshot: UndoSnapshot?
     /// Most recent applied change toast payload so "Show Last Diff Card" in the top menu bar can reopen it anytime.
     private var lastToastInfo: (title: String, subtitle: String?, changes: [ChangeDiff.Pair], windowFrame: CGRect?, pid: pid_t, canUndo: Bool)?
-    /// While Lens itself posts ⌘A/⌘C/⌘V the panel is hidden on purpose: don't treat that as "closed".
-    private var busyHidden = false
+    /// While Lens itself posts ⌘A/⌘C/⌘V or ducks out of the way for Find Window's countdown, don't treat that as "closed".
+    var busyHidden = false
     /// Grace window right after opening `LensPanel` so a trailing focus event from Chrome doesn't slam it shut.
     var ignoreResignUntil: Date = .distantPast
     /// The floating picture preview (lens-shot's popup) is up over the palette: the palette stays while it has the keyboard.
@@ -752,7 +752,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if keySheet.isVisible { keySheet.hide() } else { showKeySheet(scope: currentKeyScope()) }
     }
 
-    private func installKeyMonitor() {
+    func installKeyMonitor() {
         if keyMonitor != nil { return }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
             let key = KeyStroke(e)
