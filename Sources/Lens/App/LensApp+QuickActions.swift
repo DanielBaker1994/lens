@@ -37,8 +37,9 @@ extension LensApp {
             let t = model.recentTargets
             if t.isEmpty { actions = QuickCatalog.generic() } else {
                 let images = t.allSatisfy { Self.isImageFile($0.path) }
-                let cmds = RecentCommand.menu(count: t.count, allImages: images, helper: ShotHelperService.shared.usable, shots: model.showsShots)
-                actions = QuickCatalog.recent(cmds, useHereVerb: model.recentEnter.verb) + QuickCatalog.generic()
+                let groups = RecentCommand.groups(count: t.count, allImages: images, helper: ShotHelperService.shared.usable, shots: model.showsShots)
+                let apps = OpenWith.apps(for: t.map { URL(fileURLWithPath: $0.path) })
+                actions = QuickCatalog.recent(groups, verb: model.recentEnter.verb, apps: apps)
             }
         case .list:
             if let item = model.selectedItem {
@@ -73,6 +74,7 @@ extension LensApp {
     func handleQuick(_ k: KeyStroke) -> Bool {
         let shown = model.quickShown
         switch NavigationKey.classify(k) {
+        case .escape where model.quickParent != nil: quickBack(); return true
         case .escape, .actionMenu: closeQuickMenu(); return true
         case .accept:
             if shown.indices.contains(model.quickSelected), shown[model.quickSelected].isEnabled { runQuick(shown[model.quickSelected]) }
@@ -92,14 +94,36 @@ extension LensApp {
         openOutlookDraft(markdown: box.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? (NSPasteboard.general.string(forType: .string) ?? "") : box)
     }
 
+    /// ⌘K › Open With…: the same menu now lists the apps that open the targets (`Open With: <App>`), searchable; Esc goes back.
+    func showOpenWithList() {
+        let urls = model.recentTargets.map { URL(fileURLWithPath: $0.path) }
+        model.quickParent = model.quickActions
+        model.quickQuery = ""
+        model.quickActions = QuickCatalog.openWith(OpenWith.apps(for: urls))
+        model.quickSelected = QuickActionCursor.first(model.quickShown) ?? 0
+        model.quickFocusTick += 1
+        Log.info("quick", "Open With…: \(model.quickActions?.count ?? 0) rows")
+    }
+
+    func quickBack() {
+        guard let parent = model.quickParent else { return }
+        model.quickActions = parent
+        model.quickParent = nil
+        model.quickQuery = ""
+        model.quickSelected = QuickActionCursor.first(model.quickShown) ?? 0
+        model.quickFocusTick += 1
+    }
+
     /// A row chosen (⏎ or a click): the menu closes first, then the row's own code runs.
     func runQuick(_ a: QuickAction) {
         guard a.isEnabled else { return }
+        if a.id == "recent.\(RecentCommand.openWith.rawValue)" { return showOpenWithList() }   // stays open, now listing the apps
         let row = model.quickRow
         model.closeQuick()
         Log.info("quick", "run \(a.id)")
         defer { model.focusTick += 1 }
         let id = a.id
+        if id.hasPrefix(QuickCatalog.openWithPrefix) { return recentOpenWith(appPath: id == QuickCatalog.openWithOtherID ? nil : String(id.dropFirst(QuickCatalog.openWithPrefix.count))) }
         if id.hasPrefix("recent."), let c = RecentCommand(rawValue: String(id.dropFirst(7))) { return recentRun(c) }
         if id.hasPrefix("grammar.engine."), let e = GrammarEngine(rawValue: String(id.dropFirst(15))) { return model.setGrammarEngine(e) }
         if id.hasPrefix("grammar.open."), let e = GrammarEngine(rawValue: String(id.dropFirst(13))) { e.store(); return openGrammarFast() }

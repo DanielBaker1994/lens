@@ -1,30 +1,6 @@
 import AppKit
 import LensCore
 
-/// Quick Look for the Recent pill: `qlmanage -p` in its own window (the palette is not in the responder chain Quick Look
-/// wants). It takes the keyboard, so the palette closes; the preview stays until you close it (Esc), like Finder's.
-@MainActor
-enum RecentQuickLook {
-    private static var process: Process?
-
-    static func open(_ paths: [String]) {
-        close()
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/qlmanage")
-        p.arguments = ["-p"] + paths
-        p.standardOutput = FileHandle.nullDevice
-        p.standardError = FileHandle.nullDevice
-        do { try p.run(); process = p; Log.info("recent", "quick look: \(paths.count) file(s), pid \(p.processIdentifier)") }
-        catch { Log.error("recent", "quick look: \(error)") }
-    }
-
-    static func close() {
-        guard let p = process else { return }
-        if p.isRunning { p.terminate() }
-        process = nil
-    }
-}
-
 /// The Recent Files and Recent Screenshots tabs: keys, the row menu, and context ⏎ (BANSHO-MERGE-PLAN §4.1, §4.3).
 extension LensApp {
     func wireRecent() {
@@ -35,8 +11,8 @@ extension LensApp {
 
     // MARK: keys
 
-    /// Space marks (with a filter typed: while the list has the focus), ⌃A marks all shown, ⇧Space Quick Look, ⌘K the row menu,
-    /// ⌘⇧C copy file, ⌘O open, ⌘⇧R reveal, ⌘R rename, ⌘⌫ forget, ⌘F Spotlight for today, bare 1–9 on an empty filter, ⌘1–⌘9
+    /// Space marks (with a filter typed: while the list has the focus), ⌃A marks all shown, ⌘K the row menu,
+    /// ⌘⇧C copy file, ⌘O open in Lens's viewer, ⌘⇧R reveal, ⌘R rename, ⌘⌫ forget, ⌘F Spotlight for today, bare 1–9 on an empty filter, ⌘1–⌘9
     /// always, ⏎ the app's verb. Tab / ⇧Tab only move between the controls (`handleTab`). Typing filters (words, globs, `!x`).
     func handleRecent(_ k: KeyStroke) -> Bool {
         if let r = model.recent.rename { return handleRename(k, r) }
@@ -58,15 +34,13 @@ extension LensApp {
                 guard rows.indices.contains(i), !rows[i].isSearch else { return true }
                 model.selected = i
                 recentEnter()
-            case .quickLook: recentRun(.quickLook)
             case .copyFile: recentRun(.copyFile)
             case .copyPath: recentRun(.copyPath)
-            case .open: recentRun(.open)
+            case .open: recentOpen()
             case .reveal: recentRun(.reveal)
             case .rename: recentRun(.rename)
             case .forget: recentRun(.forget)
             case .edit: recentRun(.editScreenshot)
-            case .merge: recentRun(.mergeScreenshots)
             case .copyText: recentRun(.copyText)
             case .copyMarkdown: recentRun(.copyMarkdown)
             }
@@ -114,11 +88,52 @@ extension LensApp {
         }
     }
 
-    /// ⏎, ⌘O and a double click. One picture → the floating preview; anything else → what the app in front needs (`recentUseHere`).
+    /// ⏎ and a double click: where the app in front takes a file (mail, Webex, a terminal prompt) → attach / paste the path
+    /// (`recentUseHere`); anywhere else → Open in Lens's own viewer (`recentOpen`).
     func recentEnter() {
         if model.pill == .recent, model.recentRows.indices.contains(model.selected), model.recentRows[model.selected].isSearch { searchAllToday(); return }
-        if model.recentOpensPreview, let row = model.recentTargets.first { recentPreview(row.path); return }
-        recentUseHere()
+        if model.recentEnter == .open { recentOpen() } else { recentUseHere() }
+    }
+
+    /// Open (⌘O, and ⏎ outside mail / chat / terminals): one picture → the floating preview of lens-shot, one text file → `TextPreviewWindow`,
+    /// anything else (several marked, folders, PDFs, binaries) → its default app. Never TextEdit, Xcode or the Preview app for what Lens can show.
+    func recentOpen() {
+        let rows = model.recentTargets
+        let paths = rows.map(\.path).filter { FileManager.default.fileExists(atPath: $0) }
+        guard !paths.isEmpty else { model.recent.note = "Those files are gone"; return }
+        let kind = paths.count == 1 ? Self.fileKind(paths[0]) : .binary
+        let viewer = RecentList.viewer(targets: paths.count, kind: kind, helper: ShotHelperService.shared.usable)
+        Log.info("recent", "open: \(paths.count) file(s) → \(viewer)")
+        switch viewer {
+        case .picture:
+            recentPreview(paths[0])
+        case .text:
+            hide(restoreFocus: false)
+            if !TextPreviewWindow.shared.show(path: paths[0]) { NSWorkspace.shared.open(URL(fileURLWithPath: paths[0])) }
+        case .system:
+            hide(restoreFocus: false)
+            for p in paths { NSWorkspace.shared.open(URL(fileURLWithPath: p)) }
+        }
+    }
+
+    /// ⌘K › Open With… › an app (or Other…): every target in that app.
+    func recentOpenWith(appPath: String?) {
+        let urls = model.recentTargets.map { URL(fileURLWithPath: $0.path) }.filter { FileManager.default.fileExists(atPath: $0.path) }
+        guard !urls.isEmpty else { model.recent.note = "Those files are gone"; return }
+        hide(restoreFocus: false)
+        if let appPath { OpenWith.open(urls, with: appPath) } else { OpenWith.chooseOther(for: urls) }
+    }
+
+    /// What a file is, by its first bytes (`FilePreview.classify`).
+    static func fileKind(_ path: String) -> FilePreview.Kind {
+        var dir: ObjCBool = false
+        let exists = FileManager.default.fileExists(atPath: path, isDirectory: &dir)
+        var head = Data()
+        if exists, !dir.boolValue, let h = FileHandle(forReadingAtPath: path) {
+            head = (try? h.read(upToCount: FilePreview.headerSize)) ?? Data()
+            try? h.close()
+        }
+        return FilePreview.classify(path: path, isDirectory: dir.boolValue, exists: exists, headerBytes: head)
     }
 
     /// The floating preview of lens-shot (`file_popup`, never the Preview app). The palette stays up, with this tab, filter and
@@ -162,7 +177,7 @@ extension LensApp {
         }
     }
 
-    /// What ⏎ did before the preview: attach, paste the path, reveal or copy (`RecentEnter`).
+    /// ⏎ where the app in front takes a file: attach it to the mail / chat, or type the quoted paths at the prompt (`RecentEnter`).
     func recentUseHere() {
         let t = model.recentTargets.map(\.path).filter { FileManager.default.fileExists(atPath: $0) }
         guard !t.isEmpty else { model.recent.note = "Those files are gone"; return }
@@ -194,14 +209,8 @@ extension LensApp {
                 let ok = await TextIO.type(line, expectedPID: ctx.pid)
                 Log.info("recent", "pasted \(t.count) path(s) at the prompt: \(ok ? "done" : "focus moved, nothing typed")")
             }
-        case .reveal:
-            hide(restoreFocus: false)
-            NSWorkspace.shared.activateFileViewerSelecting(t.map { URL(fileURLWithPath: $0) })
-        case .copy:
-            copyFiles(t)
-            let pid = ctx.pid
-            hide()
-            recentToast("Copied \(t.count == 1 ? (t[0] as NSString).lastPathComponent : Self.noun(t))", subtitle: "⌘V to paste", pid: pid)
+        case .open:
+            recentOpen()
         }
     }
 
@@ -234,20 +243,33 @@ extension LensApp {
         let t = model.recentTargets
         guard !t.isEmpty else { return nil }
         let images = t.allSatisfy { Self.isImageFile($0.path) }
-        let cmds = RecentCommand.menu(count: t.count, allImages: images, helper: ShotHelperService.shared.usable, shots: model.showsShots)
-        Log.info("recent", "row menu: \(cmds.count) commands for \(t.count) file(s)\(images ? ", pictures" : "")")
+        let groups = RecentCommand.groups(count: t.count, allImages: images, helper: ShotHelperService.shared.usable, shots: model.showsShots)
+        Log.info("recent", "row menu: \(groups.flatMap(\.commands).count) commands for \(t.count) file(s)\(images ? ", pictures" : "")")
+        let verb = model.recentEnter.verb
+        let urls = t.map { URL(fileURLWithPath: $0.path) }
         let m = NSMenu()
-        for c in cmds {
-            if c == .useHere, model.recentEnter.verb == "Reveal" { continue }   // Finder in front: "Reveal" would sit beside "Reveal in Finder" and do the same
-            if c == .editScreenshot || c == .rename || c == .forget { m.addItem(.separator()) }
-            let title = c.title(verb: model.recentEnter.verb)
-            let item = ClosureMenuItem(title, symbol: c.symbol) { [weak self] in self?.recentRun(c) }
-            if let h = c.hint {
-                let s = NSMutableAttributedString(string: title + "    ")
-                s.append(NSAttributedString(string: h, attributes: [.foregroundColor: NSColor.secondaryLabelColor]))
-                item.attributedTitle = s
+        for (gi, g) in groups.enumerated() {
+            if gi > 0 { m.addItem(.separator()) }
+            for c in g.commands {
+                if c == .openWith {   // the real macOS submenu: each registered app with its icon, the default first, Other…
+                    let item = NSMenuItem(title: c.title, action: nil, keyEquivalent: "")
+                    item.image = NSImage(systemSymbolName: c.symbol, accessibilityDescription: nil)
+                    item.submenu = OpenWith.menu(for: urls) { [weak self] in
+                        self?.hide(restoreFocus: false)
+                        OpenWith.chooseOther(for: urls)
+                    }
+                    m.addItem(item)
+                    continue
+                }
+                let title = c.title(verb: verb)
+                let item = ClosureMenuItem(title, symbol: c.symbol) { [weak self] in self?.recentRun(c) }
+                if let h = c.hint(verb: verb) {
+                    let s = NSMutableAttributedString(string: title + "    ")
+                    s.append(NSAttributedString(string: h, attributes: [.foregroundColor: NSColor.secondaryLabelColor]))
+                    item.attributedTitle = s
+                }
+                m.addItem(item)
             }
-            m.addItem(item)
         }
         return m
     }
@@ -266,14 +288,11 @@ extension LensApp {
         let urls = paths.map { URL(fileURLWithPath: $0) }
         let pid = model.ctx.pid
         switch c {
-        case .preview:
-            recentPreview(paths[0])
-        case .useHere:
-            recentUseHere()
         case .open:
-            if model.recentOpensPreview { return recentPreview(paths[0]) }   // ⌘O on a picture: the floating preview, never the Preview app
+            recentEnter()   // the row: what ⏎ does here (Open, or Attach / Paste path)
+        case .openWith:
             hide(restoreFocus: false)
-            for u in urls { NSWorkspace.shared.open(u) }
+            OpenWith.chooseOther(for: urls)   // ⌘K and right-click list the apps themselves; this is the app picker
         case .reveal:
             hide(restoreFocus: false)
             NSWorkspace.shared.activateFileViewerSelecting(urls)
@@ -291,9 +310,6 @@ extension LensApp {
             NSPasteboard.general.setString(RecentList.markdown(paths), forType: .string)
             hide()
             recentToast("Markdown copied", subtitle: paths.count == 1 ? RecentList.markdown(paths) : "\(paths.count) image links", pid: pid)
-        case .quickLook:
-            if model.recentOpensPreview { return recentPreview(paths[0]) }   // ⇧Space on one picture: the same floating preview, the palette stays up
-            RecentQuickLook.open(paths)
         case .addToSet:
             let files = paths.map { p -> ScreenFile in
                 var d: ObjCBool = false
@@ -313,12 +329,12 @@ extension LensApp {
             model.uploadFiles = paths
             model.uploadSubfolder = nil
             openSCPLine(.upload, send: paths, sendLabel: Self.sendLabel(paths, set: nil))
-        case .editScreenshot, .copyText, .mergeScreenshots:
+        case .editScreenshot, .copyText:
             guard paths.allSatisfy({ Self.isImageFile($0) }) else { model.recent.note = "Not a picture: \(c.title) needs images"; return }
-            guard let r = c.shotRequest(paths: paths) else { model.recent.note = "Mark two or more pictures to merge them"; return }
+            guard let r = c.shotRequest(paths: paths) else { return }
             guard ShotHelperService.shared.usable else { model.recent.note = ShotHelper.needsHelper; return }
             hide()
-            sendToShotHelper(r, what: c == .copyText ? "copy text from picture" : c == .mergeScreenshots ? "merge" : "edit")
+            sendToShotHelper(r, what: c == .copyText ? "copy text from picture" : paths.count >= 2 ? "merge" : "edit")
         case .rename:
             guard let row = rows.first else { return }
             renameRecent(row.path)

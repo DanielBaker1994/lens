@@ -26,7 +26,7 @@ Every panel, list, overlay, footer, and `⌘K` Action Menu in Lens must adhere t
 
 ## 3. `⌘K` Action Panel Sizing & Semantic Grouping (Model Raycast)
 
-- **No unnecessary scrollbars:** size `QuickMenuCard` tall enough (`maxHeight: 460 pt` inside the `592 pt` card) so normal menus (6–12 items) display completely with zero scrollbar. Scroll only when an item list genuinely overflows (>12 items).
+- **No unnecessary scrollbars:** size `QuickMenuCard` tall enough (`maxHeight: 500 pt` inside the `592 pt` card) so normal menus (6–12 items) display completely with zero scrollbar. Scroll only when an item list genuinely overflows (>12 items).
 - **Clear semantic sections with dividers:** never dump unrelated actions under a previous section's header.
   - Every distinct group gets a crisp `Divider` + uppercase section header (`POLISH`, `VIEW & HISTORY`, `PROMPT & DATA`, `MODE`, `CONFIG`, `LENS`).
   - Example (`Grammar fast…`):

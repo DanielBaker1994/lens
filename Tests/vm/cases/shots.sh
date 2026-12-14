@@ -70,7 +70,8 @@ check "Esc: back on Recent Files with the filter" '[ "$(popup)" = 0 ] && [ -n "$
 check "typing after the preview extends the filter (pic-c + ase previews pic-case.png again)" '[ "$(new | grep -c "recent: preview: pic-case.png")" = 2 ]'
 key 53; sleep 1.2
 key 0 cmd; ~/lens/bin/typekeys "note-case"; sleep 0.8; key 36; sleep 1.5
-check "a text file keeps ⏎'s old action (Reveal in Finder), no preview" 'new | grep -q "recent: ⏎ Reveal: 1 file" && [ "$(new | grep -c "recent: preview: ")" = 5 ]'
+check "a text file opens in the text viewer (no picture preview, no Finder reveal)" 'new | grep -q "text-viewer: opened note-case.txt" && [ "$(new | grep -c "recent: preview: ")" = 5 ]'
+key 53; sleep 0.3; key 53; sleep 0.8   # Esc Esc closes the viewer
 key 53; sleep 0.5
 [ -z "$(lens_palette)" ] || { key 53; key 53; }
 rm -rf $D

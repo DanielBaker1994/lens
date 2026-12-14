@@ -78,9 +78,26 @@ public enum RecentList {
             .joined(separator: "\n")
     }
 
-    /// ⏎, ⌘O and a double click open the floating preview (never the Preview app) when exactly one row is the target and it is a
-    /// picture; non-pictures and several marked rows keep what ⏎ did before (`RecentEnter`).
-    public static func opensPreview(targets: Int, isImage: Bool) -> Bool { targets == 1 && isImage }
+    /// What Open does with a file in Lens's own viewer (never TextEdit, Xcode or Preview).
+    public enum Viewer: Equatable, Sendable {
+        /// lens-shot's floating picture preview
+        case picture
+        /// `TextPreviewWindow`
+        case text
+        /// the default macOS app
+        case system
+    }
+
+    /// One picture (and lens-shot running) → the floating preview; one text file → the text viewer; anything else (several marked, folders, PDFs,
+    /// binaries) → the default app.
+    public static func viewer(targets: Int, kind: FilePreview.Kind, helper: Bool) -> Viewer {
+        guard targets == 1 else { return .system }
+        switch kind {
+        case .image: return helper ? .picture : .system
+        case .text: return .text
+        default: return .system
+        }
+    }
 
     /// A picture by its first bytes (never the name): PNG, JPEG, GIF, TIFF, BMP, WebP, HEIC.
     public static func isImage(header b: [UInt8]) -> Bool {
@@ -96,7 +113,8 @@ public enum RecentList {
     }
 }
 
-/// What ⏎ on a Recent row does for the app in front, and the footer verb that says so (§4.3).
+/// What ⏎ on a Recent row does for the app in front, and the footer verb that says so (§4.3). Only the apps that take a file
+/// (mail, a chat, a terminal prompt) keep their own verb; everywhere else ⏎ is Open (Lens's viewer).
 public enum RecentEnter: Equatable, Sendable {
     /// Outlook desktop / Outlook Web / Gmail: attach to the open mail
     case attach
@@ -104,18 +122,15 @@ public enum RecentEnter: Equatable, Sendable {
     case attachWebex
     /// Ghostty / Terminal / iTerm2: the quoted paths at the prompt
     case pastePath
-    /// Finder: reveal
-    case reveal
-    /// anywhere else: copy the file, with a toast
-    case copy
+    /// anywhere else: Open
+    case open
 
     public var verb: String {
         switch self {
         case .attach: "Attach"
         case .attachWebex: "Attach to this chat"
         case .pastePath: "Paste path"
-        case .reveal: "Reveal"
-        case .copy: "Copy"
+        case .open: "Open"
         }
     }
 
@@ -123,8 +138,7 @@ public enum RecentEnter: Equatable, Sendable {
         if bundleID == "Cisco-Systems.Spark" { return .attachWebex }
         if DefaultActions.isEmailContext(bundleID: bundleID, url: url) { return .attach }
         if DefaultActions.terminalIDs.contains(bundleID) { return .pastePath }
-        if bundleID == "com.apple.finder" { return .reveal }
-        return .copy
+        return .open
     }
 
     /// The text typed at a prompt: each path shell-quoted, a space after (so the command line can go on).
@@ -137,22 +151,17 @@ extension RecentList {
     /// The footer's mark hint: with a filter typed and the filter focused, Space types a space; ↓ first.
     public static func markLabel(filterTyped: Bool) -> String { filterTyped ? "↓ Space Mark" : "Space Mark" }
 
-    /// The footer of Recent Files. `onePicture`: the row is a single picture and lens-shot runs, so ⌘E / ⌘T work as on Recent Screenshots.
-    public static func filesFooter(marked: Int, verb: String, filterTyped: Bool, onePicture: Bool, esc: String) -> String {
-        var parts = ["⏎ \(verb)\(marked > 1 ? " \(marked)" : "")", markLabel(filterTyped: filterTyped), "⇧Space Look"]
-        if onePicture { parts += ["⌘E Edit", "⌘T Text"] }
-        parts += ["⌘F Search today"]
-        parts.append("⌃U SCP")
-        parts += ["Tab Next tab", esc]
-        return parts.joined(separator: "   ")
+    /// The footer of Recent Files and Recent Screenshots: three anchors (`⌘K Actions` is the palette's own right-hand cue).
+    public static func filesFooter(marked: Int, verb: String, filterTyped: Bool) -> String {
+        ["⏎ \(verb)\(marked > 1 ? " \(marked)" : "")", markLabel(filterTyped: filterTyped), "Tab Next tab"].joined(separator: "   ")
     }
 }
 
 /// The keys of the two Recent tabs (D7, D8, K2–K5). Tab is not here: it is the next control (`TabKey`), never a mark. Typing into the filter is never taken: bare keys need an empty filter.
 public enum RecentKey: Equatable, Sendable {
-    case mark, markAll, quickLook, menu, copyFile, copyPath, open, reveal, rename, forget
-    /// Pictures (§4.2): ⌘E editor, ⌘M merge (2+ marked), ⌘T Copy Text, ⌘⇧M Copy as Markdown
-    case edit, merge, copyText, copyMarkdown
+    case mark, markAll, menu, copyFile, copyPath, open, reveal, rename, forget
+    /// Pictures (§4.2): ⌘E editor (also ⌘M, kept silently for muscle memory: the editor stacks 2+ pictures), ⌘T Copy Text, ⌘⇧M Copy as Markdown
+    case edit, copyText, copyMarkdown
     /// ⌘F: Spotlight for every file changed today, with the filter typed
     case searchAll
     /// ⌘⇧P: show / hide the right-hand preview pane
@@ -165,9 +174,7 @@ public enum RecentKey: Equatable, Sendable {
         let c = k.characters.lowercased()
         switch k.keyCode {
         case 49 where queryEmpty || listFocus:                      // Space (with a filter typed: only when the list has the focus)
-            if k.noModifiers { return .mark }
-            if k.shift && !k.cmd && !k.ctrl && !k.opt { return .quickLook }
-            return nil
+            return k.noModifiers ? .mark : nil
         case NavigationKey.Code.delete:
             return k.cmdOnly && !shots ? .forget : nil
         default: break
@@ -179,7 +186,7 @@ public enum RecentKey: Equatable, Sendable {
             if NavigationKey.key(k, "o", 31) { return .open }
             if NavigationKey.key(k, "r", 15) { return .rename }
             if NavigationKey.key(k, "e", 14) { return .edit }
-            if NavigationKey.key(k, "m", 46) { return .merge }
+            if NavigationKey.key(k, "m", 46) { return .edit }
             if NavigationKey.key(k, "t", 17) { return .copyText }
             if NavigationKey.key(k, "f", 3) { return .searchAll }
             if let d = NavigationKey.digit(k) { return .row(d) }
@@ -197,97 +204,112 @@ public enum RecentKey: Equatable, Sendable {
     }
 }
 
-/// One entry of the row menu (⌘K and right-click): the same list in both, with its key.
+/// One entry of the row menu (⌘K and right-click): the same list in both, grouped Open · Copy · Pictures · Organize.
 public enum RecentCommand: String, CaseIterable, Sendable {
-    case preview, open, useHere, reveal, copyPath, copyFile, quickLook, addToSet, upload, copyMarkdown, editScreenshot, mergeScreenshots, copyText, rename, forget
+    case open, openWith, reveal
+    case copyPath, copyFile, copyMarkdown
+    case editScreenshot, copyText
+    case upload, addToSet, rename, forget
 
-    /// `verb` = what ⏎ does in the app in front (`RecentEnter.verb`): the menu keeps that reachable for a picture, whose ⏎ is Preview.
-    public func title(verb: String) -> String { self == .useHere ? verb : title }
+    public enum Group: String, CaseIterable, Sendable { case open = "Open", copy = "Copy", pictures = "Pictures", organize = "Organize" }
+
+    public var group: Group {
+        switch self {
+        case .open, .openWith, .reveal: .open
+        case .copyPath, .copyFile, .copyMarkdown: .copy
+        case .editScreenshot, .copyText: .pictures
+        case .upload, .addToSet, .rename, .forget: .organize
+        }
+    }
+
+    /// `verb` = what ⏎ does in the app in front (`RecentEnter.verb`): "Open", or Attach / Paste path where the app takes the file.
+    public func title(verb: String) -> String { self == .open ? verb : title }
 
     public var title: String {
         switch self {
-        case .preview: "Preview"
-        case .useHere: "Use in App in Front"
         case .open: "Open"
+        case .openWith: "Open With…"
         case .reveal: "Reveal in Finder"
         case .copyPath: "Copy Path"
         case .copyFile: "Copy File"
-        case .quickLook: "Quick Look"
-        case .addToSet: "Add to a Set…"
-        case .upload: "Upload to Server…"
         case .copyMarkdown: "Copy as Markdown"
         case .editScreenshot: "Open in Screenshot Editor"
-        case .mergeScreenshots: "Merge into One Screenshot"
         case .copyText: "Copy Text from Picture"
+        case .upload: "Upload to Server…"
+        case .addToSet: "Add to a Set…"
         case .rename: "Rename…"
         case .forget: "Forget"
         }
     }
 
-    /// The key shown beside it (nil = menu only).
+    /// The key shown beside it (nil = menu only). ⌘O is shown only where ⏎ is not Open (`hint(verb:)`).
     public var hint: String? {
         switch self {
-        case .preview: "⏎"
-        case .open: "⌘O"
+        case .open: "⏎"
         case .reveal: "⌘⇧R"
         case .copyPath: "⌃C"
         case .copyFile: "⌘⇧C"
-        case .quickLook: "⇧Space"
+        case .copyMarkdown: "⌘⇧M"
+        case .editScreenshot: "⌘E"
+        case .copyText: "⌘T"
+        case .upload: "⌃U"
         case .rename: "⌘R"
         case .forget: "⌘⌫"
-        case .editScreenshot: "⌘E"
-        case .mergeScreenshots: "⌘M"
-        case .copyText: "⌘T"
-        case .copyMarkdown: "⌘⇧M"
         default: nil
         }
     }
 
+    /// Where ⏎ attaches or pastes, Open (the viewer) is still ⌘O.
+    public func hint(verb: String) -> String? { self == .open && verb != RecentEnter.open.verb ? "⌘O" : hint }
+
     public var symbol: String {
         switch self {
-        case .preview: "eye.circle"
-        case .useHere: "arrow.turn.down.right"
         case .open: "arrow.up.forward.app"
+        case .openWith: "square.and.arrow.up.on.square"
         case .reveal: "folder"
         case .copyPath: "link"
         case .copyFile: "doc.on.doc"
-        case .quickLook: "eye"
-        case .addToSet: "folder.badge.plus"
-        case .upload: "arrow.up.doc"
         case .copyMarkdown: "number"
         case .editScreenshot: "pencil.and.outline"
-        case .mergeScreenshots: "square.on.square"
         case .copyText: "text.viewfinder"
+        case .upload: "arrow.up.doc"
+        case .addToSet: "folder.badge.plus"
         case .rename: "pencil"
         case .forget: "xmark.circle"
         }
     }
 
-    public var imageOnly: Bool { self == .editScreenshot || self == .copyText || self == .mergeScreenshots }
-    /// Only for one picture (the preview, and ⏎'s old action that the preview took over).
-    public var onePictureOnly: Bool { self == .preview || self == .useHere }
+    /// Needs every target to be a picture and lens-shot running.
+    public var needsShotHelper: Bool { self == .editScreenshot || self == .copyText }
     /// Not on Recent Screenshots: that list is the screenshot folder, so "forget" would do nothing there.
     public var notOnShots: Bool { self == .forget }
-    /// Works on one file only (the viewer, the rename box).
+    /// Works on one file only (the rename box).
     public var singleOnly: Bool { self == .rename }
 
-    /// The menu for `count` targets: image rows only when every target is a picture and the screenshot helper can take them.
+    /// The menu for `count` targets: picture rows only when every target is a picture (the editor and Copy Text also need lens-shot).
     public static func menu(count: Int, allImages: Bool, helper: Bool, shots: Bool = false) -> [RecentCommand] {
         allCases.filter { c in
-            if c.onePictureOnly && !(count == 1 && allImages && helper) { return false }
             if c.notOnShots && shots { return false }
-            if c.imageOnly && !(allImages && helper) { return false }
-            if c == .mergeScreenshots && count < 2 { return false }
+            if c.needsShotHelper && !(allImages && helper) { return false }
+            if c == .copyMarkdown && !allImages { return false }
             if c.singleOnly && count != 1 { return false }
             return true
         }
     }
 
-    /// The helper request for an image command: 1 picture edits directly; 2+ open stacked & numbered in the screenshot editor (same as Hyper+X Recents).
+    /// `menu` cut into its groups, in order, empty groups left out (section dividers in ⌘K and right-click).
+    public static func groups(count: Int, allImages: Bool, helper: Bool, shots: Bool = false) -> [(group: Group, commands: [RecentCommand])] {
+        let m = menu(count: count, allImages: allImages, helper: helper, shots: shots)
+        return Group.allCases.compactMap { g in
+            let c = m.filter { $0.group == g }
+            return c.isEmpty ? nil : (g, c)
+        }
+    }
+
+    /// The helper request for a picture command: 1 picture edits directly; 2+ open stacked & numbered in the screenshot editor (same as Hyper+X Recents).
     public func shotRequest(paths: [String]) -> ShotHelper.Request? {
         switch self {
         case .editScreenshot: paths.count >= 2 ? .merge(paths) : paths.first.map { .edit($0) }
-        case .mergeScreenshots: paths.count >= 2 ? .merge(paths) : nil
         case .copyText: .copyText(paths)
         default: nil
         }

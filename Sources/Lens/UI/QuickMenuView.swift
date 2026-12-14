@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import LensCore
 
@@ -9,7 +10,7 @@ struct QuickMenuCard: View {
     var run: (QuickAction) -> Void
     @FocusState private var focused: Bool
     static let width: CGFloat = 330
-    static let maxHeight: CGFloat = 460
+    static let maxHeight: CGFloat = 500
 
     var body: some View {
         let shown = model.quickShown
@@ -70,8 +71,12 @@ struct QuickMenuCard: View {
     private func row(_ a: QuickAction, selected: Bool) -> some View {
         let off = !a.isEnabled
         return HStack(spacing: 9) {
-            Image(systemName: a.symbol).font(.system(size: 12.5)).frame(width: 18)
-                .foregroundStyle(off ? LensInk.dim.opacity(0.6) : selected ? LensInk.accent : LensInk.dim)
+            if let app = a.appPath {
+                Image(nsImage: NSWorkspace.shared.icon(forFile: app)).resizable().frame(width: 18, height: 18)
+            } else {
+                Image(systemName: a.symbol).font(.system(size: 12.5)).frame(width: 18)
+                    .foregroundStyle(off ? LensInk.dim.opacity(0.6) : selected ? LensInk.accent : LensInk.dim)
+            }
             VStack(alignment: .leading, spacing: 0) {
                 Text(a.title).font(.system(size: 13, weight: selected ? .medium : .regular)).lineLimit(1)
                 if let sub = a.subtitle {

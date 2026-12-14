@@ -236,12 +236,12 @@ import CoreServices
         #expect(RecentEnter.resolve(bundleID: "com.microsoft.Outlook", url: nil) == .attach)
         #expect(RecentEnter.resolve(bundleID: "com.google.Chrome", url: "https://outlook.office.com/mail/") == .attach)
         #expect(RecentEnter.resolve(bundleID: "com.google.Chrome", url: "https://mail.google.com/mail/u/0/") == .attach)
-        #expect(RecentEnter.resolve(bundleID: "com.google.Chrome", url: "https://example.com") == .copy)
+        #expect(RecentEnter.resolve(bundleID: "com.google.Chrome", url: "https://example.com") == .open)
         #expect(RecentEnter.resolve(bundleID: "Cisco-Systems.Spark", url: nil) == .attachWebex)
         #expect(RecentEnter.resolve(bundleID: "com.mitchellh.ghostty", url: nil) == .pastePath)
-        #expect(RecentEnter.resolve(bundleID: "com.apple.finder", url: nil) == .reveal)
-        #expect(RecentEnter.resolve(bundleID: "com.apple.TextEdit", url: nil) == .copy)
-        #expect([RecentEnter.attach, .attachWebex, .pastePath, .reveal, .copy].map(\.verb) == ["Attach", "Attach to this chat", "Paste path", "Reveal", "Copy"])
+        #expect(RecentEnter.resolve(bundleID: "com.apple.finder", url: nil) == .open, "Finder in front: ⏎ opens (Reveal in Finder is a row)")
+        #expect(RecentEnter.resolve(bundleID: "com.apple.TextEdit", url: nil) == .open)
+        #expect([RecentEnter.attach, .attachWebex, .pastePath, .open].map(\.verb) == ["Attach", "Attach to this chat", "Paste path", "Open"])
         #expect(RecentEnter.promptLine(["/a b/c.txt", "/d.txt"]) == "'/a b/c.txt' '/d.txt' ")
     }
 
@@ -251,7 +251,7 @@ import CoreServices
         }
         #expect(RecentKey.classify(k(49, " "), queryEmpty: true) == .mark)
         #expect(RecentKey.classify(k(49, " "), queryEmpty: false) == nil, "a space in the filter is typing")
-        #expect(RecentKey.classify(k(49, " ", shift: true), queryEmpty: true) == .quickLook)
+        #expect(RecentKey.classify(k(49, " ", shift: true), queryEmpty: true) == nil, "⇧Space (Quick Look) is gone: ⏎ opens the viewer")
         #expect(RecentKey.classify(k(48, "\t"), queryEmpty: true) == nil, "Tab is the next control, never a mark")
         #expect(RecentKey.classify(k(48, "\t"), queryEmpty: false) == nil)
         #expect(RecentKey.classify(k(48, "\t", shift: true), queryEmpty: true) == nil)
@@ -275,7 +275,7 @@ import CoreServices
 
     @Test func menuAndImageRows() {
         let one = RecentCommand.menu(count: 1, allImages: false, helper: true)
-        #expect(one.map(\.title) == ["Open", "Reveal in Finder", "Copy Path", "Copy File", "Quick Look", "Add to a Set…", "Upload to Server…", "Copy as Markdown", "Rename…", "Forget"])
+        #expect(one.map(\.title) == ["Open", "Open With…", "Reveal in Finder", "Copy Path", "Copy File", "Upload to Server…", "Add to a Set…", "Rename…", "Forget"])
         let img = RecentCommand.menu(count: 1, allImages: true, helper: true)
         #expect(img.contains(.editScreenshot) && img.contains(.copyText))
         #expect(!RecentCommand.menu(count: 1, allImages: true, helper: false).contains(.copyText))
@@ -302,5 +302,47 @@ import CoreServices
         #expect(RecentSettings.parse(["include": .array([.string("~/.config/nvim"), .string("")])]).include == ["~/.config/nvim"])
         #expect(s.ignoreRules.ignores("/Users/x/a.psd") && s.ignoreRules.ignores("/Users/x/a.pyc"))
         #expect(RecentSettings.parse([:]) == RecentSettings())
+    }
+}
+
+@Suite("Recent Files row menu (Open · Copy · Pictures · Organize)")
+struct RecentMenuCleanupTests {
+    @Test func noOverlappingOpenPreviewQuickLookMerge() {
+        let raw = Set(RecentCommand.allCases.map(\.rawValue))
+        for gone in ["quickLook", "preview", "useHere", "mergeScreenshots"] { #expect(!raw.contains(gone), "`\(gone)` was folded into Open / the editor") }
+        #expect(raw.contains("openWith") && raw.contains("open"))
+        #expect(RecentCommand.allCases.map(\.title).count == Set(RecentCommand.allCases.map(\.title)).count, "no two rows with one title")
+    }
+
+    @Test func groupsAreInOrderWithoutEmptyOnes() {
+        let text = RecentCommand.groups(count: 1, allImages: false, helper: true)
+        #expect(text.map(\.group.rawValue) == ["Open", "Copy", "Organize"])
+        #expect(text[0].commands == [.open, .openWith, .reveal] && text[1].commands == [.copyPath, .copyFile] && text[2].commands == [.upload, .addToSet, .rename, .forget])
+        let pics = RecentCommand.groups(count: 1, allImages: true, helper: true)
+        #expect(pics.map(\.group.rawValue) == ["Open", "Copy", "Pictures", "Organize"])
+        #expect(pics[1].commands == [.copyPath, .copyFile, .copyMarkdown] && pics[2].commands == [.editScreenshot, .copyText])
+        let shots = RecentCommand.groups(count: 3, allImages: true, helper: true, shots: true)
+        #expect(!shots.flatMap(\.commands).contains(.forget) && !shots.flatMap(\.commands).contains(.rename), "no Forget on Recent Screenshots, no Rename for several")
+        #expect(shots.flatMap(\.commands).contains(.editScreenshot), "2+ pictures: the editor takes them")
+        let noHelper = RecentCommand.groups(count: 1, allImages: true, helper: false).flatMap(\.commands)
+        #expect(!noHelper.contains(.editScreenshot) && !noHelper.contains(.copyText) && noHelper.contains(.copyMarkdown))
+        #expect(RecentCommand.menu(count: 1, allImages: false, helper: true) == RecentCommand.groups(count: 1, allImages: false, helper: true).flatMap(\.commands))
+    }
+
+    @Test func openWithIsInEveryMenu() {
+        for (n, img) in [(1, false), (1, true), (4, true), (2, false)] { #expect(RecentCommand.menu(count: n, allImages: img, helper: true).contains(.openWith)) }
+        #expect(RecentCommand.openWith.title == "Open With…" && RecentCommand.openWith.hint == nil)
+    }
+
+    @Test func mCommandStillWorksSilently() {
+        let m = KeyStroke(keyCode: 46, characters: "m", cmd: true)
+        #expect(RecentKey.classify(m, queryEmpty: false) == .edit, "⌘M muscle memory goes to the editor")
+        #expect(RecentCommand.allCases.allSatisfy { $0.hint != "⌘M" }, "⌘M is no longer advertised")
+    }
+
+    @Test func fileKindsThatOpenInLens() {
+        let enc = Data("hello\n".utf8)
+        #expect(FilePreview.classify(path: "/a/b.md", isDirectory: false, exists: true, headerBytes: enc) == .text)
+        #expect(RecentList.viewer(targets: 1, kind: .text, helper: true) == .text)
     }
 }

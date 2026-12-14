@@ -299,7 +299,9 @@ final class PaletteModel {
     var quickFocusTick = 0
     var quickOpen: Bool { quickActions != nil }
     var quickShown: [QuickAction] { QuickActionFilter.filter(quickActions ?? [], query: quickQuery) }
-    func closeQuick() { quickActions = nil; quickRow = nil; quickQuery = ""; quickSelected = 0 }
+    /// the list ⌘K › Open With… came from (Esc goes back to it)
+    var quickParent: [QuickAction]?
+    func closeQuick() { quickActions = nil; quickParent = nil; quickRow = nil; quickQuery = ""; quickSelected = 0 }
     func moveQuick(_ delta: Int) { if let i = QuickActionCursor.move(quickShown, from: quickSelected, delta: delta) { quickSelected = i } }
 
     /// ⌘1–⌘3 / a click: the engine for the next polish, remembered. Apple FM that can't run says why (strip + hover), never silently.

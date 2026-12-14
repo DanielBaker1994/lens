@@ -16,11 +16,15 @@ public struct QuickAction: Identifiable, Equatable, Sendable {
     public var disabledReason: String?
     /// extra words the search matches
     public var keywords: [String]
+    /// listed only while something is typed (the apps of Open With: ⌘K → `textedit` → ⏎ without a long list)
+    public var searchOnly: Bool
+    /// an app's path: the row shows that app's own icon instead of the symbol (Open With)
+    public var appPath: String?
 
     public init(id: String, title: String, subtitle: String? = nil, symbol: String, shortcut: String? = nil,
-                section: String? = nil, disabledReason: String? = nil, keywords: [String] = []) {
+                section: String? = nil, disabledReason: String? = nil, keywords: [String] = [], searchOnly: Bool = false, appPath: String? = nil) {
         self.id = id; self.title = title; self.subtitle = subtitle; self.symbol = symbol; self.shortcut = shortcut
-        self.section = section; self.disabledReason = disabledReason; self.keywords = keywords
+        self.section = section; self.disabledReason = disabledReason; self.keywords = keywords; self.searchOnly = searchOnly; self.appPath = appPath
     }
 
     public var isEnabled: Bool { disabledReason == nil }
@@ -32,7 +36,7 @@ public struct QuickAction: Identifiable, Equatable, Sendable {
 public enum QuickActionFilter {
     public static func filter(_ actions: [QuickAction], query: String) -> [QuickAction] {
         let words = query.lowercased().split(whereSeparator: { $0.isWhitespace }).map(String.init)
-        guard !words.isEmpty else { return actions }
+        guard !words.isEmpty else { return actions.filter { !$0.searchOnly } }
         var scored: [(Int, Int, QuickAction)] = []
         for (i, a) in actions.enumerated() {
             var total = 0
@@ -173,14 +177,31 @@ public enum QuickCatalog {
         }
     }
 
-    /// Recent Files / Recent Screenshots: the `RecentCommand.menu` rows (the same list as the right-click menu).
-    /// `useHereVerb`: what ⏎ does in the app in front; `Reveal` leaves the row out (it would sit beside Reveal in Finder).
-    public static func recent(_ cmds: [RecentCommand], useHereVerb: String) -> [QuickAction] {
-        cmds.compactMap { c in
-            if c == .useHere, useHereVerb == "Reveal" { return nil }
-            let key = c == .upload ? "⌃U" : c.hint
-            return QuickAction(id: "recent.\(c.rawValue)", title: c.title(verb: useHereVerb), symbol: c.symbol, shortcut: key)
+    /// Recent Files / Recent Screenshots: the `RecentCommand` rows grouped Open · Copy · Pictures · Organize (the same groups as the
+    /// right-click menu's dividers). `verb`: what ⏎ does in the app in front ("Open", or Attach / Paste path).
+    /// `apps`: the apps that open every target (`Open With: <App>` rows, found only by typing), the default one first.
+    public static func recent(_ groups: [(group: RecentCommand.Group, commands: [RecentCommand])], verb: String, apps: [OpenWithApp] = []) -> [QuickAction] {
+        var out: [QuickAction] = []
+        for g in groups {
+            for (i, c) in g.commands.enumerated() {
+                out.append(QuickAction(id: "recent.\(c.rawValue)", title: c.title(verb: verb), symbol: c.symbol, shortcut: c.hint(verb: verb),
+                                       section: i == 0 ? g.group.rawValue : nil, keywords: c == .openWith ? ["app", "textedit", "xcode", "choose"] : []))
+            }
         }
+        return out + apps.map { openWithRow($0, searchOnly: true) } + [keysRow]   // no Open Settings…: it is not a file action, and ⌘K stays one screen tall
+    }
+
+    /// The rows of `Open With…`: every app, the default first and marked `(default)`.
+    public static func openWith(_ apps: [OpenWithApp]) -> [QuickAction] {
+        apps.enumerated().map { i, a in openWithRow(a, searchOnly: false, section: i == 0 ? "Open With" : nil) }
+            + [QuickAction(id: openWithOtherID, title: "Other…", symbol: "ellipsis.circle", keywords: ["choose", "app", "browse"])]
+    }
+
+    public static let openWithPrefix = "openwith.", openWithOtherID = "openwith.other"
+
+    static func openWithRow(_ a: OpenWithApp, searchOnly: Bool, section: String? = nil) -> QuickAction {
+        QuickAction(id: openWithPrefix + a.path, title: "Open With: \(a.name)\(a.isDefault ? " (default)" : "")", symbol: "app", section: section,
+                    keywords: [a.name, "open with"], searchOnly: searchOnly, appPath: a.path)
     }
 
     /// Any other step: just the two lines every step has.
@@ -205,6 +226,22 @@ public enum QuickCatalog {
             return QuickAction(id: "format.\(m.rawValue)", title: title, subtitle: m == current ? "Current mode" : nil, symbol: sym[i],
                                section: i == 0 ? section : nil)
         }
+    }
+}
+
+/// An app that can open the targets of a Recent row (`NSWorkspace.urlsForApplications(toOpen:)`, resolved by the app).
+public struct OpenWithApp: Equatable, Sendable {
+    public let name: String
+    public let path: String
+    public let isDefault: Bool
+    public init(name: String, path: String, isDefault: Bool = false) { self.name = name; self.path = path; self.isDefault = isDefault }
+
+    /// The registered apps as rows: the default first, the rest by name, each app once, Lens itself never.
+    public static func ordered(_ apps: [OpenWithApp], defaultPath: String?, excluding: Set<String> = []) -> [OpenWithApp] {
+        var seen = Set<String>()
+        let all = apps.filter { !excluding.contains($0.path) && seen.insert($0.path).inserted }
+            .map { OpenWithApp(name: $0.name, path: $0.path, isDefault: $0.path == defaultPath) }
+        return all.sorted { $0.isDefault != $1.isDefault ? $0.isDefault : $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 }
 
