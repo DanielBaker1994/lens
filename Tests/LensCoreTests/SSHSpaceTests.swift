@@ -230,6 +230,7 @@ import Testing
         let all = ["prod-web", "utm", "utm-pam", "my-utm", "dev"]
         #expect(SSHChoices.complete(all, typed: "") == Array(all.prefix(6)))
         #expect(SSHChoices.complete(all, typed: "UT") == ["utm", "utm-pam", "my-utm"])
+        #expect(SSHChoices.complete(all, typed: "pwb") == ["prod-web"], "fuzzy fzf-style subsequence match")
         #expect(SSHChoices.complete(all, typed: "zzz").isEmpty)
         #expect(SSHChoices.complete(all, typed: "", limit: 2) == ["prod-web", "utm"])
     }

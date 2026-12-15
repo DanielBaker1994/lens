@@ -125,7 +125,7 @@ final class LensPanel: LensMovablePanel {
             let n = max(1, min(model.fileSetItems.count, 8))
             return NSSize(width: WindowFrameMath.dragOutWidth, height: chrome + 16 + 62 + CGFloat(n) * PaletteView.fileRowHeight)
         case .sshForm:
-            let rows = CGFloat(model.ssh.field == .host && !model.ssh.transfer ? min(model.sshSuggestions.count, 6) : 0) * 28
+            let rows = CGFloat(model.sshSuggestionsVisible ? min(model.sshSuggestions.count, 6) : 0) * 28
             // Server · Panes · Then run (+ Password for a [pam] server); a transfer shows Server + Password only
             return NSSize(width: w, height: chrome + 40 + (model.sshPanelMode == nil ? 0 : PaletteView.panelStripHeight) + (model.ssh.transfer ? 46 : 3 * 46) + (model.sshNeedsPassword ? 46 : 0) + rows + (model.ssh.note == nil ? 0 : 30) + (model.sshOpenSession == nil ? 0 : 30))
         case .scpLine:
@@ -196,8 +196,10 @@ final class PaletteModel {
         var field: SSHField = .host
         /// every server name, recent first (~/.ssh/config + Includes, ssh.ini)
         var choices: [String] = []
-        /// the highlighted completion (↑↓); nil = ⏎ takes what is typed
+        /// the highlighted completion (↑↓ / ⌃N ⌃P); nil = ⏎ takes what is typed
         var highlighted: Int?
+        /// false on open so the form stays clean without dumping every hostname; ⌃N / ⌃P / ↓ or typing reveals matches
+        var showSuggestions = false
         var rules = SSHRules()
         /// what is missing or wrong, under the boxes
         var note: String?
@@ -209,6 +211,10 @@ final class PaletteModel {
     var sshHostKeywords: [String] = []
     /// The Server box's completions for what is typed.
     var sshSuggestions: [String] { SSHChoices.complete(ssh.choices, typed: ssh.host) }
+    /// Whether the Server completions list is currently shown (hidden on clean open; revealed by ⌃N/⌃P/↓ or typing).
+    var sshSuggestionsVisible: Bool {
+        ssh.field == .host && !ssh.transfer && (ssh.showSuggestions || !ssh.host.trimmingCharacters(in: .whitespaces).isEmpty) && !sshSuggestions.isEmpty
+    }
     /// The server ⏎ would connect to: the highlighted completion, else what is typed.
     var sshTarget: String {
         let s = sshSuggestions
@@ -2039,12 +2045,12 @@ struct PaletteView: View {
                 Text(model.ssh.host).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
             }
           } else {
-            sshBox("Server", hint: "an ssh name from ~/.ssh/config, or any host") {
+            sshBox("Server", hint: "type to filter · ⌃N / ↓ list") {
                 TextField("utm, prod-web1, me@host…", text: $model.ssh.host)
                     .focused($sshFocus, equals: .host)
-                    .onChange(of: model.ssh.host) { model.ssh.highlighted = nil; model.ssh.note = nil; model.sshRefreshRun() }
+                    .onChange(of: model.ssh.host) { model.ssh.highlighted = nil; model.ssh.note = nil; model.sshRefreshRun(); model.onLayout?() }
             }
-            if model.ssh.field == .host, !suggestions.isEmpty {
+            if model.sshSuggestionsVisible {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(suggestions.indices, id: \.self) { i in
                         let on = model.ssh.highlighted == i

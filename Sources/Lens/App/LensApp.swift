@@ -1074,10 +1074,9 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: SSH & SCP (Tools row 3): one panel, three modes
 
-    /// SCP local → remote from a row: terminals mark the files first (Send); Finder's selection is what Send copies.
+    /// SCP local → remote from a row: always opens the centered SSH & SCP panel on the Upload pill (never jumps to .mark in the top-left).
     func openSCPUpload() {
-        if DefaultActions.terminalIDs.contains(model.ctx.bundleID) { openMarking(upload: true); return }
-        let files = model.ctx.selectedFiles
+        let files = model.ctx.bundleID == "com.apple.finder" ? model.ctx.selectedFiles : []
         model.uploadFiles = files
         model.uploadSubfolder = nil
         openSCPLine(.upload, send: files, sendLabel: files.isEmpty ? "" : Self.sendLabel(files, set: nil))
@@ -1110,8 +1109,10 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .ssh: openSSHForm(host: host)
         case .download: openSCPDownload(server: host)
         case .upload:
-            if host.isEmpty { openSCPUpload() }
-            else { openSCPLine(.upload, server: host, send: ctx.bundleID == "com.apple.finder" ? ctx.selectedFiles : [], sendLabel: ctx.bundleID == "com.apple.finder" && !ctx.selectedFiles.isEmpty ? Self.sendLabel(ctx.selectedFiles, set: nil) : "") }
+            // Always open the same centered SSH & SCP panel on the Upload pill (never jump to .mark in the top-left).
+            let files = ctx.bundleID == "com.apple.finder" ? ctx.selectedFiles : []
+            openSCPLine(.upload, server: host.isEmpty ? nil : host,
+                        send: files, sendLabel: files.isEmpty ? "" : Self.sendLabel(files, set: nil))
         }
     }
 
@@ -1463,7 +1464,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.ssh = f
         model.query = ""
         model.mode = .sshForm
-        model.ssh.highlighted = model.sshSuggestions.isEmpty ? nil : 0   // recent first: ⏎ takes it
+        model.ssh.highlighted = nil
+        model.ssh.showSuggestions = false
         model.sshRefreshRun()   // Then run: the last value typed for that server, else its [run] line
         model.focusTick += 1
         refreshSSHSessions()
@@ -1498,15 +1500,17 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard model.ssh.field == .host else { return true }
             let n = model.sshSuggestions.count
             guard n > 0 else { return true }
+            model.ssh.showSuggestions = true
             if let cur = model.ssh.highlighted { model.ssh.highlighted = ListCursor.index(for: intent!, from: cur, count: n) }
             else { model.ssh.highlighted = (intent == .moveUp || intent == .jumpLast || intent == .pageUp) ? n - 1 : 0 }
             model.sshRefreshRun()   // Then run follows the highlighted server until edited
+            model.onLayout?()
             return true
         case .accept:
             connectSSH()
             return true
         case .escape:
-            if model.ssh.highlighted != nil { model.ssh.highlighted = nil }
+            if model.ssh.highlighted != nil || model.ssh.showSuggestions { model.ssh.highlighted = nil; model.ssh.showSuggestions = false; model.onLayout?() }
             else if model.ssh.field == .host, !model.ssh.host.isEmpty { model.ssh.host = "" }
             else { escapeBack() }
             return true

@@ -130,12 +130,22 @@ public enum SSHChoices {
 
     /// The Server box's completions: names starting with what was typed first, then names containing it, in the
     /// given order (recent first); everything when nothing is typed. At most `limit`.
+    /// Prefix matches first, then substring matches, then fuzzy (`fzf`-style) subsequence matches.
     public static func complete(_ all: [String], typed: String, limit: Int = 6) -> [String] {
         let t = typed.trimmingCharacters(in: .whitespaces).lowercased()
         guard !t.isEmpty else { return Array(all.prefix(limit)) }
         let prefix = all.filter { $0.lowercased().hasPrefix(t) }
         let inside = all.filter { !$0.lowercased().hasPrefix(t) && $0.lowercased().contains(t) }
-        return Array((prefix + inside).prefix(limit))
+        let taken = Set((prefix + inside).map { $0.lowercased() })
+        let fuzzy = all
+            .filter { !taken.contains($0.lowercased()) }
+            .compactMap { h -> (String, Int)? in
+                guard let s = FuzzyMatch.score(t, in: h) else { return nil }
+                return (h, s)
+            }
+            .sorted { $0.1 > $1.1 }
+            .map(\.0)
+        return Array((prefix + inside + fuzzy).prefix(limit))
     }
 
     /// Non-empty entries, first spelling of each (case-insensitive) kept.
