@@ -220,10 +220,17 @@ public enum QuickCatalog {
     }
 
     private static func formatModes(section: String?, current: FormatTextMode? = nil) -> [QuickAction] {
-        let sym = ["text.alignleft", "tablecells", "magnifyingglass", "cylinder"]
         return FormatTextMode.allCases.enumerated().map { i, m in
             let title = m == .table ? "Text to Table" : m.title
-            return QuickAction(id: "format.\(m.rawValue)", title: title, subtitle: m == current ? "Current mode" : nil, symbol: sym[i],
+            let symbol: String
+            switch m {
+            case .prettyPrint: symbol = "text.alignleft"
+            case .table: symbol = "tablecells"
+            case .toGrep: symbol = "magnifyingglass"
+            case .toSQL: symbol = "cylinder"
+            case .timestamp: symbol = "clock"
+            }
+            return QuickAction(id: "format.\(m.rawValue)", title: title, subtitle: m == current ? "Current mode" : nil, symbol: symbol,
                                section: i == 0 ? section : nil)
         }
     }

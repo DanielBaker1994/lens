@@ -81,6 +81,7 @@ import Testing
         #expect(FormatSaveName.defaultName(mode: .table, contents: "", date: date).hasPrefix("table-") && FormatSaveName.defaultName(mode: .table, contents: "", date: date).hasSuffix(".md"))
         #expect(FormatSaveName.defaultName(mode: .toGrep, contents: "", date: date).hasPrefix("grep-") && FormatSaveName.defaultName(mode: .toGrep, contents: "", date: date).hasSuffix(".txt"))
         #expect(FormatSaveName.defaultName(mode: .toSQL, contents: "", date: date).hasPrefix("sql-") && FormatSaveName.defaultName(mode: .toSQL, contents: "", date: date).hasSuffix(".sql"))
+        #expect(FormatSaveName.defaultName(mode: .timestamp, contents: "", date: date).hasPrefix("timestamp-") && FormatSaveName.defaultName(mode: .timestamp, contents: "", date: date).hasSuffix(".sql"))
     }
     @Test func overrideKeepsOrHonoursTheExtension() {
         let d = "pretty-2026-12-13-153814.json"

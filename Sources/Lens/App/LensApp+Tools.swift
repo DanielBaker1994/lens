@@ -76,13 +76,15 @@ extension LensApp {
         if k.keyCode == NavigationKey.Code.tab, !k.cmd, !k.ctrl, !k.opt {
             setFormatMode(s, k.shift ? s.mode.previous : s.mode.next); return true
         }
-        let digitCodes: [UInt16] = [18, 19, 20, 21]
-        for (i, code) in digitCodes.enumerated() where k.cmdOnly && NavigationKey.key(k, String(i + 1), code) {
+        let digitCodes: [UInt16] = [18, 19, 20, 21, 23]
+        for (i, code) in digitCodes.enumerated() where i < FormatTextMode.allCases.count && k.cmdOnly && NavigationKey.key(k, String(i + 1), code) {
             setFormatMode(s, FormatTextMode.allCases[i]); return true
         }
         if s.mode == .toGrep, k.cmdOnly, NavigationKey.key(k, "g", 5) { s.grepWrap.toggle(); return true }
         if s.mode == .toSQL, k.cmdOnly, NavigationKey.key(k, "i", 34) { s.sqlIN.toggle(); return true }
         if s.mode == .toSQL, k.cmdOnly, NavigationKey.key(k, "'", 39) { s.sqlQuote = s.sqlQuote.next; return true }
+        if s.mode == .timestamp, k.cmdOnly, NavigationKey.key(k, "i", 34) { s.tsStyle = s.tsStyle.next; return true }
+        if s.mode == .timestamp, k.cmdOnly, NavigationKey.key(k, "m", 46) { s.tsInterval = s.tsInterval.next; return true }
         if s.mode == .table {
             if cmdShift && isReturn { saveTable(s); return true }
             if k.cmdOnly && isReturn { copyTableForOutlook(s); return true }

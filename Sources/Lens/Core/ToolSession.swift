@@ -21,6 +21,8 @@ final class ToolSession {
     var grepWrap = true
     var sqlIN = true
     var sqlQuote: SQLQuoteMode = .quoted
+    var tsInterval: TimestampInterval = .m10
+    var tsStyle: TimestampStyle = .between
     /// the settings tables (`[prettyprint]`, `[text-table]`), read when the tool opened
     @ObservationIgnored var settings: [String: [String: TOMLValue]] = [:]
     var name = ""
@@ -73,6 +75,7 @@ final class ToolSession {
     var snapshot: FormatSnapshot {
         FormatSnapshot(mode: mode, rawText: text, formatted: formatted, error: formatError,
                        grepOut: mode == .toGrep ? grep.output : "", sqlOut: mode == .toSQL ? sql.output : "",
+                       tsOut: mode == .timestamp ? timestamp.output : "",
                        table: mode == .table ? table : TextTable.Table.empty, saveDir: modeSaveDir)
     }
 
@@ -80,10 +83,11 @@ final class ToolSession {
 
     var table: TextTable.Table { TextTable.parse(text) }
 
-    // MARK: To Grep / To SQL
+    // MARK: To Grep / To SQL / Timestamp
 
     var grep: (output: String, count: Int, dupesRemoved: Int) { FormatText.toGrep(text, wrapCommand: grepWrap) }
     var sql: (output: String, count: Int, dupesRemoved: Int, quoted: Bool) { FormatText.toSQL(text, quoteMode: sqlQuote, includeIN: sqlIN) }
+    var timestamp: (output: String, parsed: String?) { FormatText.timestampSQL(text, interval: tsInterval, style: tsStyle) }
 
     /// The text ⌘⏎ / ⌘S / ⌘⇧C of the current mode copy (Table has its own HTML + Markdown)
     var output: String {
@@ -92,6 +96,7 @@ final class ToolSession {
         case .table: TextTable.markdown(table)
         case .toGrep: grep.output
         case .toSQL: sql.output
+        case .timestamp: timestamp.output
         }
     }
 

@@ -351,9 +351,9 @@ public enum OutlookDraft {
 
 // MARK: Format Text
 
-/// The four modes of the one `Format Text` panel, in Tab order. Usage: `FormatTextMode.table.next` → `.toGrep`.
+/// The five modes of the one `Format Text` panel, in Tab order. Usage: `FormatTextMode.table.next` → `.toGrep`.
 public enum FormatTextMode: String, CaseIterable, Sendable {
-    case prettyPrint = "pretty-print", table = "table", toGrep = "to-grep", toSQL = "to-sql"
+    case prettyPrint = "pretty-print", table = "table", toGrep = "to-grep", toSQL = "to-sql", timestamp = "timestamp"
 
     public var title: String {
         switch self {
@@ -361,6 +361,7 @@ public enum FormatTextMode: String, CaseIterable, Sendable {
         case .table: "Table"
         case .toGrep: "To Grep"
         case .toSQL: "To SQL"
+        case .timestamp: "Timestamp"
         }
     }
     /// the strip, as the Tools row's detail reads
@@ -398,13 +399,15 @@ public enum FormatTextMode: String, CaseIterable, Sendable {
         case .table: "Table copied"
         case .toGrep: "Grep pattern copied"
         case .toSQL: "SQL list copied"
+        case .timestamp: "SQL timestamp window copied"
         }
     }
 
-    /// Opening from the Tools filter: what was typed picks the mode (`grep`, `sql`, `table`, `pretty` / `json` / `xml`).
+    /// Opening from the Tools filter: what was typed picks the mode (`timestamp`/`trunc`/`interval`/`between`, `grep`, `sql`, `table`, `pretty`/`json`/`xml`).
     /// nil = nothing typed that names a mode.
     public static func mode(forQuery query: String) -> FormatTextMode? {
         let q = query.lowercased()
+        if q.contains("timestamp") || q.contains("trunc") || q.contains("interval") || q.contains("between") || q.contains("time") { return .timestamp }
         if q.contains("grep") { return .toGrep }
         if q.contains("sql") { return .toSQL }
         if q.contains("table") { return .table }
@@ -412,11 +415,13 @@ public enum FormatTextMode: String, CaseIterable, Sendable {
         return nil
     }
 
-    /// Empty filter, looks at the clipboard: JSON / XML → Pretty Print · a table → Table · a list of 2+ clean numbers → To SQL ·
-    /// 2+ short lines (ids, hosts, file names; no sentences) → To Grep · anything else → Pretty Print (tab 1).
+    /// Empty filter, looks at the clipboard: JSON / XML → Pretty Print · a table → Table · a timestamp → Timestamp ·
+    /// a list of 2+ clean numbers → To SQL · 2+ short lines (ids, hosts, file names; no sentences) → To Grep · anything else → Pretty Print (tab 1).
     public static func autoDetect(clipboard: String) -> FormatTextMode {
         if PrettyPrint.kind(of: clipboard) != .text { return .prettyPrint }
         if TextTable.looksLikeTable(clipboard) { return .table }
+        let trimmed = clipboard.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.contains("\n"), trimmed.count <= 96, FormatText.extractTimestamp(trimmed, requireTime: true) != nil { return .timestamp }
         let tokens = clipboard.split(whereSeparator: { $0 == "\n" || $0 == "\r" || $0 == " " || $0 == "\t" || $0 == "," }).map(String.init)
         if tokens.count >= 2, tokens.allSatisfy(FormatText.isCleanNumber) { return .toSQL }
         let lines = clipboard.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
@@ -431,11 +436,11 @@ public enum FormatTextMode: String, CaseIterable, Sendable {
         mode(forQuery: query) ?? autoDetect(clipboard: clipboard)
     }
 
-    /// `to-grep-yyyyMMdd-HHmmss.txt` / `to-sql-….sql` in `dir` (Pretty Print and Table have their own save paths)
+    /// `to-grep-yyyyMMdd-HHmmss.txt` / `to-sql-….sql` / `timestamp-….sql` in `dir` (Pretty Print and Table have their own save paths)
     public func listSavePath(dir: String, date: Date = Date()) -> String {
         let base = (dir as NSString).expandingTildeInPath
         let trimmed = base.count > 1 && base.hasSuffix("/") ? String(base.dropLast()) : base
-        return "\(trimmed == "/" ? "" : trimmed)/\(rawValue)-\(FileFast.stamp(date, "yyyyMMdd-HHmmss")).\(self == .toSQL ? "sql" : "txt")"
+        return "\(trimmed == "/" ? "" : trimmed)/\(rawValue)-\(FileFast.stamp(date, "yyyyMMdd-HHmmss")).\(self == .toSQL || self == .timestamp ? "sql" : "txt")"
     }
 }
 
@@ -448,6 +453,22 @@ public enum SQLQuoteMode: String, CaseIterable, Sendable {
     public var next: SQLQuoteMode {
         switch self { case .auto: .quoted; case .quoted: .unquoted; case .unquoted: .auto }
     }
+}
+
+public enum TimestampInterval: Int, CaseIterable, Sendable {
+    case m5 = 5, m10 = 10, m15 = 15, m30 = 30, m60 = 60
+    public var title: String { "±\(rawValue) min" }
+    /// `⌘M`: 5 → 10 → 15 → 30 → 60 → 5
+    public var next: TimestampInterval {
+        let all = Self.allCases
+        return all[(all.firstIndex(of: self)! + 1) % all.count]
+    }
+}
+
+public enum TimestampStyle: String, CaseIterable, Sendable {
+    case between, single
+    public var title: String { self == .between ? "BETWEEN ±" : "TO_TIMESTAMP" }
+    public var next: TimestampStyle { self == .between ? .single : .between }
 }
 
 /// To Grep / To SQL: strips prior list delimiters (whitespace, commas, semicolons, pipes, bullets, outer parens/quotes)
@@ -474,6 +495,54 @@ public enum FormatText {
         }
         let items = tokens.map { quoted ? "'" + $0.replacingOccurrences(of: "'", with: "''") + "'" : $0 }
         return ((includeIN ? "IN " : "") + "(" + items.joined(separator: ", ") + ")", tokens.count, dupes, quoted)
+    }
+
+    /// Oracle `TO_TIMESTAMP('YYYY-MM-DD HH24:MI:SS.FF3', 'YYYY-MM-DD HH24:MI:SS.FF3')` window (`±minutes` `BETWEEN` or single).
+    /// Accepts `YYYY-MM-DD HH:MM:SS.fff`, ISO-8601 (`T`, `Z`, offsets, up to 9 fractional digits), `/`, comma millis, or log lines containing one.
+    public static func timestampSQL(_ input: String, interval: TimestampInterval = .m10, style: TimestampStyle = .between) -> (output: String, parsed: String?) {
+        guard let ts = extractTimestamp(input, requireTime: false) else { return ("", nil) }
+        let expr = "TO_TIMESTAMP('\(ts)', 'YYYY-MM-DD HH24:MI:SS.FF3')"
+        switch style {
+        case .between:
+            let m = interval.rawValue
+            return ("BETWEEN \(expr) - INTERVAL '\(m)' MINUTE\n    AND \(expr) + INTERVAL '\(m)' MINUTE", ts)
+        case .single:
+            return (expr, ts)
+        }
+    }
+
+    /// Extracts and normalizes the first timestamp in `input` to `YYYY-MM-DD HH24:MI:SS.FF3`.
+    public static func extractTimestamp(_ input: String, requireTime: Bool = false) -> String? {
+        let s = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !s.isEmpty else { return nil }
+        let ns = s as NSString
+        let full = NSRange(location: 0, length: ns.length)
+        if let re = try? NSRegularExpression(pattern: #"(\d{4})[-/](\d{1,2})[-/](\d{1,2})[T\s]+(\d{1,2}):(\d{2})(?::(\d{2})(?:[.,](\d{1,9}))?)?"#),
+           let m = re.firstMatch(in: s, range: full) {
+            func intAt(_ i: Int) -> Int? {
+                let r = m.range(at: i)
+                return r.location == NSNotFound ? nil : Int(ns.substring(with: r))
+            }
+            guard let y = intAt(1), let mo = intAt(2), let d = intAt(3),
+                  let h = intAt(4), let mi = intAt(5),
+                  (1...12).contains(mo), (1...31).contains(d), (0...23).contains(h), (0...59).contains(mi) else { return nil }
+            let sec = intAt(6) ?? 0
+            guard (0...59).contains(sec) else { return nil }
+            let fracRange = m.range(at: 7)
+            let rawFrac = fracRange.location == NSNotFound ? "" : ns.substring(with: fracRange)
+            let ff3 = String((rawFrac + "000").prefix(3))
+            return String(format: "%04d-%02d-%02d %02d:%02d:%02d.%@", y, mo, d, h, mi, sec, ff3)
+        }
+        guard !requireTime else { return nil }
+        if let re = try? NSRegularExpression(pattern: #"(\d{4})[-/](\d{1,2})[-/](\d{1,2})"#),
+           let m = re.firstMatch(in: s, range: full) {
+            guard let y = Int(ns.substring(with: m.range(at: 1))),
+                  let mo = Int(ns.substring(with: m.range(at: 2))),
+                  let d = Int(ns.substring(with: m.range(at: 3))),
+                  (1...12).contains(mo), (1...31).contains(d) else { return nil }
+            return String(format: "%04d-%02d-%02d 00:00:00.000", y, mo, d)
+        }
+        return nil
     }
 
     /// Splits a pasted list on prior delimiters (whitespace, newlines, commas, semicolons, pipes, bullets/dashes)

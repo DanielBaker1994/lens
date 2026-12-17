@@ -134,6 +134,7 @@ public enum FormatSaveName {
         case .table: return "table-\(stamp).md"
         case .toGrep: return "grep-\(stamp).txt"
         case .toSQL: return "sql-\(stamp).sql"
+        case .timestamp: return "timestamp-\(stamp).sql"
         }
     }
 

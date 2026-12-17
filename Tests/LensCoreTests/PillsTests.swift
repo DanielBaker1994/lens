@@ -109,7 +109,7 @@ import Foundation
         let sets = ToolRows.actions(for: .tools, rex: true)[3]
         #expect(sets.id == "tool-file-sets" && sets.run == "lens:file-set-open" && sets.pick == "lens:file-sets")
         #expect(ToolRows.detail(id: "tool-ssh-scp") == "SSH · SCP ↓ Download · SCP ↑ Upload")
-        #expect(ToolRows.detail(id: "tool-format-text") == "Pretty Print · Table · To Grep · To SQL")
+        #expect(ToolRows.detail(id: "tool-format-text") == "Pretty Print · Table · To Grep · To SQL · Timestamp")
         for k in ["ssh", "scp", "connect", "login", "server", "shell", "panes", "rex", "download", "fetch", "pull", "get", "upload", "send", "put", "remote", "local"] { #expect(ssh.keywords.contains(k), "keyword \(k)") }
     }
     /// The Tab key's two meanings: a pill key on every list step; filter ↔ list only in the palette opened from the Review Drawer.

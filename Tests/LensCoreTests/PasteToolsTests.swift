@@ -101,23 +101,23 @@ import Foundation
 
 @Suite struct FormatTextTests {
     @Test func modesTabOrderAndWrap() {
-        #expect(FormatTextMode.allCases.map(\.title) == ["Pretty Print", "Table", "To Grep", "To SQL"])
-        #expect(FormatTextMode.allCases.map(\.rawValue) == ["pretty-print", "table", "to-grep", "to-sql"])
-        #expect(FormatTextMode.prettyPrint.next == .table && FormatTextMode.toSQL.next == .prettyPrint)
-        #expect(FormatTextMode.prettyPrint.previous == .toSQL && FormatTextMode.table.previous == .prettyPrint)
-        #expect(FormatTextMode.mode(digit: 1) == .prettyPrint && FormatTextMode.mode(digit: 4) == .toSQL)
-        #expect(FormatTextMode.mode(digit: 0) == nil && FormatTextMode.mode(digit: 5) == nil)
-        #expect(FormatTextMode.stripTitle == "Pretty Print · Table · To Grep · To SQL")
+        #expect(FormatTextMode.allCases.map(\.title) == ["Pretty Print", "Table", "To Grep", "To SQL", "Timestamp"])
+        #expect(FormatTextMode.allCases.map(\.rawValue) == ["pretty-print", "table", "to-grep", "to-sql", "timestamp"])
+        #expect(FormatTextMode.prettyPrint.next == .table && FormatTextMode.toSQL.next == .timestamp && FormatTextMode.timestamp.next == .prettyPrint)
+        #expect(FormatTextMode.prettyPrint.previous == .timestamp && FormatTextMode.table.previous == .prettyPrint)
+        #expect(FormatTextMode.mode(digit: 1) == .prettyPrint && FormatTextMode.mode(digit: 4) == .toSQL && FormatTextMode.mode(digit: 5) == .timestamp)
+        #expect(FormatTextMode.mode(digit: 0) == nil && FormatTextMode.mode(digit: 6) == nil)
+        #expect(FormatTextMode.stripTitle == "Pretty Print · Table · To Grep · To SQL · Timestamp")
     }
 
     @Test func rowIsOneFormatTextRowWithKeywords() {
         let a = ToolRows.actions(for: .tools, rex: true)
         let f = a.first { $0.title == "Format Text" }!
         #expect(f.id == "tool-format-text" && f.run == "lens:tool:format-text" && f.icon == "text.alignleft")
-        #expect(ToolRows.detail(id: f.id) == "Pretty Print · Table · To Grep · To SQL")
+        #expect(ToolRows.detail(id: f.id) == "Pretty Print · Table · To Grep · To SQL · Timestamp")
         #expect(PasteTool.tool(ofRun: f.run) == .formatText)
         #expect(!a.contains { $0.title == "Pretty Print" || $0.title == "Text to Table" })
-        for q in ["format", "pretty", "json", "xml", "table", "grep", "sql", "in"] {
+        for q in ["format", "pretty", "json", "xml", "table", "grep", "sql", "in", "timestamp", "trunc", "interval", "between"] {
             let items = a.map { PaletteItem(action: $0, entity: nil, score: 0) }
             #expect(ActionMatcher.filter(items, query: q).contains { $0.title == "Format Text" }, "`\(q)` finds Format Text")
         }
@@ -150,12 +150,16 @@ import Foundation
         #expect(FormatTextMode.mode(forQuery: "to SQL") == .toSQL)
         #expect(FormatTextMode.mode(forQuery: "table") == .table)
         for q in ["pretty", "json", "xml"] { #expect(FormatTextMode.mode(forQuery: q) == .prettyPrint) }
+        for q in ["timestamp", "trunc", "interval", "between", "sql time"] { #expect(FormatTextMode.mode(forQuery: q) == .timestamp) }
         #expect(FormatTextMode.mode(forQuery: "") == nil && FormatTextMode.mode(forQuery: "in") == nil && FormatTextMode.mode(forQuery: "format") == nil)
         // the filter beats the clipboard
         #expect(FormatTextMode.initial(query: "sql", clipboard: "{\"a\":1}") == .toSQL)
+        #expect(FormatTextMode.initial(query: "trunc", clipboard: "{\"a\":1}") == .timestamp)
     }
 
     @Test func autoDetectSmartBranches() {
+        #expect(FormatTextMode.autoDetect(clipboard: "2026-12-17 15:48:25.123") == .timestamp, "SQL timestamp")
+        #expect(FormatTextMode.autoDetect(clipboard: "2026-12-17T15:48:25.123Z") == .timestamp, "ISO-8601 timestamp")
         #expect(FormatTextMode.autoDetect(clipboard: "1001\n1002\n1003") == .toSQL, "numbers list")
         #expect(FormatTextMode.autoDetect(clipboard: "12, 34, 56") == .toSQL)
         #expect(FormatTextMode.autoDetect(clipboard: "42") == .prettyPrint, "one number is not a list")
@@ -192,6 +196,7 @@ import Foundation
         let d = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 13, hour: 9, minute: 5, second: 7))!
         #expect(FormatTextMode.toGrep.listSavePath(dir: "/tmp/", date: d) == "/tmp/to-grep-20261213-090507.txt")
         #expect(FormatTextMode.toSQL.listSavePath(dir: "/tmp", date: d) == "/tmp/to-sql-20261213-090507.sql")
+        #expect(FormatTextMode.timestamp.listSavePath(dir: "/tmp", date: d) == "/tmp/timestamp-20261213-090507.sql")
     }
 
     // MARK: To Grep
@@ -261,5 +266,29 @@ import Foundation
     @Test func quoteModeCycle() {
         #expect(SQLQuoteMode.auto.next == .quoted && SQLQuoteMode.quoted.next == .unquoted && SQLQuoteMode.unquoted.next == .auto)
         #expect(SQLQuoteMode.allCases.map(\.title) == ["Auto", "Quoted", "Unquoted"])
+    }
+
+    // MARK: Timestamp
+
+    @Test func timestampSQLWindow() {
+        let r = FormatText.timestampSQL("2026-12-17 15:48:25.123")
+        #expect(r.parsed == "2026-12-17 15:48:25.123")
+        #expect(r.output == "BETWEEN TO_TIMESTAMP('2026-12-17 15:48:25.123', 'YYYY-MM-DD HH24:MI:SS.FF3') - INTERVAL '10' MINUTE\n    AND TO_TIMESTAMP('2026-12-17 15:48:25.123', 'YYYY-MM-DD HH24:MI:SS.FF3') + INTERVAL '10' MINUTE")
+        let r30 = FormatText.timestampSQL("2026-12-17T15:48:25.123456Z", interval: .m30)
+        #expect(r30.parsed == "2026-12-17 15:48:25.123")
+        #expect(r30.output.contains("- INTERVAL '30' MINUTE") && r30.output.contains("+ INTERVAL '30' MINUTE"))
+        let single = FormatText.timestampSQL("2026-12-17 15:48:25", style: .single)
+        #expect(single.output == "TO_TIMESTAMP('2026-12-17 15:48:25.000', 'YYYY-MM-DD HH24:MI:SS.FF3')")
+    }
+
+    @Test func timestampNormalizesFormatsAndLogLines() {
+        #expect(FormatText.extractTimestamp("2026/12/17 9:05:07,5") == "2026-12-17 09:05:07.500")
+        #expect(FormatText.extractTimestamp("2026-12-17 15:48") == "2026-12-17 15:48:00.000")
+        #expect(FormatText.extractTimestamp("[2026-12-17 15:48:25.987] ERROR timeout") == "2026-12-17 15:48:25.987")
+        #expect(FormatText.extractTimestamp("2026-12-17") == "2026-12-17 00:00:00.000")
+        #expect(FormatText.extractTimestamp("2026-12-17", requireTime: true) == nil)
+        #expect(FormatText.extractTimestamp("not a timestamp") == nil)
+        #expect(FormatText.timestampSQL("not a timestamp").output == "")
+        #expect(TimestampInterval.m5.next == .m10 && TimestampInterval.m10.next == .m15 && TimestampInterval.m60.next == .m5)
     }
 }

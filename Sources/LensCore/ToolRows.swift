@@ -40,7 +40,7 @@ public enum ToolRows {
         Row(pill: .tools, id: fileSetsID, title: "File Sets", command: "file-sets", icon: "folder.badge.plus", detail: "saved marked file lists · drag, copy, upload",
             keywords: ["sets", "marked", "files", "lists", "screen", "saved", "recent"]),
         Row(pill: .tools, id: "tool-format-text", title: "Format Text", command: "format-text", icon: "text.alignleft", detail: FormatTextMode.stripTitle, tool: .formatText,
-            keywords: ["format", "pretty", "print", "json", "xml", "table", "grep", "sql", "in", "text", "list", "csv"]),
+            keywords: ["format", "pretty", "print", "json", "xml", "table", "grep", "sql", "in", "text", "list", "csv", "timestamp", "trunc", "interval", "between", "time"]),
         Row(pill: .tools, id: "bansho-find-window", title: "Find Window", command: "find-window", icon: "macwindow", detail: "point at a window, then close it", tool: .findWindow),
     ]
 

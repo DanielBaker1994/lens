@@ -14,6 +14,7 @@ struct FormatSnapshot: Equatable {
     var error: String?
     var grepOut = ""
     var sqlOut = ""
+    var tsOut = ""
     var table = TextTable.Table.empty
     var saveDir = "/tmp"
 
@@ -24,6 +25,7 @@ struct FormatSnapshot: Equatable {
         case .table: TextTable.markdown(table)
         case .toGrep: grepOut
         case .toSQL: sqlOut
+        case .timestamp: tsOut
         }
     }
     var isEmpty: Bool { rawText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || output.isEmpty }
@@ -37,6 +39,7 @@ struct FormatSnapshot: Equatable {
         case .table: cells.joined(separator: "\n")
         case .toGrep: grepOut
         case .toSQL: sqlOut
+        case .timestamp: tsOut
         }
     }
 }
@@ -171,6 +174,7 @@ struct FormatResultView: View {
             } else { placeholder("Formatted preview") }
         case .toGrep: list(snapshot.grepOut, empty: "grep -E pattern", find)
         case .toSQL: list(snapshot.sqlOut, empty: "IN (…) list", find)
+        case .timestamp: list(snapshot.tsOut, empty: "BETWEEN TO_TIMESTAMP(…) ± INTERVAL", find)
         case .table: FormatFindTable(snapshot: snapshot, find: find, fontSize: fontSize, onExpand: onExpand)
         }
     }
