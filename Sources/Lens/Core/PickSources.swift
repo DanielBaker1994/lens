@@ -49,6 +49,8 @@ enum PickSources {
             guard let folder = parseRemoteDir(value) else { return [] }
             let files = await Executor.listRemoteFiles(host: folder.host, directory: folder.dir, env: config.environment)
             return files.map { PickOption(title: $0) } + [PickOption(title: "Type a filename in \(folder.dir)…", value: typeFilename)]
+        case "lens:chrome-bookmarks":
+            return await Task.detached { ChromeBookmarks.pickOptions(ChromeBookmarks.loadAll()) }.value
         default:
             let r = await Runner.run(expanded, env: config.environment, timeout: 15)
             return r.stdout.split(separator: "\n").map { PickOption.parse(String($0)) }
@@ -61,6 +63,7 @@ enum PickSources {
         case "lens:ssh-hosts": return "No SSH hosts found in ~/external/lens/ssh.ini or ~/.ssh/config."
         case "lens:file-sets": return "No file sets yet: mark files in a terminal (Mark files on screen…) or add Finder files."
         case "lens:remote-dirs": return "No saved server folders yet: upload or download a file first, or add folders to ~/external/lens/ssh.ini."
+        case "lens:chrome-bookmarks": return "No Chrome bookmarks found in ~/Library/Application Support/Google/Chrome."
         default: return "No options available."
         }
     }

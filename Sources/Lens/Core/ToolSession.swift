@@ -22,6 +22,7 @@ final class ToolSession {
     var sqlIN = true
     var sqlQuote: SQLQuoteMode = .quoted
     var tsInterval: TimestampInterval = .m10
+    var tsDayInterval: TimestampDayInterval = .d1
     var tsStyle: TimestampStyle = .between
     /// the settings tables (`[prettyprint]`, `[text-table]`), read when the tool opened
     @ObservationIgnored var settings: [String: [String: TOMLValue]] = [:]
@@ -87,7 +88,9 @@ final class ToolSession {
 
     var grep: (output: String, count: Int, dupesRemoved: Int) { FormatText.toGrep(text, wrapCommand: grepWrap) }
     var sql: (output: String, count: Int, dupesRemoved: Int, quoted: Bool) { FormatText.toSQL(text, quoteMode: sqlQuote, includeIN: sqlIN) }
-    var timestamp: (output: String, parsed: String?) { FormatText.timestampSQL(text, interval: tsInterval, style: tsStyle) }
+    var timestamp: (output: String, parsed: String?, precision: TimestampPrecision?) {
+        FormatText.timestampSQL(text, interval: tsInterval, dayInterval: tsDayInterval, style: tsStyle)
+    }
 
     /// The text ⌘⏎ / ⌘S / ⌘⇧C of the current mode copy (Table has its own HTML + Markdown)
     var output: String {

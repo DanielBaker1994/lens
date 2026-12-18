@@ -135,7 +135,7 @@ struct PasteToolsView: View {
                     }
                 case .timestamp:
                     HStack(alignment: .top, spacing: 10) {
-                        box(height: Self.areaHeight, placeholder: "Paste a timestamp: 2026-12-17 15:48:25.123 or ISO-8601")
+                        box(height: Self.areaHeight, placeholder: "Paste a timestamp (2026-12-17 15:48:25.123) or date (2026-12-17)")
                         result(height: Self.areaHeight)
                     }
                 }
@@ -224,9 +224,14 @@ struct PasteToolsView: View {
             chip(session.sqlIN ? "IN (…)" : "(…)", key: "⌘I", help: "Toggle IN (…) / (…)") { session.sqlIN.toggle() }
             chip("Quotes: \(session.sqlQuote.title)", key: "⌘'", help: "Cycle quotes: Auto / Quoted / Unquoted") { session.sqlQuote = session.sqlQuote.next }
         case .timestamp:
+            let isDateOnly = session.timestamp.precision == .dateOnly
             chip(session.tsStyle.title, key: "⌘I", help: "Toggle BETWEEN ± INTERVAL / single TO_TIMESTAMP") { session.tsStyle = session.tsStyle.next }
             if session.tsStyle == .between {
-                chip(session.tsInterval.title, key: "⌘M", help: "Cycle window: ±5 / ±10 / ±15 / ±30 / ±60 min") { session.tsInterval = session.tsInterval.next }
+                if isDateOnly {
+                    chip(session.tsDayInterval.title, key: "⌘M", help: "Cycle window: ±1 / ±2 / ±7 / ±30 days") { session.tsDayInterval = session.tsDayInterval.next }
+                } else {
+                    chip(session.tsInterval.title, key: "⌘M", help: "Cycle window: ±5 / ±10 / ±15 / ±30 / ±60 min") { session.tsInterval = session.tsInterval.next }
+                }
             }
         default: EmptyView()
         }
@@ -248,10 +253,10 @@ struct PasteToolsView: View {
             return q.count == 0 ? "Leading zeros stay text (00123) · saves to \(session.modeSaveDir)" : counts(q.count, q.dupesRemoved) + (q.quoted ? " · quoted" : " · numbers") + " · saves to \(session.modeSaveDir)"
         case .timestamp:
             let ts = session.timestamp
-            if let parsed = ts.parsed {
-                return "Parsed \(parsed) (YYYY-MM-DD HH24:MI:SS.FF3) · saves to \(session.modeSaveDir)"
+            if let parsed = ts.parsed, let prec = ts.precision {
+                return "Parsed \(parsed) (\(prec.mask)) · saves to \(session.modeSaveDir)"
             }
-            return "Oracle TO_TIMESTAMP ± INTERVAL · accepts ISO-8601, SQL, or log lines · saves to \(session.modeSaveDir)"
+            return "Oracle TO_TIMESTAMP ± INTERVAL (min for timestamps, days for dates) · saves to \(session.modeSaveDir)"
         }
     }
 

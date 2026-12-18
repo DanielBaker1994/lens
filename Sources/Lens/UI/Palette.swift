@@ -705,6 +705,7 @@ final class PaletteModel {
             case "lens:remote-dirs": return "List this folder"
             case "lens:remote-files": return "Download"
             case "lens:rex-panes": return "Capture this pane"
+            case "lens:chrome-bookmarks": return "Open in new tab"
             case "lens:recent-files": return item.action.run == "lens:webex-attach-here" ? "Attach" : "Use this file"
             default: return "Use this"
             }

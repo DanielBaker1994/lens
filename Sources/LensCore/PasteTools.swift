@@ -415,13 +415,13 @@ public enum FormatTextMode: String, CaseIterable, Sendable {
         return nil
     }
 
-    /// Empty filter, looks at the clipboard: JSON / XML → Pretty Print · a table → Table · a timestamp → Timestamp ·
+    /// Empty filter, looks at the clipboard: JSON / XML → Pretty Print · a table → Table · a timestamp or date → Timestamp ·
     /// a list of 2+ clean numbers → To SQL · 2+ short lines (ids, hosts, file names; no sentences) → To Grep · anything else → Pretty Print (tab 1).
     public static func autoDetect(clipboard: String) -> FormatTextMode {
         if PrettyPrint.kind(of: clipboard) != .text { return .prettyPrint }
         if TextTable.looksLikeTable(clipboard) { return .table }
         let trimmed = clipboard.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.contains("\n"), trimmed.count <= 96, FormatText.extractTimestamp(trimmed, requireTime: true) != nil { return .timestamp }
+        if !trimmed.contains("\n"), trimmed.count <= 96, FormatText.parseTimestamp(trimmed) != nil { return .timestamp }
         let tokens = clipboard.split(whereSeparator: { $0 == "\n" || $0 == "\r" || $0 == " " || $0 == "\t" || $0 == "," }).map(String.init)
         if tokens.count >= 2, tokens.allSatisfy(FormatText.isCleanNumber) { return .toSQL }
         let lines = clipboard.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
@@ -455,11 +455,31 @@ public enum SQLQuoteMode: String, CaseIterable, Sendable {
     }
 }
 
+public enum TimestampPrecision: Equatable, Sendable {
+    case timestamp, dateOnly
+    public var mask: String { self == .timestamp ? "YYYY-MM-DD HH24:MI:SS.FF3" : "YYYY-MM-DD" }
+}
+
+public struct ParsedTimestamp: Equatable, Sendable {
+    public let value: String
+    public let precision: TimestampPrecision
+}
+
 public enum TimestampInterval: Int, CaseIterable, Sendable {
     case m5 = 5, m10 = 10, m15 = 15, m30 = 30, m60 = 60
     public var title: String { "±\(rawValue) min" }
     /// `⌘M`: 5 → 10 → 15 → 30 → 60 → 5
     public var next: TimestampInterval {
+        let all = Self.allCases
+        return all[(all.firstIndex(of: self)! + 1) % all.count]
+    }
+}
+
+public enum TimestampDayInterval: Int, CaseIterable, Sendable {
+    case d1 = 1, d2 = 2, d7 = 7, d30 = 30
+    public var title: String { "±\(rawValue) day\(rawValue == 1 ? "" : "s")" }
+    /// `⌘M` when input is date-only: 1 → 2 → 7 → 30 → 1
+    public var next: TimestampDayInterval {
         let all = Self.allCases
         return all[(all.firstIndex(of: self)! + 1) % all.count]
     }
@@ -497,22 +517,24 @@ public enum FormatText {
         return ((includeIN ? "IN " : "") + "(" + items.joined(separator: ", ") + ")", tokens.count, dupes, quoted)
     }
 
-    /// Oracle `TO_TIMESTAMP('YYYY-MM-DD HH24:MI:SS.FF3', 'YYYY-MM-DD HH24:MI:SS.FF3')` window (`±minutes` `BETWEEN` or single).
-    /// Accepts `YYYY-MM-DD HH:MM:SS.fff`, ISO-8601 (`T`, `Z`, offsets, up to 9 fractional digits), `/`, comma millis, or log lines containing one.
-    public static func timestampSQL(_ input: String, interval: TimestampInterval = .m10, style: TimestampStyle = .between) -> (output: String, parsed: String?) {
-        guard let ts = extractTimestamp(input, requireTime: false) else { return ("", nil) }
-        let expr = "TO_TIMESTAMP('\(ts)', 'YYYY-MM-DD HH24:MI:SS.FF3')"
+    /// Oracle `TO_TIMESTAMP` window:
+    /// - Full timestamp (`2026-12-17 15:48:25.123`) → `YYYY-MM-DD HH24:MI:SS.FF3` with `±minutes` (`INTERVAL '10' MINUTE`).
+    /// - Date-only (`2026-12-17`) → `YYYY-MM-DD` with `±days` (`INTERVAL '1' DAY`).
+    public static func timestampSQL(_ input: String, interval: TimestampInterval = .m10, dayInterval: TimestampDayInterval = .d1, style: TimestampStyle = .between) -> (output: String, parsed: String?, precision: TimestampPrecision?) {
+        guard let p = parseTimestamp(input) else { return ("", nil, nil) }
+        let expr = "TO_TIMESTAMP('\(p.value)', '\(p.precision.mask)')"
         switch style {
         case .between:
-            let m = interval.rawValue
-            return ("BETWEEN \(expr) - INTERVAL '\(m)' MINUTE\n    AND \(expr) + INTERVAL '\(m)' MINUTE", ts)
+            let amount = p.precision == .timestamp ? interval.rawValue : dayInterval.rawValue
+            let unit = p.precision == .timestamp ? "MINUTE" : "DAY"
+            return ("BETWEEN \(expr) - INTERVAL '\(amount)' \(unit)\n    AND \(expr) + INTERVAL '\(amount)' \(unit)", p.value, p.precision)
         case .single:
-            return (expr, ts)
+            return (expr, p.value, p.precision)
         }
     }
 
-    /// Extracts and normalizes the first timestamp in `input` to `YYYY-MM-DD HH24:MI:SS.FF3`.
-    public static func extractTimestamp(_ input: String, requireTime: Bool = false) -> String? {
+    /// Parses the first timestamp or date in `input`, preserving whether it has time precision (`.timestamp`) or is date-only (`.dateOnly`).
+    public static func parseTimestamp(_ input: String) -> ParsedTimestamp? {
         let s = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !s.isEmpty else { return nil }
         let ns = s as NSString
@@ -531,18 +553,24 @@ public enum FormatText {
             let fracRange = m.range(at: 7)
             let rawFrac = fracRange.location == NSNotFound ? "" : ns.substring(with: fracRange)
             let ff3 = String((rawFrac + "000").prefix(3))
-            return String(format: "%04d-%02d-%02d %02d:%02d:%02d.%@", y, mo, d, h, mi, sec, ff3)
+            return ParsedTimestamp(value: String(format: "%04d-%02d-%02d %02d:%02d:%02d.%@", y, mo, d, h, mi, sec, ff3), precision: .timestamp)
         }
-        guard !requireTime else { return nil }
         if let re = try? NSRegularExpression(pattern: #"(\d{4})[-/](\d{1,2})[-/](\d{1,2})"#),
            let m = re.firstMatch(in: s, range: full) {
             guard let y = Int(ns.substring(with: m.range(at: 1))),
                   let mo = Int(ns.substring(with: m.range(at: 2))),
                   let d = Int(ns.substring(with: m.range(at: 3))),
                   (1...12).contains(mo), (1...31).contains(d) else { return nil }
-            return String(format: "%04d-%02d-%02d 00:00:00.000", y, mo, d)
+            return ParsedTimestamp(value: String(format: "%04d-%02d-%02d", y, mo, d), precision: .dateOnly)
         }
         return nil
+    }
+
+    /// Extracts and normalizes the first timestamp in `input` (`YYYY-MM-DD HH24:MI:SS.FF3` or `YYYY-MM-DD`).
+    public static func extractTimestamp(_ input: String, requireTime: Bool = false) -> String? {
+        guard let p = parseTimestamp(input) else { return nil }
+        if requireTime && p.precision != .timestamp { return nil }
+        return p.value
     }
 
     /// Splits a pasted list on prior delimiters (whitespace, newlines, commas, semicolons, pipes, bullets/dashes)

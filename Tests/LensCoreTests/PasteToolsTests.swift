@@ -160,6 +160,7 @@ import Foundation
     @Test func autoDetectSmartBranches() {
         #expect(FormatTextMode.autoDetect(clipboard: "2026-12-17 15:48:25.123") == .timestamp, "SQL timestamp")
         #expect(FormatTextMode.autoDetect(clipboard: "2026-12-17T15:48:25.123Z") == .timestamp, "ISO-8601 timestamp")
+        #expect(FormatTextMode.autoDetect(clipboard: "2026-12-17") == .timestamp, "date-only auto-detects Timestamp")
         #expect(FormatTextMode.autoDetect(clipboard: "1001\n1002\n1003") == .toSQL, "numbers list")
         #expect(FormatTextMode.autoDetect(clipboard: "12, 34, 56") == .toSQL)
         #expect(FormatTextMode.autoDetect(clipboard: "42") == .prettyPrint, "one number is not a list")
@@ -272,23 +273,32 @@ import Foundation
 
     @Test func timestampSQLWindow() {
         let r = FormatText.timestampSQL("2026-12-17 15:48:25.123")
-        #expect(r.parsed == "2026-12-17 15:48:25.123")
+        #expect(r.parsed == "2026-12-17 15:48:25.123" && r.precision == .timestamp)
         #expect(r.output == "BETWEEN TO_TIMESTAMP('2026-12-17 15:48:25.123', 'YYYY-MM-DD HH24:MI:SS.FF3') - INTERVAL '10' MINUTE\n    AND TO_TIMESTAMP('2026-12-17 15:48:25.123', 'YYYY-MM-DD HH24:MI:SS.FF3') + INTERVAL '10' MINUTE")
         let r30 = FormatText.timestampSQL("2026-12-17T15:48:25.123456Z", interval: .m30)
-        #expect(r30.parsed == "2026-12-17 15:48:25.123")
+        #expect(r30.parsed == "2026-12-17 15:48:25.123" && r30.precision == .timestamp)
         #expect(r30.output.contains("- INTERVAL '30' MINUTE") && r30.output.contains("+ INTERVAL '30' MINUTE"))
         let single = FormatText.timestampSQL("2026-12-17 15:48:25", style: .single)
         #expect(single.output == "TO_TIMESTAMP('2026-12-17 15:48:25.000', 'YYYY-MM-DD HH24:MI:SS.FF3')")
+
+        // Date-only (no time precision) switches to ±1 DAY and YYYY-MM-DD
+        let d = FormatText.timestampSQL("2026-12-17")
+        #expect(d.parsed == "2026-12-17" && d.precision == .dateOnly)
+        #expect(d.output == "BETWEEN TO_TIMESTAMP('2026-12-17', 'YYYY-MM-DD') - INTERVAL '1' DAY\n    AND TO_TIMESTAMP('2026-12-17', 'YYYY-MM-DD') + INTERVAL '1' DAY")
+        let d7 = FormatText.timestampSQL("2026/12/17", dayInterval: .d7)
+        #expect(d7.output.contains("- INTERVAL '7' DAY") && d7.output.contains("+ INTERVAL '7' DAY"))
+        #expect(FormatText.timestampSQL("2026-12-17", style: .single).output == "TO_TIMESTAMP('2026-12-17', 'YYYY-MM-DD')")
     }
 
     @Test func timestampNormalizesFormatsAndLogLines() {
         #expect(FormatText.extractTimestamp("2026/12/17 9:05:07,5") == "2026-12-17 09:05:07.500")
         #expect(FormatText.extractTimestamp("2026-12-17 15:48") == "2026-12-17 15:48:00.000")
         #expect(FormatText.extractTimestamp("[2026-12-17 15:48:25.987] ERROR timeout") == "2026-12-17 15:48:25.987")
-        #expect(FormatText.extractTimestamp("2026-12-17") == "2026-12-17 00:00:00.000")
+        #expect(FormatText.extractTimestamp("2026-12-17") == "2026-12-17")
         #expect(FormatText.extractTimestamp("2026-12-17", requireTime: true) == nil)
         #expect(FormatText.extractTimestamp("not a timestamp") == nil)
         #expect(FormatText.timestampSQL("not a timestamp").output == "")
         #expect(TimestampInterval.m5.next == .m10 && TimestampInterval.m10.next == .m15 && TimestampInterval.m60.next == .m5)
+        #expect(TimestampDayInterval.d1.next == .d2 && TimestampDayInterval.d2.next == .d7 && TimestampDayInterval.d30.next == .d1)
     }
 }

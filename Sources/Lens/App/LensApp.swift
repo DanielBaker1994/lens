@@ -2527,6 +2527,17 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func proceed(_ item: PaletteItem, pick: PickOption?, pick2: PickOption?, input: String?) {
         if item.action.run.hasPrefix("lens:file-set-") { return fileSetRun(item, pick: pick, pick2: pick2, input: input) }
+        if item.action.run == "lens:open-chrome-tab" {
+            guard let raw = pick?.value, let url = URL(string: raw) else { hide(); return }
+            hide(restoreFocus: false)
+            if let chromeURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.google.Chrome") {
+                NSWorkspace.shared.open([url], withApplicationAt: chromeURL, configuration: NSWorkspace.OpenConfiguration())
+            } else {
+                NSWorkspace.shared.open(url)
+            }
+            Log.info("run", "chrome-bookmarks: opened \(raw)")
+            return
+        }
         runTask?.cancel()
         runID &+= 1
         let myRunID = runID

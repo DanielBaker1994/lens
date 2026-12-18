@@ -84,7 +84,11 @@ extension LensApp {
         if s.mode == .toSQL, k.cmdOnly, NavigationKey.key(k, "i", 34) { s.sqlIN.toggle(); return true }
         if s.mode == .toSQL, k.cmdOnly, NavigationKey.key(k, "'", 39) { s.sqlQuote = s.sqlQuote.next; return true }
         if s.mode == .timestamp, k.cmdOnly, NavigationKey.key(k, "i", 34) { s.tsStyle = s.tsStyle.next; return true }
-        if s.mode == .timestamp, k.cmdOnly, NavigationKey.key(k, "m", 46) { s.tsInterval = s.tsInterval.next; return true }
+        if s.mode == .timestamp, k.cmdOnly, NavigationKey.key(k, "m", 46) {
+            if s.timestamp.precision == .dateOnly { s.tsDayInterval = s.tsDayInterval.next }
+            else { s.tsInterval = s.tsInterval.next }
+            return true
+        }
         if s.mode == .table {
             if cmdShift && isReturn { saveTable(s); return true }
             if k.cmdOnly && isReturn { copyTableForOutlook(s); return true }
