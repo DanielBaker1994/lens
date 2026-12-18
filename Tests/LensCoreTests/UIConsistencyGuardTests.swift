@@ -703,7 +703,7 @@ struct UIConsistencyGuardTests {
         #expect(doc.tables["action"]?.count == 1)
         #expect(doc.tables["hotkeys"]?.first?["palette"]?.string == "hyper+s")
         let plan = HotkeyPlan.resolve(top: doc.top, table: doc.tables["hotkeys"]?.first ?? [:])
-        #expect(plan.entries.map(\.slot) == [.palette, .screenshot, .here, .keys] && plan.problems.isEmpty)
+        #expect(plan.entries.map(\.slot) == [.palette, .screenshot, .here, .keys, .chrome] && plan.problems.isEmpty)
     }
 }
 

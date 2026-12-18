@@ -85,6 +85,7 @@ palette = "hyper+s"        # opens the palette on Tools; pressed again while ope
 screenshot = "hyper+x"     # the screenshot overlay (lens-shot, Lens's own helper)
 here = "hyper+space"       # opens the palette on Tools (the app in front's rows sit under its six)
 keys = "hyper+/"           # every Lens key on one sheet (⌘/ in a panel shows that step's keys)
+chrome = "hyper+y"         # opens Chrome Tabs & Bookmarks on All (Tab narrows to Open Tabs / Bookmarks)
 # recent = "hyper+r"       # open straight on Recent / Tools (off by default)
 # tools = ""
 # (keep top-level settings above [hotkeys]: a key below it belongs to the table)

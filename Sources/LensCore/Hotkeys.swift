@@ -4,16 +4,16 @@ import Foundation
 /// Usage: `let plan = HotkeyPlan.resolve(top: cfg.top, table: cfg.hotkeys); plan.entries` → what to register.
 public enum HotkeySlot: String, CaseIterable, Sendable {
     case palette, screenshot, here, recent, tools, keys, chrome
-    case chromeTabs = "chrome_tabs"
 
-    /// Defaults: Hyper+S opens on Tools, Hyper+X screenshots, Hyper+Space opens on Tools too, Hyper+/ the key sheet; the tab & Chrome keys are opt-in in settings.toml.
+    /// Defaults: Hyper+S opens on Tools, Hyper+X screenshots, Hyper+Space opens on Tools too, Hyper+/ the key sheet, Hyper+Y Chrome Tabs & Bookmarks; the tab keys are off.
     public var defaultSpec: String {
         switch self {
         case .palette: "hyper+s"
         case .screenshot: "hyper+x"
         case .here: "hyper+space"
         case .keys: "hyper+/"
-        case .recent, .tools, .chrome, .chromeTabs: ""
+        case .chrome: "hyper+y"
+        case .recent, .tools: ""
         }
     }
 
@@ -22,7 +22,7 @@ public enum HotkeySlot: String, CaseIterable, Sendable {
         switch self {
         case .palette, .tools, .here: .tools
         case .recent: .recent
-        case .screenshot, .keys, .chrome, .chromeTabs: nil
+        case .screenshot, .keys, .chrome: nil
         }
     }
 }

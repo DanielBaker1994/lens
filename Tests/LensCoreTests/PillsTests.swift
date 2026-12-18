@@ -5,8 +5,8 @@ import Foundation
 @Suite struct HotkeyPlanTests {
     @Test func defaults() {
         let p = HotkeyPlan.resolve(top: [:], table: [:])
-        #expect(p.entries.map(\.slot) == [.palette, .screenshot, .here, .keys])
-        #expect(p.spec(.palette) == "hyper+s" && p.spec(.screenshot) == "hyper+x" && p.spec(.here) == "hyper+space")
+        #expect(p.entries.map(\.slot) == [.palette, .screenshot, .here, .keys, .chrome])
+        #expect(p.spec(.palette) == "hyper+s" && p.spec(.screenshot) == "hyper+x" && p.spec(.here) == "hyper+space" && p.spec(.chrome) == "hyper+y")
         #expect(p.problems.isEmpty)
     }
     @Test func oldTopLevelKeyMeansHere() {
@@ -36,7 +36,7 @@ import Foundation
     @Test func oldShotsLineIsIgnored() {
         let l = ActionConfig.load(user: "[hotkeys]\nshots = \"hyper+r\"\n")
         let p = HotkeyPlan.resolve(top: l.settings, table: l.hotkeys)
-        #expect(l.errors.isEmpty && p.problems.isEmpty && p.entries.map(\.slot) == [.palette, .screenshot, .here, .keys])
+        #expect(l.errors.isEmpty && p.problems.isEmpty && p.entries.map(\.slot) == [.palette, .screenshot, .here, .keys, .chrome])
     }
 }
 

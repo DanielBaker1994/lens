@@ -53,8 +53,9 @@ public enum LensKeys {
     /// Global keys come from the user's `[hotkeys]` (a key turned off is not listed).
     public static func globalRows(plan: HotkeyPlan) -> [KeyRow] {
         let what: [HotkeySlot: String] = [
-            .palette: "Open Lens on Tools (again: next tab)", .here: "Open Lens on Tools (this app's rows under the six)", .screenshot: "Screenshot (Hyper+X again stops a recording)",
+            .palette: "Open Lens on Tools (again: next tab)", .here: "Open Lens on Tools (this app's rows under the seven)", .screenshot: "Screenshot (Hyper+X again stops a recording)",
             .recent: "Open Lens on Recent Files", .tools: "Open Lens on Tools", .keys: "Every Lens key (this sheet)",
+            .chrome: "Chrome Tabs & Bookmarks (All; Tab narrows)",
         ]
         return plan.entries.compactMap { e in what[e.slot].map { r(.global, HotkeyFormat.display(e.spec), $0) } }
     }

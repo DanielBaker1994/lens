@@ -397,14 +397,13 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         defer { if slot == .screenshot || slot == .keys { logLatency(slot, since: t0) } else { logLatency(slot, since: t0, afterTurn: true) } }
         guard slot != .keys else { return toggleKeySheet() }
         guard slot != .screenshot else { return screenshotKey() }
-        if slot == .chrome || slot == .chromeTabs {
-            let targetScope: ChromeScope = slot == .chromeTabs ? .tabs : .all
+        if slot == .chrome {
             if panel.isVisible, case .chrome = model.mode {
-                if model.chrome.scope == targetScope { hide() } else { switchChromeScope(targetScope) }
+                hide()
                 return
             }
             if !panel.isVisible { toggle(pill: .tools) }
-            openChromeView(scope: targetScope, push: false)
+            openChromeView(scope: .all, push: false)
             return
         }
         let open = panel.isVisible
