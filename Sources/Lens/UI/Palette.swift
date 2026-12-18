@@ -184,7 +184,7 @@ final class PaletteModel {
 
     /// State of the Chrome Tabs & Bookmarks view (`.chrome`).
     struct ChromeState {
-        var scope: ChromeScope = .all
+        var scope: ChromeScope = UserDefaults.standard.string(forKey: "chromeViewScope").flatMap(ChromeScope.init(rawValue:)) ?? .all
         var tabs: [ChromeTab] = []
         var bookmarks: [ChromeBookmark] = []
         var bookmarksPermissionDenied = false

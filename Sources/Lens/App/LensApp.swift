@@ -403,7 +403,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 return
             }
             if !panel.isVisible { toggle(pill: .tools) }
-            openChromeView(scope: .all, push: false)
+            openChromeView(push: false)
             return
         }
         let open = panel.isVisible
@@ -942,11 +942,11 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Chrome Tabs & Bookmarks
 
-    func openChromeView(scope: ChromeScope = .all, push: Bool = true) {
+    func openChromeView(scope: ChromeScope? = nil, push: Bool = true) {
         if push { navStack.append((model.mode, model.query)) }
         model.query = ""
         model.selected = 0
-        model.chrome.scope = scope
+        if let scope { model.chrome.scope = scope }
         model.chrome.marks.removeAll()
         model.chrome.listBrowsing = false
         model.chrome.tabsLoading = true
@@ -998,6 +998,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func switchChromeScope(_ scope: ChromeScope) {
         guard model.chrome.scope != scope else { return }
         model.chrome.scope = scope
+        UserDefaults.standard.set(scope.rawValue, forKey: "chromeViewScope")
         model.selected = 0
         model.focusTick += 1
         Log.info("chrome", "scope: \(scope.rawValue)")
