@@ -705,7 +705,13 @@ final class PaletteModel {
             case "lens:remote-dirs": return "List this folder"
             case "lens:remote-files": return "Download"
             case "lens:rex-panes": return "Capture this pane"
-            case "lens:chrome-bookmarks": return "Open in new tab"
+            case "lens:chrome-bookmarks":
+                if pickOptions.indices.contains(selected) {
+                    let v = pickOptions[selected].value
+                    if v == ChromeBookmarks.openFDASettingsValue { return "Open System Settings" }
+                    if ChromeBookmarks.parseTabValue(v) != nil { return "Switch to tab" }
+                }
+                return "Open in new tab"
             case "lens:recent-files": return item.action.run == "lens:webex-attach-here" ? "Attach" : "Use this file"
             default: return "Use this"
             }

@@ -50,7 +50,16 @@ enum PickSources {
             let files = await Executor.listRemoteFiles(host: folder.host, directory: folder.dir, env: config.environment)
             return files.map { PickOption(title: $0) } + [PickOption(title: "Type a filename in \(folder.dir)…", value: typeFilename)]
         case "lens:chrome-bookmarks":
-            return await Task.detached { ChromeBookmarks.pickOptions(ChromeBookmarks.loadAll()) }.value
+            let bmRes = await Task.detached { ChromeBookmarks.loadAllResult() }.value
+            let tabsOut = await Runner.run("osascript -e \(Template.quote(ChromeBookmarks.listTabsAppleScript))", env: config.environment, timeout: 4)
+            let tabs = tabsOut.status == 0 ? ChromeBookmarks.parseTabs(tabsOut.stdout) : []
+            if bmRes.permissionDenied {
+                Log.info("pick", "chrome-bookmarks: permission denied reading ~/Library/Application Support/Google/Chrome (Full Disk Access required)")
+            }
+            if tabsOut.status != 0 {
+                Log.info("pick", "chrome-tabs: osascript exit \(tabsOut.status): \(tabsOut.stderr.trimmingCharacters(in: .whitespacesAndNewlines))")
+            }
+            return ChromeBookmarks.pickOptions(tabs: tabs, bookmarks: bmRes.bookmarks, bookmarksPermissionDenied: bmRes.permissionDenied)
         default:
             let r = await Runner.run(expanded, env: config.environment, timeout: 15)
             return r.stdout.split(separator: "\n").map { PickOption.parse(String($0)) }
@@ -63,7 +72,7 @@ enum PickSources {
         case "lens:ssh-hosts": return "No SSH hosts found in ~/external/lens/ssh.ini or ~/.ssh/config."
         case "lens:file-sets": return "No file sets yet: mark files in a terminal (Mark files on screen…) or add Finder files."
         case "lens:remote-dirs": return "No saved server folders yet: upload or download a file first, or add folders to ~/external/lens/ssh.ini."
-        case "lens:chrome-bookmarks": return "No Chrome bookmarks found in ~/Library/Application Support/Google/Chrome."
+        case "lens:chrome-bookmarks": return "No Chrome tabs or bookmarks found (grant Lens Automation for Chrome and Full Disk Access for Bookmarks in System Settings)."
         default: return "No options available."
         }
     }

@@ -2536,14 +2536,32 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func proceed(_ item: PaletteItem, pick: PickOption?, pick2: PickOption?, input: String?) {
         if item.action.run.hasPrefix("lens:file-set-") { return fileSetRun(item, pick: pick, pick2: pick2, input: input) }
         if item.action.run == "lens:open-chrome-tab" {
-            guard let raw = pick?.value, let url = URL(string: raw) else { hide(); return }
+            guard let raw = pick?.value else { hide(); return }
             hide(restoreFocus: false)
+            if raw == ChromeBookmarks.openFDASettingsValue {
+                if let settingsURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
+                    NSWorkspace.shared.open(settingsURL)
+                }
+                Log.info("run", "chrome-bookmarks: opened Full Disk Access settings")
+                return
+            }
+            if let tab = ChromeBookmarks.parseTabValue(raw) {
+                let script = ChromeBookmarks.switchTabAppleScript(windowIndex: tab.windowIndex, tabIndex: tab.tabIndex)
+                let env = model.config.environment
+                Task.detached {
+                    let r = await Runner.run("osascript -e \(Template.quote(script))", env: env, timeout: 4)
+                    Log.info("run", "chrome-tabs: switch w=\(tab.windowIndex) t=\(tab.tabIndex) exit=\(r.status)")
+                }
+                return
+            }
+            let urlStr = raw.hasPrefix(ChromeBookmarks.urlValuePrefix) ? String(raw.dropFirst(ChromeBookmarks.urlValuePrefix.count)) : raw
+            guard let url = URL(string: urlStr) else { return }
             if let chromeURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.google.Chrome") {
                 NSWorkspace.shared.open([url], withApplicationAt: chromeURL, configuration: NSWorkspace.OpenConfiguration())
             } else {
                 NSWorkspace.shared.open(url)
             }
-            Log.info("run", "chrome-bookmarks: opened \(raw)")
+            Log.info("run", "chrome-bookmarks: opened \(urlStr)")
             return
         }
         runTask?.cancel()

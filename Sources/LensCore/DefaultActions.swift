@@ -186,9 +186,9 @@ public enum DefaultActions {
 
     [[action]]
     id = "chrome-bookmarks"
-    title = "Open bookmark…"
+    title = "Search tabs & bookmarks…"
     icon = "bookmark"
-    keywords = ["bookmark", "bookmarks", "chrome", "tab", "url", "open", "site", "link"]
+    keywords = ["bookmark", "bookmarks", "tab", "tabs", "switch", "chrome", "url", "open", "site", "link"]
     apps = ["com.google.Chrome"]
     pick = "lens:chrome-bookmarks"
     run = "lens:open-chrome-tab"
