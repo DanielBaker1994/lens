@@ -1,7 +1,7 @@
 import LensCore
 import SwiftUI
 
-/// Dedicated Chrome Tabs & Bookmarks view (`.chrome` mode in the 800 × 592 palette card):
+/// Dedicated Chrome Tabs & Bookmarks view (`.chrome` mode in the 1040 × 640 card of its own, `LensPanel.chromeSize`):
 /// Scope strip (`All · Open Tabs · Bookmarks`, `Tab` / `⇧Tab`), live fuzzy search, sectioned Open Tabs + Bookmarks
 /// with distinct visual anatomy, inline Full Disk Access row on TCC block, and quiet footer.
 /// Pure rules: `Sources/LensCore/ChromeBookmarks.swift`. Keys: `LensApp.handleChrome`.
@@ -198,25 +198,14 @@ struct ChromeView: View {
                         .foregroundStyle(selected ? LensInk.text : LensInk.accent)
                         .frame(width: 18)
                 }
-                Text(item.title)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(selected ? LensInk.text : .primary)
-                    .lineLimit(1)
-                Spacer(minLength: 8)
-                if !item.host.isEmpty {
-                    Text(item.host)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(selected ? LensInk.text.opacity(0.75) : LensInk.dim)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .frame(maxWidth: 230, alignment: .trailing)
-                }
-                if multiWindow {
-                    Text("W\(win)·T\(tabIdx)")
-                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                        .foregroundStyle(selected ? LensInk.text.opacity(0.85) : LensInk.dim)
-                        .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(Color.white.opacity(selected ? 0.14 : 0.07), in: RoundedRectangle(cornerRadius: 4))
+                twoLine(item, selected: selected, folder: "") {
+                    if multiWindow {
+                        Text("W\(win)·T\(tabIdx)")
+                            .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                            .foregroundStyle(selected ? LensInk.text.opacity(0.85) : LensInk.dim)
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(Color.white.opacity(selected ? 0.14 : 0.07), in: RoundedRectangle(cornerRadius: 4))
+                    }
                 }
 
             case .bookmark(let folder, let openTab):
@@ -224,34 +213,13 @@ struct ChromeView: View {
                     .font(.system(size: 12.5))
                     .foregroundStyle(selected ? LensInk.text : Color(red: 0.86, green: 0.69, blue: 0.35))
                     .frame(width: 18)
-                Text(item.title)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(selected ? LensInk.text : .primary)
-                    .lineLimit(1)
-                if openTab != nil {
-                    Image(systemName: "macwindow")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(selected ? LensInk.text.opacity(0.8) : LensInk.accent.opacity(0.85))
-                        .help("Already open in a Chrome tab")
-                }
-                Spacer(minLength: 8)
-                if !folder.isEmpty {
-                    Text(folder)
-                        .font(.system(size: 11))
-                        .foregroundStyle(selected ? LensInk.text.opacity(0.85) : LensInk.dim)
-                        .lineLimit(1)
-                        .truncationMode(.head)
-                        .padding(.horizontal, 7).padding(.vertical, 2)
-                        .background(Color.white.opacity(selected ? 0.14 : 0.07), in: Capsule())
-                        .frame(maxWidth: 160, alignment: .trailing)
-                }
-                if !item.host.isEmpty {
-                    Text(item.host)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(selected ? LensInk.text.opacity(0.75) : LensInk.dim)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .frame(maxWidth: 210, alignment: .trailing)
+                twoLine(item, selected: selected, folder: ChromeBookmarks.displayFolder(folder)) {
+                    if openTab != nil {
+                        Image(systemName: "macwindow")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(selected ? LensInk.text.opacity(0.8) : LensInk.accent.opacity(0.85))
+                            .help("Already open in a Chrome tab")
+                    }
                 }
 
             case .moreTabs:
@@ -282,9 +250,39 @@ struct ChromeView: View {
             }
         }
         .padding(.horizontal, 10)
-        .frame(height: 40)
+        .frame(height: item.isMarkable ? 52 : 36)
         .background(selected ? LensInk.highlight : .clear, in: RoundedRectangle(cornerRadius: 7))
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    /// Line 1: title + trailing badges. Line 2 (aligned with the title): dim URL, then ` · ` and the bookmark's folder path.
+    private func twoLine<Badges: View>(_ item: ChromeItem, selected: Bool, folder: String, @ViewBuilder badges: () -> Badges) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 8) {
+                Text(item.title)
+                    .font(.system(size: 13.5, weight: .medium))
+                    .foregroundStyle(selected ? LensInk.text : .primary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: 8)
+                badges()
+            }
+            HStack(spacing: 0) {
+                Text(ChromeBookmarks.displayURL(item.url))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .layoutPriority(0)
+                if !folder.isEmpty {
+                    Text(" · ").layoutPriority(2)
+                    Text(folder)
+                        .lineLimit(1)
+                        .truncationMode(.head)
+                        .layoutPriority(1)
+                }
+            }
+            .font(.system(size: 11.5))
+            .foregroundStyle(selected ? LensInk.text.opacity(0.75) : LensInk.dim)
+        }
     }
 
     private var emptyState: some View {

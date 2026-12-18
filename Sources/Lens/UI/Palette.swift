@@ -87,11 +87,13 @@ final class LensPanel: LensMovablePanel {
     /// The one card size for the list tabs AND every Tools / form step (Create File, Format Text, Find Window, SSH, SCP, Grammar fast):
     /// stepping in and out never resizes or moves the window. Drag-out steps (.mark, .fileSet), results and the Review Drawer keep their own.
     static let standardSize = listSize
+    /// Chrome Tabs & Bookmarks gets its own wider card (two-line rows), clamped to ~92 % of the main screen's visible frame.
+    static let chromeSize = NSSize(width: 1040, height: 640)
     @MainActor static func size(for model: PaletteModel, window axFrame: CGRect?) -> NSSize {
         let w: CGFloat = 600, chrome: CGFloat = 120
         if !model.fromDrawer {
             switch model.mode {
-            case .list, .pick, .ask, .saveTo, .sshForm, .scpLine, .grammarFast, .tool, .chrome: return standardSize
+            case .list, .pick, .ask, .saveTo, .sshForm, .scpLine, .grammarFast, .tool: return standardSize
             default: break
             }
         }
@@ -136,7 +138,8 @@ final class LensPanel: LensMovablePanel {
         case .grammarFast:
             return NSSize(width: CGFloat(GrammarFast.boxWidth) + 40, height: chrome + 40 + CGFloat(GrammarFast.boxLines) * 20 + 30)
         case .chrome:
-            return standardSize
+            let v = NSScreen.main?.visibleFrame.size ?? NSSize(width: 1440, height: 900)
+            return NSSize(width: min(chromeSize.width, (v.width * 0.92).rounded()), height: min(chromeSize.height, (v.height * 0.92).rounded()))
         case .tool(let session):
             let c = PasteToolsView.size(for: session)
             return NSSize(width: c.width, height: chrome + c.height)

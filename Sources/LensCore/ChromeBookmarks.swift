@@ -497,4 +497,19 @@ public enum ChromeBookmarks {
         let clipped = path.count > 36 ? String(path.prefix(36)) + "…" : path
         return cleanHost + clipped
     }
+
+    /// Second-line URL of a Chrome row: host + path, no scheme / `www.` / query / fragment, trailing `/` dropped, never clipped
+    /// (the view truncates in the middle). `https://www.github.com/a/b/?x=1#y` → `github.com/a/b`; a root URL → the host only.
+    public static func displayURL(_ raw: String) -> String {
+        guard let u = URL(string: raw), let host = u.host else { return raw }
+        let cleanHost = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+        var path = u.path
+        while path.hasSuffix("/") { path.removeLast() }
+        return cleanHost + path
+    }
+
+    /// Bookmark folder path for display: `A / B` (as stored) → `A › B`.
+    public static func displayFolder(_ folder: String) -> String {
+        folder.components(separatedBy: " / ").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: " › ")
+    }
 }

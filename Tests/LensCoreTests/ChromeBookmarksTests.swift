@@ -149,4 +149,15 @@ import Testing
         #expect(ChromeBookmarks.targets(shown, marked: marked, cursor: 0).count == 2)
         #expect(ChromeBookmarks.toggleAll(shown, marked: marked).isEmpty)
     }
+
+    @Test func displayURLAndFolder() {
+        #expect(ChromeBookmarks.displayURL("https://www.github.com/a/b?x=1#y") == "github.com/a/b")
+        #expect(ChromeBookmarks.displayURL("https://github.com/a/b/") == "github.com/a/b")
+        #expect(ChromeBookmarks.displayURL("https://example.com/") == "example.com")
+        #expect(ChromeBookmarks.displayURL("https://example.com?q=1") == "example.com")
+        #expect(ChromeBookmarks.displayURL("not a url") == "not a url")
+        #expect(ChromeBookmarks.displayFolder("Work / Docs / API") == "Work › Docs › API")
+        #expect(ChromeBookmarks.displayFolder("Bar") == "Bar")
+        #expect(ChromeBookmarks.displayFolder("") == "")
+    }
 }
