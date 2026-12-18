@@ -598,7 +598,7 @@ struct UIConsistencyGuardTests {
         #expect(Pill.allCases.map(\.rawValue) == ["tools", "recent", "screenshots"], "Tab order: \(section)")
         #expect(Pill.allCases.map(\.title) == ["Tools", "Recent Files", "Recent Screenshots"], "one name per tab: \(section)")
         #expect(!HotkeySlot.allCases.map(\.rawValue).contains("shots"), "no `shots` hotkey slot (an old line is ignored): \(section)")
-        #expect(ToolRows.rows.map(\.title) == ["Create File", "Grammar fast…", "SSH & SCP", "File Sets", "Format Text", "Find Window"], "Tools rows 1–6, Pane Shot only under IN <TERMINAL>: \(section)")
+        #expect(ToolRows.rows.map(\.title) == ["Create File", "Grammar fast…", "Chrome Tabs & Bookmarks", "SSH & SCP", "File Sets", "Format Text", "Find Window"], "Tools rows 1–7, Pane Shot only under IN <TERMINAL>: \(section)")
         #expect(ToolRows.rows.allSatisfy { !["shot-screenshot", "shot-screenshot-recents", "tools-recent-files"].contains($0.id) }, "no Screenshot / Recent rows in Tools: \(section)")
         for k in ["case .edit", "case .copyText", "case .copyMarkdown", "case .open", "case .openWith"] {
             #expect(recentApp.contains(k), "LensApp+Recent.swift does not handle `\(k)`: \(section)")
@@ -635,7 +635,7 @@ struct UIConsistencyGuardTests {
         let section = "docs/UI-SURFACES.md §3 `grammar-fast`"
         let palette = Self.read("Sources/Lens/UI/Palette.swift")
         let app = Self.lensApp
-        #expect(ToolRows.rows[1].id == GrammarFast.actionID && ToolRows.rows[2].id == ToolRows.sshScpID, "Grammar fast… is row 2, SSH & SCP row 3: \(section)")
+        #expect(ToolRows.rows[1].id == GrammarFast.actionID && ToolRows.rows[2].id == ToolRows.chromeBookmarksID && ToolRows.rows[3].id == ToolRows.sshScpID, "Grammar fast… is row 2, Chrome Tabs & Bookmarks row 3, SSH & SCP row 4: \(section)")
         #expect(palette.contains("grammarToolbar") && palette.contains("grammarRail") && palette.contains("grammarPrompt") && palette.contains("GrammarEngine.allCases"), "Palette lost the engine strip / history rail / prompt view: \(section)")
         let handle = Self.body(of: "handleGrammarFast", in: app) ?? ""
         for key in ["GrammarEngine.forNumber", "grammarShowPrompt", "grammarShowHistory", "newGrammar", "copyGrammarOutput"] {

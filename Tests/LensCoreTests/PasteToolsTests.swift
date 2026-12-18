@@ -142,7 +142,7 @@ import Foundation
         #expect(LensKeys.rows(for: .grammarFast).map(\.keys).contains("Tab  ⇧Tab"))
         #expect(LensKeys.rows(for: .grammarFast).map(\.keys).contains("⌃C  ⌘⇧C") && LensKeys.rows(for: .grammarFast).map(\.keys).contains("⌘P"))
         let tools = LensKeys.rows(for: .tools).map(\.does).joined()
-        #expect(tools.contains("4 File Sets") && tools.contains("6 Find Window") && tools.contains("Pane Shot") && !tools.contains("6 Pane Shot"))
+        #expect(tools.contains("3 Chrome Tabs & Bookmarks") && tools.contains("5 File Sets") && tools.contains("7 Find Window") && tools.contains("Pane Shot") && !tools.contains("7 Pane Shot"))
     }
 
     @Test func filterPicksTheMode() {

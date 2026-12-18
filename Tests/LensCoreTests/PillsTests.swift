@@ -100,13 +100,15 @@ import Foundation
     @Test func rowsPerPill() {
         func ids(_ p: Pill, rex: Bool = true) -> [String] { ToolRows.actions(for: p, rex: rex).map(\.title) }
         #expect(ids(.recent).isEmpty && ids(.screenshots).isEmpty, "the Recent tabs are native lists, no forwarded row")
-        #expect(ids(.tools) == ["Create File", "Grammar fast…", "SSH & SCP", "File Sets", "Format Text", "Find Window"], "rows 1–6, fixed order, Pane Shot is never global")
-        #expect(ids(.tools, rex: false) == ids(.tools), "Rex or not, the global rows are the same six")
+        #expect(ids(.tools) == ["Create File", "Grammar fast…", "Chrome Tabs & Bookmarks", "SSH & SCP", "File Sets", "Format Text", "Find Window"], "rows 1–7, fixed order, Pane Shot is never global")
+        #expect(ids(.tools, rex: false) == ids(.tools), "Rex or not, the global rows are the same seven")
         let all = ToolRows.rows.map(\.command)
-        #expect(Set(all) == ["filefast", "grammar-fast", "ssh-scp", "file-sets", "format-text", "find-window"])
-        let ssh = ToolRows.actions(for: .tools, rex: true)[2]
+        #expect(Set(all) == ["filefast", "grammar-fast", "chrome-bookmarks", "ssh-scp", "file-sets", "format-text", "find-window"])
+        let chrome = ToolRows.actions(for: .tools, rex: true)[2]
+        #expect(chrome.id == "tool-chrome-bookmarks" && chrome.run == "lens:open-chrome-tab" && chrome.pick == "lens:chrome-bookmarks" && chrome.icon == "bookmark")
+        let ssh = ToolRows.actions(for: .tools, rex: true)[3]
         #expect(ssh.id == "tool-ssh-scp" && ssh.run == "lens:ssh-scp" && ssh.icon == "terminal")
-        let sets = ToolRows.actions(for: .tools, rex: true)[3]
+        let sets = ToolRows.actions(for: .tools, rex: true)[4]
         #expect(sets.id == "tool-file-sets" && sets.run == "lens:file-set-open" && sets.pick == "lens:file-sets")
         #expect(ToolRows.detail(id: "tool-ssh-scp") == "SSH · SCP ↓ Download · SCP ↑ Upload")
         #expect(ToolRows.detail(id: "tool-format-text") == "Pretty Print · Table · To Grep · To SQL · Timestamp")
@@ -273,14 +275,14 @@ import Foundation
         #expect(s.count == 2 && s[0].divider == nil && s[0].header == nil)
         #expect(s[1].divider == "IN TERMINAL")
         let flat = s.flatMap(\.items).map(\.action.id)
-        #expect(flat.prefix(6) == ["tool-create-file", "grammar-fast", "tool-ssh-scp", "tool-file-sets", "tool-format-text", "tool-find-window"])
-        #expect(flat.suffix(2) == ["terminal-mark-files", "terminal-x"], "7, 8: the app's rows; Grammar fast… is not shown twice")
+        #expect(flat.prefix(7) == ["tool-create-file", "grammar-fast", "tool-chrome-bookmarks", "tool-ssh-scp", "tool-file-sets", "tool-format-text", "tool-find-window"])
+        #expect(flat.suffix(2) == ["terminal-mark-files", "terminal-x"], "8, 9: the app's rows; Grammar fast… is not shown twice")
         #expect(flat.filter { $0 == "grammar-fast" }.count == 1)
     }
 
     @Test func noAppRowsNoDivider() {
         let s = PaletteSections.tools(tools, appItems: [item("grammar-fast", "Grammar fast…")], appName: "Notes", query: "")
-        #expect(s.count == 1 && s[0].divider == nil && s[0].items.count == 6)
+        #expect(s.count == 1 && s[0].divider == nil && s[0].items.count == 7)
         #expect(PaletteSections.tools(tools, appItems: [], appName: "", query: "").allSatisfy { $0.divider == nil })
     }
 
@@ -349,7 +351,7 @@ struct RecentFooterTests {
     @Test func theOldCalculationWouldHaveJumpedToTheTerminalRow() {
         // what the bug did: the old list was built from the app's rows alone, so index 0 was "terminal-a" and the new list moved the highlight to row 6
         let appOnly = PaletteSections.build(["terminal-a", "terminal-b"].map(item)).flatMap(\.items)
-        #expect(PaletteSections.reselect(0, previous: appOnly, next: after) == 7)
+        #expect(PaletteSections.reselect(0, previous: appOnly, next: after) == 8)
         #expect(PaletteSections.reselect(0, previous: before, next: after) == 0, "the same path for both lists: no jump")
     }
     @Test func anAppRowKeepsItsHighlightWhereverItMoves() {
@@ -358,7 +360,7 @@ struct RecentFooterTests {
         #expect(after[j].action.id == "terminal-b" && j == i + 1)
     }
     @Test func aVanishedRowClampsToTheList() {
-        #expect(PaletteSections.reselect(before.count - 1, previous: before, next: list([])) == 5)
+        #expect(PaletteSections.reselect(before.count - 1, previous: before, next: list([])) == 6)
         #expect(PaletteSections.reselect(0, previous: [], next: []) == 0)
     }
 }

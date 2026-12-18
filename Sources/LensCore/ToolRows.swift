@@ -22,19 +22,25 @@ public enum ToolRows {
         public var keywords: [String] = []
     }
 
-    /// Tools row 3: the SSH / SCP ↓ / SCP ↑ panel (`SSHPanelMode`).
+    /// Tools row 3: Google Chrome open tabs + bookmarks fuzzy finder (`lens:chrome-bookmarks` picker → `lens:open-chrome-tab`).
+    public static let chromeBookmarksID = "tool-chrome-bookmarks"
+    public static let chromeBookmarksRun = "lens:open-chrome-tab"
+    public static let chromeBookmarksPick = "lens:chrome-bookmarks"
+    /// Tools row 4: the SSH / SCP ↓ / SCP ↑ panel (`SSHPanelMode`).
     public static let sshScpID = "tool-ssh-scp"
     public static let sshScpRun = "lens:ssh-scp"
-    /// Tools row 4: saved marked file lists (`lens:file-sets` picker → `.fileSet(name)`).
+    /// Tools row 5: saved marked file lists (`lens:file-sets` picker → `.fileSet(name)`).
     public static let fileSetsID = "tool-file-sets"
     public static let fileSetsRun = "lens:file-set-open"
     public static let fileSetsPick = "lens:file-sets"
 
-    /// The Tools list: rows 1–6 are what bare `1`–`9` / `⌘1`–`⌘9` run, always in this order.
-    /// The rows of the app in front follow as 7, 8, 9… (`PaletteModel.sections`).
+    /// The Tools list: rows 1–7 are what bare `1`–`9` / `⌘1`–`⌘9` run, always in this order.
+    /// The rows of the app in front follow as 8, 9… (`PaletteModel.sections`).
     public static let rows: [Row] = [
         Row(pill: .tools, id: "bansho-filefast", title: "Create File", command: "filefast", icon: "doc.badge.plus", detail: "paste text, save it as a file", tool: .createFile),
         Row(pill: .tools, id: GrammarFast.actionID, title: GrammarFast.title, command: "grammar-fast", icon: "wand.and.sparkles", detail: GrammarFast.detail),
+        Row(pill: .tools, id: chromeBookmarksID, title: "Chrome Tabs & Bookmarks", command: "chrome-bookmarks", icon: "bookmark", detail: "search open tabs & bookmarks · jump or open",
+            keywords: ["bookmark", "bookmarks", "tab", "tabs", "url", "open", "site", "link"]),
         Row(pill: .tools, id: sshScpID, title: "SSH & SCP", command: "ssh-scp", icon: "terminal", detail: SSHPanelMode.stripTitle,
             keywords: ["ssh", "scp", "connect", "login", "server", "shell", "panes", "rex", "download", "fetch", "pull", "get", "upload", "send", "put", "remote", "local"]),
         Row(pill: .tools, id: fileSetsID, title: "File Sets", command: "file-sets", icon: "folder.badge.plus", detail: "saved marked file lists · drag, copy, upload",
@@ -66,11 +72,13 @@ public enum ToolRows {
         rows.filter { $0.pill == pill && (rex || !$0.needsRex) }.map { r in
             let run: String
             if r.id == GrammarFast.actionID { run = GrammarFast.run }
+            else if r.id == chromeBookmarksID { run = chromeBookmarksRun }
             else if r.id == sshScpID { run = sshScpRun }
             else if r.id == fileSetsID { run = fileSetsRun }
             else { run = r.tool?.run ?? ShotHelper.runPrefix + r.command }
             var a = Action(id: r.tool?.rowID ?? r.id, title: r.title, run: run)
-            if r.id == fileSetsID { a.pick = fileSetsPick }
+            if r.id == chromeBookmarksID { a.pick = chromeBookmarksPick }
+            else if r.id == fileSetsID { a.pick = fileSetsPick }
             a.icon = r.icon
             a.keywords = r.keywords
             return a

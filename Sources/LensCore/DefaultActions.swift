@@ -184,15 +184,6 @@ public enum DefaultActions {
     pick = "lens:file-sets"
     run = "lens:file-set-open"
 
-    [[action]]
-    id = "chrome-bookmarks"
-    title = "Search tabs & bookmarks…"
-    icon = "bookmark"
-    keywords = ["bookmark", "bookmarks", "tab", "tabs", "switch", "chrome", "url", "open", "site", "link"]
-    apps = ["com.google.Chrome"]
-    pick = "lens:chrome-bookmarks"
-    run = "lens:open-chrome-tab"
-
     # ---- Webex (token-free local actions) ----
 
     [[action]]
