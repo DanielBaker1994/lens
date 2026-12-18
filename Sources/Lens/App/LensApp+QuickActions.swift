@@ -59,7 +59,7 @@ extension LensApp {
         case .tool(let s):
             actions = QuickCatalog.tool(s.tool, mode: s.mode)
         case .chrome:
-            actions = QuickCatalog.chrome(item: model.selectedChromeItem, scope: model.chrome.scope)
+            actions = QuickCatalog.chrome(targets: model.chromeTargets, markedCount: model.chrome.marks.count, scope: model.chrome.scope)
         default:
             actions = QuickCatalog.generic()
         }
@@ -137,23 +137,35 @@ extension LensApp {
             return switchChromeScope(s)
         }
         if id.hasPrefix("chrome.") {
-            guard let item = model.selectedChromeItem else { return }
+            if id == "chrome.clear-marks" { model.chrome.marks.removeAll(); return }
+            let targets = model.chromeTargets
+            guard !targets.isEmpty else { return }
+            let urls = targets.map(\.url).filter { !$0.isEmpty }
             switch id {
-            case "chrome.open": activateChromeItem(item)
+            case "chrome.open":
+                if targets.count >= 2 {
+                    let bmURLs = targets.filter(\.isBookmark).map(\.url).filter { !$0.isEmpty }
+                    openChromeURLs(bmURLs.isEmpty ? urls : bmURLs)
+                } else if let item = targets.first {
+                    activateChromeItem(item)
+                }
             case "chrome.switch-open":
-                if case .bookmark(_, let ref?) = item.kind { switchChromeTab(window: ref.window, index: ref.index) }
+                if let item = targets.first, case .bookmark(_, let ref?) = item.kind { switchChromeTab(window: ref.window, index: ref.index) }
             case "chrome.open-window":
-                if !item.url.isEmpty { openChromeURL(item.url, newWindow: true) }
+                if !urls.isEmpty { openChromeURLs(urls, newWindow: true) }
             case "chrome.copy-url":
-                if !item.url.isEmpty { copyChromeText(item.url, what: "URL copied") }
+                if !urls.isEmpty { copyChromeText(urls.joined(separator: "\n"), what: urls.count == 1 ? "URL copied" : "\(urls.count) URLs copied") }
             case "chrome.copy-title":
-                copyChromeText(item.title, what: "Title copied")
+                let titles = targets.map(\.title)
+                copyChromeText(titles.joined(separator: "\n"), what: titles.count == 1 ? "Title copied" : "\(titles.count) titles copied")
             case "chrome.copy-md":
-                if !item.url.isEmpty { copyChromeText(item.markdownLink, what: "Markdown link copied") }
+                let mds = targets.filter { !$0.url.isEmpty }.map(\.markdownLink)
+                if !mds.isEmpty { copyChromeText(mds.joined(separator: "\n"), what: mds.count == 1 ? "Markdown link copied" : "\(mds.count) Markdown links copied") }
             case "chrome.close-tab":
-                if case .tab(let w, let i, _) = item.kind { closeChromeTab(window: w, index: i, others: false) }
+                let refs = targets.compactMap(\.tabRef)
+                if !refs.isEmpty { closeChromeTabs(refs) }
             case "chrome.close-others":
-                if case .tab(let w, let i, _) = item.kind { closeChromeTab(window: w, index: i, others: true) }
+                if let item = targets.first, case .tab(let w, let i, _) = item.kind { closeChromeTab(window: w, index: i, others: true) }
             default: break
             }
             return

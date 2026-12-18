@@ -204,10 +204,14 @@ public enum QuickCatalog {
                     keywords: [a.name, "open with"], searchOnly: searchOnly, appPath: a.path)
     }
 
-    /// Inside the Chrome Tabs & Bookmarks view (`.chrome`): grouped actions for the highlighted Tab or Bookmark.
-    public static func chrome(item: ChromeItem?, scope: ChromeScope) -> [QuickAction] {
+    /// Inside the Chrome Tabs & Bookmarks view (`.chrome`): grouped actions for 1 or N marked/highlighted Tabs & Bookmarks.
+    public static func chrome(targets: [ChromeItem], markedCount: Int = 0, scope: ChromeScope) -> [QuickAction] {
         var out: [QuickAction] = []
-        if let item {
+        let tabs = targets.filter(\.isTab)
+        let bookmarks = targets.filter(\.isBookmark)
+        let withURL = targets.filter { !$0.url.isEmpty }
+
+        if targets.count == 1, let item = targets.first {
             switch item.kind {
             case .tab:
                 out += [
@@ -234,6 +238,27 @@ public enum QuickCatalog {
             case .allowFullDiskAccess:
                 out.append(QuickAction(id: "chrome.open", title: "Open Full Disk Access Settings…", symbol: "lock.open", shortcut: "⏎", section: "Permissions"))
             }
+        } else if targets.count >= 2 {
+            let n = targets.count
+            if !bookmarks.isEmpty {
+                out.append(QuickAction(id: "chrome.open", title: "Open \(bookmarks.count) Bookmark\(bookmarks.count == 1 ? "" : "s") in New Tabs", symbol: "plus.square.on.square", shortcut: "⏎", section: "Open"))
+                out.append(QuickAction(id: "chrome.open-window", title: "Open \(withURL.count) in New Window", symbol: "macwindow.badge.plus", keywords: ["window"]))
+            } else if !withURL.isEmpty {
+                out.append(QuickAction(id: "chrome.open-window", title: "Open \(withURL.count) in New Window", symbol: "macwindow.badge.plus", section: "Open", keywords: ["window"]))
+            }
+            if !withURL.isEmpty {
+                out += [
+                    QuickAction(id: "chrome.copy-url", title: "Copy \(withURL.count) URLs", symbol: "link", shortcut: "⌃C", section: "Copy", keywords: ["link", "address"]),
+                    QuickAction(id: "chrome.copy-title", title: "Copy \(n) Titles", symbol: "textformat", keywords: ["name"]),
+                    QuickAction(id: "chrome.copy-md", title: "Copy \(withURL.count) Markdown Links", symbol: "doc.plaintext", keywords: ["markdown", "md"]),
+                ]
+            }
+            if !tabs.isEmpty {
+                out.append(QuickAction(id: "chrome.close-tab", title: "Close \(tabs.count) Tab\(tabs.count == 1 ? "" : "s")", symbol: "xmark.circle", section: "Manage", keywords: ["kill", "remove"]))
+            }
+        }
+        if markedCount > 0 {
+            out.append(QuickAction(id: "chrome.clear-marks", title: "Clear \(markedCount) Mark\(markedCount == 1 ? "" : "s")", symbol: "checkmark.square", section: tabs.isEmpty && targets.count >= 2 ? "Manage" : nil, keywords: ["unmark", "reset"]))
         }
         let scopes: [QuickAction] = ChromeScope.allCases.enumerated().map { i, s in
             QuickAction(id: "chrome.scope.\(s.rawValue)", title: s.title, subtitle: s == scope ? "Current scope" : nil,

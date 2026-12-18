@@ -115,13 +115,38 @@ import Testing
         #expect(ChromeScope.all.next == .tabs && ChromeScope.tabs.next == .bookmarks && ChromeScope.bookmarks.next == .all)
     }
 
-    @Test func quickCatalogChromeActionsAdaptToTabVsBookmark() {
-        let tabItem = ChromeItem(id: "t", title: "Docs", url: "https://docs.example.com", host: "docs.example.com", kind: .tab(window: 1, index: 1, active: true))
-        let tabActions = QuickCatalog.chrome(item: tabItem, scope: .all)
+    @Test func quickCatalogChromeActionsAdaptToTabVsBookmarkAndMultiSelect() {
+        let tabItem = ChromeItem(id: "tab:1:1", title: "Docs", url: "https://docs.example.com", host: "docs.example.com", kind: .tab(window: 1, index: 1, active: true))
+        let tabItem2 = ChromeItem(id: "tab:1:3", title: "Jira", url: "https://jira.example.com", host: "jira.example.com", kind: .tab(window: 1, index: 3, active: false))
+        let tabActions = QuickCatalog.chrome(targets: [tabItem], scope: .all)
         #expect(tabActions.contains { $0.id == "chrome.close-tab" } && tabActions.contains { $0.id == "chrome.copy-md" })
 
-        let bmOpen = ChromeItem(id: "b", title: "Grafana", url: "https://grafana.example.com", host: "grafana.example.com", kind: .bookmark(folder: "Ops", openTab: .init(window: 1, index: 2)))
-        let bmActions = QuickCatalog.chrome(item: bmOpen, scope: .bookmarks)
+        let bmOpen = ChromeItem(id: "bm:0", title: "Grafana", url: "https://grafana.example.com", host: "grafana.example.com", kind: .bookmark(folder: "Ops", openTab: .init(window: 1, index: 2)))
+        let bm2 = ChromeItem(id: "bm:1", title: "Wiki", url: "https://wiki.example.com", host: "wiki.example.com", kind: .bookmark(folder: "Work", openTab: nil))
+        let bmActions = QuickCatalog.chrome(targets: [bmOpen], scope: .bookmarks)
         #expect(bmActions.contains { $0.id == "chrome.switch-open" } && bmActions.contains { $0.id == "chrome.open-window" })
+
+        // Multi-select cardinality (2+ bookmarks & 2+ tabs)
+        let multiBM = QuickCatalog.chrome(targets: [bmOpen, bm2], markedCount: 2, scope: .bookmarks)
+        #expect(multiBM.first { $0.id == "chrome.open" }?.title == "Open 2 Bookmarks in New Tabs")
+        #expect(multiBM.first { $0.id == "chrome.copy-url" }?.title == "Copy 2 URLs")
+        #expect(multiBM.contains { $0.id == "chrome.clear-marks" })
+
+        let multiTab = QuickCatalog.chrome(targets: [tabItem, tabItem2], markedCount: 2, scope: .tabs)
+        #expect(multiTab.first { $0.id == "chrome.close-tab" }?.title == "Close 2 Tabs")
+
+        // Multi-tab close AppleScript must sort descending so indices never shift
+        let closeScript = ChromeBookmarks.closeTabsAppleScript([.init(window: 1, index: 1), .init(window: 1, index: 5), .init(window: 2, index: 2)])
+        let idxW2 = closeScript.range(of: "close tab 2 of window 2")!.lowerBound
+        let idxW1T5 = closeScript.range(of: "close tab 5 of window 1")!.lowerBound
+        let idxW1T1 = closeScript.range(of: "close tab 1 of window 1")!.lowerBound
+        #expect(idxW2 < idxW1T5 && idxW1T5 < idxW1T1)
+
+        // targets() and toggleAll()
+        let shown = [tabItem, tabItem2, ChromeItem(id: "more-tabs", title: "+ 1", url: "", host: "", kind: .moreTabs(hiddenCount: 1))]
+        let marked = ChromeBookmarks.toggleAll(shown, marked: [])
+        #expect(marked == Set(["tab:1:1", "tab:1:3"]), "toggleAll skips non-markable rows")
+        #expect(ChromeBookmarks.targets(shown, marked: marked, cursor: 0).count == 2)
+        #expect(ChromeBookmarks.toggleAll(shown, marked: marked).isEmpty)
     }
 }

@@ -948,6 +948,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.query = ""
         model.selected = 0
         model.chrome.scope = scope
+        model.chrome.marks.removeAll()
+        model.chrome.listBrowsing = false
         model.chrome.tabsLoading = true
         model.mode = .chrome
         model.focusTick += 1
@@ -1007,9 +1009,36 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             switchChromeScope(k.shift ? model.chrome.scope.previous : model.chrome.scope.next)
             return true
         }
-        // ⌃C copies URL of highlighted tab or bookmark
+        let items = model.chromeItems
+        // Space: mark-and-advance when filter is empty or browsing the list (consistent with Recent Files / File Sets)
+        if k.keyCode == 49, k.noModifiers, (model.query.isEmpty || model.chrome.listBrowsing), items.indices.contains(model.selected) {
+            let item = items[model.selected]
+            if item.isMarkable {
+                if model.chrome.marks.contains(item.id) { model.chrome.marks.remove(item.id) }
+                else { model.chrome.marks.insert(item.id) }
+                if model.selected + 1 < items.count { model.selected += 1 }
+            }
+            return true
+        }
+        // ⌃A: mark / unmark all shown markable rows
+        if k.ctrl && !k.cmd && !k.opt && !k.shift && NavigationKey.key(k, "a", 0) {
+            model.chrome.marks = ChromeBookmarks.toggleAll(items, marked: model.chrome.marks)
+            return true
+        }
+        // ⌫ on empty search with marked tabs: close all marked tabs in place
+        if k.keyCode == NavigationKey.Code.delete, k.noModifiers, model.query.isEmpty, !model.chrome.marks.isEmpty {
+            let tabRefs = model.chromeTargets.compactMap(\.tabRef)
+            if !tabRefs.isEmpty {
+                closeChromeTabs(tabRefs)
+                return true
+            }
+        }
+        // ⌃C copies URL(s) of all marked/highlighted items
         if k.ctrl && !k.cmd && !k.opt && !k.shift && NavigationKey.key(k, "c", 8) {
-            if let item = model.selectedChromeItem, !item.url.isEmpty { copyChromeText(item.url, what: "URL copied") }
+            let urls = model.chromeTargets.map(\.url).filter { !$0.isEmpty }
+            if !urls.isEmpty {
+                copyChromeText(urls.joined(separator: "\n"), what: urls.count == 1 ? "URL copied" : "\(urls.count) URLs copied")
+            }
             return true
         }
         // 1–9 (empty search) or ⌘1–⌘9 (always) jump directly to row 1–9
@@ -1017,7 +1046,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let allowBare = model.query.isEmpty && k.noModifiers
         if k.cmdOnly || allowBare {
             for (i, code) in digitCodes.enumerated() where NavigationKey.key(k, String(i + 1), code) {
-                let items = model.chromeItems
                 if items.indices.contains(i) {
                     model.selected = i
                     activateChromeItem(items[i])
@@ -1025,24 +1053,43 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 return true
             }
         }
-        let items = model.chromeItems
         switch NavigationKey.classify(k) {
         case .moveDown?, .wrapDown?:
-            if !items.isEmpty { model.selected = ListCursor.index(for: .moveDown, from: model.selected, count: items.count) ?? model.selected }
+            if !items.isEmpty {
+                model.chrome.listBrowsing = true
+                model.selected = ListCursor.index(for: .moveDown, from: model.selected, count: items.count) ?? model.selected
+            }
             return true
         case .moveUp?, .wrapUp?:
-            if !items.isEmpty { model.selected = ListCursor.index(for: .moveUp, from: model.selected, count: items.count) ?? model.selected }
+            if !items.isEmpty {
+                model.chrome.listBrowsing = true
+                model.selected = ListCursor.index(for: .moveUp, from: model.selected, count: items.count) ?? model.selected
+            }
             return true
         case .pageDown?:
-            if !items.isEmpty { model.selected = ListCursor.index(for: .pageDown, from: model.selected, count: items.count) ?? model.selected }
+            if !items.isEmpty {
+                model.chrome.listBrowsing = true
+                model.selected = ListCursor.index(for: .pageDown, from: model.selected, count: items.count) ?? model.selected
+            }
             return true
         case .pageUp?:
-            if !items.isEmpty { model.selected = ListCursor.index(for: .pageUp, from: model.selected, count: items.count) ?? model.selected }
+            if !items.isEmpty {
+                model.chrome.listBrowsing = true
+                model.selected = ListCursor.index(for: .pageUp, from: model.selected, count: items.count) ?? model.selected
+            }
             return true
-        case .jumpFirst?: model.selected = 0; return true
-        case .jumpLast?: if !items.isEmpty { model.selected = items.count - 1 }; return true
+        case .jumpFirst?: model.chrome.listBrowsing = true; model.selected = 0; return true
+        case .jumpLast?: if !items.isEmpty { model.chrome.listBrowsing = true; model.selected = items.count - 1 }; return true
         case .accept?:
-            if let item = model.selectedChromeItem {
+            let targets = model.chromeTargets
+            if targets.count >= 2 {
+                let bmURLs = targets.filter(\.isBookmark).map(\.url).filter { !$0.isEmpty }
+                if !bmURLs.isEmpty {
+                    openChromeURLs(bmURLs)
+                } else {
+                    openQuickMenu()
+                }
+            } else if let item = model.selectedChromeItem {
                 activateChromeItem(item)
             } else {
                 let q = model.query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1050,7 +1097,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             return true
         case .escape?:
-            if !model.query.isEmpty { model.query = ""; model.selected = 0 }
+            if !model.query.isEmpty { model.query = ""; model.selected = 0; model.chrome.listBrowsing = false }
             else { escapeBack() }
             return true
         case let i?:
@@ -1088,23 +1135,40 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func openChromeURL(_ raw: String, newWindow: Bool = false) {
-        guard let url = URL(string: raw) else { hide(); return }
+        openChromeURLs([raw], newWindow: newWindow)
+    }
+
+    func openChromeURLs(_ rawURLs: [String], newWindow: Bool = false) {
+        let urls = rawURLs.compactMap { URL(string: $0) }
+        guard !urls.isEmpty else { hide(); return }
         hide(restoreFocus: false)
         if newWindow {
-            let script = ChromeBookmarks.openInNewWindowAppleScript(url: raw)
+            let script = ChromeBookmarks.openInNewWindowAppleScript(urls: urls.map(\.absoluteString))
             let env = model.config.environment
             Task.detached {
                 let r = await Runner.run("osascript -e \(Template.quote(script))", env: env, timeout: 4)
-                Log.info("chrome", "open in new window exit=\(r.status)")
+                Log.info("chrome", "open \(urls.count) in new window exit=\(r.status)")
             }
             return
         }
         if let chromeURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.google.Chrome") {
-            NSWorkspace.shared.open([url], withApplicationAt: chromeURL, configuration: NSWorkspace.OpenConfiguration())
+            NSWorkspace.shared.open(urls, withApplicationAt: chromeURL, configuration: NSWorkspace.OpenConfiguration())
         } else {
-            NSWorkspace.shared.open(url)
+            for u in urls { NSWorkspace.shared.open(u) }
         }
-        Log.info("chrome", "opened \(raw)")
+        Log.info("chrome", "opened \(urls.count) URL(s)")
+    }
+
+    func closeChromeTabs(_ refs: [ChromeItem.TabRef]) {
+        let script = ChromeBookmarks.closeTabsAppleScript(refs)
+        guard !script.isEmpty else { return }
+        for r in refs { model.chrome.marks.remove("tab:\(r.window):\(r.index)") }
+        let env = model.config.environment
+        Task { [weak self] in
+            let res = await Runner.run("osascript -e \(Template.quote(script))", env: env, timeout: 4)
+            Log.info("chrome", "close \(refs.count) tab(s) exit=\(res.status)")
+            self?.refreshChromeTabs()
+        }
     }
 
     func searchChromeWeb(_ query: String) {

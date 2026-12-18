@@ -189,6 +189,9 @@ final class PaletteModel {
         var bookmarks: [ChromeBookmark] = []
         var bookmarksPermissionDenied = false
         var tabsLoading = false
+        var marks: Set<String> = []
+        /// true after ↑/↓/⌃N/⌃P so Space marks even when a filter is typed (reset on typing)
+        var listBrowsing = false
         var multiWindow: Bool { Set(tabs.map(\.windowIndex)).count > 1 }
     }
     var chrome = ChromeState()
@@ -199,6 +202,10 @@ final class PaletteModel {
     var selectedChromeItem: ChromeItem? {
         let items = chromeItems
         return items.indices.contains(selected) ? items[selected] : nil
+    }
+    /// Marked items in display order, else the highlighted item.
+    var chromeTargets: [ChromeItem] {
+        ChromeBookmarks.targets(chromeItems, marked: chrome.marks, cursor: selected)
     }
 
     /// The boxes of SSH to server… (`.sshForm`).
@@ -750,6 +757,13 @@ final class PaletteModel {
             return rows.indices.contains(selected) && rows[selected].isNew ? "Create set" : "Add to set"
         case .grammarFast: return "Polish"
         case .chrome:
+            let targets = chromeTargets
+            if targets.count >= 2 {
+                let bms = targets.filter(\.isBookmark).count
+                let tabs = targets.filter(\.isTab).count
+                if bms > 0 { return "Open \(bms) Bookmark\(bms == 1 ? "" : "s")" }
+                if tabs > 0 { return "Actions (\(tabs) Tabs)" }
+            }
             guard let item = selectedChromeItem else { return query.trimmingCharacters(in: .whitespaces).isEmpty ? "Open" : "Search Web" }
             switch item.kind {
             case .tab: return "Switch to Tab"
@@ -1755,7 +1769,8 @@ struct PaletteView: View {
         case .tool(let session):
             return session.footer
         case .chrome:
-            return "⏎ \(model.acceptVerb)   Tab Scope"
+            let markHint = model.query.isEmpty || model.chrome.listBrowsing ? "Space Mark" : "↓ Space Mark"
+            return "⏎ \(model.acceptVerb)   \(markHint)   Tab Scope"
         case .scpLine:
             let list = model.scp.completion.listOpen
             let pick = model.scp.direction == .upload ? "   ⌃O Pick files" : ""

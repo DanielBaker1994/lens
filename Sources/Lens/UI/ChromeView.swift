@@ -63,7 +63,10 @@ struct ChromeView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .onAppear { focusSearch() }
         .onChange(of: model.focusTick) { _, _ in focusSearch() }
-        .onChange(of: model.query) { _, _ in model.selected = 0 }
+        .onChange(of: model.query) { _, _ in
+            model.selected = 0
+            model.chrome.listBrowsing = false
+        }
     }
 
     private func focusSearch() {
@@ -100,6 +103,24 @@ struct ChromeView: View {
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
             Spacer()
+            if !model.chrome.marks.isEmpty {
+                Button {
+                    model.chrome.marks.removeAll()
+                } label: {
+                    HStack(spacing: 4) {
+                        Text("\(model.chrome.marks.count) marked")
+                            .font(.system(size: 11, weight: .medium))
+                        Image(systemName: "xmark")
+                            .font(.system(size: 9, weight: .semibold))
+                    }
+                    .foregroundStyle(LensInk.accent)
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(LensInk.accent.opacity(0.16), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .focusable(false)
+                .help("Clear marks")
+            }
             if model.chrome.tabsLoading {
                 ProgressView().controlSize(.mini).padding(.trailing, 6)
             }
@@ -141,12 +162,27 @@ struct ChromeView: View {
 
     @ViewBuilder
     private func row(_ item: ChromeItem, index: Int, selected: Bool, multiWindow: Bool) -> some View {
+        let isMarked = item.isMarkable && model.chrome.marks.contains(item.id)
+        let showBox = isMarked || (!model.chrome.marks.isEmpty && item.isMarkable)
         HStack(spacing: 10) {
-            // 1–9 quick jump number on the far left (only for rows 1–9)
-            Text(index >= 0 && index < 9 ? "\(index + 1)" : "")
-                .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(selected ? AnyShapeStyle(LensInk.text.opacity(0.75)) : AnyShapeStyle(LensInk.dim.opacity(0.7)))
-                .frame(width: 14, alignment: .trailing)
+            if showBox {
+                Button {
+                    if isMarked { model.chrome.marks.remove(item.id) } else { model.chrome.marks.insert(item.id) }
+                } label: {
+                    Image(systemName: isMarked ? "checkmark.square.fill" : "square")
+                        .font(.system(size: 13))
+                        .foregroundStyle(isMarked ? LensInk.accent : (selected ? LensInk.text.opacity(0.75) : LensInk.dim))
+                        .frame(width: 14, alignment: .center)
+                }
+                .buttonStyle(.plain)
+                .focusable(false)
+            } else {
+                // 1–9 quick jump number on the far left (only for rows 1–9)
+                Text(index >= 0 && index < 9 ? "\(index + 1)" : "")
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(selected ? AnyShapeStyle(LensInk.text.opacity(0.75)) : AnyShapeStyle(LensInk.dim.opacity(0.7)))
+                    .frame(width: 14, alignment: .trailing)
+            }
 
             switch item.kind {
             case .tab(let win, let tabIdx, let active):

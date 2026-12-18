@@ -93,6 +93,13 @@ public struct ChromeItem: Equatable, Sendable, Identifiable {
         return false
     }
 
+    public var isMarkable: Bool { isTab || isBookmark }
+
+    public var tabRef: TabRef? {
+        if case .tab(let w, let i, _) = kind { return TabRef(window: w, index: i) }
+        return nil
+    }
+
     public var markdownLink: String {
         "[\(title)](\(url))"
     }
@@ -191,16 +198,52 @@ public enum ChromeBookmarks {
         """
     }
 
-    /// AppleScript to open a URL in a new Google Chrome window.
+    /// AppleScript to close one or more Chrome tabs safely in descending `(window, index)` order so 1-based tab indices never shift.
+    public static func closeTabsAppleScript(_ refs: [ChromeItem.TabRef]) -> String {
+        let sorted = refs.sorted { a, b in
+            if a.window != b.window { return a.window > b.window }
+            return a.index > b.index
+        }
+        guard !sorted.isEmpty else { return "" }
+        let lines = sorted.map { r in
+            "    if (count of windows) >= \(r.window) and (count of tabs of window \(r.window)) >= \(r.index) then close tab \(r.index) of window \(r.window)"
+        }.joined(separator: "\n")
+        return "tell application \"Google Chrome\"\n\(lines)\nend tell"
+    }
+
+    /// AppleScript to open one or more URLs in a new Google Chrome window.
+    public static func openInNewWindowAppleScript(urls: [String]) -> String {
+        guard let first = urls.first else { return "" }
+        func esc(_ s: String) -> String { s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") }
+        var lines = [
+            "tell application \"Google Chrome\"",
+            "    set w to make new window",
+            "    set URL of active tab of w to \"\(esc(first))\"",
+        ]
+        for u in urls.dropFirst() {
+            lines.append("    make new tab at end of tabs of w with properties {URL:\"\(esc(u))\"}")
+        }
+        lines.append("    activate")
+        lines.append("end tell")
+        return lines.joined(separator: "\n")
+    }
+
     public static func openInNewWindowAppleScript(url: String) -> String {
-        let escaped = url.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
-        return """
-        tell application "Google Chrome"
-            set w to make new window
-            set URL of active tab of w to "\(escaped)"
-            activate
-        end tell
-        """
+        openInNewWindowAppleScript(urls: [url])
+    }
+
+    /// Items an action operates on: all marked rows (in display order), else the row under the cursor.
+    public static func targets(_ shown: [ChromeItem], marked: Set<String>, cursor: Int) -> [ChromeItem] {
+        let m = shown.filter { $0.isMarkable && marked.contains($0.id) }
+        if !m.isEmpty { return m }
+        return shown.indices.contains(cursor) ? [shown[cursor]] : []
+    }
+
+    /// `⌃A`: marks every markable row shown, or unmarks them if all shown are already marked.
+    public static func toggleAll(_ shown: [ChromeItem], marked: Set<String>) -> Set<String> {
+        let all = Set(shown.filter(\.isMarkable).map(\.id))
+        guard !all.isEmpty else { return marked }
+        return marked.isSuperset(of: all) ? marked.subtracting(all) : marked.union(all)
     }
 
     /// Parses `winIdx<TAB>tabIdx<TAB>[isActive<TAB>]title<TAB>url` lines returned by `listTabsAppleScript`.
