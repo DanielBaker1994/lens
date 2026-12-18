@@ -43,17 +43,11 @@ enum ContextCapture {
 
         var focused = AX.element(app, kAXFocusedUIElementAttribute)
         if ctx.webAX == "enhanced-new" {
-            // a freshly enabled web tree is built asynchronously: wait up to 1.2 s for the focused element
-            for _ in 0..<12 {
-                RunLoop.current.run(until: Date().addingTimeInterval(0.1))
-                focused = AX.element(app, kAXFocusedUIElementAttribute)
-                if let f = focused, AX.role(f) == "AXWebArea" || AX.editableRoles.contains(AX.role(f) ?? "") { break }
-            }
-        } else if focused == nil {
-            for _ in 0..<4 {
+            // a freshly enabled web tree is built asynchronously: brief cap (100 ms) so Hyper+S stays snappy
+            for _ in 0..<2 {
                 RunLoop.current.run(until: Date().addingTimeInterval(0.05))
                 focused = AX.element(app, kAXFocusedUIElementAttribute)
-                if focused != nil { break }
+                if let f = focused, AX.role(f) == "AXWebArea" || AX.editableRoles.contains(AX.role(f) ?? "") { break }
             }
         }
         let window = AX.element(app, kAXFocusedWindowAttribute)
@@ -61,7 +55,8 @@ enum ContextCapture {
 
         let isEmail = DefaultActions.isEmailContext(bundleID: ctx.bundleID, url: ctx.url)
             || (ctx.bundleID == "com.google.Chrome" && ((ctx.windowTitle ?? "").lowercased().contains("outlook") || (ctx.windowTitle ?? "").lowercased().contains("gmail")))
-        let resolvedField = resolveComposeTextArea(from: focused, window: window, isEmail: isEmail) ?? focused
+        let isWritingApp = isEmail || ctx.bundleID == "Cisco-Systems.Spark"
+        let resolvedField = isWritingApp ? (resolveComposeTextArea(from: focused, window: window, isEmail: isEmail) ?? focused) : focused
 
         if let f = resolvedField {
             ctx.focusedRole = AX.role(f)
@@ -96,7 +91,7 @@ enum ContextCapture {
             }
             ctx.url = webURL(from: f) ?? focused.flatMap { webURL(from: $0) }
         }
-        if ctx.url == nil, let window { ctx.url = findWebArea(in: window).flatMap { AX.string($0, "AXURL") } }
+        if ctx.url == nil, DefaultActions.browserIDs.contains(ctx.bundleID), let window { ctx.url = findWebArea(in: window).flatMap { AX.string($0, "AXURL") } }
         // Outlook Web's inbox often exposes no URL to Accessibility: trust the window title (as for compose above)
         if ctx.url == nil, DefaultActions.browserIDs.contains(ctx.bundleID), let u = DefaultActions.webmailURL(fromTitle: ctx.windowTitle) {
             ctx.url = u

@@ -476,7 +476,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         reviewDrawer.hide(restoreFocus: false)
         button.hidePopover()
         if panel.isVisible { hide(); return }
-        var ctx = ContextCapture.capture(config: model.config)
+        var ctx = ContextCapture.capture(mouse: false, config: model.config)
         ctx.hasSavedRemoteDirs = History.shared.hasSavedRemoteDirs
         FileSetLibrary.shared.reload()
         if !FileSetLibrary.shared.sets.isEmpty { ctx.capabilities.append(AppContext.fileSetsCapability) }
@@ -508,6 +508,14 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
         installKeyMonitor()
+        let capturedForMouse = model.ctx
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.panel.isVisible, self.model.ctx.pid == capturedForMouse.pid else { return }
+            var updated = self.model.ctx
+            ContextCapture.readUnderMouse(&updated)
+            updated.refreshEntities()
+            if updated != self.model.ctx { self.model.ctx = updated }
+        }
         if DefaultActions.terminalIDs.contains(model.ctx.bundleID) {
             let captured = model.ctx
             let env = model.config.environment

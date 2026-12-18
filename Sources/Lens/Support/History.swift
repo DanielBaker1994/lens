@@ -119,11 +119,22 @@ final class History {
         return SCPServers.choices(active: preferred, configured: Self.servers().hosts, recent: store.sshHosts, sshConfig: raw, isPAM: isPAM)
     }
 
+    private var sshTargetsCache: (sshMtime: Date?, iniMtime: Date?, recent: [String], result: [String])?
+
     /// SSH to server…'s Server box: recently used first, then ssh.ini's servers, then ~/.ssh/config (+ Includes).
+    /// Cached by file mtime + recent hosts so Hyper+S does not re-read/re-parse SSH configs on every press.
     func sshTargets() -> [String] {
+        let fm = FileManager.default
+        let sshMtime = (try? fm.attributesOfItem(atPath: Self.sshConfig.path)[.modificationDate]) as? Date
+        let iniMtime = (try? fm.attributesOfItem(atPath: Self.serversINI.path)[.modificationDate]) as? Date
+        if let c = sshTargetsCache, c.sshMtime == sshMtime, c.iniMtime == iniMtime, c.recent == store.sshHosts {
+            return c.result
+        }
         let cfg = (try? String(contentsOf: Self.sshConfig, encoding: .utf8)) ?? ""
         let raw = SSHHosts.list(configText: cfg, read: { try? String(contentsOfFile: $0, encoding: .utf8) }).filter { $0 != "github.com" }
-        return SSHChoices.hosts(active: nil, configured: store.sshHosts, recent: Self.servers().hosts, sshConfig: raw)
+        let out = SSHChoices.hosts(active: nil, configured: store.sshHosts, recent: Self.servers().hosts, sshConfig: raw)
+        sshTargetsCache = (sshMtime, iniMtime, store.sshHosts, out)
+        return out
     }
 
     /// ~/external/lens/ssh.ini, read fresh each time (a commented template is written when there is none).

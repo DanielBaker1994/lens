@@ -13,6 +13,7 @@ final class FileSetLibrary {
     static let url = ProcessInfo.processInfo.environment["LENS_SETS"].map { URL(fileURLWithPath: $0) } ?? FileSetStore.url
 
     private(set) var store: FileSetStore
+    private var lastLoadedMtime: Date?
     private var listeners: [UUID: () -> Void] = [:]
     /// The last deleted set, for Undo (menu bar and the window), kept 30 s.
     private(set) var lastDeleted: (set: FileSet, index: Int, at: Date)?
@@ -20,14 +21,24 @@ final class FileSetLibrary {
     /// both surfaces' ⌘Z use (UI audit F5). Trash never lands here: those files left their folders.
     private(set) var lastRemoved: (set: String, items: [FileSetItem], positions: [Int], at: Date)?
 
-    private init() { store = FileSetStore.load(from: Self.url) }
+    private init() {
+        store = FileSetStore.load(from: Self.url)
+        lastLoadedMtime = Self.fileMtime()
+    }
+
+    private static func fileMtime() -> Date? {
+        (try? FileManager.default.attributesOfItem(atPath: url.path)[.modificationDate]) as? Date
+    }
 
     var sets: [FileSet] { store.sets }
     var current: FileSet? { store.currentSet }
     func set(named name: String) -> FileSet? { store.set(named: name) }
 
-    /// Re-reads the file (another Lens process, or a hand edit).
+    /// Re-reads the file only when its mtime changed (another Lens process, or a hand edit); avoids disk I/O on every Hyper+S.
     func reload() {
+        let mtime = Self.fileMtime()
+        if mtime == lastLoadedMtime { return }
+        lastLoadedMtime = mtime
         let fresh = FileSetStore.load(from: Self.url)
         guard fresh != store else { return }
         store = fresh
@@ -49,7 +60,7 @@ final class FileSetLibrary {
         let before = store
         change(&store)
         guard store != before else { return }
-        do { try store.save(to: Self.url) } catch { Log.error("sets", "could not save \(Self.url.path): \(error.localizedDescription)") }
+        do { try store.save(to: Self.url); lastLoadedMtime = Self.fileMtime() } catch { Log.error("sets", "could not save \(Self.url.path): \(error.localizedDescription)") }
         notify()
     }
 

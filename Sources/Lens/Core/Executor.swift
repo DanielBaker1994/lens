@@ -89,11 +89,28 @@ enum Executor {
         return nil
     }
 
-    /// `rex` on Lens's search PATH, else where Rex.app keeps it (`Rex.fallbackPaths`).
-    static func findRex() -> String? {
-        if let p = findExecutable("rex") { return p }
-        let fm = FileManager.default
-        return Rex.fallbackPaths.map { ($0 as NSString).expandingTildeInPath }.first { fm.isExecutableFile(atPath: $0) }
+    private static let rexCacheLock = NSLock()
+    private nonisolated(unsafe) static var rexCache: (at: CFAbsoluteTime, path: String?)?
+
+    /// `rex` on Lens's search PATH, else where Rex.app keeps it (`Rex.fallbackPaths`). Cached 60 s so Hyper+S avoids repeated PATH probes.
+    static func findRex(fresh: Bool = false) -> String? {
+        let now = CFAbsoluteTimeGetCurrent()
+        if !fresh {
+            rexCacheLock.lock()
+            let hit = rexCache
+            rexCacheLock.unlock()
+            if let hit, now - hit.at < 60 { return hit.path }
+        }
+        let found: String?
+        if let p = findExecutable("rex") { found = p }
+        else {
+            let fm = FileManager.default
+            found = Rex.fallbackPaths.map { ($0 as NSString).expandingTildeInPath }.first { fm.isExecutableFile(atPath: $0) }
+        }
+        rexCacheLock.lock()
+        rexCache = (now, found)
+        rexCacheLock.unlock()
+        return found
     }
 
     /// Finds an executable on Lens's search PATH (~/.local/bin, Homebrew, /usr/local/bin, $PATH).
