@@ -204,6 +204,45 @@ public enum QuickCatalog {
                     keywords: [a.name, "open with"], searchOnly: searchOnly, appPath: a.path)
     }
 
+    /// Inside the Chrome Tabs & Bookmarks view (`.chrome`): grouped actions for the highlighted Tab or Bookmark.
+    public static func chrome(item: ChromeItem?, scope: ChromeScope) -> [QuickAction] {
+        var out: [QuickAction] = []
+        if let item {
+            switch item.kind {
+            case .tab:
+                out += [
+                    QuickAction(id: "chrome.open", title: "Switch to Tab", symbol: "arrow.right.square", shortcut: "⏎", section: "Open"),
+                    QuickAction(id: "chrome.copy-url", title: "Copy URL", symbol: "link", shortcut: "⌃C", section: "Copy", keywords: ["link", "address"]),
+                    QuickAction(id: "chrome.copy-title", title: "Copy Title", symbol: "textformat", keywords: ["name"]),
+                    QuickAction(id: "chrome.copy-md", title: "Copy Markdown Link", symbol: "doc.plaintext", keywords: ["markdown", "md"]),
+                    QuickAction(id: "chrome.close-tab", title: "Close Tab", symbol: "xmark.circle", section: "Manage", keywords: ["kill", "remove"]),
+                    QuickAction(id: "chrome.close-others", title: "Close Other Tabs in Window", symbol: "xmark.square", keywords: ["clean", "window"]),
+                ]
+            case .bookmark(_, let openTab):
+                out.append(QuickAction(id: "chrome.open", title: "Open in New Tab", symbol: "plus.square", shortcut: "⏎", section: "Open"))
+                if openTab != nil {
+                    out.append(QuickAction(id: "chrome.switch-open", title: "Switch to Open Tab", symbol: "macwindow", keywords: ["jump", "tab"]))
+                }
+                out.append(QuickAction(id: "chrome.open-window", title: "Open in New Window", symbol: "macwindow.badge.plus", keywords: ["window"]))
+                out += [
+                    QuickAction(id: "chrome.copy-url", title: "Copy URL", symbol: "link", shortcut: "⌃C", section: "Copy", keywords: ["link", "address"]),
+                    QuickAction(id: "chrome.copy-title", title: "Copy Title", symbol: "textformat", keywords: ["name"]),
+                    QuickAction(id: "chrome.copy-md", title: "Copy Markdown Link", symbol: "doc.plaintext", keywords: ["markdown", "md"]),
+                ]
+            case .moreTabs:
+                out.append(QuickAction(id: "chrome.open", title: "Show All Open Tabs", symbol: "globe", shortcut: "⏎", section: "Open"))
+            case .allowFullDiskAccess:
+                out.append(QuickAction(id: "chrome.open", title: "Open Full Disk Access Settings…", symbol: "lock.open", shortcut: "⏎", section: "Permissions"))
+            }
+        }
+        let scopes: [QuickAction] = ChromeScope.allCases.enumerated().map { i, s in
+            QuickAction(id: "chrome.scope.\(s.rawValue)", title: s.title, subtitle: s == scope ? "Current scope" : nil,
+                        symbol: s == .tabs ? "globe" : s == .bookmarks ? "bookmark" : "square.grid.2x2",
+                        section: i == 0 ? "Scope" : nil)
+        }
+        return out + scopes + [keysRow]
+    }
+
     /// Any other step: just the two lines every step has.
     public static func generic() -> [QuickAction] { [keysRow, settingsRow] }
 

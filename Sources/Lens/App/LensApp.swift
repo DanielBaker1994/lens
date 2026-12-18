@@ -112,7 +112,10 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             runQuick: { [weak self] in self?.runQuick($0) },
             fileSetMenu: { [weak self] name, items in self?.fileSetMenu(name, items) },
             chooseSaveRow: { [weak self] in self?.chooseSaveRow($0) },
-            chooseSaved: { [weak self] in self?.chooseSaved($0) }
+            chooseSaved: { [weak self] in self?.chooseSaved($0) },
+            selectChrome: { [weak self] in self?.activateChromeItem($0) },
+            switchChromeScope: { [weak self] in self?.switchChromeScope($0) },
+            searchChromeWeb: { [weak self] in self?.searchChromeWeb($0) }
         ))
         FileSetLibrary.shared.observe { [weak self] in self?.model.fileSetTick += 1 }
         FileSetWindow.shared.onUpload = { [weak self] items, name in self?.startUpload(items, from: "files of \(name)") }
@@ -394,6 +397,16 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         defer { if slot == .screenshot || slot == .keys { logLatency(slot, since: t0) } else { logLatency(slot, since: t0, afterTurn: true) } }
         guard slot != .keys else { return toggleKeySheet() }
         guard slot != .screenshot else { return screenshotKey() }
+        if slot == .chrome || slot == .chromeTabs {
+            let targetScope: ChromeScope = slot == .chromeTabs ? .tabs : .all
+            if panel.isVisible, case .chrome = model.mode {
+                if model.chrome.scope == targetScope { hide() } else { switchChromeScope(targetScope) }
+                return
+            }
+            if !panel.isVisible { toggle(pill: .tools) }
+            openChromeView(scope: targetScope, push: false)
+            return
+        }
         let open = panel.isVisible
         if open, case .list = model.mode, !model.fromDrawer {} else if open { return hide() }   // a later step: the key closes, as before
         guard let press = PillKeys.press(slot, open: open, current: model.pill) else { return }
@@ -923,6 +936,198 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return handleGrammarFast(k)
         case .tool(let session):
             return handleTool(k, session)
+        case .chrome:
+            return handleChrome(k)
+        }
+    }
+
+    // MARK: Chrome Tabs & Bookmarks
+
+    func openChromeView(scope: ChromeScope = .all, push: Bool = true) {
+        if push { navStack.append((model.mode, model.query)) }
+        model.query = ""
+        model.selected = 0
+        model.chrome.scope = scope
+        model.chrome.tabsLoading = true
+        model.mode = .chrome
+        model.focusTick += 1
+        model.onLayout?()
+        // Load bookmarks off main thread (fast JSON) and open tabs via AppleScript in parallel
+        let env = model.config.environment
+        Task { [weak self] in
+            async let bmTask = Task.detached { ChromeBookmarks.loadAllResult() }.value
+            async let tabsTask = Runner.run("osascript -e \(Template.quote(ChromeBookmarks.listTabsAppleScript))", env: env, timeout: 4)
+            let bmRes = await bmTask
+            if let self, case .chrome = self.model.mode {
+                self.model.chrome.bookmarks = bmRes.bookmarks
+                self.model.chrome.bookmarksPermissionDenied = bmRes.permissionDenied
+                if bmRes.permissionDenied {
+                    Log.info("chrome", "bookmarks blocked by macOS TCC (Full Disk Access required)")
+                }
+            }
+            let tabsOut = await tabsTask
+            let tabs = tabsOut.status == 0 ? ChromeBookmarks.parseTabs(tabsOut.stdout) : []
+            if tabsOut.status != 0 {
+                Log.info("chrome", "osascript tabs exit=\(tabsOut.status): \(tabsOut.stderr.trimmingCharacters(in: .whitespacesAndNewlines))")
+            }
+            if let self, case .chrome = self.model.mode {
+                self.model.chrome.tabs = tabs
+                self.model.chrome.tabsLoading = false
+                let count = self.model.chromeItems.count
+                if self.model.selected >= count { self.model.selected = max(0, count - 1) }
+                Log.info("chrome", "loaded \(tabs.count) tabs, \(bmRes.bookmarks.count) bookmarks")
+            }
+        }
+    }
+
+    func refreshChromeTabs() {
+        model.chrome.tabsLoading = true
+        let env = model.config.environment
+        Task { [weak self] in
+            let tabsOut = await Runner.run("osascript -e \(Template.quote(ChromeBookmarks.listTabsAppleScript))", env: env, timeout: 4)
+            let tabs = tabsOut.status == 0 ? ChromeBookmarks.parseTabs(tabsOut.stdout) : []
+            guard let self, case .chrome = self.model.mode else { return }
+            self.model.chrome.tabs = tabs
+            self.model.chrome.tabsLoading = false
+            let count = self.model.chromeItems.count
+            if self.model.selected >= count { self.model.selected = max(0, count - 1) }
+        }
+    }
+
+    func switchChromeScope(_ scope: ChromeScope) {
+        guard model.chrome.scope != scope else { return }
+        model.chrome.scope = scope
+        model.selected = 0
+        model.focusTick += 1
+        Log.info("chrome", "scope: \(scope.rawValue)")
+    }
+
+    func handleChrome(_ k: KeyStroke) -> Bool {
+        if k.keyCode == NavigationKey.Code.tab, !k.cmd, !k.ctrl, !k.opt {
+            switchChromeScope(k.shift ? model.chrome.scope.previous : model.chrome.scope.next)
+            return true
+        }
+        // ⌃C copies URL of highlighted tab or bookmark
+        if k.ctrl && !k.cmd && !k.opt && !k.shift && NavigationKey.key(k, "c", 8) {
+            if let item = model.selectedChromeItem, !item.url.isEmpty { copyChromeText(item.url, what: "URL copied") }
+            return true
+        }
+        // 1–9 (empty search) or ⌘1–⌘9 (always) jump directly to row 1–9
+        let digitCodes: [UInt16] = [18, 19, 20, 21, 23, 22, 26, 28, 25]
+        let allowBare = model.query.isEmpty && k.noModifiers
+        if k.cmdOnly || allowBare {
+            for (i, code) in digitCodes.enumerated() where NavigationKey.key(k, String(i + 1), code) {
+                let items = model.chromeItems
+                if items.indices.contains(i) {
+                    model.selected = i
+                    activateChromeItem(items[i])
+                }
+                return true
+            }
+        }
+        let items = model.chromeItems
+        switch NavigationKey.classify(k) {
+        case .moveDown?, .wrapDown?:
+            if !items.isEmpty { model.selected = ListCursor.index(for: .moveDown, from: model.selected, count: items.count) ?? model.selected }
+            return true
+        case .moveUp?, .wrapUp?:
+            if !items.isEmpty { model.selected = ListCursor.index(for: .moveUp, from: model.selected, count: items.count) ?? model.selected }
+            return true
+        case .pageDown?:
+            if !items.isEmpty { model.selected = ListCursor.index(for: .pageDown, from: model.selected, count: items.count) ?? model.selected }
+            return true
+        case .pageUp?:
+            if !items.isEmpty { model.selected = ListCursor.index(for: .pageUp, from: model.selected, count: items.count) ?? model.selected }
+            return true
+        case .jumpFirst?: model.selected = 0; return true
+        case .jumpLast?: if !items.isEmpty { model.selected = items.count - 1 }; return true
+        case .accept?:
+            if let item = model.selectedChromeItem {
+                activateChromeItem(item)
+            } else {
+                let q = model.query.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !q.isEmpty { searchChromeWeb(q) }
+            }
+            return true
+        case .escape?:
+            if !model.query.isEmpty { model.query = ""; model.selected = 0 }
+            else { escapeBack() }
+            return true
+        case let i?:
+            return handleCommon(i)
+        case nil:
+            return false
+        }
+    }
+
+    func activateChromeItem(_ item: ChromeItem) {
+        switch item.kind {
+        case .tab(let win, let tabIdx, _):
+            switchChromeTab(window: win, index: tabIdx)
+        case .bookmark:
+            openChromeURL(item.url)
+        case .moreTabs:
+            switchChromeScope(.tabs)
+        case .allowFullDiskAccess:
+            hide(restoreFocus: false)
+            if let settingsURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
+                NSWorkspace.shared.open(settingsURL)
+            }
+            Log.info("chrome", "opened Full Disk Access settings")
+        }
+    }
+
+    func switchChromeTab(window: Int, index: Int) {
+        hide(restoreFocus: false)
+        let script = ChromeBookmarks.switchTabAppleScript(windowIndex: window, tabIndex: index)
+        let env = model.config.environment
+        Task.detached {
+            let r = await Runner.run("osascript -e \(Template.quote(script))", env: env, timeout: 4)
+            Log.info("chrome", "switch tab w=\(window) t=\(index) exit=\(r.status)")
+        }
+    }
+
+    func openChromeURL(_ raw: String, newWindow: Bool = false) {
+        guard let url = URL(string: raw) else { hide(); return }
+        hide(restoreFocus: false)
+        if newWindow {
+            let script = ChromeBookmarks.openInNewWindowAppleScript(url: raw)
+            let env = model.config.environment
+            Task.detached {
+                let r = await Runner.run("osascript -e \(Template.quote(script))", env: env, timeout: 4)
+                Log.info("chrome", "open in new window exit=\(r.status)")
+            }
+            return
+        }
+        if let chromeURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.google.Chrome") {
+            NSWorkspace.shared.open([url], withApplicationAt: chromeURL, configuration: NSWorkspace.OpenConfiguration())
+        } else {
+            NSWorkspace.shared.open(url)
+        }
+        Log.info("chrome", "opened \(raw)")
+    }
+
+    func searchChromeWeb(_ query: String) {
+        guard let encoded = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) else { return }
+        openChromeURL("https://www.google.com/search?q=\(encoded)")
+    }
+
+    func copyChromeText(_ text: String, what: String) {
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(text, forType: .string)
+        changeToast.show(title: what, subtitle: AppContext.short(text, 56), changes: [], anchorPill: nil, windowFrame: model.ctx.windowFrame, targetPID: model.ctx.pid, canUndo: false)
+    }
+
+    func closeChromeTab(window: Int, index: Int, others: Bool = false) {
+        let script = others
+            ? ChromeBookmarks.closeOtherTabsAppleScript(windowIndex: window, keepTabIndex: index)
+            : ChromeBookmarks.closeTabAppleScript(windowIndex: window, tabIndex: index)
+        let env = model.config.environment
+        Task { [weak self] in
+            let r = await Runner.run("osascript -e \(Template.quote(script))", env: env, timeout: 4)
+            Log.info("chrome", "close\(others ? " other" : "") tab w=\(window) t=\(index) exit=\(r.status)")
+            self?.refreshChromeTabs()
         }
     }
 
@@ -2302,7 +2507,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if let tool = PasteTool.tool(ofRun: item.action.run) { openTool(tool); return }   // Create File, Pretty Print, Text to Table, Find Window
         if item.action.run == "lens:mark-files" { openMarking(); return }
-        if item.action.run == ToolRows.sshScpRun { openSSHScp(query: model.query); return }   // Tools row 3
+        if item.action.run == ToolRows.chromeBookmarksRun { openChromeView(); return }   // Tools row 3
+        if item.action.run == ToolRows.sshScpRun { openSSHScp(query: model.query); return }   // Tools row 4
         if item.action.run == "lens:mark-upload" { openSCPUpload(); return }
         if item.action.run == "lens:mark-download" { openSCPDownload(); return }
         if item.action.run == GrammarFast.run { openGrammarFast(); return }

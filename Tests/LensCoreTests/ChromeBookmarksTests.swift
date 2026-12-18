@@ -84,4 +84,44 @@ import Testing
         #expect(!res.permissionDenied)
         #expect(res.bookmarks.map(\.name) == ["A", "Acct", "B"])
     }
+
+    @Test func sectionsSeparateTabsAndBookmarksWithCapAndOpenJoin() {
+        let tabs = (1...8).map { i in
+            ChromeTab(windowIndex: i <= 4 ? 1 : 2, tabIndex: i, title: "Tab \(i)", url: i == 2 ? "https://grafana.internal.example.com/d/prod/" : "https://example.com/\(i)", active: i == 3)
+        }
+        let bms = ChromeBookmarks.parse(Data(Self.sampleJSON.utf8))
+        let all = ChromeBookmarks.sections(query: "", scope: .all, tabs: tabs, bookmarks: bms, tabCapInAll: 6)
+        #expect(all.count == 2)
+        #expect(all[0].title == "OPEN TABS · 8")
+        #expect(all[0].items.count == 7, "6 capped tabs + 1 moreTabs row")
+        if case .tab(_, let idx, let active) = all[0].items[0].kind {
+            #expect(idx == 3 && active, "active tab comes first on empty query")
+        } else { Issue.record("expected active tab first") }
+        #expect(all[0].items.last?.kind == .moreTabs(hiddenCount: 2))
+        #expect(all[1].title == "BOOKMARKS · 3")
+        if case .bookmark(_, let openTab) = all[1].items[0].kind {
+            #expect(openTab == ChromeItem.TabRef(window: 1, index: 2), "already-open bookmark joins by URL")
+        } else { Issue.record("expected bookmark with openTab") }
+
+        let tabsOnly = ChromeBookmarks.sections(query: "", scope: .tabs, tabs: tabs, bookmarks: bms, tabCapInAll: 6)
+        #expect(tabsOnly.count == 1 && tabsOnly[0].items.count == 8, "Open Tabs scope is uncapped")
+
+        let bmFiltered = ChromeBookmarks.sections(query: "work oracle", scope: .bookmarks, tabs: tabs, bookmarks: bms)
+        #expect(bmFiltered.count == 1 && bmFiltered[0].items.first?.title == "Oracle Runbook")
+
+        let tcc = ChromeBookmarks.sections(query: "", scope: .all, tabs: [], bookmarks: [], bookmarksPermissionDenied: true)
+        #expect(tcc.count == 1 && tcc[0].items.first?.kind == .allowFullDiskAccess)
+
+        #expect(ChromeScope.all.next == .tabs && ChromeScope.tabs.next == .bookmarks && ChromeScope.bookmarks.next == .all)
+    }
+
+    @Test func quickCatalogChromeActionsAdaptToTabVsBookmark() {
+        let tabItem = ChromeItem(id: "t", title: "Docs", url: "https://docs.example.com", host: "docs.example.com", kind: .tab(window: 1, index: 1, active: true))
+        let tabActions = QuickCatalog.chrome(item: tabItem, scope: .all)
+        #expect(tabActions.contains { $0.id == "chrome.close-tab" } && tabActions.contains { $0.id == "chrome.copy-md" })
+
+        let bmOpen = ChromeItem(id: "b", title: "Grafana", url: "https://grafana.example.com", host: "grafana.example.com", kind: .bookmark(folder: "Ops", openTab: .init(window: 1, index: 2)))
+        let bmActions = QuickCatalog.chrome(item: bmOpen, scope: .bookmarks)
+        #expect(bmActions.contains { $0.id == "chrome.switch-open" } && bmActions.contains { $0.id == "chrome.open-window" })
+    }
 }

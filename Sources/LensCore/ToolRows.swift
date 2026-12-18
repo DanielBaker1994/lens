@@ -22,10 +22,9 @@ public enum ToolRows {
         public var keywords: [String] = []
     }
 
-    /// Tools row 3: Google Chrome open tabs + bookmarks fuzzy finder (`lens:chrome-bookmarks` picker → `lens:open-chrome-tab`).
+    /// Tools row 3: Google Chrome open tabs + bookmarks view (`.chrome`, `ChromeView`).
     public static let chromeBookmarksID = "tool-chrome-bookmarks"
-    public static let chromeBookmarksRun = "lens:open-chrome-tab"
-    public static let chromeBookmarksPick = "lens:chrome-bookmarks"
+    public static let chromeBookmarksRun = "lens:chrome-view"
     /// Tools row 4: the SSH / SCP ↓ / SCP ↑ panel (`SSHPanelMode`).
     public static let sshScpID = "tool-ssh-scp"
     public static let sshScpRun = "lens:ssh-scp"
@@ -77,8 +76,7 @@ public enum ToolRows {
             else if r.id == fileSetsID { run = fileSetsRun }
             else { run = r.tool?.run ?? ShotHelper.runPrefix + r.command }
             var a = Action(id: r.tool?.rowID ?? r.id, title: r.title, run: run)
-            if r.id == chromeBookmarksID { a.pick = chromeBookmarksPick }
-            else if r.id == fileSetsID { a.pick = fileSetsPick }
+            if r.id == fileSetsID { a.pick = fileSetsPick }
             a.icon = r.icon
             a.keywords = r.keywords
             return a

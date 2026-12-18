@@ -58,6 +58,8 @@ extension LensApp {
             actions = QuickCatalog.ssh(mode: model.sshPanelMode ?? .ssh)
         case .tool(let s):
             actions = QuickCatalog.tool(s.tool, mode: s.mode)
+        case .chrome:
+            actions = QuickCatalog.chrome(item: model.selectedChromeItem, scope: model.chrome.scope)
         default:
             actions = QuickCatalog.generic()
         }
@@ -130,6 +132,31 @@ extension LensApp {
         if id.hasPrefix("format."), let m = FormatTextMode(rawValue: String(id.dropFirst(7))) {
             if case .tool(let s) = model.mode { return setFormatMode(s, m) }
             return openTool(.formatText, mode: m)
+        }
+        if id.hasPrefix("chrome.scope."), let s = ChromeScope(rawValue: String(id.dropFirst(13))) {
+            return switchChromeScope(s)
+        }
+        if id.hasPrefix("chrome.") {
+            guard let item = model.selectedChromeItem else { return }
+            switch id {
+            case "chrome.open": activateChromeItem(item)
+            case "chrome.switch-open":
+                if case .bookmark(_, let ref?) = item.kind { switchChromeTab(window: ref.window, index: ref.index) }
+            case "chrome.open-window":
+                if !item.url.isEmpty { openChromeURL(item.url, newWindow: true) }
+            case "chrome.copy-url":
+                if !item.url.isEmpty { copyChromeText(item.url, what: "URL copied") }
+            case "chrome.copy-title":
+                copyChromeText(item.title, what: "Title copied")
+            case "chrome.copy-md":
+                if !item.url.isEmpty { copyChromeText(item.markdownLink, what: "Markdown link copied") }
+            case "chrome.close-tab":
+                if case .tab(let w, let i, _) = item.kind { closeChromeTab(window: w, index: i, others: false) }
+            case "chrome.close-others":
+                if case .tab(let w, let i, _) = item.kind { closeChromeTab(window: w, index: i, others: true) }
+            default: break
+            }
+            return
         }
         switch id {
         case QuickCatalog.keysID: showKeySheet(scope: currentKeyScope())

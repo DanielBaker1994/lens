@@ -105,7 +105,7 @@ import Foundation
         let all = ToolRows.rows.map(\.command)
         #expect(Set(all) == ["filefast", "grammar-fast", "chrome-bookmarks", "ssh-scp", "file-sets", "format-text", "find-window"])
         let chrome = ToolRows.actions(for: .tools, rex: true)[2]
-        #expect(chrome.id == "tool-chrome-bookmarks" && chrome.run == "lens:open-chrome-tab" && chrome.pick == "lens:chrome-bookmarks" && chrome.icon == "bookmark")
+        #expect(chrome.id == "tool-chrome-bookmarks" && chrome.run == "lens:chrome-view" && chrome.pick == nil && chrome.icon == "bookmark")
         let ssh = ToolRows.actions(for: .tools, rex: true)[3]
         #expect(ssh.id == "tool-ssh-scp" && ssh.run == "lens:ssh-scp" && ssh.icon == "terminal")
         let sets = ToolRows.actions(for: .tools, rex: true)[4]

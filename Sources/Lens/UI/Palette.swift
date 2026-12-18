@@ -91,7 +91,7 @@ final class LensPanel: LensMovablePanel {
         let w: CGFloat = 600, chrome: CGFloat = 120
         if !model.fromDrawer {
             switch model.mode {
-            case .list, .pick, .ask, .saveTo, .sshForm, .scpLine, .grammarFast, .tool: return standardSize
+            case .list, .pick, .ask, .saveTo, .sshForm, .scpLine, .grammarFast, .tool, .chrome: return standardSize
             default: break
             }
         }
@@ -135,6 +135,8 @@ final class LensPanel: LensMovablePanel {
             return NSSize(width: PaletteView.scpLineWidth, height: chrome + 58 + PaletteView.panelStripHeight + list + (model.scp.note == nil ? 0 : 26))
         case .grammarFast:
             return NSSize(width: CGFloat(GrammarFast.boxWidth) + 40, height: chrome + 40 + CGFloat(GrammarFast.boxLines) * 20 + 30)
+        case .chrome:
+            return standardSize
         case .tool(let session):
             let c = PasteToolsView.size(for: session)
             return NSSize(width: c.width, height: chrome + c.height)
@@ -176,6 +178,27 @@ final class PaletteModel {
         case grammarFast
         /// Create File / Format Text / Find Window (Tools tab; `PasteToolsView`, keys `LensApp.handleTool`)
         case tool(ToolSession)
+        /// Dedicated Chrome Tabs & Bookmarks view (`ChromeView`, keys `LensApp.handleChrome`)
+        case chrome
+    }
+
+    /// State of the Chrome Tabs & Bookmarks view (`.chrome`).
+    struct ChromeState {
+        var scope: ChromeScope = .all
+        var tabs: [ChromeTab] = []
+        var bookmarks: [ChromeBookmark] = []
+        var bookmarksPermissionDenied = false
+        var tabsLoading = false
+        var multiWindow: Bool { Set(tabs.map(\.windowIndex)).count > 1 }
+    }
+    var chrome = ChromeState()
+    var chromeSections: [ChromeSection] {
+        ChromeBookmarks.sections(query: query, scope: chrome.scope, tabs: chrome.tabs, bookmarks: chrome.bookmarks, bookmarksPermissionDenied: chrome.bookmarksPermissionDenied)
+    }
+    var chromeItems: [ChromeItem] { chromeSections.flatMap(\.items) }
+    var selectedChromeItem: ChromeItem? {
+        let items = chromeItems
+        return items.indices.contains(selected) ? items[selected] : nil
     }
 
     /// The boxes of SSH to server… (`.sshForm`).
@@ -643,6 +666,8 @@ final class PaletteModel {
             return ([GrammarFast.title.replacingOccurrences(of: "…", with: "")], nil)
         case .tool(let session):
             return ([session.tool.title], nil)
+        case .chrome:
+            return (["Chrome Tabs & Bookmarks"], nil)
         case .scpLine:
             return (["SSH & SCP"], nil)   // the strip shows the mode; the line itself the server and paths
         case .result: return (back(), "Preview")
@@ -724,6 +749,14 @@ final class PaletteModel {
             let rows = saveRows
             return rows.indices.contains(selected) && rows[selected].isNew ? "Create set" : "Add to set"
         case .grammarFast: return "Polish"
+        case .chrome:
+            guard let item = selectedChromeItem else { return query.trimmingCharacters(in: .whitespaces).isEmpty ? "Open" : "Search Web" }
+            switch item.kind {
+            case .tab: return "Switch to Tab"
+            case .bookmark: return "Open Bookmark"
+            case .moreTabs: return "Show All Tabs"
+            case .allowFullDiskAccess: return "Allow"
+            }
         case .tool(let session): return session.tool.taskName
         case .scpLine:
             if scp.part == .server { return "Use this server" }
@@ -964,6 +997,10 @@ struct PaletteView: View {
     /// Save to…: row i chosen (click); Saved: option i chosen.
     var chooseSaveRow: (Int) -> Void = { _ in }
     var chooseSaved: (Int) -> Void = { _ in }
+    /// Chrome Tabs & Bookmarks view callbacks.
+    var selectChrome: (ChromeItem) -> Void = { _ in }
+    var switchChromeScope: (ChromeScope) -> Void = { _ in }
+    var searchChromeWeb: (String) -> Void = { _ in }
 
     @FocusState private var searchFocused: Bool
     @FocusState private var sshFocus: PaletteModel.SSHField?
@@ -1250,6 +1287,8 @@ struct PaletteView: View {
             grammarFastContent
         case .tool(let session):
             PasteToolsView(session: session)
+        case .chrome:
+            ChromeView(model: model, onSelect: selectChrome, onSwitchScope: switchChromeScope, onSearchWeb: searchChromeWeb)
         case .running(let title):
             VStack(spacing: 12) {
                 ProgressView()
@@ -1715,6 +1754,8 @@ struct PaletteView: View {
             return model.grammarShowPrompt ? GrammarFast.promptFooter : GrammarFast.footer
         case .tool(let session):
             return session.footer
+        case .chrome:
+            return "⏎ \(model.acceptVerb)   Tab Scope"
         case .scpLine:
             let list = model.scp.completion.listOpen
             let pick = model.scp.direction == .upload ? "   ⌃O Pick files" : ""
