@@ -64,3 +64,11 @@ Every panel, list, overlay, footer, and `⌘K` Action Menu in Lens must adhere t
 - **Minimal macOS Menu Bar (6 top-level items):** The top menu bar dropdown shows only `Open Lens`, `Screenshot`, `Activity…`, `Preferences ▸` (housing Settings & Files, Writing & AI, Floating Orb, Folders & Paths, File Sets, Recent History), `Reload Settings`, and `Quit Lens` (plus health warnings only when broken). Never dump front-app AI, Grammar, or SCP rows into the top-level menu bar — those live in `Hyper+S`.
 - Keep fixed `800 × 592` Bansho dark cards (`LensInk` / `LensTheme`, never `Color.accentColor`, never glass on cards).
 - Every diagnostic state (like unavailable `Apple FM ⓘ`) must explain **why** and **where Lens checks** in a lightweight, Esc-dismissible popover.
+
+---
+
+## 8. Remember the User's Last Tab / Position Across Opens & Restarts
+
+- **Bounce back where the user left off:** Any panel or overlay with tabs, scopes, or modes (e.g. `Hyper+Y` `All · Open Tabs · Bookmarks` in `UserDefaults`, `Hyper+X` `Copy Text · Screenshot · Recent` in `screenshot-state.json` `lastStop`) must persist the user's last active tab across opens and app restarts. Someone taking screenshots is far more likely to take another screenshot than switch back to Copy Text.
+- **Explicit deep-links don't clobber saved state:** Programmatic or one-off triggers (`--recents`, `--last-region`, `--region`, `--text`, or menu deep-links) open directly in the requested mode for that invocation without overwriting the user's remembered default position.
+- **Document deliberate exceptions:** Only skip persistence when content-driven auto-detection is the explicit goal (e.g. `Format Text` auto-detecting JSON/XML/table/SQL from the clipboard).

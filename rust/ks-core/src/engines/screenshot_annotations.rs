@@ -1974,6 +1974,10 @@ pub struct ShotState {
     pub grid_size: i64,
     #[serde(default)]
     pub grid: bool,
+    /// Last active overlay pill stop (`"text"` = Copy Text, `"screenshot"` = Screenshot, `"recent"` = Recent),
+    /// remembered across Hyper+X opens and restarts (falls back to `[screenshot] start-mode` when unset).
+    #[serde(default, skip_serializing_if = "Option::is_none", rename = "lastStop")]
+    pub last_stop: Option<String>,
 }
 
 impl Default for ShotState {
@@ -1987,6 +1991,7 @@ impl Default for ShotState {
             last_region: None,
             grid_size: 10,
             grid: false,
+            last_stop: None,
         }
     }
 }

@@ -2394,18 +2394,32 @@ impl ShotSession {
             .and_then(ShotColor::from_hex)
             .unwrap_or(cfg.highlighter_color);
         let marker_opacity = state.marker_opacity.clamp(0.10, 0.80);
+        // Plain Hyper+X restores the last active pill stop ("text" / "screenshot" / "recent")
+        // from screenshot-state.json, falling back to `[screenshot] start-mode` on first run.
+        // Explicit flags (`--text`, `--region`, `--last-region` / Cmd+T retake, `--recents`)
+        // always honour that request without overwriting the saved Hyper+X stop.
+        let plain_gui = args.mode == ShotMode::Gui
+            && args.region.is_none()
+            && !args.last_region
+            && !args.recents;
+        let (initial_text_mode, initial_recent) = if args.mode == ShotMode::Text {
+            (true, false)
+        } else if plain_gui {
+            match state.last_stop.as_deref() {
+                Some("text") => (true, false),
+                Some("screenshot") => (false, false),
+                Some("recent") => (false, true),
+                _ => (cfg.start_text, false),
+            }
+        } else {
+            (false, false)
+        };
         let mut s = ShotSession {
             doc: ShotDocument::new(cfg.undo_limit.max(1) as usize),
             color,
             marker_color,
             marker_opacity,
-            text_mode: args.mode == ShotMode::Text
-                // A preset area (`--region`, `--last-region`, a Cmd+T retake)
-                // means editing a screenshot, not copying text.
-                || (args.mode == ShotMode::Gui
-                    && cfg.start_text
-                    && args.region.is_none()
-                    && !args.last_region),
+            text_mode: initial_text_mode,
             cfg,
             args,
             state,
@@ -2431,7 +2445,7 @@ impl ShotSession {
             chosen_save_path: None,
             finished: false,
             outcome: None,
-            recent_requested: false,
+            recent_requested: initial_recent,
             record_requested: false,
             open_text_table: false,
             retake_requested: false,
@@ -2572,6 +2586,23 @@ impl ShotSession {
         }
     }
 
+    fn stop_name(stop: usize) -> &'static str {
+        match stop {
+            0 => "text",
+            2 => "recent",
+            _ => "screenshot",
+        }
+    }
+
+    /// Persist the active pill stop so the next Hyper+X reopens where the user left off.
+    fn remember_stop(&mut self, stop: usize) {
+        let name = Self::stop_name(stop);
+        if self.state.last_stop.as_deref() != Some(name) {
+            self.state.last_stop = Some(name.to_string());
+            self.save_state();
+        }
+    }
+
     /// Move to stop `n` (0 Copy Text, 1 Screenshot, 2 Recent). Leaving or
     /// re-selecting Recent closes the grid; reaching it opens the grid, via
     /// `recent_requested` (the controller toggles it).
@@ -2580,6 +2611,7 @@ impl ShotSession {
         if n == cur {
             if cur == 2 {
                 self.recent_requested = true;
+                self.remember_stop(if self.text_mode { 0 } else { 1 });
             }
             return;
         }
@@ -2600,6 +2632,7 @@ impl ShotSession {
             2 => self.recent_requested = true,
             _ => {}
         }
+        self.remember_stop(n);
     }
 
     /// `Tab` / `Shift+Tab` through Copy Text → Screenshot → Recent.
@@ -2633,6 +2666,7 @@ impl ShotSession {
         self.tool = None;
         self.move_mode = false;
         self.doc.selected = None;
+        self.remember_stop(if self.text_mode { 0 } else { 1 });
     }
     pub fn toggle_move_mode(&mut self) {
         self.commit_text();
@@ -4205,7 +4239,14 @@ impl ShotSession {
                 }
             }
             ShotTool::CopyText => self.finish(ShotOutcome::Text),
-            ShotTool::Recent => self.recent_requested = true,
+            ShotTool::Recent => {
+                self.recent_requested = true;
+                self.remember_stop(if self.recent_open {
+                    if self.text_mode { 0 } else { 1 }
+                } else {
+                    2
+                });
+            }
             ShotTool::SizeUp => self.change_size(1),
             ShotTool::SizeDown => self.change_size(-1),
             _ => {}
@@ -9938,10 +9979,14 @@ impl ScreenshotController {
     pub fn new() -> Self {
         #[cfg(not(test))]
         let home = std::env::var("HOME").unwrap_or_default();
-        // Unit tests record fake PNGs: keep them out of the real cache dir.
+        // Unit tests record fake PNGs and persisted state: isolate each controller
+        // so parallel tests never clobber one another's `screenshot-state.json`.
         #[cfg(test)]
         let home = {
-            let d = std::env::temp_dir().join(format!("ks-test-home-{}", std::process::id()));
+            use std::sync::atomic::{AtomicU64, Ordering};
+            static NEXT: AtomicU64 = AtomicU64::new(1);
+            let id = NEXT.fetch_add(1, Ordering::Relaxed);
+            let d = std::env::temp_dir().join(format!("ks-test-home-{}-{id}", std::process::id()));
             d.to_string_lossy().into_owned()
         };
         ScreenshotController {
@@ -10493,9 +10538,10 @@ impl ScreenshotController {
             s.test_select(rect, Some(idx));
         }
         // `--recents` (Hyper+S ▸ Screenshot Recents): start on the Recent
-        // stop, exactly as Tab-ing there does.
+        // stop for this open without overwriting the remembered Hyper+X stop.
         if args.recents {
-            s.goto_stop(2);
+            s.clear_selection();
+            s.recent_requested = true;
         }
         s
     }
@@ -13700,10 +13746,55 @@ mod tests {
         assert_eq!(from_palette.recent_requested, by_tab.recent_requested);
         assert_eq!(from_palette.text_mode, by_tab.text_mode);
         assert!(by_tab.selection.is_none() && from_palette.selection.is_none());
-        // Starting in Copy Text mode (the shipped default) also lands on Recent.
+        // Starting in Copy Text mode (the shipped default) also lands on Recent
+        // without clobbering a fresh controller's remembered stop.
+        let c2 = ScreenshotController::new();
         let text_first = ScreenshotConfig { start_text: true, ..ScreenshotConfig::default() };
-        assert!(c.new_overlay_session(&a, &text_first).recent_requested);
-        assert!(!c.new_overlay_session(&ShotArgs::default(), &text_first).recent_requested);
+        assert!(c2.new_overlay_session(&a, &text_first).recent_requested);
+        assert!(!c2.new_overlay_session(&ShotArgs::default(), &text_first).recent_requested);
+    }
+
+    #[test]
+    fn hyper_x_remembers_last_active_stop_across_opens() {
+        let path = temp_path("remember-stop");
+        let _ = std::fs::remove_file(&path);
+        let cfg = ScreenshotConfig { start_text: true, ..ScreenshotConfig::default() };
+
+        // 1. Fresh state falls back to cfg.start_text (Copy Text).
+        let mut s1 = ShotSession::new(cfg.clone(), ShotArgs::default(), &path);
+        assert!(s1.text_mode && !s1.recent_requested);
+
+        // 2. Tab to Screenshot persists "screenshot"; next plain Hyper+X reopens on Screenshot.
+        s1.cycle_stop(false);
+        assert!(!s1.text_mode && !s1.recent_requested);
+        let mut s2 = ShotSession::new(cfg.clone(), ShotArgs::default(), &path);
+        assert!(!s2.text_mode && !s2.recent_requested, "reopens on Screenshot");
+
+        // 3. Explicit --recents / --text / --last-region overrides do NOT clobber saved "screenshot".
+        let c = {
+            let mut ctrl = ScreenshotController::new();
+            ctrl.state_path = path.clone();
+            ctrl
+        };
+        let recents_once = c.new_overlay_session(&ShotArgs::parse(&["--recents"]).unwrap(), &cfg);
+        assert!(recents_once.recent_requested);
+        let text_once = c.new_overlay_session(&ShotArgs { mode: ShotMode::Text, ..ShotArgs::default() }, &cfg);
+        assert!(text_once.text_mode);
+        let still_shot = ShotSession::new(cfg.clone(), ShotArgs::default(), &path);
+        assert!(!still_shot.text_mode && !still_shot.recent_requested, "explicit overrides did not overwrite saved stop");
+
+        // 4. Tab to Recent persists "recent"; next plain Hyper+X reopens on Recent.
+        s2.cycle_stop(false);
+        assert!(s2.recent_requested);
+        let mut s3 = ShotSession::new(cfg.clone(), ShotArgs::default(), &path);
+        assert!(s3.recent_requested && !s3.text_mode, "reopens on Recent");
+        s3.recent_open = true;
+
+        // 5. Tab from Recent wraps back to Copy Text and persists "text".
+        s3.cycle_stop(false);
+        assert!(s3.text_mode);
+        let s4 = ShotSession::new(cfg, ShotArgs::default(), &path);
+        assert!(s4.text_mode && !s4.recent_requested, "reopens on Copy Text");
     }
 
     #[test]
