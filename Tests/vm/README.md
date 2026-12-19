@@ -41,6 +41,9 @@ Tests/vm/lens-vm job-fetch NAME              # fetch each clone's main into its 
      make app SIGN_ID=- && rsync -a --delete ~/Library/Caches/LensBuild/Lens.app/ ~/lens/Lens.app/
      ```
    - Never pass `STAGE=/tmp/stage` and delete it afterwards: that throws away the warm Swift + Rust build cache and adds 3–5 minutes of cold recompilation to every job.
+   - **Batch builds, never skimp on tests.** Write the whole step's code first, then run one `make test` and one app build,
+     then the full test + usability pass (VM cases, screenshots, flows) on that build. Rebuild only to fix what the tests
+     found. No compile after each small edit: compiling is the bottleneck here, testing is what matters.
 2. **Always reset the VM desktop before driving GUI tests.**
    - `cleanup` in `~/lens/bin/g.sh` calls `reset_desktop` (closes stray Finder/Terminal windows and dismisses notification banners) so stacked windows never trip `Find Window`, `scp-line`, or screenshots. Call `reset_desktop` before ad-hoc interactive GUI runs too.
 3. **Isolate test state.**
