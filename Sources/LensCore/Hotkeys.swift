@@ -5,7 +5,7 @@ import Foundation
 public enum HotkeySlot: String, CaseIterable, Sendable {
     case palette, screenshot, here, recent, tools, keys, chrome
 
-    /// Defaults: Hyper+S opens on Tools, Hyper+X screenshots, Hyper+Space opens on Tools too, Hyper+/ the key sheet, Hyper+Y Chrome Tabs & Bookmarks; the tab keys are off.
+    /// Defaults: Hyper+S opens on the tab you last ran something from (Tools at first), Hyper+X screenshots, Hyper+Space opens there too, Hyper+/ the key sheet, Hyper+Y Chrome Tabs & Bookmarks; the tab keys are off.
     public var defaultSpec: String {
         switch self {
         case .palette: "hyper+s"
@@ -16,6 +16,9 @@ public enum HotkeySlot: String, CaseIterable, Sendable {
         case .recent, .tools: ""
         }
     }
+
+    /// Hyper+S and Hyper+Space (and the Lens button) reopen on the tab you last ran something from; `tools` / `recent` are fixed.
+    public var followsLastPill: Bool { self == .palette || self == .here }
 
     /// The tab this key opens on (nil: screenshot, key sheet, or Chrome view).
     public var pill: Pill? {

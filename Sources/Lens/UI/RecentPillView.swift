@@ -33,6 +33,8 @@ final class RecentPillState {
     struct Rename { var path: String; var text: String; var error: String? }
 
     @ObservationIgnored var enter: () -> Void = {}
+    /// A file was dragged out of this list: counts as running something here (`LastPill`).
+    @ObservationIgnored var ran: () -> Void = {}
     @ObservationIgnored var menu: () -> NSMenu? = { nil }
 
     func reset() { rename = nil; marks = []; note = nil; found = nil; foundQuery = "" }
@@ -139,7 +141,7 @@ struct RecentListView: View {
                                         if !model.recent.marks.contains(row.id) { model.recent.marks = []; model.selected = i }
                                         return model.recent.menu()
                                     },
-                                    onDragStart: { n in Log.info("recent", "drag out: \(n) file(s)") }))
+                                    onDragStart: { n in Log.info("recent", "drag out: \(n) file(s)"); model.recent.ran() }))
                             }
                         }
                         if rows.isEmpty { emptyState }
