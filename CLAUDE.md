@@ -11,6 +11,8 @@ Lens probe       # from a terminal: what Lens sees in the app in front (--app co
 - `Sources/LensCore`: pure logic, tested. `Sources/Lens`: AppKit app + CLI (`main.swift`).
 - Test against Chrome without touching `~/external`: `LENS_CONFIG=/tmp/x.toml Lens run ID --apply`.
 - Built-in actions live in `Sources/LensCore/DefaultActions.swift`; user ones in `~/external/lens/settings.toml`; common servers + folders in `~/external/lens/ssh.ini` (hosts also from `~/.ssh/config`).
+- Ship every finished change without asking: `make test` → commit → push → `make install` → `make release`
+  (`.agents/rules/install-and-release.md`).
 - After a change: `make test`, then `make run` and press the hotkey over Chrome. README "Known limits" lists what is
   untested (desktop Outlook, WebEx).
 - **Here** rows must be tied to the app in front or to what is selected / under the mouse. The everywhere tools live only in `ToolRows.rows` (Tools rows 1–6, SSH & SCP is row 6) and `SSHRows.actions`, never `DefaultActions`; the palette has three tabs: Tools, Recent Files, Recent Screenshots. The app in front's rows (the old Here list) sit on Tools under the six, below an `IN <APP>` divider. Never add generic rows there
