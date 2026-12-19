@@ -392,7 +392,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: show / hide
 
     /// A global key: the pill keys open the palette on their pill (or move / close it while it is open); Hyper+X screenshots.
-    /// The tab Hyper+S / Hyper+Space / the Lens button open on (`LastPill`).
+    /// The tab Hyper+S / the Lens button open on (Hyper+Space is always Tools) (`LastPill`).
     static var lastPill: Pill { LastPill.pill(from: UserDefaults.standard.string(forKey: LastPill.key)) }
 
     /// A row was run / accepted on the current tab (⏎, double click, number key, ⌘K command, drag-out): the next default open goes back to it.

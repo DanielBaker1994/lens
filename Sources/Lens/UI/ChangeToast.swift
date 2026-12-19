@@ -275,7 +275,7 @@ private struct ChangeToastView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .lensCard(cornerRadius: LensRadius.card, photoBlur: 20)
+        .lensCard(cornerRadius: LensRadius.card, photoBlur: 10)
         .shadow(color: .black.opacity(0.16), radius: 5.5, y: 2)
         .padding(14)
         .background(Color.clear)

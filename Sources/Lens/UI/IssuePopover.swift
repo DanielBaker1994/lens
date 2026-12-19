@@ -223,7 +223,7 @@ private struct IssuePopoverView: View {
         .padding(.horizontal, 11)
         .padding(.vertical, 9)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .lensCard(cornerRadius: LensRadius.card, photoBlur: 20)
+        .lensCard(cornerRadius: LensRadius.card, photoBlur: 10)
     }
 
     private func secondaryPill(_ title: String) -> some View {

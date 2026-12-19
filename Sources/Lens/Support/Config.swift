@@ -24,7 +24,7 @@ struct Config: Sendable {
     var theme: LensTheme { LensTheme.parse(themeTable) }
     var recent: RecentSettings { RecentSettings.parse(recentTable) }
 
-    /// Every global key: palette (Hyper+S, opens on the tab you last ran something from), screenshot (Hyper+X), here (Hyper+Space, opens there too),
+    /// Every global key: palette (Hyper+S, opens on the tab you last ran something from), screenshot (Hyper+X), here (Hyper+Space, always Tools),
     /// and recent / tools (off until set; an old `shots = …` line is ignored). The old top-level `hotkey = …` means `here`.
     var hotkeys: HotkeyPlan { HotkeyPlan.resolve(top: settings, table: hotkeyTable) }
     /// the key that opens Lens on Tools (the orb's), or "" when off
@@ -83,7 +83,7 @@ struct Config: Sendable {
 [hotkeys]
 palette = "hyper+s"        # opens the palette on the tab you last ran something from (Tools at first); pressed again while open: the next tab (Tools → Recent Files → Recent Screenshots)
 screenshot = "hyper+x"     # the screenshot overlay (lens-shot, Lens's own helper)
-here = "hyper+space"       # opens the palette on that same tab (on Tools the app in front's rows sit under its six)
+here = "hyper+space"       # always opens on Tools (the app in front's rows sit under its six), whatever tab ran last
 keys = "hyper+/"           # every Lens key on one sheet (⌘/ in a panel shows that step's keys)
 chrome = "hyper+y"         # opens Chrome Tabs & Bookmarks on All (Tab narrows to Open Tabs / Bookmarks)
 # recent = "hyper+r"       # open straight on Recent / Tools (off by default)

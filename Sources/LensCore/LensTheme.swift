@@ -75,15 +75,13 @@ public struct LensTheme: Equatable, Sendable {
     /// pure white page (the worst case; black is easier). The mockup's 0.5 gives white text only 3.5:1 there.
     public static let glassTintOpacity = 0.90
 
-    /// Over a photo the layer under the tint is opaque, so contrast is set by the photo, not the page behind. The dark scrim
-    /// runs from `photoScrimTop` (header + list, where text is dense) to `photoScrimBottom`; the violet tint on top is the
-    /// lower `photoTintOpacity`. A pure white photo pixel under the lightest scrim must still give every pair ≥ 4.5:1
-    /// (`LensThemeTests`), so a bright sky can never wash text out.
-    public static let photoScrimTop = 0.88
-    public static let photoScrimBottom = 0.80
-    public static let photoTintOpacity = 0.40
-    /// The brightest backdrop a photo can leave under the tint: pure white under the lightest scrim.
-    public static var photoWorstBackdrop: RGB { RGB.white.mixed(with: RGB(r: 0, g: 0, b: 0), photoScrimBottom) }
+    /// Over a photo the layer under the tint is opaque, so contrast is set by the photo, not the page behind. The black scrim is
+    /// sized per photo and per horizontal band (`PhotoBackgrounds.scrim(forBandLuminance:)`: just enough that text and dim text
+    /// stay ≥ 4.5:1 over the band's 95th-percentile pixel); the violet tint on top is colour only (`photoTintOpacity`).
+    public static let photoTintOpacity = 0.18
+    /// Scrim opacity limits: never fully clear, never opaque (the photo stays visible even under snow).
+    public static let photoScrimMin = 0.18
+    public static let photoScrimMax = 0.90
 
     /// Today's opaque Bansho card.
     public static let card: LensTheme = {
@@ -132,10 +130,14 @@ public struct LensTheme: Equatable, Sendable {
     /// `DiffInk.removed(.dark)` (see `removedText`).
     public var pairs: [Pair] { pairs(backdrops: style == .card ? [("", RGB.white)] : Self.backdrops.map { ($0.name, $0.rgb) }) }
 
-    /// The pairs with the photo's worst case under the tint (`photoTintOpacity` instead of `backgroundAlpha`).
-    public var photoPairs: [Pair] {
+    /// The pairs over a photo backdrop (`photoTintOpacity` instead of `backgroundAlpha`); `backdrop` = the photo pixel after the scrim.
+    public func photoPairs(backdrop: RGB) -> [Pair] {
         var t = self; t.backgroundAlpha = Self.photoTintOpacity
-        return t.pairs(backdrops: [("photo", Self.photoWorstBackdrop)])
+        return t.pairs(backdrops: [("photo", backdrop)])
+    }
+    /// Worst case: a pure white photo pixel under `scrim` of black.
+    public func photoPairs(whiteUnderScrim scrim: Double) -> [Pair] {
+        photoPairs(backdrop: RGB.white.mixed(with: RGB(r: 0, g: 0, b: 0), scrim))
     }
 
     func pairs(backdrops backs: [(String, RGB)]) -> [Pair] {

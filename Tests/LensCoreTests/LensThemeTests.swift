@@ -99,19 +99,27 @@ struct LensThemeTests {
         #expect(try t("photo = \"04-x.jpg\"").activePhoto == .file("04-x.jpg"))
     }
 
-    @Test func textStaysReadableOverAPureWhitePhotoPixel() {
+    @Test func bandMeasuredScrimKeepsTextReadable() {
         let t = LensTheme.glass
-        #expect(!t.photoPairs.isEmpty)
-        for p in t.photoPairs {
-            let c = p.foreground.contrast(with: p.background)
-            #expect(c >= 4.5, "\(p.name) is \(String(format: "%.2f", c)):1")
+        for lum in stride(from: 0.0, through: 1.0, by: 0.1) {
+            let s = PhotoBackgrounds.scrim(forLuminance: lum)
+            let g = PhotoBackgrounds.grey(forLuminance: lum)
+            let px = RGB(r: g, g: g, b: g).mixed(with: RGB(r: 0, g: 0, b: 0), s)
+            for p in t.photoPairs(backdrop: px) where p.name.hasPrefix("text ") || p.name.hasPrefix("dim ") {
+                #expect(p.foreground.contrast(with: p.background) >= 4.5, "lum \(lum) scrim \(s): \(p.name)")
+            }
         }
-        #expect(t.photoPairs.contains { $0.name == "text on background over photo" })
-        #expect(t.photoPairs.contains { $0.name == "dim on highlight over photo" })
-        // the numbers are not padded: a weaker scrim + tint fails
-        var weak = t; weak.backgroundAlpha = LensTheme.photoTintOpacity - 0.15
-        let backdrop = RGB.white.mixed(with: RGB(r: 0, g: 0, b: 0), LensTheme.photoScrimBottom - 0.2)
-        #expect(weak.pairs(backdrops: [("w", backdrop)]).contains { $0.foreground.contrast(with: $0.background) < 4.5 })
-        #expect(LensTheme.photoScrimTop >= LensTheme.photoScrimBottom && LensTheme.photoTintOpacity < LensTheme.glassTintOpacity)
+        // a pure white band still passes: it just gets a heavy scrim
+        let white = PhotoBackgrounds.scrim(forLuminance: 1)
+        #expect(white > 0.6 && white <= LensTheme.photoScrimMax)
+        for p in t.photoPairs(whiteUnderScrim: white) where p.name.hasPrefix("text ") || p.name.hasPrefix("dim ") {
+            #expect(p.foreground.contrast(with: p.background) >= 4.5, Comment(rawValue: p.name))
+        }
+        // not padded: 0.1 less scrim than needed fails on a bright band
+        let need = PhotoBackgrounds.scrim(forLuminance: 0.6)
+        let g = PhotoBackgrounds.grey(forLuminance: 0.6)
+        let px = RGB(r: g, g: g, b: g).mixed(with: RGB(r: 0, g: 0, b: 0), need - 0.05)
+        #expect(t.photoPairs(backdrop: px).contains { ($0.name.hasPrefix("text ") || $0.name.hasPrefix("dim ")) && $0.foreground.contrast(with: $0.background) < 4.5 })
+        #expect(LensTheme.photoTintOpacity < LensTheme.glassTintOpacity && LensTheme.photoTintOpacity <= 0.2)
     }
 }

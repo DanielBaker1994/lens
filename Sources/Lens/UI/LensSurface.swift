@@ -105,7 +105,7 @@ enum LensInk {
 struct LensCardSurface<S: InsettableShape>: ViewModifier {
     let shape: S
     /// Toasts and popovers are small: a photo behind them is blurred harder so it stays a colour wash.
-    var photoBlur: CGFloat = 12
+    var photoBlur: CGFloat = 7
     func body(content: Content) -> some View {
         let base = content
             .foregroundStyle(LensInk.text)
@@ -131,7 +131,7 @@ struct LensCardSurface<S: InsettableShape>: ViewModifier {
         ZStack {
             LensBlur()
             if let image = PhotoStore.shared.image {
-                LensPhotoLayer(image: image, blur: photoBlur)
+                LensPhotoLayer(image: image, scrims: PhotoStore.shared.scrims, blur: photoBlur, uniform: photoBlur > 7)
             } else {
                 LensInk.background
             }
@@ -282,7 +282,7 @@ extension View {
     }
 
     /// The panel surface in the theme's style: glass (default) or the opaque Bansho card (Palette, Review Drawer, Activity, toast, issue popover).
-    func lensCard(cornerRadius: CGFloat, photoBlur: CGFloat = 12) -> some View {
+    func lensCard(cornerRadius: CGFloat, photoBlur: CGFloat = 7) -> some View {
         modifier(LensCardSurface(shape: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous), photoBlur: photoBlur))
     }
 

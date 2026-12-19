@@ -372,9 +372,10 @@ struct RecentFooterTests {
         #expect(LastPill.recorded(.recent, fromDrawer: true) == nil, "the drawer's palette has no tabs")
     }
 
-    @Test func hyperSAndHyperSpaceOpenOnTheLastPillOthersKeepTheirOwn() {
+    @Test func hyperSOpensOnTheLastPillHyperSpaceAndOthersKeepTheirOwn() {
         #expect(PillKeys.press(.palette, open: false, current: .tools, last: .recent) == .open(.recent))
-        #expect(PillKeys.press(.here, open: false, current: .tools, last: .screenshots) == .open(.screenshots))
+        #expect(PillKeys.press(.here, open: false, current: .tools, last: .screenshots) == .open(.tools), "Hyper+Space is always Tools")
+        #expect(PillKeys.press(.here, open: false, current: .recent, last: .recent) == .open(.tools))
         #expect(PillKeys.press(.tools, open: false, current: .tools, last: .recent) == .open(.tools), "[hotkeys] tools is fixed")
         #expect(PillKeys.press(.recent, open: false, current: .tools, last: .screenshots) == .open(.recent), "[hotkeys] recent is fixed")
         #expect(PillKeys.press(.palette, open: false, current: .tools) == .open(.tools), "nothing run yet = Tools")
@@ -382,7 +383,7 @@ struct RecentFooterTests {
         #expect(PillKeys.press(.palette, open: true, current: .recent, last: .recent) == .switchTo(.screenshots))
         #expect(PillKeys.press(.here, open: true, current: .recent, last: .recent) == .switchTo(.tools))
         #expect(PillKeys.press(.here, open: true, current: .tools, last: .recent) == .close)
-        #expect(HotkeySlot.palette.followsLastPill && HotkeySlot.here.followsLastPill && !HotkeySlot.recent.followsLastPill && !HotkeySlot.tools.followsLastPill)
+        #expect(HotkeySlot.palette.followsLastPill && !HotkeySlot.here.followsLastPill && !HotkeySlot.recent.followsLastPill && !HotkeySlot.tools.followsLastPill)
         // a fresh open: filter + selection 0 on that pill
         var s = PillState(); s.open(on: .recent)
         #expect(s.current == .recent && s.remembered(.recent) == PillState.Memory())
