@@ -499,6 +499,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.uploadFiles = []   // SSH & SCP ↑ starts empty unless Finder has a selection (no files from an earlier upload)
         model.ctx = ctx
         model.pills.open(on: pill)
+        PhotoStore.shared.panelOpened()
         Log.info("pill", "opened on \(pill.rawValue)")
         model.rexFound = Executor.findRex() != nil
         model.query = ""

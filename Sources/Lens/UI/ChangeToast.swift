@@ -22,6 +22,7 @@ final class ChangeToast {
     func show(title: String, subtitle: String? = nil, changes: [ChangeDiff.Pair],
               anchorPill: NSRect?, windowFrame: CGRect?, targetPID: pid_t, canUndo: Bool, warning: Bool = false) {
         hide()
+        PhotoStore.shared.panelOpened()
         self.targetPID = targetPID
         let view = ChangeToastView(
             title: title,
@@ -274,7 +275,7 @@ private struct ChangeToastView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .lensCard(cornerRadius: LensRadius.card)
+        .lensCard(cornerRadius: LensRadius.card, photoBlur: 20)
         .shadow(color: .black.opacity(0.16), radius: 5.5, y: 2)
         .padding(14)
         .background(Color.clear)

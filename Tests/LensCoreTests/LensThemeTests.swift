@@ -86,4 +86,32 @@ struct LensThemeTests {
         #expect(t.text.contrast(with: t.highlight) >= 4.5)
         #expect(t.accent.contrast(with: t.highlight) < 4.5)   // why the selected row must not use accent
     }
+
+    @Test func photoSettingParses() throws {
+        func t(_ v: String) throws -> LensTheme { LensTheme.parse(try MiniTOML.parse("[theme]\n\(v)\n").tables["theme"]?.first ?? [:]) }
+        #expect(LensTheme.glass.photo == .rotate)
+        #expect(try t("photo = \"off\"").photo == .off)
+        #expect(try t("photo = \"Rotate\"").photo == .rotate)
+        #expect(try t("photo = \"04-x.jpg\"").photo == .file("04-x.jpg"))
+        #expect(try t("photo = \"~/Pictures/me.jpg\"").photo == .file("~/Pictures/me.jpg"))
+        #expect(try t("photo = \"\"").photo == .rotate && t("photo = 3").photo == .rotate)
+        #expect(try t("style = \"card\"\nphoto = \"04-x.jpg\"").activePhoto == .off)   // ignored in card
+        #expect(try t("photo = \"04-x.jpg\"").activePhoto == .file("04-x.jpg"))
+    }
+
+    @Test func textStaysReadableOverAPureWhitePhotoPixel() {
+        let t = LensTheme.glass
+        #expect(!t.photoPairs.isEmpty)
+        for p in t.photoPairs {
+            let c = p.foreground.contrast(with: p.background)
+            #expect(c >= 4.5, "\(p.name) is \(String(format: "%.2f", c)):1")
+        }
+        #expect(t.photoPairs.contains { $0.name == "text on background over photo" })
+        #expect(t.photoPairs.contains { $0.name == "dim on highlight over photo" })
+        // the numbers are not padded: a weaker scrim + tint fails
+        var weak = t; weak.backgroundAlpha = LensTheme.photoTintOpacity - 0.15
+        let backdrop = RGB.white.mixed(with: RGB(r: 0, g: 0, b: 0), LensTheme.photoScrimBottom - 0.2)
+        #expect(weak.pairs(backdrops: [("w", backdrop)]).contains { $0.foreground.contrast(with: $0.background) < 4.5 })
+        #expect(LensTheme.photoScrimTop >= LensTheme.photoScrimBottom && LensTheme.photoTintOpacity < LensTheme.glassTintOpacity)
+    }
 }

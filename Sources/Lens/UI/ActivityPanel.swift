@@ -34,6 +34,7 @@ final class ActivityPanel {
 
     /// Shows the panel beside `near` (the orb) or under the menu bar, with `id` (else the most relevant job) selected.
     func show(selecting id: UUID? = nil, near: NSRect? = nil) {
+        if !panel.isVisible { PhotoStore.shared.panelOpened() }
         let c = JobCenter.shared
         state.selected = id ?? c.store.active.first(where: { !$0.foreground })?.id
             ?? c.store.records.first(where: { !$0.seen && $0.state.isFinished && !$0.foreground })?.id
