@@ -15,6 +15,7 @@ final class KeySheet {
     var onHide: (() -> Bool)?
 
     func show(scope: KeyScope?, plan: HotkeyPlan) {
+        PhotoStore.shared.panelOpened()
         let rows = scope.map { LensKeys.sheet(for: $0, plan: plan) } ?? LensKeys.everything(plan: plan)
         let title = scope.map { "Keys: \($0.title)" } ?? "Every Lens key"
         let host = NSHostingView(rootView: KeySheetView(title: title, rows: rows, close: { [weak self] in self?.hide() }))

@@ -48,6 +48,13 @@ enum Doctor {
         )
         report.hotkeyProblems = config.hotkeys.problems
         report.hotkeyClashes = SystemShortcuts.clashes(config.hotkeys)
+        let photo = ThemeStore.current.activePhoto
+        switch photo {
+        case .off: report.photoSetting = ThemeStore.current.style == .card ? nil : "off (aurora only)"
+        case .rotate: report.photoSetting = "rotate (\(PhotoStore.bundledNames.count) bundled photos)"
+        case .file(let f): report.photoSetting = f
+        }
+        report.photoProblem = PhotoBackgrounds.problem(photo, bundled: PhotoStore.bundledNames, customReadable: PhotoStore.readable)
         report.keyCount = LensKeys.everything(plan: config.hotkeys).count
         report.toolJQ = PrettyFormatter.find(["jq"]) != nil
         report.toolXmllint = PrettyFormatter.find(["xmllint"]) != nil

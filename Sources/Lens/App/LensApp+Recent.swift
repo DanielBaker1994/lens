@@ -5,6 +5,7 @@ import LensCore
 extension LensApp {
     func wireRecent() {
         model.recent.enter = { [weak self] in self?.recentEnter() }
+        model.recent.ran = { [weak self] in self?.noteRan() }
         model.recent.menu = { [weak self] in self?.recentMenu() }
         RecentService.shared.onChange = { [weak self] in self?.model.recent.tick += 1 }
     }
@@ -91,6 +92,7 @@ extension LensApp {
     /// ⏎ and a double click: where the app in front takes a file (mail, Webex, a terminal prompt) → attach / paste the path
     /// (`recentUseHere`); anywhere else → Open in Lens's own viewer (`recentOpen`).
     func recentEnter() {
+        noteRan()
         if model.pill == .recent, model.recentRows.indices.contains(model.selected), model.recentRows[model.selected].isSearch { searchAllToday(); return }
         if model.recentEnter == .open { recentOpen() } else { recentUseHere() }
     }
@@ -118,6 +120,7 @@ extension LensApp {
 
     /// ⌘K › Open With… › an app (or Other…): every target in that app.
     func recentOpenWith(appPath: String?) {
+        noteRan()
         let urls = model.recentTargets.map { URL(fileURLWithPath: $0.path) }.filter { FileManager.default.fileExists(atPath: $0.path) }
         guard !urls.isEmpty else { model.recent.note = "Those files are gone"; return }
         hide(restoreFocus: false)
@@ -285,6 +288,7 @@ extension LensApp {
         let rows = model.recentTargets
         let paths = rows.map(\.path)
         guard !paths.isEmpty else { return }
+        noteRan()
         let urls = paths.map { URL(fileURLWithPath: $0) }
         let pid = model.ctx.pid
         switch c {

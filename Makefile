@@ -71,6 +71,7 @@ app: build shot
 	  /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $$v" -c "Set :CFBundleVersion $$v" -c "Add :LensGitCommit string $$sha" "$(CONTENTS)/Info.plist"
 	@cp Resources/setup.sh "$(CONTENTS)/Resources/setup.sh"
 	@rm -rf "$(CONTENTS)/Resources/grammar-agent" && cp -R Resources/grammar-agent "$(CONTENTS)/Resources/grammar-agent"
+	@rm -rf "$(CONTENTS)/Resources/backgrounds" && cp -R Resources/backgrounds "$(CONTENTS)/Resources/backgrounds"
 	@printf 'APPL????' > "$(CONTENTS)/PkgInfo"
 	@xattr -cr "$(BUNDLE)"
 	@for f in "$(CONTENTS)/MacOS/lens-shot" "$(CONTENTS)/Resources/bin/ks-livetext"; do [ -f "$$f" ] && codesign --force --sign "$(SIGN_ID)" --options runtime --timestamp=none "$$f"; done; true

@@ -363,4 +363,28 @@ struct RecentFooterTests {
         #expect(PaletteSections.reselect(before.count - 1, previous: before, next: list([])) == 6)
         #expect(PaletteSections.reselect(0, previous: [], next: []) == 0)
     }
+
+    @Test func lastPillDecodesAndRecords() {
+        #expect(LastPill.pill(from: nil) == .tools)
+        #expect(LastPill.pill(from: "nonsense") == .tools)
+        for p in Pill.allCases { #expect(LastPill.pill(from: p.rawValue) == p) }
+        #expect(LastPill.recorded(.recent, fromDrawer: false) == .recent)
+        #expect(LastPill.recorded(.recent, fromDrawer: true) == nil, "the drawer's palette has no tabs")
+    }
+
+    @Test func hyperSAndHyperSpaceOpenOnTheLastPillOthersKeepTheirOwn() {
+        #expect(PillKeys.press(.palette, open: false, current: .tools, last: .recent) == .open(.recent))
+        #expect(PillKeys.press(.here, open: false, current: .tools, last: .screenshots) == .open(.screenshots))
+        #expect(PillKeys.press(.tools, open: false, current: .tools, last: .recent) == .open(.tools), "[hotkeys] tools is fixed")
+        #expect(PillKeys.press(.recent, open: false, current: .tools, last: .screenshots) == .open(.recent), "[hotkeys] recent is fixed")
+        #expect(PillKeys.press(.palette, open: false, current: .tools) == .open(.tools), "nothing run yet = Tools")
+        // while open nothing changes: Hyper+S cycles, Hyper+Space goes to / closes on Tools
+        #expect(PillKeys.press(.palette, open: true, current: .recent, last: .recent) == .switchTo(.screenshots))
+        #expect(PillKeys.press(.here, open: true, current: .recent, last: .recent) == .switchTo(.tools))
+        #expect(PillKeys.press(.here, open: true, current: .tools, last: .recent) == .close)
+        #expect(HotkeySlot.palette.followsLastPill && HotkeySlot.here.followsLastPill && !HotkeySlot.recent.followsLastPill && !HotkeySlot.tools.followsLastPill)
+        // a fresh open: filter + selection 0 on that pill
+        var s = PillState(); s.open(on: .recent)
+        #expect(s.current == .recent && s.remembered(.recent) == PillState.Memory())
+    }
 }

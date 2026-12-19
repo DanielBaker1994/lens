@@ -231,6 +231,6 @@ import Foundation
         #expect(LensKeys.rows(for: .tools).count >= 2 && all.contains("Next / previous tab"))
         #expect(KeyScope.tools.sheet == [.tools, .palette, .global])
         let plan = HotkeyPlan.resolve(top: [:], table: [:])
-        #expect(LensKeys.globalRows(plan: plan).first { $0.keys.lowercased().contains("s") && $0.does.hasPrefix("Open Lens on Tools") } != nil)
+        #expect(LensKeys.globalRows(plan: plan).first { $0.keys.lowercased().contains("s") && $0.does.hasPrefix("Open Lens on the tab") } != nil)
     }
 }

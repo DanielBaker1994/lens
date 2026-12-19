@@ -95,6 +95,7 @@ final class ReviewDrawer {
         windowFrame: CGRect?,
         targetPID: pid_t
     ) {
+        if !(panel?.isVisible ?? false) { PhotoStore.shared.panelOpened() }
         self.targetPID = targetPID
         panel?.markPlaced()
         self.anchorPill = anchorPill

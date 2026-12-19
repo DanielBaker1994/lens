@@ -392,6 +392,16 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: show / hide
 
     /// A global key: the pill keys open the palette on their pill (or move / close it while it is open); Hyper+X screenshots.
+    /// The tab Hyper+S / Hyper+Space / the Lens button open on (`LastPill`).
+    static var lastPill: Pill { LastPill.pill(from: UserDefaults.standard.string(forKey: LastPill.key)) }
+
+    /// A row was run / accepted on the current tab (⏎, double click, number key, ⌘K command, drag-out): the next default open goes back to it.
+    func noteRan() {
+        guard let p = LastPill.recorded(model.pill, fromDrawer: model.fromDrawer), p != Self.lastPill else { return }
+        UserDefaults.standard.set(p.rawValue, forKey: LastPill.key)
+        Log.info("pill", "last run from \(p.rawValue): Hyper+S reopens there")
+    }
+
     private func hotkeyPressed(_ slot: HotkeySlot) {
         let t0 = CFAbsoluteTimeGetCurrent()   // K10: press → shown, per key, in the log
         defer { if slot == .screenshot || slot == .keys { logLatency(slot, since: t0) } else { logLatency(slot, since: t0, afterTurn: true) } }
@@ -408,7 +418,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         let open = panel.isVisible
         if open, case .list = model.mode, !model.fromDrawer {} else if open { return hide() }   // a later step: the key closes, as before
-        guard let press = PillKeys.press(slot, open: open, current: model.pill) else { return }
+        guard let press = PillKeys.press(slot, open: open, current: model.pill, last: Self.lastPill) else { return }
         switch press {
         case .open(let p): toggle(pill: p)
         case .switchTo(let p): model.switchPill(to: p)
@@ -481,8 +491,10 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    /// Opens the palette on `pill` over the app in front (Hyper+S and Hyper+Space: Tools, the app's rows under its six); closes it when it is up.
-    func toggle(pill: Pill = .tools) {
+    /// Opens the palette on `pill` over the app in front (nil = the tab a row was last run from, Tools at first: Hyper+S,
+    /// Hyper+Space, the Lens button); closes it when it is up.
+    func toggle(pill requested: Pill? = nil) {
+        let pill = requested ?? Self.lastPill
         if !grammar.isWorking, grammar.phase != .idle { grammar.used(); syncGrammarOrb(); grammarSeen() }   // you used Lens: the outcome is acknowledged
         changeToast.hide()
         reviewDrawer.hide(restoreFocus: false)
@@ -499,6 +511,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.uploadFiles = []   // SSH & SCP ↑ starts empty unless Finder has a selection (no files from an earlier upload)
         model.ctx = ctx
         model.pills.open(on: pill)
+        PhotoStore.shared.panelOpened()
         Log.info("pill", "opened on \(pill.rawValue)")
         model.rexFound = Executor.findRex() != nil
         model.query = ""
@@ -2563,6 +2576,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Log.info("run", "\(item.action.id) disabled: \(reason)")
             return
         }
+        noteRan()
         if let request = ShotHelper.request(ofRun: item.action.run) {   // Screenshot / Screenshot Recents / Pane Shot: lens-shot
             if case .paneShot(let words) = request, words.isEmpty, model.ctx.terminalBlock == nil, Executor.findRex() != nil {
                 return startPaneShotPicker(item)   // not in Rex: which session? (0 → toast, 1 → straight on, 2+ → pick)
@@ -3637,7 +3651,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Group B: Open Lens with the global hotkey right-aligned.
     private func addOpenLens(to m: NSMenu) {
-        guard let hotkey = model.config.hotkeys.spec(.palette) else {   // Hyper+S: opens on Tools
+        guard let hotkey = model.config.hotkeys.spec(.palette) else {   // Hyper+S: opens on the last-run tab
             addItem("Open Lens", #selector(menuShow), to: m, symbol: "sparkle.magnifyingglass")
             return
         }

@@ -26,6 +26,7 @@ final class IssuePopover {
         dismissTimer = nil
         if currentIssue?.id == issue.id, isVisible { return }
         currentIssue = issue
+        PhotoStore.shared.panelOpened()
         anchorRect = wordRect
 
         let view = IssuePopoverView(
@@ -222,7 +223,7 @@ private struct IssuePopoverView: View {
         .padding(.horizontal, 11)
         .padding(.vertical, 9)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .lensCard(cornerRadius: LensRadius.card)
+        .lensCard(cornerRadius: LensRadius.card, photoBlur: 20)
     }
 
     private func secondaryPill(_ title: String) -> some View {

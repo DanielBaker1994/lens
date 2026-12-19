@@ -61,12 +61,29 @@ public struct LensTheme: Equatable, Sendable {
     public var highlightAlpha = 0.16
     public var dimAlpha = 0.74
 
-    public static let keys = ["style", "background", "header", "highlight", "text", "dim", "accent", "accent2",
+    /// `[theme] photo`: the picture behind the glass (ignored in `card`). `rotate` (default) = a different bundled photo each
+    /// time a panel opens, `off` = the plain aurora, `file` = a bundled file name or an absolute / `~` path.
+    public enum Photo: Equatable, Sendable { case rotate, off, file(String) }
+    public var photo = Photo.rotate
+    /// What the panels draw: the card style never shows a photo.
+    public var activePhoto: Photo { style == .glass ? photo : .off }
+
+    public static let keys = ["style", "photo", "background", "header", "highlight", "text", "dim", "accent", "accent2",
                               "success", "warning", "danger", "info"]
 
     /// Tint opacity of the glass surface: the lowest value (to 0.01; the weakest pair is removed-red on the selected row) at which every glass text pair is ≥ 4.5:1 over a
     /// pure white page (the worst case; black is easier). The mockup's 0.5 gives white text only 3.5:1 there.
     public static let glassTintOpacity = 0.90
+
+    /// Over a photo the layer under the tint is opaque, so contrast is set by the photo, not the page behind. The dark scrim
+    /// runs from `photoScrimTop` (header + list, where text is dense) to `photoScrimBottom`; the violet tint on top is the
+    /// lower `photoTintOpacity`. A pure white photo pixel under the lightest scrim must still give every pair ≥ 4.5:1
+    /// (`LensThemeTests`), so a bright sky can never wash text out.
+    public static let photoScrimTop = 0.88
+    public static let photoScrimBottom = 0.80
+    public static let photoTintOpacity = 0.40
+    /// The brightest backdrop a photo can leave under the tint: pure white under the lightest scrim.
+    public static var photoWorstBackdrop: RGB { RGB.white.mixed(with: RGB(r: 0, g: 0, b: 0), photoScrimBottom) }
 
     /// Today's opaque Bansho card.
     public static let card: LensTheme = {
@@ -91,6 +108,9 @@ public struct LensTheme: Equatable, Sendable {
             t[keyPath: path] = c
             if let solid { t[keyPath: solid] = 1 }
         }
+        if let p = table["photo"]?.string?.trimmingCharacters(in: .whitespaces), !p.isEmpty {
+            switch p.lowercased() { case "rotate": t.photo = .rotate; case "off": t.photo = .off; default: t.photo = .file(p) }
+        }
         pick("background", \.background); pick("header", \.header, solid: \.headerAlpha)
         pick("highlight", \.highlight, solid: \.highlightAlpha)
         pick("text", \.text); pick("dim", \.dim, solid: \.dimAlpha); pick("accent", \.accent); pick("accent2", \.accent2)
@@ -110,9 +130,16 @@ public struct LensTheme: Equatable, Sendable {
     /// Every text-on-background pair the panels draw, with translucent fills composited over each backdrop (one set
     /// per backdrop for glass, one for card). Danger is not here: it is for icons and borders only, removed text uses
     /// `DiffInk.removed(.dark)` (see `removedText`).
-    public var pairs: [Pair] {
+    public var pairs: [Pair] { pairs(backdrops: style == .card ? [("", RGB.white)] : Self.backdrops.map { ($0.name, $0.rgb) }) }
+
+    /// The pairs with the photo's worst case under the tint (`photoTintOpacity` instead of `backgroundAlpha`).
+    public var photoPairs: [Pair] {
+        var t = self; t.backgroundAlpha = Self.photoTintOpacity
+        return t.pairs(backdrops: [("photo", Self.photoWorstBackdrop)])
+    }
+
+    func pairs(backdrops backs: [(String, RGB)]) -> [Pair] {
         var out: [Pair] = []
-        let backs = style == .card ? [("", RGB.white)] : Self.backdrops.map { ($0.name, $0.rgb) }
         for (backdropName, backdrop) in backs {
             let sfx = backdropName.isEmpty ? "" : " over \(backdropName)"
             let bg = Self.over(background, backgroundAlpha, backdrop)

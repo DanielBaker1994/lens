@@ -76,6 +76,8 @@ enum LensInk {
     static var isGlass: Bool { ThemeStore.current.style == .glass }
     static var background: Color { c(ThemeStore.current.background, ThemeStore.current.backgroundAlpha) }
     /// The background colour at full opacity (windows, text on a solid accent).
+    /// The violet tint over a photo (lower than `background`: the photo layer is opaque).
+    static var photoTint: Color { c(ThemeStore.current.background, LensTheme.photoTintOpacity) }
     static var backgroundSolid: Color { c(ThemeStore.current.background) }
     static var header: Color { c(ThemeStore.current.header, ThemeStore.current.headerAlpha) }
     /// The selected-row fill (`lensRowBackground` adds the glass ring + top highlight).
@@ -102,6 +104,8 @@ enum LensInk {
 /// static aurora + 1 px border + specular top edge. Always dark, also over light pages.
 struct LensCardSurface<S: InsettableShape>: ViewModifier {
     let shape: S
+    /// Toasts and popovers are small: a photo behind them is blurred harder so it stays a colour wash.
+    var photoBlur: CGFloat = 12
     func body(content: Content) -> some View {
         let base = content
             .foregroundStyle(LensInk.text)
@@ -126,7 +130,11 @@ struct LensCardSurface<S: InsettableShape>: ViewModifier {
     private var glassFill: some View {
         ZStack {
             LensBlur()
-            LensInk.background
+            if let image = PhotoStore.shared.image {
+                LensPhotoLayer(image: image, blur: photoBlur)
+            } else {
+                LensInk.background
+            }
             LensAurora()
         }
     }
@@ -274,8 +282,8 @@ extension View {
     }
 
     /// The panel surface in the theme's style: glass (default) or the opaque Bansho card (Palette, Review Drawer, Activity, toast, issue popover).
-    func lensCard(cornerRadius: CGFloat) -> some View {
-        modifier(LensCardSurface(shape: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)))
+    func lensCard(cornerRadius: CGFloat, photoBlur: CGFloat = 12) -> some View {
+        modifier(LensCardSurface(shape: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous), photoBlur: photoBlur))
     }
 
     /// A strip of pills (scope / mode / engine strip): glass capsule track, or the card's header-colour box.

@@ -63,13 +63,27 @@ public enum PillKeys {
     public enum Press: Equatable, Sendable { case open(Pill), switchTo(Pill), close }
 
     /// What a pill hotkey does. `open` = the palette is up in its list step on `current`.
-    /// Hyper+S while open = next pill; a pill key on its own pill closes; Hyper+Space opens on Tools (and closes there).
-    public static func press(_ slot: HotkeySlot, open: Bool, current: Pill) -> Press? {
+    /// Hyper+S while open = next pill; a pill key on its own pill closes; Hyper+Space goes to Tools (and closes there).
+    /// Hyper+S and Hyper+Space (`HotkeySlot.followsLastPill`) open on `last`, the tab a row was last run from; the dedicated
+    /// keys (`[hotkeys] tools` / `recent`) always open on their own tab.
+    public static func press(_ slot: HotkeySlot, open: Bool, current: Pill, last: Pill = .tools) -> Press? {
         guard let target = slot.pill else { return nil }
-        guard open else { return .open(target) }
+        guard open else { return .open(slot.followsLastPill ? last : target) }
         if slot == .palette { return .switchTo(current.next) }
         return target == current ? .close : .switchTo(target)
     }
+}
+
+/// The tab Hyper+S / Hyper+Space / the Lens button open on: the one a row was last *run* from (⏎, double click, number key,
+/// ⌘K command, drag-out of a file), not one that was only browsed. Persisted in UserDefaults (`lens.palette.lastPill`).
+/// Usage: `if let p = LastPill.recorded(.recent, fromDrawer: false) { defaults.set(p.rawValue, forKey: LastPill.key) }`;
+/// `LastPill.pill(from: defaults.string(forKey: LastPill.key))` → the tab to open on.
+public enum LastPill {
+    public static let key = "lens.palette.lastPill"
+    /// The saved tab; nothing saved or an unknown value = Tools.
+    public static func pill(from raw: String?) -> Pill { raw.flatMap(Pill.init(rawValue:)) ?? .tools }
+    /// What to save when a row is run on `pill`: nil from the Review Drawer's palette (it has no tabs, so it says nothing about them).
+    public static func recorded(_ pill: Pill, fromDrawer: Bool) -> Pill? { fromDrawer ? nil : pill }
 }
 
 /// Which control of a list step has the keyboard: the filter (typing) or the list (Space marks while a filter is typed).

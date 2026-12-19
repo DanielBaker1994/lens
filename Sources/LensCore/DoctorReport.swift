@@ -114,6 +114,9 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
     /// Lens global keys that equal a macOS shortcut (`SystemShortcuts.clashes`) and how many keys the `⌘/` sheet lists
     public var hotkeyClashes: [String] = []
     public var keyCount: Int = 0
+    /// `[theme] photo` as set, and why it is not used (nil = fine; `PhotoBackgrounds.problem`)
+    public var photoSetting: String?
+    public var photoProblem: String?
     /// Create File / Format Text / Find Window: which helpers are on this Mac (`jq`, `xmllint`)
     public var toolJQ: Bool?
     public var toolXmllint: Bool?
@@ -197,6 +200,7 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
         line(r.hotkey == "none" ? "--" : "ok", "Hotkeys", r.hotkey)
         for p in r.hotkeyProblems { line("!!", "Hotkey", p) }
         for c in r.hotkeyClashes { line("!!", "Hotkey", c) }
+        if let ph = r.photoSetting { line(r.photoProblem == nil ? "ok" : "!!", "Photo", r.photoProblem ?? ph) }
         if r.keyCount > 0 { line("ok", "Keys", "\(r.keyCount) keys on the ⌘/ sheet (Hyper+/: all; `Lens keys` or `Lens keys --json` prints them)") }
         if let rc = r.recent { let d = rc.doctorLine; line(d.mark, "Recent Files", d.text) }
         if let sh = r.shotHistory { let d = sh.doctorLine; line(d.mark, "Recent Screenshots", d.text) }
