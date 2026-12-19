@@ -88,7 +88,7 @@ struct QuickMenuCard: View {
             if let key = a.shortcut { Keycaps(key).opacity(off ? 0.45 : 1) }
         }
         .padding(.horizontal, 8).frame(height: a.subtitle == nil ? 30 : 36)
-        .background(selected && !off ? LensInk.highlight : .clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .lensRowBackground(selected && !off, radius: 6)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(selected ? .isSelected : [])

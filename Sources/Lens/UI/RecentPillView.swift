@@ -247,7 +247,7 @@ struct RecentListView: View {
                 Spacer(minLength: 6)
             }
             .padding(.horizontal, 10).frame(height: 34)
-            .background(cursor ? LensInk.highlight : .clear, in: RoundedRectangle(cornerRadius: 7))
+            .lensRowBackground(cursor, radius: 7)
             .contentShape(Rectangle())
             .accessibilityLabel(row.name))
         }
@@ -279,7 +279,7 @@ struct RecentListView: View {
         }
         .padding(.horizontal, 10)
         .frame(height: model.listRowHeight - 2)
-        .background(cursor ? LensInk.highlight : marked ? Color.orange.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 7))
+        .lensRowBackground(cursor, radius: 7, other: marked ? Color.orange.opacity(0.12) : .clear)
         .contentShape(Rectangle())
         .help(row.entry.path)
         .accessibilityElement(children: .combine)

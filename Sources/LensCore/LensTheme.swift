@@ -33,35 +33,67 @@ public struct RGB: Equatable, Sendable {
     }
 }
 
-/// The panel colours: Bansho's live `commands.toml [theme]` keys and defaults, read from `settings.toml [theme]`.
-/// A bad or missing value falls back to the default for that key. Panels are dark cards on any page.
-/// Usage: `let t = LensTheme.parse(table)`; `t.background`, `t.text`, `t.pairs` (every text / background pair).
+/// The panel colours, read from `settings.toml [theme]`. `style = "glass"` (default) is Liquid Glass: blurred see-through
+/// violet-navy panels; `style = "card"` is Bansho's opaque dark card (its live `commands.toml [theme]` keys and defaults).
+/// Any other key overrides the chosen preset; a bad or missing value falls back to the preset's value for that key.
+/// Glass colours that are translucent on screen carry an alpha (`backgroundAlpha`, `headerAlpha`, `highlightAlpha`,
+/// `dimAlpha`); `pairs` composites them over a white and a black backdrop so contrast holds over any page.
+/// Usage: `let t = LensTheme.parse(table)`; `t.style`, `t.background`, `t.text`, `t.pairs` (every text / background pair).
 public struct LensTheme: Equatable, Sendable {
-    public var background = RGB(hex: "192330")!
-    public var header = RGB(hex: "0F141C")!
-    public var highlight = RGB(hex: "2B3B51")!
-    public var text = RGB(hex: "CDCECF")!
-    public var dim = RGB(hex: "AEAFB0")!
-    public var accent = RGB(hex: "719CD6")!
-    public var accent2 = RGB(hex: "9D79D6")!
+    public enum Style: String, Sendable { case glass, card }
+
+    public var style = Style.glass
+    public var background = RGB(hex: "12102A")!
+    public var header = RGB(hex: "000000")!
+    public var highlight = RGB.white
+    public var text = RGB.white
+    public var dim = RGB.white
+    public var accent = RGB(hex: "7FE0FF")!
+    public var accent2 = RGB(hex: "B18CFF")!
     public var success = RGB(hex: "81B29A")!
-    public var warning = RGB(hex: "DBC074")!
+    public var warning = RGB(hex: "FFC46B")!
     public var danger = RGB(hex: "C94F6D")!
     public var info = RGB(hex: "63CDCF")!
+    /// How opaque each fill is on screen (1 = solid). Glass: the violet tint over the blur, the header strip, the
+    /// selected-row fill, and dim text (white at 74 %).
+    public var backgroundAlpha = LensTheme.glassTintOpacity
+    public var headerAlpha = 0.18
+    public var highlightAlpha = 0.16
+    public var dimAlpha = 0.74
 
-    public static let keys = ["background", "header", "highlight", "text", "dim", "accent", "accent2",
+    public static let keys = ["style", "background", "header", "highlight", "text", "dim", "accent", "accent2",
                               "success", "warning", "danger", "info"]
-    public static let standard = LensTheme()
+
+    /// Tint opacity of the glass surface: the lowest value (to 0.01; the weakest pair is removed-red on the selected row) at which every glass text pair is ≥ 4.5:1 over a
+    /// pure white page (the worst case; black is easier). The mockup's 0.5 gives white text only 3.5:1 there.
+    public static let glassTintOpacity = 0.90
+
+    /// Today's opaque Bansho card.
+    public static let card: LensTheme = {
+        var t = LensTheme()
+        t.style = .card
+        t.background = RGB(hex: "192330")!; t.header = RGB(hex: "0F141C")!; t.highlight = RGB(hex: "2B3B51")!
+        t.text = RGB(hex: "CDCECF")!; t.dim = RGB(hex: "AEAFB0")!
+        t.accent = RGB(hex: "719CD6")!; t.accent2 = RGB(hex: "9D79D6")!; t.warning = RGB(hex: "DBC074")!
+        t.backgroundAlpha = 1; t.headerAlpha = 1; t.highlightAlpha = 1; t.dimAlpha = 1
+        return t
+    }()
+    public static let glass = LensTheme()
+    public static let standard = glass
 
     public init() {}
 
     public static func parse(_ table: [String: TOMLValue]) -> LensTheme {
-        var t = LensTheme()
-        func pick(_ key: String, _ path: WritableKeyPath<LensTheme, RGB>) {
-            if let s = table[key]?.string, let c = RGB(hex: s) { t[keyPath: path] = c }
+        var t = table["style"]?.string?.lowercased() == "card" ? card : glass
+        // An explicit colour is that exact colour: text and fills lose the glass alpha. The background stays a tint.
+        func pick(_ key: String, _ path: WritableKeyPath<LensTheme, RGB>, solid: WritableKeyPath<LensTheme, Double>? = nil) {
+            guard let s = table[key]?.string, let c = RGB(hex: s) else { return }
+            t[keyPath: path] = c
+            if let solid { t[keyPath: solid] = 1 }
         }
-        pick("background", \.background); pick("header", \.header); pick("highlight", \.highlight)
-        pick("text", \.text); pick("dim", \.dim); pick("accent", \.accent); pick("accent2", \.accent2)
+        pick("background", \.background); pick("header", \.header, solid: \.headerAlpha)
+        pick("highlight", \.highlight, solid: \.highlightAlpha)
+        pick("text", \.text); pick("dim", \.dim, solid: \.dimAlpha); pick("accent", \.accent); pick("accent2", \.accent2)
         pick("success", \.success); pick("warning", \.warning); pick("danger", \.danger); pick("info", \.info)
         return t
     }
@@ -69,18 +101,34 @@ public struct LensTheme: Equatable, Sendable {
     /// Text colour on a background it must be readable on (4.5:1), with its name for failure messages.
     public struct Pair: Sendable { public let name: String; public let foreground: RGB; public let background: RGB }
 
-    /// Every text-on-background pair the panels draw. Danger is not here: it is for icons and borders only,
-    /// removed text uses `DiffInk.removed(.dark)` (see `removedText`).
+    /// Backdrops a translucent surface is checked over (a white page and a black one).
+    public static let backdrops: [(name: String, rgb: RGB)] = [("white", .white), ("black", RGB(r: 0, g: 0, b: 0))]
+
+    /// `fg` at `alpha` over opaque `base`.
+    static func over(_ fg: RGB, _ alpha: Double, _ base: RGB) -> RGB { base.mixed(with: fg, alpha) }
+
+    /// Every text-on-background pair the panels draw, with translucent fills composited over each backdrop (one set
+    /// per backdrop for glass, one for card). Danger is not here: it is for icons and borders only, removed text uses
+    /// `DiffInk.removed(.dark)` (see `removedText`).
     public var pairs: [Pair] {
         var out: [Pair] = []
-        for (bgName, bg) in [("background", background), ("highlight", highlight), ("header", header)] {
-            for (n, c) in [("text", text), ("dim", dim)] { out.append(Pair(name: "\(n) on \(bgName)", foreground: c, background: bg)) }
+        let backs = style == .card ? [("", RGB.white)] : Self.backdrops.map { ($0.name, $0.rgb) }
+        for (backdropName, backdrop) in backs {
+            let sfx = backdropName.isEmpty ? "" : " over \(backdropName)"
+            let bg = Self.over(background, backgroundAlpha, backdrop)
+            let hi = Self.over(highlight, highlightAlpha, bg)
+            let head = Self.over(header, headerAlpha, bg)
+            for (bgName, b) in [("background", bg), ("highlight", hi), ("header", head)] {
+                for (n, c) in [("text", text), ("dim", Self.over(dim, dimAlpha, b))] {
+                    out.append(Pair(name: "\(n) on \(bgName)\(sfx)", foreground: Self.over(c, 1, b), background: b))
+                }
+            }
+            for (n, c) in [("accent", accent), ("accent2", accent2), ("success", success), ("warning", warning), ("info", info)] {
+                out.append(Pair(name: "\(n) on background\(sfx)", foreground: c, background: bg))
+            }
+            out.append(Pair(name: "removed on background\(sfx)", foreground: Self.removedText, background: bg))
+            out.append(Pair(name: "removed on highlight\(sfx)", foreground: Self.removedText, background: hi))
         }
-        for (n, c) in [("accent", accent), ("accent2", accent2), ("success", success), ("warning", warning), ("info", info)] {
-            out.append(Pair(name: "\(n) on background", foreground: c, background: background))
-        }
-        out.append(Pair(name: "removed on background", foreground: Self.removedText, background: background))
-        out.append(Pair(name: "removed on highlight", foreground: Self.removedText, background: highlight))
         out.append(Pair(name: "white on fixGreen", foreground: .white, background: Self.fixGreen))
         return out
     }

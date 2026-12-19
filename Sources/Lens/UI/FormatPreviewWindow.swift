@@ -562,8 +562,8 @@ struct FormatPreviewRoot: View {
 
     private var header: some View {
         HStack(spacing: 10) {
-            Text(state.snapshot.mode.title).font(.system(size: 12, weight: .semibold)).foregroundStyle(LensInk.background)
-                .padding(.horizontal, 11).padding(.vertical, 4).background(LensInk.accent, in: Capsule())
+            Text(state.snapshot.mode.title).font(.system(size: 12, weight: .semibold)).foregroundStyle(LensInk.onPill)
+                .padding(.horizontal, 11).padding(.vertical, 4).lensPill(true)
             Text(state.snapshot.mode == .prettyPrint && state.snapshot.error == nil ? PrettyPrint.ext(state.snapshot.output).uppercased() : "")
                 .font(.system(size: 11)).foregroundStyle(LensInk.dim)
             Spacer()

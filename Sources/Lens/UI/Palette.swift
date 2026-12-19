@@ -50,6 +50,7 @@ final class LensPanel: LensMovablePanel {
     /// button). Drag-out steps (mark, file set) still sit beside the drop target, and a popup the owner dragged stays put.
     func place(size: NSSize) {
         markPlaced()
+        contentView?.layer?.cornerRadius = LensRadius.panel   // the theme style may have changed since the panel was built
         let mouse = NSEvent.mouseLocation
         home = (NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main)?.visibleFrame ?? .zero
         resize(to: size)
@@ -1289,7 +1290,7 @@ struct PaletteView: View {
                                 }
                                 .foregroundStyle(on ? AnyShapeStyle(LensInk.text) : AnyShapeStyle(.primary))
                                 .padding(.horizontal, 8).padding(.vertical, 4)
-                                .background(on ? LensInk.highlight : Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
+                                .lensRowBackground(on, radius: 6, other: Color.primary.opacity(0.05))
                             }
                             .buttonStyle(.plain)
                             .accessibilityAddTraits(on ? .isSelected : [])
@@ -1585,7 +1586,7 @@ struct PaletteView: View {
         .font(.system(size: 14))
         .foregroundStyle(isError ? .orange : (selected ? LensInk.text : .primary))
         .padding(.horizontal, 10).padding(.vertical, 7)
-        .background((!isError && selected) ? LensInk.highlight : .clear, in: RoundedRectangle(cornerRadius: 7))
+        .lensRowBackground(!isError && selected, radius: 7)
         .contentShape(Rectangle())
     }
 
@@ -1672,7 +1673,7 @@ struct PaletteView: View {
         // one dimming step only (secondary ink), so a disabled row reads as disabled without vanishing
         .foregroundStyle(disabled ? AnyShapeStyle(.secondary) : (selected ? AnyShapeStyle(LensInk.text) : AnyShapeStyle(.primary)))
         .padding(.horizontal, 10).padding(.vertical, 7)
-        .background((!disabled && selected) ? LensInk.highlight : .clear, in: RoundedRectangle(cornerRadius: 7))
+        .lensRowBackground(!disabled && selected, radius: 7)
         .contentShape(Rectangle())
         .help([disabledReason, fullPath].compactMap { $0 }.joined(separator: "\n"))
     }
@@ -1878,10 +1879,10 @@ struct PaletteView: View {
                     HStack(spacing: 0) {
                     Button { if dim { model.grammarShowFMInfo = true } else { model.setGrammarEngine(e) } } label: {
                         Text(e.title).font(.system(size: 12, weight: on ? .semibold : .medium))
-                        .foregroundStyle(on ? AnyShapeStyle(LensInk.background) : AnyShapeStyle(LensInk.dim))
+                        .foregroundStyle(on ? AnyShapeStyle(LensInk.onPill) : AnyShapeStyle(LensInk.dim))
                         .opacity(dim && !on ? 0.55 : 1)
                         .padding(.horizontal, 12).padding(.vertical, 4)
-                        .background(on ? LensInk.accent : .clear, in: Capsule())
+                        .lensPill(on)
                         .contentShape(Capsule())
                     }
                     .buttonStyle(.plain).focusable(false).focusEffectDisabled()
@@ -1901,17 +1902,16 @@ struct PaletteView: View {
                 }
             }
             .padding(3)
-            .background(LensInk.header, in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.08)))
+            .lensPillTrack()
             Spacer()
             Button { model.grammarShowPrompt.toggle() } label: {
                 HStack(spacing: 5) {
                     Image(systemName: "doc.text").font(.system(size: 11))
                     Text("Prompt").font(.system(size: 12, weight: .medium))
                 }
-                .foregroundStyle(model.grammarShowPrompt ? AnyShapeStyle(LensInk.background) : AnyShapeStyle(LensInk.dim))
+                .foregroundStyle(model.grammarShowPrompt ? AnyShapeStyle(LensInk.onPill) : AnyShapeStyle(LensInk.dim))
                 .padding(.horizontal, 11).padding(.vertical, 5)
-                .background(model.grammarShowPrompt ? LensInk.accent : Color.primary.opacity(0.06), in: Capsule())
+                .lensPill(model.grammarShowPrompt, off: Color.primary.opacity(0.06))
                 .contentShape(Capsule())
             }
             .buttonStyle(.plain).focusable(false).focusEffectDisabled()
@@ -1995,7 +1995,7 @@ struct PaletteView: View {
                 .focused($grammarFocused)
                 .padding(8)
                 .frame(maxWidth: .infinity, maxHeight: grammarHasResult ? 150 : .infinity)
-                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+                .lensSearchBox()
                 .overlay(alignment: .topLeading) {
                     if model.grammarText.isEmpty {
                         // Align with macOS NSTextView's 5 pt horizontal lineFragmentPadding + 0 pt top inset inside `.padding(8)`
@@ -2027,9 +2027,9 @@ struct PaletteView: View {
                         Text("Copy").font(.system(size: 12, weight: .medium))
                         Text("⌃C").font(.system(size: 10)).opacity(0.55)
                     }
-                    .foregroundStyle(model.grammarOutput == nil ? AnyShapeStyle(LensInk.dim) : AnyShapeStyle(LensInk.background))
+                    .foregroundStyle(model.grammarOutput == nil ? AnyShapeStyle(LensInk.dim) : AnyShapeStyle(LensInk.onPill))
                     .padding(.horizontal, 11).padding(.vertical, 4)
-                    .background(model.grammarOutput == nil ? Color.primary.opacity(0.06) : LensInk.accent, in: Capsule())
+                    .lensPill(model.grammarOutput != nil, off: Color.primary.opacity(0.06))
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain).focusable(false).focusEffectDisabled()
@@ -2102,7 +2102,7 @@ struct PaletteView: View {
                 .textSelection(.enabled)
                 .padding(10)
             }
-            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+            .lensSearchBox()
             Text("Shared across Haiku, Sonnet, and Apple FM · Esc or click outside to close")
                 .font(.system(size: 11)).foregroundStyle(LensInk.dim)
         }
@@ -2138,7 +2138,7 @@ struct PaletteView: View {
                         }
                         .foregroundStyle(on ? AnyShapeStyle(LensInk.text) : AnyShapeStyle(.secondary))
                         .padding(.horizontal, 8).frame(height: 26)
-                        .background(on ? LensInk.highlight : .clear, in: RoundedRectangle(cornerRadius: 6))
+                        .lensRowBackground(on, radius: 6)
                         .contentShape(Rectangle())
                         .onTapGesture { model.ssh.host = suggestions[i]; model.ssh.highlighted = nil; model.ssh.field = .panes }
                     }
@@ -2214,9 +2214,9 @@ struct PaletteView: View {
                         Text(m.title).font(.system(size: 12, weight: on ? .semibold : .medium))
                         Text("⌘\(m.number)").font(.system(size: 10)).opacity(0.55)
                     }
-                    .foregroundStyle(on ? AnyShapeStyle(LensInk.background) : AnyShapeStyle(LensInk.dim))
+                    .foregroundStyle(on ? AnyShapeStyle(LensInk.onPill) : AnyShapeStyle(LensInk.dim))
                     .padding(.horizontal, 11).padding(.vertical, 4)
-                    .background(on ? LensInk.accent : .clear, in: Capsule())
+                    .lensPill(on)
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
@@ -2229,8 +2229,7 @@ struct PaletteView: View {
             Spacer()
         }
         .padding(3)
-        .background(LensInk.header, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.08)))
+        .lensPillTrack()
         .frame(height: Self.panelStripHeight - 8)
     }
 
@@ -2385,7 +2384,7 @@ struct PaletteView: View {
                             }
                             .foregroundStyle(on ? AnyShapeStyle(LensInk.text) : AnyShapeStyle(.primary))
                             .padding(.horizontal, 8).frame(height: Self.scpRowHeight)
-                            .background(on ? LensInk.highlight : .clear, in: RoundedRectangle(cornerRadius: 6))
+                            .lensRowBackground(on, radius: 6)
                             .contentShape(Rectangle())
                             .id(i)
                         }
@@ -2535,7 +2534,7 @@ struct PaletteView: View {
         .font(.system(size: 14))
         .padding(.horizontal, 10)
         .frame(height: Self.fileRowHeight)
-        .background(cursor ? LensInk.highlight : picked ? Color.orange.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 7))
+        .lensRowBackground(cursor, radius: 7, other: picked ? Color.orange.opacity(0.12) : .clear)
         .contentShape(Rectangle())
         .opacity(present ? 1 : 0.75)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: present)
@@ -2601,7 +2600,7 @@ struct PaletteView: View {
         .foregroundStyle(selected ? AnyShapeStyle(LensInk.text) : AnyShapeStyle(.primary))
         .padding(.horizontal, 10)
         .frame(height: first ? 46 : 38)
-        .background(selected ? LensInk.highlight : .clear, in: RoundedRectangle(cornerRadius: 7))
+        .lensRowBackground(selected, radius: 7)
         .opacity(full && !selected ? 0.55 : 1)
         .contentShape(Rectangle())
     }
@@ -2629,7 +2628,7 @@ struct PaletteView: View {
                     .font(.system(size: 14))
                     .foregroundStyle(i == model.selected ? AnyShapeStyle(LensInk.text) : AnyShapeStyle(.primary))
                     .padding(.horizontal, 10).frame(height: 38)
-                    .background(i == model.selected ? LensInk.highlight : .clear, in: RoundedRectangle(cornerRadius: 7))
+                    .lensRowBackground(i == model.selected, radius: 7)
                     .contentShape(Rectangle())
                     .onTapGesture { model.selected = i; chooseSaved(i) }
                 }
@@ -2748,7 +2747,7 @@ struct PaletteView: View {
         .foregroundStyle(selected ? AnyShapeStyle(LensInk.text) : AnyShapeStyle(.primary))
         .padding(.horizontal, 10)
         .frame(height: Self.markRowHeight)
-        .background(selected ? LensInk.highlight : .clear, in: RoundedRectangle(cornerRadius: 7))
+        .lensRowBackground(selected, radius: 7)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(f.display)\(state == .on ? ", marked" : state == .partial ? ", partly marked" : state == .missing ? ", missing" : "")")

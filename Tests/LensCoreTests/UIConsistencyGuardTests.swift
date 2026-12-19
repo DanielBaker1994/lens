@@ -709,10 +709,10 @@ struct UIConsistencyGuardTests {
 
 @Suite("Look guard")
 struct LookGuardTests {
-    @Test func cardSurfacesUseTheOpaqueCardAndTheOrbKeepsGlass() {
+    @Test func cardSurfacesUseTheThemedCardAndTheOrbKeepsGlass() {
         for f in ["Palette", "ReviewDrawer", "ActivityPanel", "ChangeToast", "IssuePopover"] {
             let src = UIConsistencyGuardTests.read("Sources/Lens/UI/\(f).swift")
-            #expect(src.contains(".lensCard(cornerRadius:"), "\(f) must draw the opaque Bansho card (docs/UI-SURFACES.md §2.5)")
+            #expect(src.contains(".lensCard(cornerRadius:"), "\(f) must draw the themed card: glass or opaque by [theme] style (docs/UI-SURFACES.md §2.5)")
             #expect(!src.contains(".lensGlass(cornerRadius:"), "\(f) went back to glass: only the orb and pip are glass")
             #expect(!src.contains("Color.accentColor"), "\(f): the selection / accent uses LensInk, not the system accent")
         }

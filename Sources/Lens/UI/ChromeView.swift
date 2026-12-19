@@ -90,9 +90,9 @@ struct ChromeView: View {
                 } label: {
                     Text(s.title)
                         .font(.system(size: 12, weight: on ? .semibold : .medium))
-                        .foregroundStyle(on ? AnyShapeStyle(LensInk.background) : AnyShapeStyle(LensInk.dim))
+                        .foregroundStyle(on ? AnyShapeStyle(LensInk.onPill) : AnyShapeStyle(LensInk.dim))
                         .padding(.horizontal, 12).padding(.vertical, 4)
-                        .background(on ? LensInk.accent : .clear, in: Capsule())
+                        .lensPill(on)
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
@@ -126,8 +126,7 @@ struct ChromeView: View {
             }
         }
         .padding(3)
-        .background(LensInk.header, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.08)))
+        .lensPillTrack()
     }
 
     private var searchBar: some View {
@@ -149,7 +148,7 @@ struct ChromeView: View {
         }
         .padding(.horizontal, 10)
         .frame(height: 34)
-        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+        .lensSearchBox()
     }
 
     private var searchPlaceholder: String {
@@ -204,14 +203,14 @@ struct ChromeView: View {
                             .font(.system(size: 10.5, weight: .medium, design: .monospaced))
                             .foregroundStyle(selected ? LensInk.text.opacity(0.85) : LensInk.dim)
                             .padding(.horizontal, 6).padding(.vertical, 2)
-                            .background(Color.white.opacity(selected ? 0.14 : 0.07), in: RoundedRectangle(cornerRadius: 4))
+                            .lensBadge(selected: selected)
                     }
                 }
 
             case .bookmark(let folder, let openTab):
                 Image(systemName: "bookmark.fill")
                     .font(.system(size: 12.5))
-                    .foregroundStyle(selected ? LensInk.text : Color(red: 0.86, green: 0.69, blue: 0.35))
+                    .foregroundStyle(selected ? LensInk.text : LensInk.gold)
                     .frame(width: 18)
                 twoLine(item, selected: selected, folder: ChromeBookmarks.displayFolder(folder)) {
                     if openTab != nil {
@@ -225,7 +224,7 @@ struct ChromeView: View {
             case .bookmarkFolder(_, let bms):
                 Image(systemName: "folder.fill")
                     .font(.system(size: 13))
-                    .foregroundStyle(selected ? LensInk.text : Color(red: 0.86, green: 0.69, blue: 0.35))
+                    .foregroundStyle(selected ? LensInk.text : LensInk.gold)
                     .frame(width: 18)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 8) {
@@ -239,7 +238,7 @@ struct ChromeView: View {
                             .font(.system(size: 10.5, weight: .medium, design: .monospaced))
                             .foregroundStyle(selected ? LensInk.text.opacity(0.85) : LensInk.dim)
                             .padding(.horizontal, 6).padding(.vertical, 2)
-                            .background(Color.white.opacity(selected ? 0.14 : 0.07), in: RoundedRectangle(cornerRadius: 4))
+                            .lensBadge(selected: selected)
                     }
                     Text(item.host)
                         .font(.system(size: 11.5))
@@ -277,7 +276,7 @@ struct ChromeView: View {
         }
         .padding(.horizontal, 10)
         .frame(height: item.isMarkable ? 52 : 36)
-        .background(selected ? LensInk.highlight : .clear, in: RoundedRectangle(cornerRadius: 7))
+        .lensRowBackground(selected, radius: 7)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 

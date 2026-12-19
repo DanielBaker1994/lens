@@ -2,16 +2,22 @@ import AppKit
 import LensCore
 import SwiftUI
 
-/// Panels (Palette, Review Drawer, Activity, toast, issue popover, File Sets) are opaque Bansho cards (`lensCard`, `LensInk`);
-/// Liquid Glass stays on the orb and the activity pip (`lensGlassCapsule`).
-/// One Tahoe Liquid Glass system for the orb and pip: semantic ink, glass tint, specular rim, radii.
-/// Usage: `.lensGlass(cornerRadius: LensRadius.panel)` · `.lensGlassCapsule()` · `.foregroundStyle(DiffInk.added(colorScheme))`
+/// Panels (Palette, Review Drawer, Activity, toast, issue popover, File Sets sheet) are drawn by `lensCard` in the `[theme] style`:
+/// `glass` (default) = blurred see-through violet-navy Liquid Glass with a static aurora, 1 px border and a specular top
+/// edge (these panels' windows are non-opaque); `card` = today's opaque Bansho card. `LensInk` tokens carry the style's
+/// alpha, so the same view code renders both. The orb and the activity pip use `lensGlassCapsule` (system glass).
+/// Usage: `.lensCard(cornerRadius: LensRadius.panel)` · `.lensGlassCapsule()` · `.foregroundStyle(DiffInk.added(colorScheme))`
 
-/// Corner radius scale: panels (Palette, Activity, Review drawer), compact cards (toast, issue popover), inner cards.
+/// Corner radius scale: panels (Palette, Activity, Review drawer), compact cards (toast, issue popover), inner rows.
+/// Bigger in glass; `row(_:)` keeps a view's own `card` radius when the style is `card`.
 enum LensRadius {
-    static let panel: CGFloat = 14
-    static let card: CGFloat = 12
-    static let row: CGFloat = 9
+    static var panel: CGFloat { LensInk.isGlass ? 26 : 14 }
+    static var card: CGFloat { LensInk.isGlass ? 20 : 12 }
+    static var row: CGFloat { LensInk.isGlass ? 16 : 9 }
+    /// A row / box radius: `legacy` in card style, 16 in glass.
+    static func row(_ legacy: CGFloat) -> CGFloat { LensInk.isGlass ? 16 : legacy }
+    /// Badge / key-cap radius: `legacy` in card style, 8 in glass.
+    static func badge(_ legacy: CGFloat = 4) -> CGFloat { LensInk.isGlass ? 8 : legacy }
 }
 
 /// Red/green ink for removed/added words that stays legible on light glass and on dark frosted glass
@@ -62,34 +68,166 @@ enum ThemeStore {
 }
 
 /// The theme as SwiftUI colours. Usage: `.foregroundStyle(LensInk.text)`, `.background(LensInk.highlight)`.
+/// Fills carry the style's alpha (glass: tint, header, selected row and dim text are translucent white / violet).
 /// Danger is for icons and borders only; red text is `DiffInk.removed(.dark)`.
 enum LensInk {
-    private static func c(_ v: RGB) -> Color { Color(red: v.r, green: v.g, blue: v.b) }
+    private static func c(_ v: RGB, _ a: Double = 1) -> Color { Color(red: v.r, green: v.g, blue: v.b).opacity(a) }
     static func nsColor(_ v: RGB) -> NSColor { NSColor(srgbRed: v.r, green: v.g, blue: v.b, alpha: 1) }
-    static var background: Color { c(ThemeStore.current.background) }
-    static var header: Color { c(ThemeStore.current.header) }
-    static var highlight: Color { c(ThemeStore.current.highlight) }
+    static var isGlass: Bool { ThemeStore.current.style == .glass }
+    static var background: Color { c(ThemeStore.current.background, ThemeStore.current.backgroundAlpha) }
+    /// The background colour at full opacity (windows, text on a solid accent).
+    static var backgroundSolid: Color { c(ThemeStore.current.background) }
+    static var header: Color { c(ThemeStore.current.header, ThemeStore.current.headerAlpha) }
+    /// The selected-row fill (`lensRowBackground` adds the glass ring + top highlight).
+    static var highlight: Color { c(ThemeStore.current.highlight, ThemeStore.current.highlightAlpha) }
     static var text: Color { c(ThemeStore.current.text) }
-    static var dim: Color { c(ThemeStore.current.dim) }
+    static var dim: Color { c(ThemeStore.current.dim, ThemeStore.current.dimAlpha) }
     static var accent: Color { c(ThemeStore.current.accent) }
     static var accent2: Color { c(ThemeStore.current.accent2) }
     static var success: Color { c(ThemeStore.current.success) }
     static var warning: Color { c(ThemeStore.current.warning) }
     static var danger: Color { c(ThemeStore.current.danger) }
     static var info: Color { c(ThemeStore.current.info) }
+    /// Text on the active pill: white on the glass pill, the card background on the accent pill.
+    static var onPill: Color { isGlass ? text : backgroundSolid }
+    /// Search box fill (glass: black 20 %).
+    static var searchFill: Color { isGlass ? Color.black.opacity(0.20) : Color.primary.opacity(0.06) }
+    /// Badge / key-cap fill (glass: white 12 %).
+    static func badgeFill(selected: Bool = false) -> Color { Color.white.opacity(isGlass ? 0.12 : (selected ? 0.14 : 0.07)) }
+    /// Bookmark / folder gold.
+    static var gold: Color { isGlass ? warning : Color(red: 0.86, green: 0.69, blue: 0.35) }
 }
 
-/// Opaque Bansho card: theme background, hairline border, always dark (also over light pages).
+/// The panel surface. `card`: opaque theme background, hairline border. `glass`: window-behind blur + violet tint +
+/// static aurora + 1 px border + specular top edge. Always dark, also over light pages.
 struct LensCardSurface<S: InsettableShape>: ViewModifier {
     let shape: S
     func body(content: Content) -> some View {
-        content
+        let base = content
             .foregroundStyle(LensInk.text)
             .tint(LensInk.accent)
             .environment(\.colorScheme, .dark)
-            .background(LensInk.background, in: shape)
-            .overlay(shape.strokeBorder(Color.white.opacity(0.10), lineWidth: 0.75))
-            .clipShape(shape)
+        if LensInk.isGlass {
+            base
+                .background { glassFill.clipShape(shape) }
+                .overlay(shape.strokeBorder(Color.white.opacity(0.20), lineWidth: 1))
+                .overlay(shape.inset(by: 1).strokeBorder(
+                    LinearGradient(stops: [.init(color: .white.opacity(0.45), location: 0), .init(color: .white.opacity(0.0), location: 0.22)],
+                                   startPoint: .top, endPoint: .bottom), lineWidth: 1).allowsHitTesting(false))
+                .clipShape(shape)
+        } else {
+            base
+                .background(LensInk.background, in: shape)
+                .overlay(shape.strokeBorder(Color.white.opacity(0.10), lineWidth: 0.75))
+                .clipShape(shape)
+        }
+    }
+
+    private var glassFill: some View {
+        ZStack {
+            LensBlur()
+            LensInk.background
+            LensAurora()
+        }
+    }
+}
+
+/// Behind-window blur (dark HUD material) so the glass shows the page through it.
+struct LensBlur: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let v = NSVisualEffectView()
+        v.material = .hudWindow
+        v.blendingMode = .behindWindow
+        v.state = .active
+        v.appearance = NSAppearance(named: .darkAqua)
+        return v
+    }
+    func updateNSView(_ v: NSVisualEffectView, context: Context) {}
+}
+
+/// Three large soft radial blobs (pink, cyan, violet), static and faint: the glass looks alive over any page.
+struct LensAurora: View {
+    var body: some View {
+        GeometryReader { g in
+            let w = g.size.width, h = g.size.height, r = max(w, h) * 0.55
+            ZStack {
+                blob(Color(red: 1.0, green: 0.49, blue: 0.71), r).position(x: w * 0.08, y: h * 0.05)
+                blob(Color(red: 0.50, green: 0.88, blue: 1.0), r).position(x: w * 0.95, y: h * 0.40)
+                blob(Color(red: 0.69, green: 0.55, blue: 1.0), r).position(x: w * 0.35, y: h * 1.0)
+            }
+        }
+        .opacity(0.16)
+        .allowsHitTesting(false)
+    }
+    private func blob(_ c: Color, _ r: CGFloat) -> some View {
+        RadialGradient(colors: [c, c.opacity(0)], center: .center, startRadius: 0, endRadius: r / 2)
+            .frame(width: r, height: r)
+    }
+}
+
+/// Glass pill chrome: the track a strip of pills sits in, the active pill, search box, selected row, badge.
+/// All fall back to today's card drawing when `[theme] style = "card"`.
+struct LensPillTrack: ViewModifier {
+    func body(content: Content) -> some View {
+        if LensInk.isGlass {
+            content.background(Color.white.opacity(0.08), in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
+        } else {
+            content.background(LensInk.header, in: RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.08)))
+        }
+    }
+}
+
+struct LensPill: ViewModifier {
+    let on: Bool
+    var off: Color = .clear
+    func body(content: Content) -> some View {
+        if LensInk.isGlass && on {
+            content
+                .background(LinearGradient(colors: [.white.opacity(0.42), .white.opacity(0.20)], startPoint: .top, endPoint: .bottom), in: Capsule())
+                .overlay(Capsule().inset(by: 0.5).strokeBorder(
+                    LinearGradient(colors: [.white.opacity(0.55), .white.opacity(0.06)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
+                .shadow(color: .black.opacity(0.25), radius: 4, y: 2)
+        } else {
+            content.background(on ? LensInk.accent : off, in: Capsule())
+        }
+    }
+}
+
+struct LensSearchBox: ViewModifier {
+    func body(content: Content) -> some View {
+        let r = LensInk.isGlass ? 16.0 : 8.0
+        content
+            .background(LensInk.searchFill, in: RoundedRectangle(cornerRadius: r, style: LensInk.isGlass ? .continuous : .circular))
+            .overlay { if LensInk.isGlass { RoundedRectangle(cornerRadius: r, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 1) } }
+    }
+}
+
+struct LensRowBackground: ViewModifier {
+    let on: Bool
+    let legacyRadius: CGFloat
+    var other: Color = .clear
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: LensRadius.row(legacyRadius), style: LensInk.isGlass ? .continuous : .circular)
+        if LensInk.isGlass && on {
+            content
+                .background(LensInk.highlight, in: shape)
+                .overlay(shape.inset(by: 0.5).strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
+                .overlay(shape.inset(by: 1).strokeBorder(
+                    LinearGradient(stops: [.init(color: .white.opacity(0.30), location: 0), .init(color: .white.opacity(0), location: 0.35)],
+                                   startPoint: .top, endPoint: .bottom), lineWidth: 1).allowsHitTesting(false))
+        } else {
+            content.background(on ? LensInk.highlight : other, in: shape)
+        }
+    }
+}
+
+struct LensBadge: ViewModifier {
+    var selected = false
+    var legacyRadius: CGFloat = 4
+    func body(content: Content) -> some View {
+        content.background(LensInk.badgeFill(selected: selected), in: RoundedRectangle(cornerRadius: LensRadius.badge(legacyRadius), style: LensInk.isGlass ? .continuous : .circular))
     }
 }
 
@@ -135,10 +273,23 @@ extension View {
         modifier(LensGlassSurface(shape: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)))
     }
 
-    /// Opaque Bansho card with the theme's background (Palette, Review Drawer, Activity, toast, issue popover).
+    /// The panel surface in the theme's style: glass (default) or the opaque Bansho card (Palette, Review Drawer, Activity, toast, issue popover).
     func lensCard(cornerRadius: CGFloat) -> some View {
         modifier(LensCardSurface(shape: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)))
     }
+
+    /// A strip of pills (scope / mode / engine strip): glass capsule track, or the card's header-colour box.
+    func lensPillTrack() -> some View { modifier(LensPillTrack()) }
+    /// One pill in such a strip; `on` = the active one (glass pill, or the accent capsule in card style).
+    func lensPill(_ on: Bool, off: Color = .clear) -> some View { modifier(LensPill(on: on, off: off)) }
+    /// The search field box.
+    func lensSearchBox() -> some View { modifier(LensSearchBox()) }
+    /// A list row's selection background (`other` is the fill when not selected). `legacyRadius` is the card-style radius.
+    func lensRowBackground(_ on: Bool, radius legacyRadius: CGFloat = 7, other: Color = .clear) -> some View {
+        modifier(LensRowBackground(on: on, legacyRadius: legacyRadius, other: other))
+    }
+    /// A key cap / count / W·T badge.
+    func lensBadge(selected: Bool = false, radius: CGFloat = 4) -> some View { modifier(LensBadge(selected: selected, legacyRadius: radius)) }
 
     /// The darker strip across the top of a card (title / filter row).
     func lensHeaderStrip() -> some View { background(LensInk.header) }

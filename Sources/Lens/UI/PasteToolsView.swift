@@ -67,7 +67,7 @@ struct PasteToolsView: View {
             .padding(8)
             .frame(width: width, height: height)
             .frame(maxWidth: width == nil ? .infinity : nil)
-            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+            .lensSearchBox()
             .overlay(alignment: .topLeading) {
                 if session.text.isEmpty { Text(placeholder).foregroundStyle(.tertiary).font(.system(size: 13)).padding(.top, 8).padding(.leading, 13).allowsHitTesting(false) }
             }
@@ -175,9 +175,9 @@ struct PasteToolsView: View {
                     focus = .box
                 } label: {
                     Text(m.title).font(.system(size: 12, weight: on ? .semibold : .medium))
-                    .foregroundStyle(on ? AnyShapeStyle(LensInk.background) : AnyShapeStyle(LensInk.dim))
+                    .foregroundStyle(on ? AnyShapeStyle(LensInk.onPill) : AnyShapeStyle(LensInk.dim))
                     .padding(.horizontal, 11).padding(.vertical, 4)
-                    .background(on ? LensInk.accent : .clear, in: Capsule())
+                    .lensPill(on)
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
@@ -190,8 +190,7 @@ struct PasteToolsView: View {
             Spacer()
         }
         .padding(3)
-        .background(LensInk.header, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.08)))
+        .lensPillTrack()
     }
 
     private func chip(_ label: String, key: String, help: String, action: @escaping () -> Void) -> some View {
@@ -322,7 +321,7 @@ struct PasteToolsView: View {
                         }
                         .foregroundStyle(on ? AnyShapeStyle(LensInk.text) : AnyShapeStyle(.primary))
                         .padding(.horizontal, 10).frame(height: Self.rowHeight)
-                        .background(on ? LensInk.highlight : .clear, in: RoundedRectangle(cornerRadius: 8))
+                        .lensRowBackground(on, radius: 8)
                         .contentShape(Rectangle())
                         .onTapGesture { session.selected = i }
                     }
