@@ -956,11 +956,12 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Load bookmarks off main thread (fast JSON) and open tabs via AppleScript in parallel
         let env = model.config.environment
         Task { [weak self] in
-            async let bmTask = Task.detached { ChromeBookmarks.loadAllResult() }.value
+            async let bmTask = Task.detached { ChromeBookmarks.loadAllData() }.value
             async let tabsTask = Runner.run("osascript -e \(Template.quote(ChromeBookmarks.listTabsAppleScript))", env: env, timeout: 4)
             let bmRes = await bmTask
             if let self, case .chrome = self.model.mode {
                 self.model.chrome.bookmarks = bmRes.bookmarks
+                self.model.chrome.folders = bmRes.folders
                 self.model.chrome.bookmarksPermissionDenied = bmRes.permissionDenied
                 if bmRes.permissionDenied {
                     Log.info("chrome", "bookmarks blocked by macOS TCC (Full Disk Access required)")
@@ -976,7 +977,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.model.chrome.tabsLoading = false
                 let count = self.model.chromeItems.count
                 if self.model.selected >= count { self.model.selected = max(0, count - 1) }
-                Log.info("chrome", "loaded \(tabs.count) tabs, \(bmRes.bookmarks.count) bookmarks")
+                Log.info("chrome", "loaded \(tabs.count) tabs, \(bmRes.folders.count) folders, \(bmRes.bookmarks.count) bookmarks")
             }
         }
     }
@@ -1033,9 +1034,9 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 return true
             }
         }
-        // ⌃C copies URL(s) of all marked/highlighted items
+        // ⌃C copies URL(s) of all marked/highlighted items (including all URLs in a bookmark folder)
         if k.ctrl && !k.cmd && !k.opt && !k.shift && NavigationKey.key(k, "c", 8) {
-            let urls = model.chromeTargets.map(\.url).filter { !$0.isEmpty }
+            let urls = ChromeBookmarks.resolvedURLs(for: model.chromeTargets)
             if !urls.isEmpty {
                 copyChromeText(urls.joined(separator: "\n"), what: urls.count == 1 ? "URL copied" : "\(urls.count) URLs copied")
             }
@@ -1083,7 +1084,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .accept?:
             let targets = model.chromeTargets
             if targets.count >= 2 {
-                let bmURLs = targets.filter(\.isBookmark).map(\.url).filter { !$0.isEmpty }
+                let bmURLs = ChromeBookmarks.bookmarkURLs(for: targets)
                 if !bmURLs.isEmpty {
                     openChromeURLs(bmURLs)
                 } else {
@@ -1113,6 +1114,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             switchChromeTab(window: win, index: tabIdx)
         case .bookmark:
             openChromeURL(item.url)
+        case .bookmarkFolder(_, let bms):
+            openChromeURLs(bms.map(\.url))
         case .moreTabs:
             switchChromeScope(.tabs)
         case .allowFullDiskAccess:
@@ -1145,8 +1148,9 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if newWindow {
             let script = ChromeBookmarks.openInNewWindowAppleScript(urls: urls.map(\.absoluteString))
             let env = model.config.environment
+            let timeout = max(4.0, min(15.0, Double(urls.count)))
             Task.detached {
-                let r = await Runner.run("osascript -e \(Template.quote(script))", env: env, timeout: 4)
+                let r = await Runner.run("osascript -e \(Template.quote(script))", env: env, timeout: timeout)
                 Log.info("chrome", "open \(urls.count) in new window exit=\(r.status)")
             }
             return
@@ -2821,6 +2825,15 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 Task.detached {
                     let r = await Runner.run("osascript -e \(Template.quote(script))", env: env, timeout: 4)
                     Log.info("run", "chrome-tabs: switch w=\(tab.windowIndex) t=\(tab.tabIndex) exit=\(r.status)")
+                }
+                return
+            }
+            if raw.hasPrefix(ChromeBookmarks.folderValuePrefix) {
+                let folderPath = String(raw.dropFirst(ChromeBookmarks.folderValuePrefix.count))
+                Task { [weak self] in
+                    let data = await Task.detached { ChromeBookmarks.loadAllData() }.value
+                    let urls = ChromeBookmarks.folderBookmarks(path: folderPath, folders: data.folders, bookmarks: data.bookmarks).map(\.url)
+                    self?.openChromeURLs(urls)
                 }
                 return
             }

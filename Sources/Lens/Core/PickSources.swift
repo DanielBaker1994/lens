@@ -50,7 +50,7 @@ enum PickSources {
             let files = await Executor.listRemoteFiles(host: folder.host, directory: folder.dir, env: config.environment)
             return files.map { PickOption(title: $0) } + [PickOption(title: "Type a filename in \(folder.dir)…", value: typeFilename)]
         case "lens:chrome-bookmarks":
-            let bmRes = await Task.detached { ChromeBookmarks.loadAllResult() }.value
+            let bmRes = await Task.detached { ChromeBookmarks.loadAllData() }.value
             let tabsOut = await Runner.run("osascript -e \(Template.quote(ChromeBookmarks.listTabsAppleScript))", env: config.environment, timeout: 4)
             let tabs = tabsOut.status == 0 ? ChromeBookmarks.parseTabs(tabsOut.stdout) : []
             if bmRes.permissionDenied {
@@ -59,7 +59,7 @@ enum PickSources {
             if tabsOut.status != 0 {
                 Log.info("pick", "chrome-tabs: osascript exit \(tabsOut.status): \(tabsOut.stderr.trimmingCharacters(in: .whitespacesAndNewlines))")
             }
-            return ChromeBookmarks.pickOptions(tabs: tabs, bookmarks: bmRes.bookmarks, bookmarksPermissionDenied: bmRes.permissionDenied)
+            return ChromeBookmarks.pickOptions(tabs: tabs, bookmarks: bmRes.bookmarks, folders: bmRes.folders, bookmarksPermissionDenied: bmRes.permissionDenied)
         default:
             let r = await Runner.run(expanded, env: config.environment, timeout: 15)
             return r.stdout.split(separator: "\n").map { PickOption.parse(String($0)) }

@@ -160,4 +160,119 @@ import Testing
         #expect(ChromeBookmarks.displayFolder("Bar") == "Bar")
         #expect(ChromeBookmarks.displayFolder("") == "")
     }
+
+    @Test func bookmarkFoldersOpenAllNestedAndPreserveCrossFolderURLs() throws {
+        let json = """
+        {
+          "roots": {
+            "bookmark_bar": {
+              "type": "folder",
+              "name": "Bookmarks Bar",
+              "children": [
+                { "type": "url", "name": "Grafana", "url": "https://grafana.example.com" },
+                {
+                  "type": "folder",
+                  "name": "Work",
+                  "children": [
+                    { "type": "url", "name": "Jira", "url": "https://jira.example.com" },
+                    {
+                      "type": "folder",
+                      "name": "Ops",
+                      "children": [
+                        { "type": "url", "name": "Grafana Ops", "url": "https://grafana.example.com" },
+                        { "type": "url", "name": "PagerDuty", "url": "https://pagerduty.example.com" }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "folder",
+                  "name": "Solo",
+                  "children": [
+                    { "type": "url", "name": "Only One", "url": "https://solo.example.com" }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+        """
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("lens-chrome-folders-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let def = tmp.appendingPathComponent("Default", isDirectory: true)
+        try FileManager.default.createDirectory(at: def, withIntermediateDirectories: true)
+        try Data(json.utf8).write(to: def.appendingPathComponent("Bookmarks"))
+        // AccountBookmarks duplicates the same folder — must deduplicate within each folder
+        try Data(json.utf8).write(to: def.appendingPathComponent("AccountBookmarks"))
+
+        let res = ChromeBookmarks.loadAllData(chromeDir: tmp)
+        #expect(!res.permissionDenied)
+        // Globally deduped bookmarks still have 4 unique URLs
+        #expect(res.bookmarks.count == 4)
+        // Folders with >= 2 bookmarks: "Work" (Jira + Grafana Ops + PagerDuty = 3) and "Work / Ops" (Grafana Ops + PagerDuty = 2); "Solo" (1) omitted
+        #expect(res.folders.map(\.path) == ["Work", "Work / Ops"])
+        #expect(res.folders[0].urls == ["https://jira.example.com", "https://grafana.example.com", "https://pagerduty.example.com"])
+        #expect(res.folders[1].urls == ["https://grafana.example.com", "https://pagerduty.example.com"])
+
+        // Sections: folders appear in .all and .bookmarks, not .tabs
+        let all = ChromeBookmarks.sections(query: "", scope: .all, tabs: [], bookmarks: res.bookmarks, folders: res.folders)
+        #expect(all.map(\.id) == ["folders", "bookmarks"])
+        #expect(all[0].title == "BOOKMARK FOLDERS · 2")
+        #expect(all[0].items.map(\.title) == ["Work", "Work › Ops"])
+        #expect(all[0].items[0].host == "Jira · Grafana Ops · PagerDuty")
+
+        let tabsOnly = ChromeBookmarks.sections(query: "", scope: .tabs, tabs: [], bookmarks: res.bookmarks, folders: res.folders)
+        #expect(tabsOnly.isEmpty)
+
+        // Query "open all" finds all folders; query "pagerduty" matches only the bookmark (never opens the whole folder on Enter)
+        let openAllQuery = ChromeBookmarks.sections(query: "open all", scope: .all, tabs: [], bookmarks: res.bookmarks, folders: res.folders)
+        #expect(openAllQuery.map(\.id) == ["folders"])
+        #expect(openAllQuery[0].items.count == 2)
+
+        let bookmarkQuery = ChromeBookmarks.sections(query: "pagerduty", scope: .all, tabs: [], bookmarks: res.bookmarks, folders: res.folders)
+        #expect(bookmarkQuery.map(\.id) == ["bookmarks"])
+        #expect(bookmarkQuery[0].items.first?.title == "PagerDuty")
+
+        // pickOptions includes [Folder] entries with folder: prefix
+        let picks = ChromeBookmarks.pickOptions(tabs: [], bookmarks: res.bookmarks, folders: res.folders)
+        #expect(picks.contains { $0.value == "folder:Work" && $0.title.contains("Open all 3 bookmarks") })
+        #expect(picks.contains { $0.value == "folder:Work / Ops" && $0.title.contains("Open all 2 bookmarks") })
+    }
+
+    @Test func chromeFolderQuickActionsMultiSelectAndToggleAll() {
+        let bmA = ChromeBookmark(name: "Jira", url: "https://jira.example.com", folder: "Work")
+        let bmB = ChromeBookmark(name: "Wiki", url: "https://wiki.example.com", folder: "Work")
+        let bmC = ChromeBookmark(name: "News", url: "https://news.example.com", folder: "Morning")
+        let bmD = ChromeBookmark(name: "Mail", url: "https://mail.example.com", folder: "Morning")
+        let workFolder = ChromeBookmarkFolder(path: "Work", bookmarks: [bmA, bmB])
+        let morningFolder = ChromeBookmarkFolder(path: "Morning", bookmarks: [bmC, bmD])
+
+        let folderItem1 = ChromeItem(id: "folder:Work", title: "Work", url: "", host: "Jira · Wiki", kind: .bookmarkFolder(path: "Work", bookmarks: [bmA, bmB]))
+        let folderItem2 = ChromeItem(id: "folder:Morning", title: "Morning", url: "", host: "News · Mail", kind: .bookmarkFolder(path: "Morning", bookmarks: [bmC, bmD]))
+        let bmItem = ChromeItem(id: "bm:0", title: "Jira", url: "https://jira.example.com", host: "jira.example.com", kind: .bookmark(folder: "Work", openTab: nil))
+
+        // Single folder QuickActions
+        let folderActions = QuickCatalog.chrome(targets: [folderItem1], scope: .bookmarks, folders: [workFolder, morningFolder])
+        #expect(folderActions.first { $0.id == "chrome.open" }?.title == "Open All 2 Bookmarks in New Tabs")
+        #expect(folderActions.first { $0.id == "chrome.open-window" }?.title == "Open All 2 in New Window")
+        #expect(folderActions.first { $0.id == "chrome.copy-url" }?.title == "Copy 2 URLs")
+        #expect(folderActions.first { $0.id == "chrome.copy-md" }?.title == "Copy 2 Markdown Links")
+
+        // Single bookmark inside a multi-bookmark folder offers Open All in Folder in ⌘K
+        let bmActions = QuickCatalog.chrome(targets: [bmItem], scope: .bookmarks, folders: [workFolder])
+        #expect(bmActions.first { $0.id == "chrome.open-folder" }?.title == "Open All in “Work” (2)")
+        #expect(bmActions.contains { $0.id == "chrome.open-folder-window" })
+
+        // Multi-select 2 folders (4 unique URLs)
+        let multiFolders = QuickCatalog.chrome(targets: [folderItem1, folderItem2], markedCount: 2, scope: .bookmarks, folders: [workFolder, morningFolder])
+        #expect(multiFolders.first { $0.id == "chrome.open" }?.title == "Open 4 Bookmarks in New Tabs")
+        #expect(multiFolders.first { $0.id == "chrome.copy-url" }?.title == "Copy 4 URLs")
+        #expect(ChromeBookmarks.bookmarkURLs(for: [folderItem1, bmItem]).count == 2, "overlapping bookmark + folder deduplicates URLs")
+
+        // ⌃A skips folder rows when individual bookmarks are shown too, but marks folder rows when only folders are shown
+        let mixedShown = [folderItem1, bmItem]
+        #expect(ChromeBookmarks.toggleAll(mixedShown, marked: []) == Set(["bm:0"]))
+        let foldersOnlyShown = [folderItem1, folderItem2]
+        #expect(ChromeBookmarks.toggleAll(foldersOnlyShown, marked: []) == Set(["folder:Work", "folder:Morning"]))
+    }
 }

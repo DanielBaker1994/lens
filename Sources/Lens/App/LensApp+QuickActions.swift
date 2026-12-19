@@ -59,7 +59,8 @@ extension LensApp {
         case .tool(let s):
             actions = QuickCatalog.tool(s.tool, mode: s.mode)
         case .chrome:
-            actions = QuickCatalog.chrome(targets: model.chromeTargets, markedCount: model.chrome.marks.count, scope: model.chrome.scope)
+            let folders = model.chrome.folders ?? ChromeBookmarks.folders(from: model.chrome.bookmarks)
+            actions = QuickCatalog.chrome(targets: model.chromeTargets, markedCount: model.chrome.marks.count, scope: model.chrome.scope, folders: folders)
         default:
             actions = QuickCatalog.generic()
         }
@@ -140,11 +141,11 @@ extension LensApp {
             if id == "chrome.clear-marks" { model.chrome.marks.removeAll(); return }
             let targets = model.chromeTargets
             guard !targets.isEmpty else { return }
-            let urls = targets.map(\.url).filter { !$0.isEmpty }
+            let urls = ChromeBookmarks.resolvedURLs(for: targets)
             switch id {
             case "chrome.open":
                 if targets.count >= 2 {
-                    let bmURLs = targets.filter(\.isBookmark).map(\.url).filter { !$0.isEmpty }
+                    let bmURLs = ChromeBookmarks.bookmarkURLs(for: targets)
                     openChromeURLs(bmURLs.isEmpty ? urls : bmURLs)
                 } else if let item = targets.first {
                     activateChromeItem(item)
@@ -153,13 +154,18 @@ extension LensApp {
                 if let item = targets.first, case .bookmark(_, let ref?) = item.kind { switchChromeTab(window: ref.window, index: ref.index) }
             case "chrome.open-window":
                 if !urls.isEmpty { openChromeURLs(urls, newWindow: true) }
+            case "chrome.open-folder", "chrome.open-folder-window":
+                if let folder = targets.first?.folderPath {
+                    let folderURLs = ChromeBookmarks.folderBookmarks(path: folder, folders: model.chrome.folders ?? [], bookmarks: model.chrome.bookmarks).map(\.url)
+                    if !folderURLs.isEmpty { openChromeURLs(folderURLs, newWindow: id == "chrome.open-folder-window") }
+                }
             case "chrome.copy-url":
                 if !urls.isEmpty { copyChromeText(urls.joined(separator: "\n"), what: urls.count == 1 ? "URL copied" : "\(urls.count) URLs copied") }
             case "chrome.copy-title":
                 let titles = targets.map(\.title)
                 copyChromeText(titles.joined(separator: "\n"), what: titles.count == 1 ? "Title copied" : "\(titles.count) titles copied")
             case "chrome.copy-md":
-                let mds = targets.filter { !$0.url.isEmpty }.map(\.markdownLink)
+                let mds = ChromeBookmarks.resolvedMarkdownLinks(for: targets)
                 if !mds.isEmpty { copyChromeText(mds.joined(separator: "\n"), what: mds.count == 1 ? "Markdown link copied" : "\(mds.count) Markdown links copied") }
             case "chrome.close-tab":
                 let refs = targets.compactMap(\.tabRef)

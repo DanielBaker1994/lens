@@ -204,12 +204,13 @@ public enum QuickCatalog {
                     keywords: [a.name, "open with"], searchOnly: searchOnly, appPath: a.path)
     }
 
-    /// Inside the Chrome Tabs & Bookmarks view (`.chrome`): grouped actions for 1 or N marked/highlighted Tabs & Bookmarks.
-    public static func chrome(targets: [ChromeItem], markedCount: Int = 0, scope: ChromeScope) -> [QuickAction] {
+    /// Inside the Chrome Tabs & Bookmarks view (`.chrome`): grouped actions for 1 or N marked/highlighted Tabs, Bookmark Folders, & Bookmarks.
+    public static func chrome(targets: [ChromeItem], markedCount: Int = 0, scope: ChromeScope, folders: [ChromeBookmarkFolder] = []) -> [QuickAction] {
         var out: [QuickAction] = []
         let tabs = targets.filter(\.isTab)
-        let bookmarks = targets.filter(\.isBookmark)
-        let withURL = targets.filter { !$0.url.isEmpty }
+        let bmURLs = ChromeBookmarks.bookmarkURLs(for: targets)
+        let allURLs = ChromeBookmarks.resolvedURLs(for: targets)
+        let allMDs = ChromeBookmarks.resolvedMarkdownLinks(for: targets)
 
         if targets.count == 1, let item = targets.first {
             switch item.kind {
@@ -222,16 +223,28 @@ public enum QuickCatalog {
                     QuickAction(id: "chrome.close-tab", title: "Close Tab", symbol: "xmark.circle", section: "Manage", keywords: ["kill", "remove"]),
                     QuickAction(id: "chrome.close-others", title: "Close Other Tabs in Window", symbol: "xmark.square", keywords: ["clean", "window"]),
                 ]
-            case .bookmark(_, let openTab):
+            case .bookmark(let folder, let openTab):
                 out.append(QuickAction(id: "chrome.open", title: "Open in New Tab", symbol: "plus.square", shortcut: "⏎", section: "Open"))
                 if openTab != nil {
                     out.append(QuickAction(id: "chrome.switch-open", title: "Switch to Open Tab", symbol: "macwindow", keywords: ["jump", "tab"]))
                 }
                 out.append(QuickAction(id: "chrome.open-window", title: "Open in New Window", symbol: "macwindow.badge.plus", keywords: ["window"]))
+                if !folder.isEmpty, let folderEntry = folders.first(where: { $0.path == folder }), folderEntry.bookmarks.count >= 2 {
+                    let display = ChromeBookmarks.displayFolder(folder)
+                    out.append(QuickAction(id: "chrome.open-folder", title: "Open All in “\(display)” (\(folderEntry.bookmarks.count))", symbol: "folder.fill", keywords: ["folder", "all", "open all", folder]))
+                    out.append(QuickAction(id: "chrome.open-folder-window", title: "Open All in “\(display)” in New Window", symbol: "macwindow.badge.plus", keywords: ["folder", "all", "open all", "window", folder]))
+                }
                 out += [
                     QuickAction(id: "chrome.copy-url", title: "Copy URL", symbol: "link", shortcut: "⌃C", section: "Copy", keywords: ["link", "address"]),
                     QuickAction(id: "chrome.copy-title", title: "Copy Title", symbol: "textformat", keywords: ["name"]),
                     QuickAction(id: "chrome.copy-md", title: "Copy Markdown Link", symbol: "doc.plaintext", keywords: ["markdown", "md"]),
+                ]
+            case .bookmarkFolder(let path, let bms):
+                out += [
+                    QuickAction(id: "chrome.open", title: "Open All \(bms.count) Bookmarks in New Tabs", symbol: "plus.square.on.square", shortcut: "⏎", section: "Open", keywords: ["folder", "all", "open all", path]),
+                    QuickAction(id: "chrome.open-window", title: "Open All \(bms.count) in New Window", symbol: "macwindow.badge.plus", keywords: ["window", "folder", "all", "open all"]),
+                    QuickAction(id: "chrome.copy-url", title: "Copy \(bms.count) URLs", symbol: "link", shortcut: "⌃C", section: "Copy", keywords: ["link", "address"]),
+                    QuickAction(id: "chrome.copy-md", title: "Copy \(bms.count) Markdown Links", symbol: "doc.plaintext", keywords: ["markdown", "md"]),
                 ]
             case .moreTabs:
                 out.append(QuickAction(id: "chrome.open", title: "Show All Open Tabs", symbol: "globe", shortcut: "⏎", section: "Open"))
@@ -240,17 +253,17 @@ public enum QuickCatalog {
             }
         } else if targets.count >= 2 {
             let n = targets.count
-            if !bookmarks.isEmpty {
-                out.append(QuickAction(id: "chrome.open", title: "Open \(bookmarks.count) Bookmark\(bookmarks.count == 1 ? "" : "s") in New Tabs", symbol: "plus.square.on.square", shortcut: "⏎", section: "Open"))
-                out.append(QuickAction(id: "chrome.open-window", title: "Open \(withURL.count) in New Window", symbol: "macwindow.badge.plus", keywords: ["window"]))
-            } else if !withURL.isEmpty {
-                out.append(QuickAction(id: "chrome.open-window", title: "Open \(withURL.count) in New Window", symbol: "macwindow.badge.plus", section: "Open", keywords: ["window"]))
+            if !bmURLs.isEmpty {
+                out.append(QuickAction(id: "chrome.open", title: "Open \(bmURLs.count) Bookmark\(bmURLs.count == 1 ? "" : "s") in New Tabs", symbol: "plus.square.on.square", shortcut: "⏎", section: "Open"))
+                out.append(QuickAction(id: "chrome.open-window", title: "Open \(allURLs.count) in New Window", symbol: "macwindow.badge.plus", keywords: ["window"]))
+            } else if !allURLs.isEmpty {
+                out.append(QuickAction(id: "chrome.open-window", title: "Open \(allURLs.count) in New Window", symbol: "macwindow.badge.plus", section: "Open", keywords: ["window"]))
             }
-            if !withURL.isEmpty {
+            if !allURLs.isEmpty {
                 out += [
-                    QuickAction(id: "chrome.copy-url", title: "Copy \(withURL.count) URLs", symbol: "link", shortcut: "⌃C", section: "Copy", keywords: ["link", "address"]),
+                    QuickAction(id: "chrome.copy-url", title: "Copy \(allURLs.count) URL\(allURLs.count == 1 ? "" : "s")", symbol: "link", shortcut: "⌃C", section: "Copy", keywords: ["link", "address"]),
                     QuickAction(id: "chrome.copy-title", title: "Copy \(n) Titles", symbol: "textformat", keywords: ["name"]),
-                    QuickAction(id: "chrome.copy-md", title: "Copy \(withURL.count) Markdown Links", symbol: "doc.plaintext", keywords: ["markdown", "md"]),
+                    QuickAction(id: "chrome.copy-md", title: "Copy \(allMDs.count) Markdown Link\(allMDs.count == 1 ? "" : "s")", symbol: "doc.plaintext", keywords: ["markdown", "md"]),
                 ]
             }
             if !tabs.isEmpty {

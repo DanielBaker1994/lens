@@ -15,6 +15,21 @@ public struct ChromeBookmark: Equatable, Sendable {
     }
 }
 
+/// A Chrome bookmark folder with all unique bookmarks directly inside it or any nested subfolder.
+public struct ChromeBookmarkFolder: Equatable, Sendable {
+    public let path: String
+    public let name: String
+    public let bookmarks: [ChromeBookmark]
+
+    public init(path: String, bookmarks: [ChromeBookmark]) {
+        self.path = path
+        self.name = path.components(separatedBy: " / ").last?.trimmingCharacters(in: .whitespaces) ?? path
+        self.bookmarks = bookmarks
+    }
+
+    public var urls: [String] { bookmarks.map(\.url) }
+}
+
 public struct ChromeTab: Equatable, Sendable {
     public let windowIndex: Int
     public let tabIndex: Int
@@ -65,6 +80,7 @@ public struct ChromeItem: Equatable, Sendable, Identifiable {
     public enum Kind: Equatable, Sendable {
         case tab(window: Int, index: Int, active: Bool)
         case bookmark(folder: String, openTab: TabRef?)
+        case bookmarkFolder(path: String, bookmarks: [ChromeBookmark])
         case moreTabs(hiddenCount: Int)
         case allowFullDiskAccess
     }
@@ -93,15 +109,44 @@ public struct ChromeItem: Equatable, Sendable, Identifiable {
         return false
     }
 
-    public var isMarkable: Bool { isTab || isBookmark }
+    public var isBookmarkFolder: Bool {
+        if case .bookmarkFolder = kind { return true }
+        return false
+    }
+
+    public var isMarkable: Bool { isTab || isBookmark || isBookmarkFolder }
 
     public var tabRef: TabRef? {
         if case .tab(let w, let i, _) = kind { return TabRef(window: w, index: i) }
         return nil
     }
 
+    public var folderPath: String? {
+        switch kind {
+        case .bookmarkFolder(let path, _): path
+        case .bookmark(let folder, _) where !folder.isEmpty: folder
+        default: nil
+        }
+    }
+
+    public var openableURLs: [String] {
+        switch kind {
+        case .bookmarkFolder(_, let bms): bms.map(\.url).filter { !$0.isEmpty }
+        case .tab, .bookmark: url.isEmpty ? [] : [url]
+        case .moreTabs, .allowFullDiskAccess: []
+        }
+    }
+
     public var markdownLink: String {
         "[\(title)](\(url))"
+    }
+
+    public var markdownLinks: [String] {
+        switch kind {
+        case .bookmarkFolder(_, let bms): bms.filter { !$0.url.isEmpty }.map { "[\($0.name)](\($0.url))" }
+        case .tab, .bookmark: url.isEmpty ? [] : [markdownLink]
+        case .moreTabs, .allowFullDiskAccess: []
+        }
     }
 }
 
@@ -121,6 +166,7 @@ public struct ChromeSection: Equatable, Sendable, Identifiable {
 public enum ChromeBookmarks {
     public static let tabValuePrefix = "tab:"
     public static let urlValuePrefix = "url:"
+    public static let folderValuePrefix = "folder:"
     public static let openFDASettingsValue = "lens:open-fda-settings"
     public static let defaultAllTabCap = 6
 
@@ -240,10 +286,98 @@ public enum ChromeBookmarks {
     }
 
     /// `⌃A`: marks every markable row shown, or unmarks them if all shown are already marked.
+    /// Leaves bookmark folder rows out when individual tabs/bookmarks are shown too so rows inside folders aren't doubled;
+    /// `Space` still marks a folder row explicitly.
     public static func toggleAll(_ shown: [ChromeItem], marked: Set<String>) -> Set<String> {
-        let all = Set(shown.filter(\.isMarkable).map(\.id))
+        let leafIDs = Set(shown.filter { $0.isTab || $0.isBookmark }.map(\.id))
+        let all = leafIDs.isEmpty ? Set(shown.filter(\.isMarkable).map(\.id)) : leafIDs
         guard !all.isEmpty else { return marked }
         return marked.isSuperset(of: all) ? marked.subtracting(all) : marked.union(all)
+    }
+
+    /// Deduplicated URLs across targets in display order (expanding bookmark folders into all their bookmark URLs).
+    public static func resolvedURLs(for items: [ChromeItem]) -> [String] {
+        var seen = Set<String>()
+        var out: [String] = []
+        for item in items {
+            for u in item.openableURLs where seen.insert(u).inserted {
+                out.append(u)
+            }
+        }
+        return out
+    }
+
+    /// Deduplicated bookmark URLs across `.bookmark` and `.bookmarkFolder` targets in display order.
+    public static func bookmarkURLs(for items: [ChromeItem]) -> [String] {
+        resolvedURLs(for: items.filter { $0.isBookmark || $0.isBookmarkFolder })
+    }
+
+    /// Deduplicated Markdown links across targets in display order (expanding bookmark folders).
+    public static func resolvedMarkdownLinks(for items: [ChromeItem]) -> [String] {
+        var seen = Set<String>()
+        var out: [String] = []
+        for item in items {
+            switch item.kind {
+            case .bookmarkFolder(_, let bms):
+                for b in bms where !b.url.isEmpty && seen.insert(b.url).inserted {
+                    out.append("[\(b.name)](\(b.url))")
+                }
+            case .tab, .bookmark:
+                if !item.url.isEmpty && seen.insert(item.url).inserted {
+                    out.append(item.markdownLink)
+                }
+            case .moreTabs, .allowFullDiskAccess:
+                break
+            }
+        }
+        return out
+    }
+
+    /// Groups bookmarks into every ancestor folder path (`A / B` contributes to `A` and `A / B`),
+    /// preserving order and deduplicating URLs within each folder. Keeps folders with at least `minCount` bookmarks.
+    public static func folders(from bookmarks: [ChromeBookmark], minCount: Int = 2) -> [ChromeBookmarkFolder] {
+        var order: [String] = []
+        var byPath: [String: [ChromeBookmark]] = [:]
+        var seenURLs: [String: Set<String>] = [:]
+        for bm in bookmarks where !bm.folder.isEmpty {
+            let parts = bm.folder.components(separatedBy: " / ").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            for i in 0..<parts.count {
+                let path = parts[0...i].joined(separator: " / ")
+                if byPath[path] == nil {
+                    order.append(path)
+                    byPath[path] = []
+                    seenURLs[path] = []
+                }
+                if seenURLs[path]!.insert(bm.url).inserted {
+                    byPath[path]!.append(bm)
+                }
+            }
+        }
+        return order.compactMap { path in
+            guard let bms = byPath[path], bms.count >= minCount else { return nil }
+            return ChromeBookmarkFolder(path: path, bookmarks: bms)
+        }
+    }
+
+    /// Resolves all bookmarks belonging to `path` (including nested subfolders), checking `folders` first and falling back to `bookmarks`.
+    public static func folderBookmarks(path: String, folders: [ChromeBookmarkFolder], bookmarks: [ChromeBookmark]) -> [ChromeBookmark] {
+        guard !path.isEmpty else { return [] }
+        if let found = folders.first(where: { $0.path == path }) {
+            return found.bookmarks
+        }
+        let prefix = path + " / "
+        var seen = Set<String>()
+        return bookmarks.filter { ($0.folder == path || $0.folder.hasPrefix(prefix)) && seen.insert($0.url).inserted }
+    }
+
+    /// Compact second-line summary of a folder's bookmarks: `Name 1 · Name 2 · Name 3 · +N more`.
+    public static func folderSummary(_ bookmarks: [ChromeBookmark], maxNames: Int = 3) -> String {
+        let shown = bookmarks.prefix(maxNames).map(\.name)
+        let extra = bookmarks.count - shown.count
+        if extra > 0 {
+            return (shown + ["+\(extra) more"]).joined(separator: " · ")
+        }
+        return shown.joined(separator: " · ")
     }
 
     /// Parses `winIdx<TAB>tabIdx<TAB>[isActive<TAB>]title<TAB>url` lines returned by `listTabsAppleScript`.
@@ -275,15 +409,16 @@ public enum ChromeBookmarks {
         return (w, t)
     }
 
-    /// Builds sectioned Open Tabs & Bookmarks for the dedicated Chrome view.
+    /// Builds sectioned Open Tabs, Bookmark Folders, & Bookmarks for the dedicated Chrome view.
     /// - In `.all`: Open Tabs come first (active tabs first on empty query, capped at `tabCapInAll` with a `+ N more tabs` row),
-    ///   followed by Bookmarks (or the inline Full Disk Access row if TCC blocked Chrome's folder).
+    ///   followed by Bookmark Folders (`Open all`) and Bookmarks (or the inline Full Disk Access row if TCC blocked Chrome's folder).
     /// - In `.tabs` / `.bookmarks`: shows the full uncapped list of that scope only.
     public static func sections(
         query: String,
         scope: ChromeScope,
         tabs: [ChromeTab],
         bookmarks: [ChromeBookmark],
+        folders: [ChromeBookmarkFolder]? = nil,
         bookmarksPermissionDenied: Bool = false,
         tabCapInAll: Int = defaultAllTabCap
     ) -> [ChromeSection] {
@@ -307,6 +442,12 @@ public enum ChromeBookmarks {
         let filteredTabs = q.isEmpty
             ? orderedTabs
             : FuzzyMatch.filter(orderedTabs, query: q) { "\($0.title) \(shortURL($0.url))" }
+
+        // Bookmark folders: fuzzy-ranked across folder name, path, and "open all folder" (never individual bookmark titles)
+        let allFolders = folders ?? Self.folders(from: bookmarks)
+        let filteredFolders = q.isEmpty
+            ? allFolders
+            : FuzzyMatch.filter(allFolders, query: q) { "\($0.name) \(displayFolder($0.path)) open all folder" }
 
         // Bookmarks: fuzzy-ranked across name, folder path, and host/path
         let filteredBookmarks = q.isEmpty
@@ -354,17 +495,31 @@ public enum ChromeBookmarks {
                         kind: .allowFullDiskAccess
                     )]
                 ))
-            } else if !filteredBookmarks.isEmpty {
-                let bmItems: [ChromeItem] = filteredBookmarks.enumerated().map { i, b in
-                    ChromeItem(
-                        id: "bm:\(i):\(b.url)",
-                        title: b.name,
-                        url: b.url,
-                        host: shortURL(b.url),
-                        kind: .bookmark(folder: b.folder, openTab: openByURL[normalizedURL(b.url)])
-                    )
+            } else {
+                if !filteredFolders.isEmpty {
+                    let folderItems: [ChromeItem] = filteredFolders.map { f in
+                        ChromeItem(
+                            id: "folder:\(f.path)",
+                            title: displayFolder(f.path),
+                            url: "",
+                            host: folderSummary(f.bookmarks),
+                            kind: .bookmarkFolder(path: f.path, bookmarks: f.bookmarks)
+                        )
+                    }
+                    out.append(ChromeSection(id: "folders", title: "BOOKMARK FOLDERS · \(filteredFolders.count)", items: folderItems))
                 }
-                out.append(ChromeSection(id: "bookmarks", title: "BOOKMARKS · \(filteredBookmarks.count)", items: bmItems))
+                if !filteredBookmarks.isEmpty {
+                    let bmItems: [ChromeItem] = filteredBookmarks.enumerated().map { i, b in
+                        ChromeItem(
+                            id: "bm:\(i):\(b.url)",
+                            title: b.name,
+                            url: b.url,
+                            host: shortURL(b.url),
+                            kind: .bookmark(folder: b.folder, openTab: openByURL[normalizedURL(b.url)])
+                        )
+                    }
+                    out.append(ChromeSection(id: "bookmarks", title: "BOOKMARKS · \(filteredBookmarks.count)", items: bmItems))
+                }
             }
         }
 
@@ -383,6 +538,13 @@ public enum ChromeBookmarks {
 
     /// Loads bookmarks and reports whether macOS TCC blocked reading Chrome's Application Support folder.
     public static func loadAllResult(chromeDir: URL? = nil) -> (bookmarks: [ChromeBookmark], permissionDenied: Bool) {
+        let res = loadAllData(chromeDir: chromeDir)
+        return (res.bookmarks, res.permissionDenied)
+    }
+
+    /// Loads deduplicated bookmarks AND per-folder bookmark lists (deduplicated within each folder so a URL bookmarked
+    /// both on the Bookmarks Bar and inside a folder is still opened when opening that folder).
+    public static func loadAllData(chromeDir: URL? = nil, minFolderCount: Int = 2) -> (bookmarks: [ChromeBookmark], folders: [ChromeBookmarkFolder], permissionDenied: Bool) {
         let base = chromeDir ?? defaultChromeDir
         let fm = FileManager.default
         var profileDirs: [URL] = []
@@ -408,20 +570,24 @@ public enum ChromeBookmarks {
 
         var seen = Set<String>()
         var all: [ChromeBookmark] = []
+        var allWithDupes: [ChromeBookmark] = []
         for dir in profileDirs {
             for fileName in ["Bookmarks", "AccountBookmarks"] {
                 let file = dir.appendingPathComponent(fileName)
                 do {
                     let data = try Data(contentsOf: file)
-                    for bm in parse(data) where seen.insert(bm.url).inserted {
+                    let parsed = parseTree(data)
+                    for bm in parsed.bookmarks where seen.insert(bm.url).inserted {
                         all.append(bm)
                     }
+                    allWithDupes.append(contentsOf: parsed.allInFolders)
                 } catch {
                     if isPermissionError(error) { sawPermissionError = true }
                 }
             }
         }
-        return (all, all.isEmpty && sawPermissionError)
+        let folders = Self.folders(from: allWithDupes, minCount: minFolderCount)
+        return (all, folders, all.isEmpty && sawPermissionError)
     }
 
     private static func isPermissionError(_ error: Error) -> Bool {
@@ -436,47 +602,68 @@ public enum ChromeBookmarks {
 
     /// Parses one Chrome `Bookmarks` / `AccountBookmarks` JSON file (`roots.bookmark_bar`, `roots.other`, `roots.synced`).
     public static func parse(_ data: Data) -> [ChromeBookmark] {
+        parseTree(data).bookmarks
+    }
+
+    /// Parses one Chrome `Bookmarks` / `AccountBookmarks` JSON file into globally-deduped bookmarks plus folder entries
+    /// (preserving URLs that appear in a folder even if also bookmarked elsewhere).
+    public static func parseFolders(_ data: Data, minCount: Int = 2) -> [ChromeBookmarkFolder] {
+        folders(from: parseTree(data).allInFolders, minCount: minCount)
+    }
+
+    private static func parseTree(_ data: Data) -> (bookmarks: [ChromeBookmark], allInFolders: [ChromeBookmark]) {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let roots = root["roots"] as? [String: Any] else {
-            return []
+            return ([], [])
         }
         var out: [ChromeBookmark] = []
+        var allInFolders: [ChromeBookmark] = []
         var seen = Set<String>()
         let orderedKeys = ["bookmark_bar", "other", "synced"]
         let extraKeys = roots.keys.filter { !orderedKeys.contains($0) }.sorted()
         for key in orderedKeys + extraKeys {
             guard let node = roots[key] as? [String: Any] else { continue }
-            walk(node, path: [], isRoot: true, seen: &seen, out: &out)
+            walk(node, path: [], isRoot: true, seen: &seen, out: &out, allInFolders: &allInFolders)
         }
-        return out
+        return (out, allInFolders)
     }
 
-    private static func walk(_ node: [String: Any], path: [String], isRoot: Bool, seen: inout Set<String>, out: inout [ChromeBookmark]) {
+    private static func walk(_ node: [String: Any], path: [String], isRoot: Bool, seen: inout Set<String>, out: inout [ChromeBookmark], allInFolders: inout [ChromeBookmark]) {
         let type = (node["type"] as? String) ?? ""
         let rawName = ((node["name"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if type == "url", let rawURL = node["url"] as? String {
             let url = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
             let lower = url.lowercased()
-            guard lower.hasPrefix("http://") || lower.hasPrefix("https://"), seen.insert(url).inserted else { return }
+            guard lower.hasPrefix("http://") || lower.hasPrefix("https://") else { return }
             let title = rawName.isEmpty ? shortURL(url) : rawName
-            out.append(ChromeBookmark(name: title, url: url, folder: path.joined(separator: " / ")))
+            let folder = path.joined(separator: " / ")
+            let bm = ChromeBookmark(name: title, url: url, folder: folder)
+            if !folder.isEmpty {
+                allInFolders.append(bm)
+            }
+            if seen.insert(url).inserted {
+                out.append(bm)
+            }
             return
         }
         if let children = node["children"] as? [[String: Any]] {
             let nextPath = (isRoot || rawName.isEmpty) ? path : path + [rawName]
             for child in children {
-                walk(child, path: nextPath, isRoot: false, seen: &seen, out: &out)
+                walk(child, path: nextPath, isRoot: false, seen: &seen, out: &out, allInFolders: &allInFolders)
             }
         }
     }
 
-    /// Formats open Chrome tabs and bookmarks as `.pick` options (kept for CLI/pick compatibility).
-    public static func pickOptions(tabs: [ChromeTab] = [], bookmarks: [ChromeBookmark], bookmarksPermissionDenied: Bool = false) -> [PickOption] {
+    /// Formats open Chrome tabs, bookmark folders (`Open all`), and bookmarks as `.pick` options (kept for CLI/pick compatibility).
+    public static func pickOptions(tabs: [ChromeTab] = [], bookmarks: [ChromeBookmark], folders: [ChromeBookmarkFolder]? = nil, bookmarksPermissionDenied: Bool = false) -> [PickOption] {
         var out: [PickOption] = []
         for t in tabs {
             let host = shortURL(t.url)
             let label = host.isEmpty ? "[Tab] \(t.title)" : "[Tab] \(t.title)  ·  \(host)"
             out.append(PickOption(title: label, value: "\(tabValuePrefix)\(t.windowIndex):\(t.tabIndex)"))
+        }
+        for f in (folders ?? Self.folders(from: bookmarks)) {
+            out.append(PickOption(title: "[Folder] \(displayFolder(f.path))  ·  Open all \(f.bookmarks.count) bookmarks", value: "\(folderValuePrefix)\(f.path)"))
         }
         for b in bookmarks {
             let host = shortURL(b.url)

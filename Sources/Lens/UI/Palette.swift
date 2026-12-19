@@ -190,6 +190,7 @@ final class PaletteModel {
         var scope: ChromeScope = UserDefaults.standard.string(forKey: "chromeViewScope").flatMap(ChromeScope.init(rawValue:)) ?? .all
         var tabs: [ChromeTab] = []
         var bookmarks: [ChromeBookmark] = []
+        var folders: [ChromeBookmarkFolder]? = nil
         var bookmarksPermissionDenied = false
         var tabsLoading = false
         var marks: Set<String> = []
@@ -199,7 +200,14 @@ final class PaletteModel {
     }
     var chrome = ChromeState()
     var chromeSections: [ChromeSection] {
-        ChromeBookmarks.sections(query: query, scope: chrome.scope, tabs: chrome.tabs, bookmarks: chrome.bookmarks, bookmarksPermissionDenied: chrome.bookmarksPermissionDenied)
+        ChromeBookmarks.sections(
+            query: query,
+            scope: chrome.scope,
+            tabs: chrome.tabs,
+            bookmarks: chrome.bookmarks,
+            folders: chrome.folders,
+            bookmarksPermissionDenied: chrome.bookmarksPermissionDenied
+        )
     }
     var chromeItems: [ChromeItem] { chromeSections.flatMap(\.items) }
     var selectedChromeItem: ChromeItem? {
@@ -745,6 +753,7 @@ final class PaletteModel {
                     let v = pickOptions[selected].value
                     if v == ChromeBookmarks.openFDASettingsValue { return "Open System Settings" }
                     if ChromeBookmarks.parseTabValue(v) != nil { return "Switch to tab" }
+                    if v.hasPrefix(ChromeBookmarks.folderValuePrefix) { return "Open all in folder" }
                 }
                 return "Open in new tab"
             case "lens:recent-files": return item.action.run == "lens:webex-attach-here" ? "Attach" : "Use this file"
@@ -762,15 +771,16 @@ final class PaletteModel {
         case .chrome:
             let targets = chromeTargets
             if targets.count >= 2 {
-                let bms = targets.filter(\.isBookmark).count
+                let bmURLs = ChromeBookmarks.bookmarkURLs(for: targets)
                 let tabs = targets.filter(\.isTab).count
-                if bms > 0 { return "Open \(bms) Bookmark\(bms == 1 ? "" : "s")" }
+                if !bmURLs.isEmpty { return "Open \(bmURLs.count) Bookmark\(bmURLs.count == 1 ? "" : "s")" }
                 if tabs > 0 { return "Actions (\(tabs) Tabs)" }
             }
             guard let item = selectedChromeItem else { return query.trimmingCharacters(in: .whitespaces).isEmpty ? "Open" : "Search Web" }
             switch item.kind {
             case .tab: return "Switch to Tab"
             case .bookmark: return "Open Bookmark"
+            case .bookmarkFolder(_, let bms): return "Open All (\(bms.count))"
             case .moreTabs: return "Show All Tabs"
             case .allowFullDiskAccess: return "Allow"
             }
