@@ -70,7 +70,12 @@ extension PaletteModel {
     var recentEnter: RecentEnter { RecentEnter.resolve(bundleID: ctx.bundleID, url: ctx.url) }
 
     /// The footer verb of ⏎: Open, or Attach / Paste path where the app in front takes a file.
-    var recentEnterVerb: String { recentEnter.verb }
+    /// With 2+ pictures marked: `Open in Editor` (the Screenshot Editor, stacked and numbered).
+    var recentEnterVerb: String {
+        guard recentEnter == .open, markedShown >= 2 else { return recentEnter.verb }
+        let t = recentTargets
+        return recentEnter.verb(targets: t.count, allImages: t.allSatisfy { LensApp.isImageFile($0.path) })
+    }
 
     /// Marks that ⏎ and the row menu act on: the marked rows the filter shows (`RecentList.targets` ignores the others).
     var markedShown: Int { recentRows.filter { !$0.isSearch && recent.marks.contains($0.id) }.count }

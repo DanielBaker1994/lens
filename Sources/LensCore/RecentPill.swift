@@ -78,25 +78,34 @@ public enum RecentList {
             .joined(separator: "\n")
     }
 
-    /// What Open does with a file in Lens's own viewer (never TextEdit, Xcode or Preview).
+    /// What Open does with a file in Lens's own viewer (never TextEdit, Xcode or Preview for a picture).
     public enum Viewer: Equatable, Sendable {
-        /// lens-shot's floating picture preview
+        /// lens-shot's floating picture preview (exactly one file marked, a picture)
         case picture
+        /// the Screenshot Editor (⌘E): the pictures of a selection of 2+, or the one picture next to other files
+        case editor
         /// `TextPreviewWindow`
         case text
-        /// the default macOS app
+        /// the default macOS app (folders, PDFs, binaries, several non-pictures): never a picture
         case system
     }
 
-    /// One picture (and lens-shot running) → the floating preview; one text file → the text viewer; anything else (several marked, folders, PDFs,
-    /// binaries) → the default app.
-    public static func viewer(targets: Int, kind: FilePreview.Kind, helper: Bool) -> Viewer {
-        guard targets == 1 else { return .system }
-        switch kind {
-        case .image: return helper ? .picture : .system
-        case .text: return .text
-        default: return .system
-        }
+    /// Where each target of one Open goes: `kinds[i]` is the kind of target i. Pictures: alone → the popup, with anything else marked → the editor
+    /// (2+ stacked and numbered); the others: one text file → the text viewer, the rest → their default app. A picture never lands in `system`.
+    public struct OpenPlan: Equatable, Sendable {
+        public var pictures: [Int] = []
+        public var picturesIn: Viewer = .picture
+        public var text: Int?
+        public var system: [Int] = []
+    }
+
+    public static func openPlan(kinds: [FilePreview.Kind]) -> OpenPlan {
+        var plan = OpenPlan()
+        let others = kinds.indices.filter { kinds[$0] != .image }
+        plan.pictures = kinds.indices.filter { kinds[$0] == .image }
+        plan.picturesIn = kinds.count == 1 ? .picture : .editor
+        if others.count == 1, kinds[others[0]] == .text { plan.text = others[0] } else { plan.system = others }
+        return plan
     }
 
     /// A picture by its first bytes (never the name): PNG, JPEG, GIF, TIFF, BMP, WebP, HEIC.
@@ -140,6 +149,10 @@ public enum RecentEnter: Equatable, Sendable {
         if DefaultActions.terminalIDs.contains(bundleID) { return .pastePath }
         return .open
     }
+
+    /// The footer / menu verb of Open for a selection: 2+ pictures marked open in the Screenshot Editor.
+    public static let editorVerb = "Open in Editor"
+    public func verb(targets: Int, allImages: Bool) -> String { self == .open && targets >= 2 && allImages ? Self.editorVerb : verb }
 
     /// The text typed at a prompt: each path shell-quoted, a space after (so the command line can go on).
     public static func promptLine(_ paths: [String]) -> String {
@@ -260,7 +273,7 @@ public enum RecentCommand: String, CaseIterable, Sendable {
     }
 
     /// Where ⏎ attaches or pastes, Open (the viewer) is still ⌘O.
-    public func hint(verb: String) -> String? { self == .open && verb != RecentEnter.open.verb ? "⌘O" : hint }
+    public func hint(verb: String) -> String? { self == .open && verb != RecentEnter.open.verb && verb != RecentEnter.editorVerb ? "⌘O" : hint }
 
     public var symbol: String {
         switch self {

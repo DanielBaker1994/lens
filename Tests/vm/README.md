@@ -61,6 +61,7 @@ Tests/vm/lens-vm job-fetch NAME              # fetch each clone's main into its 
 - `shots.sh`: the Recent Screenshots tab and the floating picture preview (⏎ / ⌘O on a picture on either Recent tab opens lens-shot's popup,
   Esc closes it and the same tab, filter and selection are back; a text file keeps ⏎'s old action). Popup detector: System Events window count of
   `lens-shot`. `Tests/vm/lens-vm run shots 240`; screenshots in `~/lens/runs/shots-*.png`.
+- `open-pictures.sh`: Open on pictures is never Preview.app: one → popup, 2+ marked → Screenshot Editor, mixed → editor + text viewer, helper killed → restarted. `OPC_APP=path` runs a private build copy. `Tests/vm/lens-vm run open-pictures 300`.
 - `preview.sh`: the right-hand `filename | preview` pane of Recent Files / Recent Screenshots (JSON, long text, image, PDF, folder, binary; `⌘⇧P` hides / shows it with the card keeping `x y w h`; arrows keep working). Uses `LENS_RECENT=/tmp/recent-preview.json`; `keytap 35 cmd+shift` is the two-modifier syntax. `Tests/vm/lens-vm run preview 240`; screenshots in `~/lens/runs/preview-*.png`.
 - `smooth.sh`: the Hyper+X smoothness pass: Tools → Create File / Grammar fast / Format Text / Find Window / SSH & SCP / SCP line keep the exact palette `x y w h` (800 × 592),
   Format Text auto-detect (numbers → To SQL, ids → To Grep, prose → Pretty Print), `⇧Space` on a picture = floating preview (palette stays up), inline `⌘R` rename

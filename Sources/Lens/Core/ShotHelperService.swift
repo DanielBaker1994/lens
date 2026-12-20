@@ -53,6 +53,27 @@ final class ShotHelperService {
         launch()
     }
 
+    /// A picture needs lens-shot (popup, editor): answers true when it answers on its socket, starting it first when it is down or gave up
+    /// (a new attempt resets the back-off), waiting up to `seconds`. False = say so on the list; never fall back to the Preview app.
+    func ensureRunning(seconds: Double = 2) async -> Bool {
+        func answers() async -> Bool { await Task.detached { ShotHelperClient.state() != nil }.value }
+        if await answers() { return true }
+        if !isRunning {
+            stopping = false
+            gaveUp = false
+            exits = 0
+            Log.info("shot", "a picture needs lens-shot and it is down: starting it")
+            launch()
+        }
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end {
+            try? await Task.sleep(for: .milliseconds(100))
+            if await answers() { return true }
+        }
+        Log.error("shot", "lens-shot did not answer within \(seconds) s")
+        return false
+    }
+
     /// settings.toml changed (Reload): rewrite the file; the helper re-reads it on every request.
     func reload(config: Config) { writeConfig(config) }
 

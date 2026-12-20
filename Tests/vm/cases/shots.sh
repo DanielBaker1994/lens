@@ -50,12 +50,12 @@ key 31 cmd; sleep 1.5
 check "⌘O on a picture opens the preview, not Preview.app" '[ "$(new | grep -c "recent: preview: shot-case-2.png")" = 3 ] && ! previewapp'
 key 53; sleep 1
 check "the palette is still up after Esc" '[ -n "$(lens_palette)" ]'
-# 4. several marked rows: ⏎ does not preview (footer says what it does)
+# 4. several marked rows: ⏎ does not use the one-picture popup (it opens the editor: cases/open-pictures.sh)
 key 49; key 125; key 49
 snap 5-two-marked
 key 36; sleep 1.5
-check "two marked: ⏎ does not preview" '[ "$(new | grep -c "recent: preview: ")" = 3 ] && [ "$(popup)" = 0 ]'
-key 53; sleep 0.5; key 53; sleep 0.8
+check "two marked: ⏎ opens the editor, not the popup, not Preview" '[ "$(new | grep -c "recent: preview: ")" = 3 ] && new | grep -q "recent: open: 2 file(s) → 2 in editor" && ! previewapp'
+pkill -f "lens-shot.*edit" 2>/dev/null; key 53; sleep 0.5; key 53; sleep 0.8
 # 5. Recent Files: a picture previews, a text file does what ⏎ did (Finder in front: Reveal)
 key 1 hyper; sleep 1; key 48
 ~/lens/bin/typekeys "pic-c"; sleep 0.8
