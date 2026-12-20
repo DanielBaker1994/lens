@@ -84,6 +84,7 @@ public enum ShotHelper {
 
     public static let gaveUpMessage = "Screenshot helper stopped 3 times in a row: not restarting (Lens doctor shows why)"
     public static let notRunningWarning = "Screenshot helper isn't running: no screenshot"
+    public static let notRunning = "Screenshot helper is not running: Lens doctor"
     public static let needsHelper = "Needs the screenshot helper"
 
     // MARK: config file (`~/Library/Application Support/Lens/lens-shot.toml`)

@@ -73,13 +73,17 @@ import Foundation
     }
 
     @Test func openRule() {
-        #expect(RecentList.viewer(targets: 1, kind: .image, helper: true) == .picture)
-        #expect(RecentList.viewer(targets: 1, kind: .image, helper: false) == .system, "no lens-shot: the default app")
-        #expect(RecentList.viewer(targets: 1, kind: .text, helper: false) == .text, "text never needs lens-shot")
-        #expect(RecentList.viewer(targets: 2, kind: .image, helper: true) == .system, "several marked rows: their default apps")
-        #expect(RecentList.viewer(targets: 2, kind: .text, helper: true) == .system)
-        #expect(RecentList.viewer(targets: 1, kind: .pdf, helper: true) == .system)
-        #expect(RecentList.viewer(targets: 1, kind: .binary, helper: true) == .system && RecentList.viewer(targets: 1, kind: .folder, helper: true) == .system)
+        func plan(_ k: [FilePreview.Kind]) -> RecentList.OpenPlan { RecentList.openPlan(kinds: k) }
+        #expect(plan([.image]).pictures == [0] && plan([.image]).picturesIn == .picture, "one picture: lens-shot's popup")
+        #expect(plan([.image, .image]).picturesIn == .editor && plan([.image, .image]).pictures == [0, 1] && plan([.image, .image]).system.isEmpty, "2+ pictures: the Screenshot Editor, never Preview")
+        #expect(plan([.image, .text]).picturesIn == .editor && plan([.image, .text]).text == 1 && plan([.image, .text]).system.isEmpty, "picture + text: editor + text viewer")
+        #expect(plan([.image, .pdf, .image]).pictures == [0, 2] && plan([.image, .pdf, .image]).system == [1], "the pictures never land in system")
+        #expect(plan([.text]).text == 0 && plan([.text]).pictures.isEmpty)
+        #expect(plan([.text, .text]).system == [0, 1] && plan([.text, .text]).text == nil)
+        #expect(plan([.pdf]).system == [0] && plan([.binary]).system == [0] && plan([.folder]).system == [0])
+        #expect(RecentEnter.open.verb(targets: 2, allImages: true) == "Open in Editor" && RecentEnter.open.verb(targets: 1, allImages: true) == "Open")
+        #expect(RecentEnter.open.verb(targets: 2, allImages: false) == "Open" && RecentEnter.attach.verb(targets: 3, allImages: true) == "Attach")
+        #expect(RecentCommand.open.hint(verb: "Open in Editor") == "⏎")
         #expect(ShotList.footer(marked: 0, verb: "Open").hasPrefix("⏎ Open"))
         #expect(RecentCommand.open.title(verb: "Attach") == "Attach" && RecentCommand.open.title(verb: "Open") == "Open")
         #expect(RecentCommand.open.hint(verb: "Open") == "⏎" && RecentCommand.open.hint(verb: "Attach") == "⌘O", "where ⏎ attaches, Open is ⌘O")

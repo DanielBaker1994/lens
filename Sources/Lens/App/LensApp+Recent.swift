@@ -97,24 +97,27 @@ extension LensApp {
         if model.recentEnter == .open { recentOpen() } else { recentUseHere() }
     }
 
-    /// Open (⌘O, and ⏎ outside mail / chat / terminals): one picture → the floating preview of lens-shot, one text file → `TextPreviewWindow`,
-    /// anything else (several marked, folders, PDFs, binaries) → its default app. Never TextEdit, Xcode or the Preview app for what Lens can show.
+    /// Open (⌘O, and ⏎ outside mail / chat / terminals): one picture → the floating preview of lens-shot; 2+ marked, or a picture next to other
+    /// files → the pictures in the Screenshot Editor (⌘E: stacked and numbered); one text file → `TextPreviewWindow`; everything else (folders, PDFs,
+    /// binaries) → its default app. A picture never opens in the Preview app: with lens-shot down it is started (≤ 2 s), else the list says so.
     func recentOpen() {
         let rows = model.recentTargets
         let paths = rows.map(\.path).filter { FileManager.default.fileExists(atPath: $0) }
         guard !paths.isEmpty else { model.recent.note = "Those files are gone"; return }
-        let kind = paths.count == 1 ? Self.fileKind(paths[0]) : .binary
-        let viewer = RecentList.viewer(targets: paths.count, kind: kind, helper: ShotHelperService.shared.usable)
-        Log.info("recent", "open: \(paths.count) file(s) → \(viewer)")
-        switch viewer {
-        case .picture:
-            recentPreview(paths[0])
-        case .text:
-            hide(restoreFocus: false)
-            if !TextPreviewWindow.shared.show(path: paths[0]) { NSWorkspace.shared.open(URL(fileURLWithPath: paths[0])) }
-        case .system:
-            hide(restoreFocus: false)
-            for p in paths { NSWorkspace.shared.open(URL(fileURLWithPath: p)) }
+        let plan = RecentList.openPlan(kinds: paths.map { Self.fileKind($0) })
+        let pictures = plan.pictures.map { paths[$0] }
+        Log.info("recent", "open: \(paths.count) file(s) → \(pictures.isEmpty ? "" : "\(pictures.count) in \(plan.picturesIn), ")text \(plan.text.map { _ in 1 } ?? 0), system \(plan.system.count)")
+        if plan.text != nil || !plan.system.isEmpty { hide(restoreFocus: false) }   // the picture part waits for lens-shot, palette up
+        if let t = plan.text, !TextPreviewWindow.shared.show(path: paths[t]) { NSWorkspace.shared.open(URL(fileURLWithPath: paths[t])) }
+        for i in plan.system { NSWorkspace.shared.open(URL(fileURLWithPath: paths[i])) }
+        guard !pictures.isEmpty else { return }
+        if plan.picturesIn == .picture { recentPreview(pictures[0]); return }
+        Task { [weak self] in
+            guard let self else { return }
+            guard await ShotHelperService.shared.ensureRunning() else { self.model.recent.note = ShotHelper.notRunning; return }
+            guard let r = RecentCommand.editScreenshot.shotRequest(paths: pictures) else { return }
+            self.hide()
+            self.sendToShotHelper(r, what: pictures.count >= 2 ? "merge" : "edit")
         }
     }
 
@@ -143,13 +146,17 @@ extension LensApp {
     /// selection; lens-shot answers when the preview closes (Esc, or a click elsewhere) and the palette takes the keyboard back.
     func recentPreview(_ path: String) {
         guard FileManager.default.fileExists(atPath: path) else { model.recent.note = "That file is gone"; return }
-        guard ShotHelperService.shared.usable else { model.recent.note = ShotHelper.needsHelper; return }
         guard !previewing else { return }
         previewing = true
         Log.info("recent", "preview: \((path as NSString).lastPathComponent)")
-        Task.detached {
-            let reply = ShotHelperClient.send(.preview(path), seconds: 86_400)   // held open until the preview closes
-            await MainActor.run { [weak self] in self?.previewClosed(reply) }
+        Task { [weak self] in
+            guard await ShotHelperService.shared.ensureRunning() else {
+                self?.previewing = false
+                self?.model.recent.note = ShotHelper.notRunning
+                return
+            }
+            let reply = await Task.detached { ShotHelperClient.send(.preview(path), seconds: 86_400) }.value   // held open until the preview closes
+            self?.previewClosed(reply)
         }
     }
 
@@ -248,7 +255,7 @@ extension LensApp {
         let images = t.allSatisfy { Self.isImageFile($0.path) }
         let groups = RecentCommand.groups(count: t.count, allImages: images, helper: ShotHelperService.shared.usable, shots: model.showsShots)
         Log.info("recent", "row menu: \(groups.flatMap(\.commands).count) commands for \(t.count) file(s)\(images ? ", pictures" : "")")
-        let verb = model.recentEnter.verb
+        let verb = model.recentEnterVerb
         let urls = t.map { URL(fileURLWithPath: $0.path) }
         let m = NSMenu()
         for (gi, g) in groups.enumerated() {
@@ -336,9 +343,12 @@ extension LensApp {
         case .editScreenshot, .copyText:
             guard paths.allSatisfy({ Self.isImageFile($0) }) else { model.recent.note = "Not a picture: \(c.title) needs images"; return }
             guard let r = c.shotRequest(paths: paths) else { return }
-            guard ShotHelperService.shared.usable else { model.recent.note = ShotHelper.needsHelper; return }
-            hide()
-            sendToShotHelper(r, what: c == .copyText ? "copy text from picture" : paths.count >= 2 ? "merge" : "edit")
+            Task { [weak self] in
+                guard let self else { return }
+                guard await ShotHelperService.shared.ensureRunning() else { self.model.recent.note = ShotHelper.notRunning; return }
+                self.hide()
+                self.sendToShotHelper(r, what: c == .copyText ? "copy text from picture" : paths.count >= 2 ? "merge" : "edit")
+            }
         case .rename:
             guard let row = rows.first else { return }
             renameRecent(row.path)

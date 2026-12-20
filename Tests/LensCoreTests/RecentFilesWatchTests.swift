@@ -343,6 +343,6 @@ struct RecentMenuCleanupTests {
     @Test func fileKindsThatOpenInLens() {
         let enc = Data("hello\n".utf8)
         #expect(FilePreview.classify(path: "/a/b.md", isDirectory: false, exists: true, headerBytes: enc) == .text)
-        #expect(RecentList.viewer(targets: 1, kind: .text, helper: true) == .text)
+        #expect(RecentList.openPlan(kinds: [.text]).text == 0)
     }
 }

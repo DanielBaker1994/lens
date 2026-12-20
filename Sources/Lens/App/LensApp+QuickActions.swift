@@ -39,7 +39,7 @@ extension LensApp {
                 let images = t.allSatisfy { Self.isImageFile($0.path) }
                 let groups = RecentCommand.groups(count: t.count, allImages: images, helper: ShotHelperService.shared.usable, shots: model.showsShots)
                 let apps = OpenWith.apps(for: t.map { URL(fileURLWithPath: $0.path) })
-                actions = QuickCatalog.recent(groups, verb: model.recentEnter.verb, apps: apps)
+                actions = QuickCatalog.recent(groups, verb: model.recentEnterVerb, apps: apps)
             }
         case .list:
             if let item = model.selectedItem {

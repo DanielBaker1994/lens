@@ -618,7 +618,7 @@ struct UIConsistencyGuardTests {
         let enter = Self.body(of: "recentEnter", in: recentApp) ?? ""
         #expect(enter.contains("recentOpen()") && enter.contains("recentUseHere()"), "⏎ opens in Lens's viewer, or attaches / pastes where the app takes a file: \(section)")
         let openFn = Self.body(of: "recentOpen", in: recentApp) ?? ""
-        #expect(openFn.contains("RecentList.viewer(") && openFn.contains("recentPreview(") && openFn.contains("TextPreviewWindow.shared.show"), "Open: picture → floating preview, text → TextPreviewWindow, else the default app: \(section)")
+        #expect(openFn.contains("RecentList.openPlan(") && openFn.contains("recentPreview(") && openFn.contains("shotRequest(") && openFn.contains("TextPreviewWindow.shared.show"), "Open: picture → floating preview, 2+ → Screenshot Editor, text → TextPreviewWindow, else the default app: \(section)")
         let open = Self.body(of: "recentRun", in: recentApp) ?? ""
         #expect(!recentApp.contains("qlmanage") && !recentApp.contains("RecentQuickLook"), "Quick Look is gone: ⏎ opens Lens's own viewer: \(section)")
         #expect(!recentApp.contains("NSAlert") && !recentApp.contains("runModal"), "Rename is inline, never a modal dialog: \(section)")
