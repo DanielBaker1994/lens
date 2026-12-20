@@ -11,8 +11,8 @@
 #                                                 ~/.config/lens-agent/env in the VM) in the first clone; log ~/NAME.log
 #   Tests/vm/lens-vm job-log NAME [LINES]         tail the worker's log (default 60 lines)
 #   Tests/vm/lens-vm job-status NAME              one-shot status: running/done, recent commits, dirty files, VM disk free
-#   Tests/vm/lens-vm job-fetch NAME               fetch each clone's main into its host repo as branch vm/NAME
-# The VM (lens-test) is an APFS clone of bansho's ks-test (macOS 26, login admin/admin, sshd has
+#   Tests/vm/lens-vm job-fetch NAME               fetch each clone's main into its host repo as branch vm/NAME, then delete the clean clone in the VM
+# The VM (lens-test) is the one shared VM, also used by bansho (macOS 26, login admin/admin, sshd has
 # Accessibility + Screen Recording). scp tests use the UTM VM (utm-ubuntu), never real hosts.
 set -euo pipefail
 
@@ -118,7 +118,10 @@ job_fetch() {
     while IFS=$'\t' read -r rn rp br; do
         gssh "git -C ~/$name-$rn bundle create /tmp/$name-$rn.out.bundle main" >/dev/null 2>&1 </dev/null || { say "$rn: no main to bundle"; continue; }
         grsync ":/tmp/$name-$rn.out.bundle" "$tmp/$rn.bundle" </dev/null
-        git -C "$rp" fetch -q "$tmp/$rn.bundle" "main:vm/$name" --force && say "$rn: fetched into $rp as vm/$name ($(git -C "$rp" rev-parse --short vm/$name))"
+        git -C "$rp" fetch -q "$tmp/$rn.bundle" "main:vm/$name" --force || continue
+        say "$rn: fetched into $rp as vm/$name ($(git -C "$rp" rev-parse --short vm/$name))"
+        # the clone's work is on the host now: free the VM disk (the log stays for review)
+        gssh "git -C ~/$name-$rn status --porcelain | grep -q . && echo 'kept ~/$name-$rn (uncommitted files)' || rm -rf ~/$name-$rn /tmp/$name-$rn.bundle /tmp/$name-$rn.out.bundle" </dev/null
     done <"$STATE/jobs/$name"
     rm -rf "$tmp"
 }

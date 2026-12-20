@@ -6,7 +6,7 @@ Tests/vm/lens-vm ssh '. ~/lens/bin/g.sh; relaunch; serve; owa reply; focusbody; 
 Tests/vm/lens-vm pull /Users/admin/lens/shots/r1.png /tmp/r1.png
 ```
 
-- VM `lens-test`: an APFS clone of bansho's `ks-test` (macOS 26.6, admin/admin). Lens started from ssh inherits sshd's
+- VM `lens-test`: the one shared VM (bansho uses it too; macOS 26.6, admin/admin). Lens started from ssh inherits sshd's
   Accessibility + Screen Recording, so nothing has to be granted and nothing appears on the host.
 - Chrome is installed in the VM; `owa reply|new|notes` opens the Outlook Web copy as an app window.
 - `guest/mdgen` is a deterministic stand-in (fixes the fixture's known typos, keeps line breaks; `email` writes simple
@@ -15,7 +15,7 @@ Tests/vm/lens-vm pull /Users/admin/lens/shots/r1.png /tmp/r1.png
   (`open -g -a UTM` first if UTM isn't running). macOS quits a windowless UTM after ~5 min and the VM dies with it
   (port 2222 then refuses); `defaults write com.utmapp.UTM NSDisableAutomaticTermination -bool YES` stops that
   (set on the owner's Mac 2026-12-09).
-- Another VM for parallel work: `tart clone ks-test lens-jobs`, then `LENS_VM=lens-jobs Tests/vm/lens-vm sync|run|ssh …`
+- Another VM for parallel work: `tart clone lens-test lens-jobs` (delete it after), then `LENS_VM=lens-jobs Tests/vm/lens-vm sync|run|ssh …`
   (its build, key and log live in `~/Library/Caches/LensBuild/vm-lens-jobs`, apart from `lens-test`'s).
 - `cases/activity.sh` needs the ssh alias `selftest` (the VM's own sshd, a test-only key), set up once in the VM:
   `ssh-keygen -q -t ed25519 -N "" -f ~/.ssh/selftest; cat ~/.ssh/selftest.pub >> ~/.ssh/authorized_keys;`
@@ -29,7 +29,7 @@ Tests/vm/lens-vm job NAME BRIEF.md [REPO…]   # bundle REPOs (PATH or name=PATH
                                              # copy the brief, start `claude -p … --dangerously-skip-permissions` detached (env: ~/.config/lens-agent/env), log ~/NAME.log
 Tests/vm/lens-vm job-status NAME             # one-shot status: RUNNING / DONE (exit N), recent commits, dirty files, VM disk free
 Tests/vm/lens-vm job-log NAME [LINES]        # tail the log (default 60 lines)
-Tests/vm/lens-vm job-fetch NAME              # fetch each clone's main into its host repo as branch vm/NAME (review, then merge by hand)
+Tests/vm/lens-vm job-fetch NAME              # fetch each clone's main into its host repo as branch vm/NAME, then delete the clone in the VM (kept if dirty)
 ```
 
 ### VM worker rules (mandatory for every agent & orchestrator)
