@@ -240,7 +240,8 @@ enum SSHSpaces {
 
     // MARK: CLI
 
-    /// `Lens ssh-space HOST [PANES] [--run "CMD | CMD"]`: the palette row from a terminal; a `[pam]` server's password
+    /// `Lens ssh-space HOST [PANES] [--run "CMD | CMD"] [--password]`: the palette row from a terminal; a `[pam]` server's password
+    /// (or any server's with `--password`, the form's `Log in with a password` box)
     /// is read from stdin (no echo), served to the panes from this process until they took it or it expired (60 s).
     /// `--run` = the form's Then run box (empty: nothing typed); without it the server's `[run]` line.
     static func cliSpace(_ rawArgs: [String]) async -> Int32 {
@@ -251,15 +252,17 @@ enum SSHSpaces {
             runArg = args[i + 1]
             args.removeSubrange(i...(i + 1))
         }
+        var askPassword = false
+        if let i = args.firstIndex(of: "--password") { askPassword = true; args.remove(at: i) }
         guard let host = args.first, SSHSpace.isValidHost(host) else {
-            print("Lens ssh-space HOST [PANES] [--run \"CMD | CMD\"]: HOST is an ssh name (no spaces, not starting with -)"); return 2
+            print("Lens ssh-space HOST [PANES] [--run \"CMD | CMD\"] [--password]: HOST is an ssh name (no spaces, not starting with -)"); return 2
         }
         guard let panes = SSHSpace.panes(args.count > 1 ? args[1] : "") else { print("PANES is 1–\(SSHSpace.maxPanes) (empty = 2)"); return 2 }
         guard Executor.findRex() != nil else { print("Needs Rex (rex not found: install Rex.app)"); return 1 }
         let r = rules
         var server: HandoffServer?
         var handoff: String?
-        if r.isPAM(host) {
+        if r.isPAM(host) || askPassword {
             guard var secret = readSecret(prompt: "Password for \(host): ") else { print("no password given"); return 1 }
             defer { HandoffStore.zero(&secret) }
             do {

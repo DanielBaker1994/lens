@@ -1779,7 +1779,11 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func handleSSHForm(_ k: KeyStroke) -> Bool {
         if let cur = model.sshPanelMode, let mode = SSHPanelMode.mode(for: k, current: cur) { switchSSHPanel(to: mode); return true }
         let boxes: [PaletteModel.SSHField] = model.ssh.transfer ? [.password]
-            : model.sshNeedsPassword ? [.host, .panes, .run, .password] : [.host, .panes, .run]
+            : [.host, .panes, .run] + (model.sshToggleShown ? [.usePassword] : []) + (model.sshNeedsPassword ? [.password] : [])
+        // Space on the checkbox toggles it (it has no text field to take the key)
+        if model.ssh.field == .usePassword, model.sshToggleShown, k.keyCode == 49, !k.cmd, !k.ctrl, !k.opt, !k.shift {
+            model.sshSetUsePassword(!model.ssh.usePassword); return true
+        }
         if k.cmdOnly, k.keyCode == 36 || k.keyCode == 76 { connectSSH(replace: true); return true }   // ⌘⏎: replace the open session
         let intent = NavigationKey.classify(k, allowTabCycle: true, isQueryEmpty: false)
         switch intent {
@@ -1829,9 +1833,10 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let panes = SSHSpace.panes(model.ssh.panes) else {
             model.ssh.note = "Panes: 1–\(SSHSpace.maxPanes) (empty = \(SSHSpace.defaultPanes))"; model.ssh.field = .panes; model.focusTick += 1; return
         }
-        let pam = model.ssh.rules.isPAM(host)
+        let pam = model.ssh.rules.isPAM(host) || model.sshUsePassword
+        if pam { model.ssh.password = PasswordPaste.clean(model.ssh.password) }
         if pam && model.ssh.password.isEmpty {
-            model.ssh.note = "\(host) logs in with a password: type it (⌘V pastes)"; model.ssh.field = .password; model.focusTick += 1; return
+            model.ssh.note = "\(host): type the password (⌘V pastes)"; model.ssh.field = .password; model.focusTick += 1; return
         }
         var handoff: String?
         if pam {

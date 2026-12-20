@@ -235,3 +235,36 @@ import Testing
         #expect(SSHChoices.complete(all, typed: "", limit: 2) == ["prod-web", "utm"])
     }
 }
+
+@Suite struct PasswordPasteAndRoundTripTests {
+    static let awkward = "  $HOME `id` \"q\" 'q' \\ ! % ; & | < > * ? { } ~ # \u{20}\u{20} é ü 日本 end  "
+
+    @Test func cleanStripsOneTrailingLineBreakOnly() {
+        #expect(PasswordPaste.clean("abc") == "abc")
+        #expect(PasswordPaste.clean("abc\n") == "abc")
+        #expect(PasswordPaste.clean("abc\r\n") == "abc")
+        #expect(PasswordPaste.clean("abc\r") == "abc")
+        #expect(PasswordPaste.clean("abc\n\n") == "abc\n")
+        #expect(PasswordPaste.clean("abc \n") == "abc ")
+        #expect(PasswordPaste.clean("abc ") == "abc ")
+        #expect(PasswordPaste.clean("") == "")
+    }
+
+    @Test func awkwardPasswordIsByteExactOverTheSocket() throws {
+        let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("lh-\(UInt32.random(in: 0...UInt32.max))")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = HandoffStore(tag: "\(Int.random(in: 10000...99999))")
+        let server = try HandoffServer(store: store, folder: dir)
+        server.start()
+        defer { server.stop() }
+        let bytes = Array(Self.awkward.utf8)
+        let id = store.issue(bytes, uses: 1)
+        #expect(HandoffServer.fetch(id, folder: dir) == bytes)
+    }
+
+    @Test func sshpassArgumentsNeverCarryThePassword() {
+        let a = SSHSpace.sshpassArguments(ssh: "/usr/bin/ssh", host: "utm-nopam", rc: nil, prompt: "assword")
+        #expect(a.contains("-e") && !a.contains("-p"))
+        #expect(!a.joined(separator: " ").contains("HOME") && !a.joined(separator: " ").contains("日本"))
+    }
+}

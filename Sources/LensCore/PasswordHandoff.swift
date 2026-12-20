@@ -210,3 +210,18 @@ public final class HandoffServer: @unchecked Sendable {
         return addr
     }
 }
+
+/// What a pasted password becomes before it is issued: ONE trailing line break (`\r\n`, `\n` or `\r`) comes off,
+/// nothing else (a password may contain, start or end with spaces and tabs).
+/// Usage: `PasswordPaste.clean("pa ss \n")` → `"pa ss "`.
+public enum PasswordPaste {
+    public static func clean(_ s: String) -> String {
+        // "\r\n" is one Character in Swift, so work on the unicode scalars
+        var u = Array(s.unicodeScalars)
+        if u.last == "\n" { u.removeLast(); if u.last == "\r" { u.removeLast() } }
+        else if u.last == "\r" { u.removeLast() }
+        var out = String.UnicodeScalarView()
+        out.append(contentsOf: u)
+        return String(out)
+    }
+}

@@ -344,8 +344,13 @@ struct UIConsistencyGuardTests {
         let spaces = Self.read("Sources/Lens/Core/SSHSpaces.swift")
         #expect(palette.contains("sshBox(\"Then run\", hint: \"typed after login · | = per pane\""),
                 "the form lost its Then run box (docs/UI-SURFACES.md §2.2 SSH to server)")
-        #expect(palette.contains("case host, panes, run, password"), "Then run sits after Panes, before Password")
-        #expect((Self.body(of: "handleSSHForm", in: Self.lensApp) ?? "").contains("[.host, .panes, .run]"), "Tab must reach Then run")
+        #expect(palette.contains("case host, panes, run, usePassword, password"), "Then run sits after Panes; the checkbox between Then run and Password")
+        #expect((Self.body(of: "handleSSHForm", in: Self.lensApp) ?? "").contains("[.host, .panes, .run] + (model.sshToggleShown ? [.usePassword] : [])"), "Tab must reach Then run and the checkbox")
+        let connectBody = Self.body(of: "connectSSH", in: Self.lensApp) ?? ""
+        #expect(connectBody.contains("isPAM(host) || model.sshUsePassword") && connectBody.contains("PasswordPaste.clean("), "connectSSH honours the checkbox and strips one line break")
+        #expect(spaces.contains("\"--password\"") && Self.read("Sources/Lens/main.swift").contains("[--password]"), "Lens ssh-space --password is the CLI twin of the checkbox")
+        #expect(!connectBody.contains("\\(model.ssh.password") && !connectBody.contains("SSHPASS"), "the password is never logged")
+        #expect(Self.doc.contains("Log in with a password") && Self.doc.contains("--password"), "docs/UI-SURFACES.md lost the checkbox / --password")
         let connect = Self.body(of: "connectSSH", in: Self.lensApp) ?? ""
         #expect(connect.contains("SSHRun.commands(") && connect.contains("recordSSHRun("), "connectSSH must split Then run per pane and remember it")
         #expect((Self.body(of: "openSSHForm", in: Self.lensApp) ?? "").contains("sshRefreshRun()"), "the form opens with Then run prefilled")

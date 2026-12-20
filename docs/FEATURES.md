@@ -292,8 +292,10 @@ tested. "Copy" = the Outlook Web copy in `Tests/fixtures/` (real Outlook Web mar
 - **Offered:** in every terminal (Ghostty, Terminal, iTerm, Rex). Typing `ssh` or a server's name finds
   it. Not global: it belongs to the terminal. Without Rex the row says **Needs Rex** and does nothing.
 - **You:** Server (completions from `~/.ssh/config` + Includes and ssh.ini, recently used first, any name allowed;
-  the most recent one is highlighted, ⏎ takes it) → `Tab` → Panes (1–8, empty = 2) → `Tab` → Password (only for a
-  server matching a `[pam]` line in ssh.ini; hidden, `⌘V` pastes) → `⏎`.
+  the most recent one is highlighted, ⏎ takes it) → `Tab` → Panes (1–8, empty = 2) → `Tab` → `Log in with a password`
+  (checkbox for any server that is not `[pam]`; `Space` toggles, off on every open, never remembered; CLI `--password`) →
+  Password (a server matching a `[pam]` line in ssh.ini, or with the box on; hidden, `⌘V` pastes, one trailing line
+  break is dropped) → `⏎`.
 - **Lens:** kills the Rex session labelled with the server (always a new session), makes one with `rex new SERVER`
   (`--env LENS_SSH_INI` / `SSH_AUTH_SOCK` on the session and every split), splits it down with `rex split --split=below`
   into equal rows (whole percents), types `Lens ssh SERVER` into each block (`rex send` + `send-key enter`, 0.4 s apart:

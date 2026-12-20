@@ -130,7 +130,7 @@ final class LensPanel: LensMovablePanel {
         case .sshForm:
             let rows = CGFloat(model.sshSuggestionsVisible ? min(model.sshSuggestions.count, 6) : 0) * 28
             // Server · Panes · Then run (+ Password for a [pam] server); a transfer shows Server + Password only
-            return NSSize(width: w, height: chrome + 40 + (model.sshPanelMode == nil ? 0 : PaletteView.panelStripHeight) + (model.ssh.transfer ? 46 : 3 * 46) + (model.sshNeedsPassword ? 46 : 0) + rows + (model.ssh.note == nil ? 0 : 30) + (model.sshOpenSession == nil ? 0 : 30))
+            return NSSize(width: w, height: chrome + 40 + (model.sshPanelMode == nil ? 0 : PaletteView.panelStripHeight) + (model.ssh.transfer ? 46 : 3 * 46) + (model.sshToggleShown ? 46 : 0) + (model.sshNeedsPassword ? 46 : 0) + rows + (model.ssh.note == nil ? 0 : 30) + (model.sshOpenSession == nil ? 0 : 30))
         case .scpLine:
             // the one step wider than the palette: the whole scp line in one row (approved design A)
             let rows = CGFloat(min(model.scpShown.count, PaletteView.scpListRows))
@@ -221,7 +221,7 @@ final class PaletteModel {
     }
 
     /// The boxes of SSH to server… (`.sshForm`).
-    enum SSHField: Hashable { case host, panes, run, password }
+    enum SSHField: Hashable { case host, panes, run, usePassword, password }
     struct SSHForm {
         var host = ""
         var panes = ""
@@ -235,6 +235,8 @@ final class PaletteModel {
         var openSessions: [String: String] = [:]
         /// held only until ⏎: then copied to the handoff (bytes, zeroed after) and cleared here
         var password = ""
+        /// the `Log in with a password` checkbox (any server not in `[pam]`); never remembered, off on every open
+        var usePassword = false
         var field: SSHField = .host
         /// every server name, recent first (~/.ssh/config + Includes, ssh.ini)
         var choices: [String] = []
@@ -268,7 +270,26 @@ final class PaletteModel {
     /// The Then run box shows a carried-over value (typed earlier for this server, not `[run]`, not edited now).
     var sshRunRemembered: Bool { !ssh.transfer && !ssh.runEdited && ssh.runMemory[SSHRun.key(sshTarget)] != nil }
     /// The Password box shows only for a `[pam]` server.
-    var sshNeedsPassword: Bool { ssh.transfer || ssh.rules.isPAM(sshTarget) }
+    var sshNeedsPassword: Bool { ssh.transfer || ssh.rules.isPAM(sshTarget) || sshUsePassword }
+    /// The `Log in with a password` checkbox shows for any SSH server that is not `[pam]` (a `[pam]` server always asks).
+    var sshToggleShown: Bool { !ssh.transfer && !ssh.rules.isPAM(sshTarget) }
+    /// The box counts only while it is shown.
+    var sshUsePassword: Bool { ssh.usePassword && sshToggleShown }
+    /// A different server: a typed password belonged to the old one (never carried over), a checkbox that no longer shows can't keep the focus.
+    func sshTargetReset() {
+        guard !ssh.transfer else { return }
+        if !ssh.password.isEmpty { ssh.password = "" }
+        if !sshToggleShown { ssh.usePassword = false; if ssh.field == .usePassword { ssh.field = .run } }
+        if !sshNeedsPassword && ssh.field == .password { ssh.field = .run }
+    }
+    /// Turns the checkbox on / off: on moves to Password, off forgets what was typed there.
+    func sshSetUsePassword(_ on: Bool) {
+        guard sshToggleShown || !on else { return }
+        ssh.usePassword = on
+        if on { ssh.field = .password } else { ssh.password = "" }
+        focusTick += 1
+        onLayout?()
+    }
     /// The Then run box for `host` before any edit: the last value typed for it, else its `[run]` line.
     func sshRunPrefill(_ host: String) -> String {
         SSHRun.prefill(host: host, remembered: ssh.runMemory, configured: ssh.rules.runLine(for: host))
@@ -1791,6 +1812,7 @@ struct PaletteView: View {
             return "⏎ \(model.acceptVerb)   \(model.scp.part.isText ? (list ? "↑↓ Move   ⌃Y Next" : "↓ List   ⌃Y Complete") : "⌃Y Mark")   Tab Next part   ⌘1–⌘3 Mode   ⌃R Swap\(pick)\(list && model.scpShown.contains(where: \.forgettable) ? "   ⌫ Forget" : "")   \(list ? "Esc Close list" : esc)"
         case .sshForm:
             if model.ssh.transfer { return "⏎ \(model.acceptVerb)   ⌘V Paste   \(esc)" }
+            if model.ssh.field == .usePassword { return "⏎ \(model.acceptVerb)   Space Use password   Tab Next box   ⌘1–⌘3 Mode   \(esc)" }
             if model.sshOpenSession != nil { return "⏎ Switch   ⌘⏎ Replace   Tab Next box   ⌘1–⌘3 Mode\(model.ssh.field == .host && !model.sshSuggestions.isEmpty ? "   ↑↓ Server" : "")   \(esc)" }
             return "⏎ \(model.acceptVerb)   Tab Next box   ⌘1–⌘3 Mode\(model.ssh.field == .host && !model.sshSuggestions.isEmpty ? "   ↑↓ Server" : "")   ⌘V Paste   \(esc)"
         case .mark:
@@ -2170,6 +2192,7 @@ struct PaletteView: View {
                     .frame(width: 260)
             }
           }
+            if model.sshToggleShown { sshPasswordToggle }
             if model.sshNeedsPassword {
                 sshBox("Password", hint: "typed every time, never stored") {
                     SecureField("for \(model.sshTarget)", text: $model.ssh.password)
@@ -2183,7 +2206,7 @@ struct PaletteView: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .onChange(of: model.sshTarget) { model.sshRefreshRun(); sshTargetChanged() }
+        .onChange(of: model.sshTarget) { model.sshTargetReset(); model.sshRefreshRun(); sshTargetChanged() }
     }
 
     /// `remembered ×` beside Then run: this value is a carry-over from an earlier login; × forgets it.
@@ -2231,6 +2254,30 @@ struct PaletteView: View {
         .padding(3)
         .lensPillTrack()
         .frame(height: Self.panelStripHeight - 8)
+    }
+
+    /// `Log in with a password`: a 24 pt checkbox under Then run (no text field: the focus ring is drawn from `ssh.field`).
+    private var sshPasswordToggle: some View {
+        let on = model.ssh.usePassword, focused = model.ssh.field == .usePassword
+        return HStack(spacing: 10) {
+            Text("Login").font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary).frame(width: 78, alignment: .trailing)
+            Button { model.sshSetUsePassword(!model.ssh.usePassword) } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: on ? "checkmark.square.fill" : "square").font(.system(size: 17))
+                        .foregroundStyle(on ? AnyShapeStyle(LensInk.accent) : AnyShapeStyle(.secondary))
+                    Text("Log in with a password").font(.system(size: 15))
+                }
+                .padding(.horizontal, 8).frame(minHeight: 28)
+                .overlay(RoundedRectangle(cornerRadius: 7).stroke(focused ? LensInk.accent : .clear, lineWidth: 2))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).focusable(false)
+            .accessibilityLabel("Log in with a password").accessibilityValue(on ? "on" : "off")
+            .accessibilityIdentifier("ssh-use-password")
+            Text("no key · typed every time, never stored").font(.system(size: 11)).foregroundStyle(.tertiary).lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .frame(minHeight: 38)
     }
 
     private func sshBox<Field: View>(_ label: String, hint: String, chip: AnyView? = nil, @ViewBuilder field: () -> Field) -> some View {

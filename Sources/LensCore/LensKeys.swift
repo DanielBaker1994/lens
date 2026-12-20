@@ -86,7 +86,7 @@ public enum LensKeys {
         r(.fileSet, "Space", "Mark the row"), r(.fileSet, "⌫", "Take out of the set (the files stay)"), r(.fileSet, "⌘Z", "Undo"), r(.fileSet, "⌃A", "Mark every row shown"),
         r(.fileSet, "⌘C", "Copy the paths"),
         r(.form, "⏎", "Connect / run (SSH to server… with that session already open: switch to it, nothing is closed)"), r(.form, "⌘⏎", "Replace the open Rex session of that server with a fresh one (SSH)"),
-        r(.form, "↓", "Open the completion list (SCP line; ⌃Y too)"), r(.form, "⌃O", "Pick files… to send (SCP local → remote)"), r(.form, "⌘1–⌘3  ⌃Tab  ⌃⇧Tab", "Mode: SSH · SCP ↓ Download · SCP ↑ Upload (the server carries over)"), r(.form, "Tab", "Next part"), r(.form, "⌃Y", "Complete (SCP line); in Send: mark files in a terminal"), r(.form, "⌃R", "Swap direction (SCP line)"),
+        r(.form, "↓", "Open the completion list (SCP line; ⌃Y too)"), r(.form, "⌃O", "Pick files… to send (SCP local → remote)"), r(.form, "⌘1–⌘3  ⌃Tab  ⌃⇧Tab", "Mode: SSH · SCP ↓ Download · SCP ↑ Upload (the server carries over)"), r(.form, "Tab", "Next part"), r(.form, "Space", "Turn on / off the Log in with a password box (SSH, on the checkbox)"), r(.form, "⌃Y", "Complete (SCP line); in Send: mark files in a terminal"), r(.form, "⌃R", "Swap direction (SCP line)"),
         r(.form, "⌫", "Forget the highlighted remembered path (SCP line)"),
         r(.grammarFast, "⌘⏎", "Polish in the window (the clipboard is not touched)"), r(.grammarFast, "⌃C  ⌘⇧C", "Copy the polished text to the clipboard (⌘C too while the result has the keyboard)"),
         r(.grammarFast, "⌘1–⌘3", "Engine: Haiku · Sonnet · Apple FM"), r(.grammarFast, "⌘P", "Show / hide the prompt Markdown of the engine"),
