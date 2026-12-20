@@ -7,6 +7,9 @@
 #   4. a wrong password: the block says so
 #   5. the palette row: Server box (completion), Tab, Panes; then the [pam] server with the password pasted (⌘V)
 #   6. SCP local → remote to a [pam] server: the Password box once (after ⏎ on the line), the shared connection opens with it, both files land
+#   7. NOT in [pam]: `Lens ssh-space utm-nopam 2 --password` (checkbox twin): password with every awkward character piped on stdin,
+#      2 blocks logged in, no second prompt, wrong password line, no SSHPASS / password in any argv, ps or log; the palette
+#      checkbox (Tab, Space, ⌘V) with screenshots: off, on (Password box + focus ring), a [pam] server (no checkbox)
 # Needs: utm-ubuntu up (192.168.64.1:2222, Tests/vm/README.md), Rex.app (its rex CLI) + sshpass in ~/.local/bin.
 # Rex words: session (was workspace), block (was pane). The test uses the default Rex server and only touches the sessions
 # labelled utm / utm-pam.
@@ -23,7 +26,7 @@ export SSH_AUTH_SOCK=$T/agent.sock
 export LENS_SSH_INI=$T/ssh.ini
 sessids() { rex ls --json | python3 -c "import json,sys; print(' '.join(x['session_id'] for x in json.load(sys.stdin)['sessions'] if x.get('label')=='$1'))"; }
 killsess() { for l in "$@"; do for id in $(sessids "$l"); do rex kill "$id" >/dev/null 2>&1; done; done; }
-tidy() { killsess utm utm-pam; [ -n "$SSH_AGENT_PID" ] && kill $SSH_AGENT_PID 2>/dev/null; PW=; true; }
+tidy() { killsess utm utm-pam utm-nopam; [ -n "$SSH_AGENT_PID" ] && kill $SSH_AGENT_PID 2>/dev/null; PW=; true; }
 trap tidy EXIT
 
 # the test key (passphrase documented in ~/.ssh/config) in an agent the Rex blocks inherit (Lens copies SSH_AUTH_SOCK with --env)
@@ -164,6 +167,49 @@ check "pam upload: the log says password: (given), never the password" 'tail -n 
 ssh utm "rm -f /tmp/pamup-*-$TAG.txt" 2>/dev/null
 ssh -o ControlPath=$HOME/Library/Caches/lens/cm/%C -O exit utm-pam 2>/dev/null
 pkill -x Terminal
+
+# 7. a server that is NOT in [pam]: the checkbox's CLI twin. pamtest gets a password with every awkward character
+#    (leading and trailing spaces too); the real password is restored in the pam section's chpasswd at the end of the run.
+grep -q '^Host utm-nopam$' ~/.ssh/config || printf '\n# Lens VM test (ssh-space.sh): same user as utm-pam, but not in [pam]\nHost utm-nopam\n  HostName 192.168.64.1\n  Port 2222\n  User pamtest\n  StrictHostKeyChecking accept-new\n' >> ~/.ssh/config
+PW2='  $HOME `id` "q" '"'q'"' \ ! % ; & | < > * ? { } ~ #   é ü 日本 end  '
+printf 'pamtest:%s\n' "$PW2" | ssh utm 'sudo chpasswd' || echo "  chpasswd failed"
+killsess utm-nopam; LOGN=$(wc -l < $LOG)
+printf '%s\n' "$PW2" | $LENS ssh-space utm-nopam 2 --run 'echo RUNONCE-$$ | echo RUNONCE-$$' | tee $T/out7 &
+CLI=$!
+sleep 3; PSOUT=$(ps -axww -o command=); wait $CLI
+W7=$(ws utm-nopam); N=($(panes $W7))
+check "nopam --password: 2 blocks" '[ ${#N[@]} = 2 ]'
+check "nopam --password: both blocks logged in as pamtest, no second prompt" 'for p in $N; do waitp $p "pamtest@" 40 || exit 1; readp $p | grep -qiE "password:|Permission denied" && exit 1; done; true'
+check "nopam --password: the Then run command was typed once per pane" 'for p in $N; do [ "$(readp $p 100 | grep -c "^.*RUNONCE-[0-9]*$")" -ge 1 ] || exit 1; done'
+check "nopam --password: no SSHPASS and no password in any process argv" '! echo "$PSOUT" | grep -E "SSHPASS|[Ss]sh.*(\\$HOME|q.*日本)" | grep -v grep | grep -q .'
+check "nopam --password: the password is in no block, no output, no log" '! { for p in $N; do readp $p 400; done; cat $T/out7; tail -n +$((LOGN+1)) $LOG; } | grep -qF -- "$PW2"'
+printf 'not-the-password\n' | $LENS ssh-space utm-nopam 1 --password >/dev/null
+R7=$(panes $(ws utm-nopam)); waitp $R7 "Wrong password for utm-nopam" 40
+check "nopam --password, wrong password: the block says so" 'readp $R7 | grep -qF "Wrong password for utm-nopam"'
+check "nopam without --password: not asked (a key or plain ssh, no handoff)" '! { $LENS ssh-space utm-nopam 1 </dev/null | grep -q "password: (given)"; }'
+killsess utm-nopam
+
+# 7b. the palette: Server, Tab ×3 → the checkbox (focus ring), Space, ⌘V the awkward password, ⏎
+relaunch; pkill -x Terminal; sleep 1; open -a Terminal; sleep 3; LOGN=$(wc -l < $LOG)
+L dev-run terminal-ssh-space; waitlog "SSH to server…: [0-9]+ servers known" 10; sleep 0.6
+~/lens/bin/typekeys 'utm-nopam'; sleep 0.4
+shot ssh-gui-4-checkbox-off
+~/lens/bin/keytap 48; sleep 0.2; ~/lens/bin/keytap 48; sleep 0.2; ~/lens/bin/keytap 48; sleep 0.3   # Panes, Then run, the checkbox
+~/lens/bin/keytap 49; sleep 0.4                                                                  # Space: on, focus moves to Password
+printf '%s' "$PW2" | pbcopy; ~/lens/bin/keytap 9 cmd; sleep 0.4; printf '' | pbcopy
+shot ssh-gui-5-checkbox-on
+~/lens/bin/keytap 36; waitlog "session “utm-nopam” .*password: \(given\)" 20
+K7=($(panes $(ws utm-nopam)))
+check "palette checkbox: 2 blocks logged in as pamtest with the pasted password" '[ ${#K7[@]} = 2 ] && for p in $K7; do waitp $p "pamtest@" 40 || exit 1; done'
+check "palette checkbox: the password is in no block and not in the log" '! { for p in $K7; do readp $p 400; done; tail -n +$((LOGN+1)) $LOG; } | grep -qF -- "$PW2"'
+killsess utm-nopam
+L dev-run terminal-ssh-space; waitlog "SSH to server…: [0-9]+ servers known" 10; sleep 0.6
+~/lens/bin/typekeys 'utm-pam'; sleep 0.5
+shot ssh-gui-6-pam-no-checkbox
+~/lens/bin/keytap 53; sleep 0.3; ~/lens/bin/keytap 53; sleep 0.3
+# restore pamtest's random password so the earlier sections stay valid on a re-run (each run sets its own anyway)
+printf 'pamtest:%s\n' "$PW" | ssh utm 'sudo chpasswd' 2>/dev/null
+PW2=
 PW=
 
 [ $fails = 0 ] && echo PASS || echo "FAIL ($fails)"
