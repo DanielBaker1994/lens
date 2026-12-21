@@ -146,10 +146,14 @@ public struct ThreadContext: Equatable, Sendable {
         var out: [(name: String, text: String)] = []
         let lead = ns.substring(to: first.location)
         let hasLead = !lead.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        if hasLead && leadingIsMessage { out.append(("", lead)) }
+        // a lead counts as a message only when it looks like a body (several lines or long), not a subject line / toolbar text
+        let leadLines = lead.split(whereSeparator: \.isNewline).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.count
+        let leadIsBody = leadLines > 1 || lead.trimmingCharacters(in: .whitespacesAndNewlines).count > 80
+        let leadAsMessage = hasLead && leadingIsMessage && leadIsBody
+        if leadAsMessage { out.append(("", lead)) }
         for (i, b) in bs.enumerated() {
             let end = i + 1 < bs.count ? bs[i + 1].location : ns.length
-            let start = (i == 0 && hasLead && !leadingIsMessage) ? 0 : b.location   // stray text above the first header goes with it
+            let start = (i == 0 && hasLead && !leadAsMessage) ? 0 : b.location   // stray text above the first header goes with it
             out.append((b.name, ns.substring(with: NSRange(location: start, length: end - start))))
         }
         return out

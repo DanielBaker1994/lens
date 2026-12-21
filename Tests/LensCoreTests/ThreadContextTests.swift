@@ -91,6 +91,14 @@ import Foundation
         #expect(ThreadContext.make(raw: "  \n ", source: .composeQuote) == nil)
     }
 
+    @Test func readingPaneSubjectLeadIsNotAMessage() throws {
+        let hdr = "Anna Lee <anna@x.com>\nTo: Dan Baker\nBody one.\n\nRaj Patel <raj@x.com>\nTo: Dan Baker\nBody two."
+        let subj = try #require(ThreadContext.make(raw: "Q3 launch timeline\n" + hdr, source: .readingPane))
+        #expect(subj.messageCount == 2)
+        let body = try #require(ThreadContext.make(raw: "Thanks all, see below.\nI will follow up on Friday.\n\n" + hdr, source: .readingPane))
+        #expect(body.messageCount == 3)
+    }
+
     @Test func ownerMatchingNeedsEveryPart() {
         let me = ThreadContext.ownerTokens("Dan Baker")
         #expect(ThreadContext.isOwner("Baker, Dan", tokens: me))
