@@ -282,7 +282,7 @@ public enum ChromeBookmarks {
         return marked.isSuperset(of: all) ? marked.subtracting(all) : marked.union(all)
     }
 
-    /// Deduplicated URLs across targets in display order .
+    /// Deduplicated URLs across targets in display order.
     public static func resolvedURLs(for items: [ChromeItem]) -> [String] {
         var seen = Set<String>()
         var out: [String] = []
