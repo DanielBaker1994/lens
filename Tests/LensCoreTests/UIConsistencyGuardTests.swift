@@ -112,7 +112,6 @@ struct UIConsistencyGuardTests {
                                ("\"circle\")", Self.body(of: "fileRow", in: palette) ?? "")] {
             #expect(!surface.contains(old), "UI audit F16 / F5: `\(old)` is back; use the glossary's word (docs/UI-SURFACES.md §0)")
         }
-        #expect(Self.lensApp.contains("\"Reply drafted\""), "a drafted reply's toast says Reply drafted, not N fixes")
     }
 
     /// UI audit F11: nothing in the palette closes by itself; a started transfer closes it at once (no "Started…" panel).

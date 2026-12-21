@@ -187,25 +187,13 @@ enum Executor {
         var mineRange: NSRange?
         var allowReplace = true
         var safetyNote = ""
-        var threadContext: String?
-        if (a.mineOnly || a.replyContext) && !text.isEmpty {
+        if a.mineOnly && !text.isEmpty {
             let parts = EmailSplit.split(text, windowTitle: selectAll ? ctx.windowTitle : nil)
             let restLen = (parts.rest as NSString).length
             let sigLen = (parts.signature as NSString).length
             isReply = restLen > 0
             untouched = restLen
-            if a.replyContext {
-                guard restLen > 0 else {
-                    return .failed("No quoted reply thread found in this message.")
-                }
-                guard !parts.mine.isEmpty else {
-                    return .failed("Nothing found above the quoted reply thread — type rough notes at the top first.")
-                }
-                text = parts.mine
-                threadContext = parts.rest
-                mineRange = NSRange(location: 0, length: parts.mineLength)
-                selectAll = false
-            } else if selectAll {
+            if selectAll {
                 if restLen > 0 || sigLen > 0 {
                     guard !parts.mine.isEmpty else {
                         return .failed("Nothing found above the quoted reply thread.")
@@ -239,8 +227,8 @@ enum Executor {
             Log.info("run", "\(a.id) your message: \(parts.mineLength) chars; signature untouched: \(sigLen) chars; quoted thread untouched: \(restLen) chars; uncertain=\(parts.uncertain)")
         }
         // web editors report each typed line as one "\n": make them paragraphs so the agent and Markdown keep them
-        if a.output == .replace && (a.mineOnly || a.replyContext) && !a.keepLines { text = EmailText.paragraphs(text) }
-        Log.info("run", "\(a.id) input: \(a.input.rawValue), \(text.count) chars\(threadContext.map { " + \($0.count) chars thread context" } ?? "")\(selectAll ? " (whole field)" : "")\(files.isEmpty ? "" : ", \(files.count) files")")
+        if a.output == .replace && a.mineOnly && !a.keepLines { text = EmailText.paragraphs(text) }
+        Log.info("run", "\(a.id) input: \(a.input.rawValue), \(text.count) chars\(selectAll ? " (whole field)" : "")\(files.isEmpty ? "" : ", \(files.count) files")")
         if a.input != .none && text.isEmpty { return .failed("Nothing to work on: no selection or text found in \(ctx.appName).") }
         if a.run.hasPrefix("lens:") {
             return await builtin(
@@ -267,11 +255,10 @@ enum Executor {
         values["files"] = files.map(Template.quote).joined(separator: " ")
         var file: URL?
         defer { if let file { try? FileManager.default.removeItem(at: file) } }
-        let fileInput = threadContext.map { ReplyPrompt.format(notes: text, thread: $0) } ?? text
         if Template.usesFile(a.run) {
             try? FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
             let f = cache.appendingPathComponent("\(runSlug).md")
-            do { try fileInput.write(to: f, atomically: true, encoding: .utf8) } catch { return .failed("Could not write temporary file: \(error.localizedDescription)") }
+            do { try text.write(to: f, atomically: true, encoding: .utf8) } catch { return .failed("Could not write temporary file: \(error.localizedDescription)") }
             values["file"] = f.path
             file = f
         }
@@ -297,19 +284,10 @@ enum Executor {
         // 3. output
         var produced = file.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? r.stdout
         var note = file != nil ? r.stdout.trimmingCharacters(in: .whitespacesAndNewlines) : ""
-        if threadContext != nil && produced == fileInput {
-            return .done(note.isEmpty ? "No changes." : "No changes. \(note)")
-        }
         // front matter the input did not have (mdgen's subject line) never goes into the app
         if a.output == .replace, Frontmatter.split(text).meta == nil, case let (meta?, body) = Frontmatter.split(produced) {
             produced = body
             note = [note, meta.trimmingCharacters(in: .whitespacesAndNewlines)].filter { !$0.isEmpty }.joined(separator: "\n")
-        }
-        if threadContext != nil {
-            produced = ReplyPrompt.cleanOutput(produced)
-            if produced.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                return .failed("No reply was generated.")
-            }
         }
         switch a.output {
         case .replace:

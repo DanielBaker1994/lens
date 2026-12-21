@@ -78,7 +78,7 @@ Each row is tied to an app and a situation. Lens looks at:
 | App in front | macOS | every row is limited to its apps |
 | Page URL (Chrome) | Accessibility of the web page | Outlook Web rows only on `outlook.office.com`, `outlook.office365.com`, `outlook.live.com`, `outlook.cloud.microsoft`, `outlook.office365.us` (and Gmail for the writing rows) |
 | Focused field | Accessibility role and value | writing rows only in a message body (`AXTextArea`), never a search box or subject line |
-| Quoted thread in the field | reply-header detection (Outlook `From:/Sent:` block, `On … wrote:`, `-----Original Message-----`, forwards) | Draft reply only on replies; "your part only" for every writing row |
+| Quoted thread in the field | reply-header detection (Outlook `From:/Sent:` block, `On … wrote:`, `-----Original Message-----`, forwards) | Thread context in Grammar fast reads it; "your part only" for every writing row |
 | Selection | Accessibility (text fields and web text) | a selection narrows a writing row to just that text |
 | Thing under the mouse / selected | Accessibility text near the pointer | local or remote file paths, Jira keys |
 | Finder selection | Accessibility of Finder's list | Finder rows; the .eml row only for Markdown files |
@@ -90,7 +90,7 @@ Each row is tied to an app and a situation. Lens looks at:
 
 ## 3. How the writing rows behave (Outlook and Webex)
 
-These rules apply to Fix spelling and grammar, Rewrite as…, Draft reply from my notes and your own prompts.
+These rules apply to Fix spelling and grammar, Rewrite as… and your own prompts.
 
 - **Your part only.** In a reply, Lens splits the message at the reply header. Only the text above it (your part)
   is sent to the agent and replaced. The quoted thread is never sent for rewriting and never pasted over.
@@ -108,7 +108,7 @@ These rules apply to Fix spelling and grammar, Rewrite as…, Draft reply from m
   the fully fixed text on the clipboard.
 - **Plain text stays plain.** Outlook HTML (`mdgen email`) is used only when your text or the result is Markdown
   (lists, **bold**, headings, links); otherwise the result is pasted as plain text in the app's own font.
-- **Putting it back** (Rewrite, Draft reply). Lens brings the app back to the front and selects exactly your part:
+- **Putting it back** (Rewrite). Lens brings the app back to the front and selects exactly your part:
   - plain text fields: by character range;
   - Outlook Web / web editors: Chrome only accepts its own text markers, so Lens finds your part in the page text
     by its first and last words and selects that, then checks the selection is exactly your text before pasting;
@@ -150,14 +150,19 @@ tested. "Copy" = the Outlook Web copy in `Tests/fixtures/` (real Outlook Web mar
 - **Result:** the rewritten text in place; quoted thread untouched.
 - **Tested:** on the copy: "shorter, more direct" and an empty instruction on a reply.
 
-#### Draft reply from my notes
-- **Offered:** only on a reply (a quoted thread is below your text).
-- **You:** type rough notes above the thread ("yes friday works / legal has to review the 2 clauses first / ask
-  marcus about the billing split") → hyper+space → Draft reply from my notes → preview → ⏎.
-- **Lens:** sends your notes plus the thread (marked as context only: names and facts) → the agent writes the
-  full reply in your voice → Outlook formatting → replaces only your notes.
-- **Result:** a full, formatted reply where your notes were; the thread below is untouched.
-- **Tested:** preview on the copy; the paste step was fixed for short note lines and needs a fresh test.
+#### Grammar fast with Thread context (Outlook)
+- **Offered:** Grammar fast… with Outlook (desktop) or Outlook Web in front. Replaces the old "Draft reply from my notes" row.
+- **Lens reads (when the window opens):** the quoted chain under your text in the reply body, else the text of the message
+  or conversation open in the reading pane (Accessibility, ≤ 0.4 s, newest ~40 000 characters, never attachments).
+- **You:** a chip **Thread context ⌘T** (on by default) and `Thread: 4 messages · Anna, Raj, you · 1.2k words`; click the line
+  to see exactly what is sent. Type a finished draft, rough notes ("say yes to thursday, ask raj for the numbers") or nothing,
+  then ⌘⏎.
+- **Lens:** writes the thread to a temporary file next to the request (`polish FILE with context CTXFILE`; the agent also reads
+  the bundled `thread-context.md`); only your text may be edited, the thread file must come back unchanged; the file is deleted
+  after the run. Apple FM cannot use it: Sonnet runs and the summary says so.
+- **Result:** the reply body under the box (`Replied with thread · 2.4s · Sonnet · 4 messages`); never the quoted thread (a
+  reply that repeats it is refused). ⌃C copies it, ⌘E opens it as an Outlook draft.
+- **Tested:** Outlook Web fixtures `#thread` and `#pane` with the stub agent; desktop Outlook untested.
 
 #### Paste Markdown as Outlook formatting
 - **Offered:** typing in a message body **and** the clipboard holds Markdown (headings, `**bold**`, lists, links,
@@ -455,7 +460,7 @@ clipboard history, window management, Confluence.
 | Area | Status |
 |---|---|
 | Outlook Web writing rows (grammar, rewrite, paste Markdown) | tested through the real app on the Outlook Web copy |
-| Draft reply | preview tested; paste re-test pending after the short-notes fix |
+| Grammar fast Thread context (Outlook Web fixtures) | tested in the VM (compose quote, reading pane, stub agent); desktop Outlook untested; a real Sonnet round trip checked by hand only |
 | Real Outlook Web (signed in), Outlook desktop | untested |
 | Webex rows | mock API only; refusal path on the real (signed-out) app |
 | scp | tested against the UTM VM; passphrase panel + shared connection: `Tests/vm/cases/scp-reuse.sh` (3 runs in a row) |

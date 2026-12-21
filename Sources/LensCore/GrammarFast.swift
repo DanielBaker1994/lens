@@ -11,6 +11,8 @@ public enum GrammarFast {
     public static let detail = "polish text · Sonnet · Haiku · Apple FM"
     public static let footer = "⌘⏎ Polish   ⌃C Copy   Tab Engine"
     public static let promptFooter = "Esc Close preview"
+    /// the footer while a thread was captured (Outlook): `⌘T` switches the thread context
+    public static let threadFooter = footer + "   ⌘T Thread"
     /// Apple FM's rules (small and strict: it needs them). The Claude engines follow the prompt file instead (`GrammarPrompt`).
     public static let sharedRules = """
     Fix spelling, grammar, punctuation, capitalisation, missing or doubled words, run-on sentences, dictation slips, and broken Markdown (`code', **bold*, [text](url). \
@@ -72,8 +74,10 @@ public enum GrammarFast {
     /// Claude engines (and the test stub) may reword, split and join lines: only empty / preface / front matter and a 30 %–250 % length
     /// (texts over 40 chars) are refused. Apple FM keeps the strict line shape and 50–150 %.
     /// Usage: `GrammarFast.check(original: text, result: out, engine: .appleFM)` → `.ok(t)` / `.refused(why)`
-    public static func check(original: String, result: String, engine: GrammarEngine = .sonnet) -> Verdict {
-        let strict = !engine.runsClaude
+    /// With `thread` (a polish that got the email thread): notes may grow into a whole reply, so no length ratio; a trailing echo of the
+    /// thread is stripped, a reply that still repeats it is refused (`ThreadContext.cleanReply`).
+    public static func check(original: String, result: String, engine: GrammarEngine = .sonnet, thread: String? = nil) -> Verdict {
+        let strict = !engine.runsClaude && thread == nil
         var t = stripWrapper(result, original: original)
         if !original.hasSuffix("\n") { while t.hasSuffix("\n") { t.removeLast() } }
         if t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return .refused("the agent's file is empty") }
@@ -83,6 +87,12 @@ public enum GrammarFast {
             return .refused("starts with a preface (“\(p)…”) the text did not have")
         }
         if t.hasPrefix("---\n") && !original.hasPrefix("---") { return .refused("adds front matter") }
+        if let thread {
+            let c = ThreadContext.cleanReply(t, thread: thread, original: original)
+            if c.leaked { return .refused("the reply repeats the quoted thread") }
+            if c.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return .refused("the agent's file is empty") }
+            return .ok(c.text)
+        }
         if strict, let shape = shapeProblem(original: original, result: t) { return .refused(shape) }
         let n = original.count
         if n > 40 {
@@ -154,8 +164,8 @@ public enum GrammarFast {
     }
 
     /// `claude -p` arguments (same prompt and tools); `model` picks `--model sonnet` / `--model haiku` (Apple FM never runs claude: Sonnet's args).
-    public static func claudeArgs(file: String, note: String? = nil, model: GrammarEngine = .sonnet) -> [String] {
-        ["-p", request(file: file, note: note), "--permission-mode", "auto", "--tools", "Read,Edit", "--strict-mcp-config",
+    public static func claudeArgs(file: String, note: String? = nil, model: GrammarEngine = .sonnet, context: String? = nil) -> [String] {
+        ["-p", request(file: file, note: note, context: context), "--permission-mode", "auto", "--tools", "Read,Edit", "--strict-mcp-config",
          "--disable-slash-commands", "--no-chrome", "--model", model.claudeModel ?? GrammarEngine.sonnet.claudeModel!]
     }
 
@@ -176,9 +186,21 @@ public enum GrammarFast {
         "Polished · " + String(format: "%.1f", seconds) + "s · \(engine.title) · " + (changes == 0 ? "no changes" : changes == 1 ? "1 change" : "\(changes) changes")
     }
 
-    /// The one-line request: `polish FILE`, plus ` — NOTE` on a retry.
-    public static func request(file: String, note: String? = nil) -> String {
-        "polish \(file)" + (note.map { " — \($0)" } ?? "")
+    /// `Replied with thread · 2.4s · Sonnet · 4 messages` (the summary under a reply written from the thread). `fellBackFrom`: Apple FM was
+    /// chosen but cannot use the thread, so this run used Sonnet.
+    public static func replySummary(seconds: Double, engine: GrammarEngine, messages: Int?, fellBackFrom: GrammarEngine? = nil) -> String {
+        var s = "Replied with thread · " + String(format: "%.1f", seconds) + "s · \(engine.title)"
+        if let f = fellBackFrom { s += " (\(f.title) can't use the thread)" }
+        if let n = messages { s += " · \(n) message\(n == 1 ? "" : "s")" }
+        return s
+    }
+
+    /// The one-line request: `polish FILE`, with the thread file named when there is one
+    /// (`polish FILE with context CTXFILE (read thread-context.md for how to use CTXFILE)`), plus ` — NOTE` on a retry.
+    public static func request(file: String, note: String? = nil, context: String? = nil) -> String {
+        "polish \(file)"
+            + (context.map { " with context \($0) (read \(ThreadContext.instructionsFile) for how to use \($0))" } ?? "")
+            + (note.map { " — \($0)" } ?? "")
     }
 }
 
@@ -229,15 +251,17 @@ public struct GrammarHistory: Codable, Equatable, Sendable {
         public var polished: String
         public var durationSeconds: Double
         public var isDraft: Bool
+        /// the polish was written with the email thread as context (the thread itself is never stored)
+        public var usedThread: Bool
 
         public init(id: String = UUID().uuidString, createdAt: Date = Date(), engine: GrammarEngine,
-                    original: String, polished: String, durationSeconds: Double, isDraft: Bool = false) {
+                    original: String, polished: String, durationSeconds: Double, isDraft: Bool = false, usedThread: Bool = false) {
             self.id = id; self.createdAt = createdAt; self.engine = engine
             self.original = original; self.polished = polished; self.durationSeconds = durationSeconds
-            self.isDraft = isDraft
+            self.isDraft = isDraft; self.usedThread = usedThread
         }
 
-        enum CodingKeys: String, CodingKey { case id, createdAt, engine, original, polished, durationSeconds, isDraft }
+        enum CodingKeys: String, CodingKey { case id, createdAt, engine, original, polished, durationSeconds, isDraft, usedThread }
 
         public init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -248,6 +272,7 @@ public struct GrammarHistory: Codable, Equatable, Sendable {
             polished = try c.decode(String.self, forKey: .polished)
             durationSeconds = try c.decode(Double.self, forKey: .durationSeconds)
             isDraft = try c.decodeIfPresent(Bool.self, forKey: .isDraft) ?? false
+            usedThread = try c.decodeIfPresent(Bool.self, forKey: .usedThread) ?? false
         }
 
         /// the rail's one line: the first non-empty line of the original

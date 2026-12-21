@@ -19,7 +19,7 @@
 | Surface | Trigger Context | Supported Actions | Engine / Safety |
 |---|---|---|---|
 | **Email** *(Outlook Desktop, Outlook Web, Gmail)* | Typing in message body | **Review N issues** *(#1 when the orb found issues: opens the Review Drawer)* · **Attach a file set…** *(#1 once a set exists)* · **Fix grammar & spelling · Apple FM** · **Fix & polish writing · Haiku** · **Strip formatting** | Apple on-device `FoundationModels` (~0.7 s) or `mdgen polish` on request; signatures & quoted threads untouched |
-| **Email** *(Replies)* | Typing above a quoted thread | **Draft reply from notes** (reads thread as read-only context) | Word-level diff preview before applying; never auto-sends |
+| **Email** *(Replies)* | Typing above a quoted thread, or a message open in the reading pane | **Grammar fast…** with **Thread context** (reads the thread as read-only context, Sonnet / Haiku) | Written in the window, copied on request; never auto-sends |
 | **Email** *(Outlook + Markdown clipboard)* | Clipboard contains Markdown | **Paste Markdown as formatted email** *(ranked above the writing rows)* | Local `mdgen email` HTML conversion (no AI) |
 | **Webex** *(100% token-free)* | Typing in chat / any chat | **Review N issues** *(#1 when the orb found issues)* · **Fix grammar & spelling · Apple FM** · **Fix & polish writing · Haiku** · **Attach recent file to this chat…** | Keeps valid Webex Markdown; 14-day recent file picker; never auto-sends |
 | **Terminal** *(Ghostty, Terminal, iTerm2)* | Local or remote path selected, hovered, or cwd-resolved | **Mark files on screen…** *(#1 when files are on screen)* · **SCP local → remote** · **SCP remote → local** *(ssh pane, or once server folders are known)* | One line in scp's order (`[Server] : [Remote path] → [Save to]`, `[Send] → [Server] : [Remote path]`), `⌃Y` completes (ghost text, then the list); servers from active `ssh` + `~/external/lens/ssh.ini` + MRU + `~/.ssh/config`; Remote path from the paths you copied with that server (direction + age), then `ssh.ini` folders; `ControlMaster` passphrase reuse; never overwrites downloads; `⌃C` copies the full path; in an `ssh` pane the header names the server; after the first step the header is the task's breadcrumb (**SCP local → remote › Pick files**); header `⚙` menu: **Edit Servers & Folders…** (`ssh.ini`), **Edit SSH Config…**, **Open File Sets…** (plus **Pin Local Folder…**, **Pin Server Folder…** and the Clear rows) |
@@ -85,7 +85,7 @@ Clicking the orb or pressing `⌃⌥⇧⌘Space` opens a compact command palette
 3. **Attach a file set…** — Row 1 once a set exists: the set opens in a compact palette beside the message (never over it); drag its files into the mail.
 4. **Fix grammar & spelling · Apple FM** — On-device Foundation Models pass (greyed out when Apple FM can't run); also fixes light Markdown issues. It only changes plain words: anything that isn't plain letters (service and class names, kebab-case, file names, @mentions, emails, links, Markdown), any capitalised word mid-sentence or seen in the quoted thread (names) stays exactly as written; Markdown it may only repair.
 5. **Fix & polish writing · Haiku** — Press `⏎` to polish, pick a recent rewrite style, or type a custom instruction.
-6. **Draft reply from notes** *(Replies only)* — Turns rough bullet points into a complete reply using the quoted thread below as read-only context.
+6. **Grammar fast… with Thread context** *(Outlook)* — Turns rough notes (or a finished draft, or nothing) into a reply that fits the thread: who is who, what is still open, the tone people use. The thread is read from the quoted chain or the reading pane, never the attachments.
 7. **Strip formatting** *(Instant, no AI)* — Strips pasted bold, underline, shadows, highlights, and mismatched fonts/sizes so every line becomes Outlook's default: one font (Aptos), one size (12 pt), black, no styling, like text pasted from a browser's address bar; blank lines between paragraphs stay. Resets cleanly to your email client's default body font (e.g., Aptos 12).
 
 ![Email Action Palette](images/03-email-palette.png)
@@ -159,7 +159,7 @@ Lens uses a transparent 3-tier writing architecture:
 |---|---|---|---|---|
 | **1. Live Badge** | Lens rules → macOS grammar (`NSSpellChecker`, grammar only) | whole check < 30 ms | 100% local, offline | Live issue count on the floating orb|
 | **2. Quick Grammar** | **Apple `FoundationModels`** *(macOS 26+ Apple Intelligence)* | ~0.7 s warm | 100% on-device, offline | Plain-text grammar & spelling fixes (zero unwanted Markdown) + optional light Markdown cleanup (broken backticks, unclosed links, mismatched bold) |
-| **3. Heavy Rewrites & Fallback** | `mdgen polish` *(via `rex`)* | ~2–5 s | Explicit user trigger only | `Draft reply from notes`, custom tone rewrites, and automatic fallback on Macs where Apple Intelligence is disabled |
+| **3. Heavy Rewrites & Fallback** | `mdgen polish` *(via `rex`)* | ~2–5 s | Explicit user trigger only | `Grammar fast…` with thread context, custom tone rewrites, and automatic fallback on Macs where Apple Intelligence is disabled |
 
 Run `Lens check-ai` (or `~/.dotfiles/setup.sh check`) anytime for an explicit, transparent status report showing whether Apple on-device Foundation Models are active or why Lens fell back to `mdgen`.
 

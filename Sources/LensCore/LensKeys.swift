@@ -91,7 +91,7 @@ public enum LensKeys {
         r(.grammarFast, "⌘⏎", "Polish in the window (the clipboard is not touched)"), r(.grammarFast, "⌃C  ⌘⇧C", "Copy the polished text to the clipboard (⌘C too while the result has the keyboard)"),
         r(.grammarFast, "⌘1–⌘3", "Engine: Haiku · Sonnet · Apple FM"), r(.grammarFast, "⌘P", "Show / hide the prompt Markdown of the engine"),
         r(.grammarFast, "⌘H", "Show / hide the history rail"), r(.grammarFast, "⌘N", "New polish (empty box)"),
-        r(.grammarFast, "⌘E", "Open the polished text (else the box) as an Outlook draft"), r(.grammarFast, "⌘V", "Paste"),
+        r(.grammarFast, "⌘E", "Open the polished text (else the box) as an Outlook draft"), r(.grammarFast, "⌘T", "Outlook: send the email thread with your text (Thread context) or not; Sonnet and Haiku only"), r(.grammarFast, "⌘V", "Paste"),
         r(.grammarFast, "⏎", "New line in the box"), r(.grammarFast, "Tab  ⇧Tab", "Next / previous engine: Haiku → Sonnet → Apple FM (Apple FM is skipped while it can't run); never types a tab"), r(.grammarFast, "⌘K", "Search the actions of this panel: polish, copy, engine, prompt, history, Outlook draft"), r(.grammarFast, "Esc", "Prompt view: back to the text; else back to Tools"),
         r(.createFile, "⏎", "In Name: save (new line in Text)"), r(.createFile, "⌘⏎  ⌘S", "Save the file, copy its path, close"), r(.createFile, "Tab", "Name ↔ Text"),
         r(.createFile, "⌘V", "Paste"), r(.createFile, "Esc", "Back to Tools"),
