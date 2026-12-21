@@ -5,16 +5,16 @@ import Foundation
 @Suite struct HotkeyPlanTests {
     @Test func defaults() {
         let p = HotkeyPlan.resolve(top: [:], table: [:])
-        #expect(p.entries.map(\.slot) == [.palette, .screenshot, .here, .keys, .chrome])
-        #expect(p.spec(.palette) == "hyper+s" && p.spec(.screenshot) == "hyper+x" && p.spec(.here) == "hyper+space" && p.spec(.chrome) == "hyper+y")
+        #expect(p.entries.map(\.slot) == [.palette, .screenshot, .keys, .chrome])
+        #expect(p.spec(.palette) == "hyper+s" && p.spec(.screenshot) == "hyper+x" && p.spec(.chrome) == "hyper+y")
         #expect(p.problems.isEmpty)
     }
-    @Test func oldTopLevelKeyMeansHere() {
-        let p = HotkeyPlan.resolve(top: ["hotkey": .string("cmd+shift+l")], table: [:])
-        #expect(p.spec(.here) == "cmd+shift+l")
-        // the table wins over the old key; an empty value turns a key off
-        let q = HotkeyPlan.resolve(top: ["hotkey": .string("cmd+shift+l")], table: ["here": .string(""), "palette": .string("hyper+p")])
-        #expect(q.spec(.here) == nil && q.spec(.palette) == "hyper+p")
+    /// Hyper+Space is gone: an old `hotkey = …` / `[hotkeys] here = …` line is ignored (no key, no problem line; `Lens doctor` says to delete it).
+    @Test func oldHotkeyAndHereLinesAreIgnored() {
+        let p = HotkeyPlan.resolve(top: ["hotkey": .string("cmd+shift+l")], table: ["here": .string("hyper+space")])
+        #expect(p == HotkeyPlan.resolve(top: [:], table: [:]) && p.problems.isEmpty)
+        #expect(!HotkeySlot.allCases.map(\.rawValue).contains("here"))
+        #expect(p.entries.allSatisfy { $0.spec != "hyper+space" && $0.spec != "cmd+shift+l" })
     }
     @Test func pillKeysAreOffUntilSet() {
         let p = HotkeyPlan.resolve(top: [:], table: ["recent": .string("hyper+r"), "tools": .string("hyper+t")])
@@ -28,15 +28,15 @@ import Foundation
         #expect(p.spec(.palette) == "hyper+s" && p.spec(.screenshot) == nil)
     }
     @Test func loadsTheTableFromSettingsText() {
-        let l = ActionConfig.load(user: "hotkey = \"hyper+l\"\n[hotkeys]\nrecent = \"hyper+r\"\n")
+        let l = ActionConfig.load(user: "[hotkeys]\nrecent = \"hyper+r\"\n")
         let p = HotkeyPlan.resolve(top: l.settings, table: l.hotkeys)
-        #expect(p.spec(.here) == "hyper+l" && p.spec(.recent) == "hyper+r" && l.errors.isEmpty)
+        #expect(p.spec(.recent) == "hyper+r" && l.errors.isEmpty)
     }
     /// The Shots pill is gone: an old `shots = …` line is ignored, no error, no problem line, no key.
     @Test func oldShotsLineIsIgnored() {
         let l = ActionConfig.load(user: "[hotkeys]\nshots = \"hyper+r\"\n")
         let p = HotkeyPlan.resolve(top: l.settings, table: l.hotkeys)
-        #expect(l.errors.isEmpty && p.problems.isEmpty && p.entries.map(\.slot) == [.palette, .screenshot, .here, .keys, .chrome])
+        #expect(l.errors.isEmpty && p.problems.isEmpty && p.entries.map(\.slot) == [.palette, .screenshot, .keys, .chrome])
     }
 }
 
@@ -70,10 +70,6 @@ import Foundation
         #expect(PillKeys.press(.palette, open: true, current: .tools) == .switchTo(.recent), "Hyper+S while open cycles")
         #expect(PillKeys.press(.palette, open: true, current: .recent) == .switchTo(.screenshots))
         #expect(PillKeys.press(.palette, open: true, current: .screenshots) == .switchTo(.tools))
-        #expect(HotkeySlot.here.pill == .tools, "Hyper+Space (and an old `hotkey = …`) opens on Tools")
-        #expect(PillKeys.press(.here, open: false, current: .tools) == .open(.tools))
-        #expect(PillKeys.press(.here, open: true, current: .recent) == .switchTo(.tools))
-        #expect(PillKeys.press(.here, open: true, current: .tools) == .close, "Hyper+Space on Tools closes")
         #expect(PillKeys.press(.tools, open: true, current: .tools) == .close)
         #expect(PillKeys.press(.recent, open: true, current: .recent) == .close && PillKeys.press(.recent, open: true, current: .tools) == .switchTo(.recent))
         #expect(PillKeys.press(.screenshot, open: false, current: .tools) == nil)
@@ -372,18 +368,14 @@ struct RecentFooterTests {
         #expect(LastPill.recorded(.recent, fromDrawer: true) == nil, "the drawer's palette has no tabs")
     }
 
-    @Test func hyperSOpensOnTheLastPillHyperSpaceAndOthersKeepTheirOwn() {
+    @Test func hyperSOpensOnTheLastPillAndOthersKeepTheirOwn() {
         #expect(PillKeys.press(.palette, open: false, current: .tools, last: .recent) == .open(.recent))
-        #expect(PillKeys.press(.here, open: false, current: .tools, last: .screenshots) == .open(.tools), "Hyper+Space is always Tools")
-        #expect(PillKeys.press(.here, open: false, current: .recent, last: .recent) == .open(.tools))
         #expect(PillKeys.press(.tools, open: false, current: .tools, last: .recent) == .open(.tools), "[hotkeys] tools is fixed")
         #expect(PillKeys.press(.recent, open: false, current: .tools, last: .screenshots) == .open(.recent), "[hotkeys] recent is fixed")
         #expect(PillKeys.press(.palette, open: false, current: .tools) == .open(.tools), "nothing run yet = Tools")
-        // while open nothing changes: Hyper+S cycles, Hyper+Space goes to / closes on Tools
+        // while open nothing changes: Hyper+S cycles
         #expect(PillKeys.press(.palette, open: true, current: .recent, last: .recent) == .switchTo(.screenshots))
-        #expect(PillKeys.press(.here, open: true, current: .recent, last: .recent) == .switchTo(.tools))
-        #expect(PillKeys.press(.here, open: true, current: .tools, last: .recent) == .close)
-        #expect(HotkeySlot.palette.followsLastPill && !HotkeySlot.here.followsLastPill && !HotkeySlot.recent.followsLastPill && !HotkeySlot.tools.followsLastPill)
+        #expect(HotkeySlot.palette.followsLastPill && !HotkeySlot.recent.followsLastPill && !HotkeySlot.tools.followsLastPill)
         // a fresh open: filter + selection 0 on that pill
         var s = PillState(); s.open(on: .recent)
         #expect(s.current == .recent && s.remembered(.recent) == PillState.Memory())

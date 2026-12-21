@@ -1,7 +1,7 @@
 import Foundation
 import LensCore
 
-/// Grammar fast's engines: Haiku / Sonnet (headless `claude -p` with its own rules) (`Contents/Resources/grammar-agent/`), run in
+/// Grammar fast's engines: Sonnet / Haiku (headless `claude -p` following the prompt file, see `GrammarPrompt`) (`Contents/Resources/grammar-agent/`), run in
 /// `~/Library/Application Support/Lens/grammar-agent/`. Runs `claude -p` headless (there is no warm agent any more).
 /// Contract: write the text to a new file there, ask the agent to `polish FILE`, read the file back; the chat reply is ignored.
 /// Test stub: `LENS_GRAMMAR_AGENT=stub` fixes "teh" → "the"; `stub-preface` writes a preface (the guard must refuse it).
@@ -18,7 +18,8 @@ enum GrammarAgent {
     struct Reply { var file: URL?; var text: String; var way: String; var warm: Bool }
     enum Failure: Error { case message(String, file: URL?) }
 
-    /// Copies CLAUDE.md and settings.json from the bundle (settings.json with this folder filled in) when they differ.
+    /// Copies CLAUDE.md (your `grammar-prompt.md` when it exists, else the bundled one) and settings.json (this folder filled in) when they differ.
+    /// Runs before every polish, so an edit of the prompt file takes effect on the next run.
     static func install() {
         let fm = FileManager.default
         guard let res = Bundle.main.resourceURL?.appendingPathComponent("grammar-agent") else { return }
@@ -31,7 +32,16 @@ enum GrammarAgent {
                 Log.info("grammar", "installed \(dest.lastPathComponent)")
             }
         }
-        sync("CLAUDE.md", to: folder.appendingPathComponent("CLAUDE.md"))
+        if GrammarPrompt.userFileExists, let mine = try? String(contentsOf: GrammarPrompt.userURL, encoding: .utf8),
+           !mine.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let dest = folder.appendingPathComponent("CLAUDE.md")
+            if (try? String(contentsOf: dest, encoding: .utf8)) != mine {
+                try? mine.write(to: dest, atomically: true, encoding: .utf8)
+                Log.info("grammar", "installed your prompt \(GrammarPrompt.userURL.path) as CLAUDE.md")
+            }
+        } else {
+            sync("CLAUDE.md", to: folder.appendingPathComponent("CLAUDE.md"))
+        }
         trustFolder()
         sync("settings.json", to: folder.appendingPathComponent(".claude/settings.json")) { GrammarFast.settingsJSON(template: $0, folder: folder.path) }
     }
@@ -79,20 +89,15 @@ enum GrammarAgent {
         for f in files.dropFirst(30) { try? fm.removeItem(at: f) }
     }
 
-    /// The prompt Markdown the Claude engines follow: the installed copy, else the one in the app bundle.
-    static func promptMarkdown() -> String {
-        let installed = folder.appendingPathComponent("CLAUDE.md")
-        if let t = try? String(contentsOf: installed, encoding: .utf8), !t.isEmpty { return t }
-        if let b = Bundle.main.resourceURL?.appendingPathComponent("grammar-agent/CLAUDE.md"), let t = try? String(contentsOf: b, encoding: .utf8) { return t }
-        return "The grammar agent's CLAUDE.md was not found (\(installed.path))."
-    }
-    /// What the Prompt preview shows: the unified prompt Markdown shared by all engines (`CLAUDE.md`).
+    /// The prompt Markdown the Claude engines follow: your file when it exists, else the bundled default.
+    static func promptMarkdown() -> String { GrammarPrompt.currentText() }
+    /// What the Prompt preview shows: its source on the first line, then the prompt Markdown the Claude engines follow.
     static func prompt(for engine: GrammarEngine) -> String {
-        promptMarkdown()
+        "Source: \(GrammarPrompt.sourceLabel) (Sonnet and Haiku; Apple FM uses its own short built-in rules)\n\n" + promptMarkdown()
     }
 
     /// Runs one polish with `engine`. `LENS_GRAMMAR_AGENT=stub` answers for every engine (tests stay offline).
-    static func polish(_ text: String, note: String? = nil, engine: GrammarEngine = .haiku, config: Config = Config.load()) async -> Result<Reply, Failure> {
+    static func polish(_ text: String, note: String? = nil, engine: GrammarEngine = .sonnet, config: Config = Config.load()) async -> Result<Reply, Failure> {
         if stubMode == nil, engine == .appleFM {
             switch await LocalAI.fixGrammar(text, webex: false, config: config) {
             case .success(let out): return .success(Reply(file: nil, text: out, way: "Apple FM", warm: false))
@@ -123,5 +128,37 @@ enum GrammarAgent {
             return .failure(.message("claude -p (\(engine.title)) failed (exit \(r.status)): \(AppContext.short(r.stderr.isEmpty ? r.stdout : r.stderr, 200))", file: file))
         }
         return .success(Reply(file: file, text: out, way: "claude -p", warm: false))
+    }
+}
+
+/// Grammar fast's prompt for the Claude engines: `grammar-prompt.md` next to settings.toml (yours, made by "Edit Grammar Prompt…"),
+/// else the bundled `grammar-agent/CLAUDE.md`. Delete the file to get the default back.
+/// Usage: `GrammarPrompt.ensureUserFile(); TextFiles.open(GrammarPrompt.userURL)`
+enum GrammarPrompt {
+    static var userURL: URL { Config.url.deletingLastPathComponent().appendingPathComponent("grammar-prompt.md") }
+    static var userFileExists: Bool { FileManager.default.fileExists(atPath: userURL.path) }
+    static let header = "<!-- Lens: the prompt Grammar fast gives Sonnet and Haiku (Apple FM uses its own short built-in rules). Edit it freely; it applies on the next polish. Delete this file to restore the built-in default. -->\n"
+
+    static var bundledText: String {
+        if let b = Bundle.main.resourceURL?.appendingPathComponent("grammar-agent/CLAUDE.md"), let t = try? String(contentsOf: b, encoding: .utf8) { return t }
+        return "The built-in grammar prompt was not found in the app."
+    }
+    static func currentText() -> String {
+        if let t = try? String(contentsOf: userURL, encoding: .utf8), !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return t }
+        return bundledText
+    }
+    /// "built-in default" or the user file's path (with ~).
+    static var sourceLabel: String {
+        userFileExists ? userURL.path.replacingOccurrences(of: NSHomeDirectory(), with: "~") : "built-in default"
+    }
+    /// Creates `grammar-prompt.md` from the bundled default when missing.
+    @discardableResult
+    static func ensureUserFile() -> URL {
+        if !userFileExists {
+            try? FileManager.default.createDirectory(at: userURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? (header + "\n" + bundledText).write(to: userURL, atomically: true, encoding: .utf8)
+            Log.info("grammar", "created \(userURL.path) from the built-in prompt")
+        }
+        return userURL
     }
 }

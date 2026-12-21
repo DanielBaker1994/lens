@@ -20,8 +20,15 @@ import Foundation
     }
     @Test func lengthRules() {
         let long = String(repeating: "word ", count: 20)
+        // Apple FM: 50 %–150 %; the Claude engines: 30 %–250 %
+        #expect(GrammarFast.check(original: long, result: "word", engine: .appleFM).reason != nil)
+        #expect(GrammarFast.check(original: long, result: long + long, engine: .appleFM).reason != nil)
+        let mid = String(repeating: "word ", count: 8)   // 40 % of the text
+        #expect(GrammarFast.check(original: long, result: mid, engine: .appleFM).reason != nil && GrammarFast.check(original: long, result: mid).text != nil)
+        let twice = String(repeating: "word ", count: 40)   // 200 %
+        #expect(GrammarFast.check(original: long, result: twice).text != nil)
         #expect(GrammarFast.check(original: long, result: "word").reason != nil)
-        #expect(GrammarFast.check(original: long, result: long + long).reason != nil)
+        #expect(GrammarFast.check(original: long, result: String(repeating: "word ", count: 60)).reason != nil)
         #expect(GrammarFast.check(original: "hi", result: "Hello there my friend, how are you doing today").text != nil)   // ≤ 40: no length rule
     }
     @Test func appsOffered() {
@@ -51,10 +58,12 @@ struct GrammarFastShapeTests {
         #expect(GrammarFast.check(original: orig, result: "Hey, the deploy.\nNew line here.\n\n\nAlso this.\n").text != nil)
     }
 
-    @Test func droppedLineIsRefused() {   // seen with real Haiku: "new line here" dropped, blanks moved
+    @Test func droppedLineIsRefusedForAppleFMOnly() {   // Apple FM keeps the strict shape; the Claude engines may join / split lines
         let r = "Hey, the deploy.\n\nAlso this.\n"
         #expect(GrammarFast.shapeProblem(original: orig, result: r) == "changed the lines (5 → 3)")
-        #expect(GrammarFast.check(original: orig, result: r).reason == "changed the lines (5 → 3)")
+        #expect(GrammarFast.check(original: orig, result: r, engine: .appleFM).reason == "changed the lines (5 → 3)")
+        #expect(GrammarFast.check(original: orig, result: r).text != nil, "Claude engines: a changed line count is accepted")
+        #expect(GrammarFast.check(original: orig, result: r, engine: .haiku).text != nil)
     }
 
     @Test func movedBlankIsRefused() {
@@ -77,23 +86,23 @@ struct GrammarFastShapeTests {
 @Suite("Grammar fast · engines and history")
 struct GrammarEngineTests {
     @Test func engineCases() {
-        #expect(GrammarEngine.allCases == [.haiku, .sonnet, .appleFM])
-        #expect(GrammarEngine.allCases.map(\.title) == ["Haiku", "Sonnet", "Apple FM"])
+        #expect(GrammarEngine.allCases == [.sonnet, .haiku, .appleFM])
+        #expect(GrammarEngine.allCases.map(\.title) == ["Sonnet", "Haiku", "Apple FM"])
         #expect(GrammarEngine.allCases.map(\.number) == [1, 2, 3])
-        #expect(GrammarEngine.forNumber(2) == .sonnet && GrammarEngine.forNumber(4) == nil)
+        #expect(GrammarEngine.forNumber(1) == .sonnet && GrammarEngine.forNumber(2) == .haiku && GrammarEngine.forNumber(4) == nil)
         #expect(GrammarEngine.appleFM.claudeModel == nil && !GrammarEngine.appleFM.runsClaude && GrammarEngine.sonnet.runsClaude)
     }
-    @Test func engineIsRememberedAndDefaultsToHaiku() {
+    @Test func engineIsRememberedAndDefaultsToSonnet() {
         let d = UserDefaults(suiteName: "lens-grammar-engine-test")!
         d.removePersistentDomain(forName: "lens-grammar-engine-test")
-        #expect(GrammarEngine.stored(d) == .haiku)
-        GrammarEngine.sonnet.store(d); #expect(GrammarEngine.stored(d) == .sonnet)
-        d.set("gpt", forKey: GrammarEngine.defaultsKey); #expect(GrammarEngine.stored(d) == .haiku, "an unknown value falls back")
+        #expect(GrammarEngine.stored(d) == .sonnet)
+        GrammarEngine.haiku.store(d); #expect(GrammarEngine.stored(d) == .haiku, "a stored choice is respected")
+        d.set("gpt", forKey: GrammarEngine.defaultsKey); #expect(GrammarEngine.stored(d) == .sonnet, "an unknown value falls back")
         d.removePersistentDomain(forName: "lens-grammar-engine-test")
     }
     @Test func claudeArgsPickTheModel() {
         func model(_ a: [String]) -> String? { a.firstIndex(of: "--model").map { a[$0 + 1] } }
-        #expect(model(GrammarFast.claudeArgs(file: "/f.md")) == "haiku")
+        #expect(model(GrammarFast.claudeArgs(file: "/f.md")) == "sonnet")
         #expect(model(GrammarFast.claudeArgs(file: "/f.md", model: .haiku)) == "haiku")
         #expect(model(GrammarFast.claudeArgs(file: "/f.md", note: "x", model: .sonnet)) == "sonnet")
         #expect(GrammarFast.claudeArgs(file: "/f.md", note: "x", model: .sonnet).contains("polish /f.md — x"))
@@ -107,7 +116,7 @@ struct GrammarEngineTests {
         #expect(GrammarFast.summary(seconds: 0.5, engine: .sonnet, changes: 0).hasSuffix("no changes"))
     }
     @Test func rowDetailNamesTheEngines() {
-        #expect(ToolRows.detail(id: GrammarFast.actionID) == "polish text · Haiku · Sonnet · Apple FM")
+        #expect(ToolRows.detail(id: GrammarFast.actionID) == "polish text · Sonnet · Haiku · Apple FM")
     }
 
     func entry(_ n: Int, _ e: GrammarEngine = .haiku) -> GrammarHistory.Entry {

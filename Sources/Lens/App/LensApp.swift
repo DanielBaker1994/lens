@@ -13,6 +13,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Test hook: `Lens dev-choose TEXT` picks the option containing TEXT, or answers the ask step with TEXT.
     static let devChooseNotification = Notification.Name("dev.danielbaker.lens.dev-choose")
     static let permissionsNotification = Notification.Name("dev.danielbaker.lens.permissions")
+    /// `Lens logs --open`: the View Logs window of the running app.
+    static let logsNotification = Notification.Name("dev.danielbaker.lens.logs")
     /// Test hook: `Lens dev-cancel` cancels every running job.
     static let devCancelNotification = Notification.Name("dev.danielbaker.lens.dev-cancel")
     /// Test hook: `Lens dev-open-ready` opens the newest ready result.
@@ -27,6 +29,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var status: NSStatusItem?
     private var keyMonitor: Any?
     /// one line per global key that is not registered (bad spec, same key twice, taken by another app)
+    private var settingsWatcher: SettingsWatcher?
     private var hotkeyErrors: [(slot: String, message: String)] = []
     private var runTask: Task<Void, Never>?
     private var runID: UInt64 = 0
@@ -143,6 +146,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return true
         }
         reload()   // also starts lens-shot
+        settingsWatcher = SettingsWatcher(url: Config.url) { [weak self] in self?.reload() }   // edits apply on their own: no Reload row
         setupStatusItem()
         Executor.backgroundTransfers = true
         setupJobs()
@@ -243,6 +247,9 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         DistributedNotificationCenter.default().addObserver(forName: Self.showActivityNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.showActivity(nil) }
+        }
+        DistributedNotificationCenter.default().addObserver(forName: Self.logsNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.menuLog() }
         }
         DistributedNotificationCenter.default().addObserver(forName: Self.permissionsNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { Permissions.request(openPane: true); self?.status?.menu = self?.menu() }
@@ -365,6 +372,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func reload() {
+        settingsWatcher?.markSeen()
         model.config = Config.load()
         Log.info("config", "\(model.config.actions.count) actions from defaults + \(Config.url.path)\(model.config.errors.isEmpty ? "" : ", \(model.config.errors.count) errors")")
         Hotkey.unregisterAll()
@@ -3148,8 +3156,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         openReviewDrawer(target: review.target, issues: review.issues)
     }
 
-    @objc private func menuOpenReview() { openReviewDrawer() }
-
     private func openPaletteFromDrawer() {
         let behind = (reviewTarget ?? button.activeTarget).map { ($0, reviewDrawer.model.issues) }
         leaveDrawer { [weak self] anchor in
@@ -3548,9 +3554,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return m
     }
 
-    /// Minimal, cohesive top menu bar (Raycast principle): health (only if broken), Open Lens, Screenshot, Activity,
-    /// Preferences ▸ (all settings/history submenus tucked cleanly inside), Reload Settings, Quit.
-    /// Zero front-app AI / Grammar / SCP action spam at the top level — all actions live in Hyper+S.
+    /// The menu bar, top to bottom: health rows (only when something is wrong), Open Lens, Screenshot, activity rows (only while jobs run
+    /// or are unseen), then Edit Grammar Prompt…, Edit Settings…, View Logs…, Quit. Everything else lives in the palette, ⌘K and the ⚙ chips.
     private func populate(menu m: NSMenu) {
         m.removeAllItems()
         let jobs = JobCenter.shared
@@ -3561,36 +3566,20 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         func endGroup() { if let last = m.items.last, !last.isSeparatorItem { m.addItem(.separator()) } }
         addHealth(to: m); endGroup()
-        addOpenLens(to: m); addScreenshot(to: m); endGroup()
+        addOpenLens(to: m); addScreenshot(to: m)
         addActivity(to: m, running: running, unseen: unseen, shownRunning: shownRunning, shownUnseen: shownUnseen); endGroup()
-        addSubmenus(to: m)
-        addItem("Reload Settings", #selector(menuReload), to: m, key: "r", symbol: "arrow.clockwise")
+        addFileRow("Edit Grammar Prompt…", #selector(menuEditGrammarPrompt), path: GrammarPrompt.userURL, to: m, symbol: "text.badge.checkmark")
+        addFileRow("Edit Settings…", #selector(menuEdit), path: Config.url, to: m, key: ",", symbol: "gearshape")
+        addItem("View Logs…", #selector(menuLog), to: m, symbol: "doc.plaintext", tip: Log.url.path)
         endGroup()
         addItem("Quit Lens", #selector(menuQuit), to: m, key: "q")
     }
 
-    /// Which front-app actions group C shows (Lens itself in front counts as `.other`).
-    private enum FrontKind {
-        case email, webex, terminal, finder, chat, other
-        init(bundleID: String?) {
-            guard let id = bundleID else { self = .other; return }
-            if (DefaultActions.mailAppIDs + DefaultActions.browserIDs).contains(id) { self = .email }
-            else if id == "Cisco-Systems.Spark" { self = .webex }
-            else if DefaultActions.terminalIDs.contains(id) { self = .terminal }
-            else if id == "com.apple.finder" { self = .finder }
-            else if GrammarFast.isOffered(bundleID: id) { self = .chat }   // Slack, Teams, Notes, TextEdit, Messages
-            else { self = .other }
-        }
-        /// group C rows: email 6, Webex 3, terminal 3 (the SCP lines + Grammar Fast…), Finder 1 (SCP Local → Remote…), chat apps 1 (Grammar Fast…)
-        var actionRows: Int {
-            switch self {
-            case .email: 6
-            case .webex: 3
-            case .terminal: 3
-            case .finder, .chat: 1
-            case .other: 0
-            }
-        }
+    /// A row that edits a file: the file's path as its subtitle and tooltip.
+    private func addFileRow(_ title: String, _ sel: Selector, path: URL, to m: NSMenu, key: String = "", symbol: String) {
+        let shown = path.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")
+        let i = addItem(title, sel, to: m, key: key, symbol: symbol, tip: shown)
+        i.subtitle = shown
     }
 
     @discardableResult
@@ -3622,11 +3611,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         text.count > max ? String(text.prefix(max - 1)) + "…" : text
     }
 
-    private var healthRowCount: Int {
-        (Permissions.accessibility ? 0 : 1) + hotkeyErrors.count + (model.config.errors.isEmpty ? 0 : 1)
-            + (model.config.grammarBadge && button.isCheckingPaused ? 1 : 0)
-    }
-
     /// Group A: only what is broken or paused; every row is clickable.
     private func addHealth(to m: NSMenu) {
         let warn = "exclamationmark.triangle"
@@ -3643,14 +3627,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             addSubmenu("\(errors.count) Settings Errors", to: m, symbol: warn) { sub in
                 for e in errors.prefix(5) { addItem(Self.clip(e, 60), nil, to: sub, tip: e) }
                 sub.addItem(.separator())
-                addItem("Open Settings…", #selector(menuEdit), to: sub)
+                addItem("Edit Settings…", #selector(menuEdit), to: sub)
             }
-        }
-        if model.config.grammarBadge, let until = button.checkingPausedUntil {
-            let f = DateFormatter()
-            f.timeStyle = .short
-            f.dateStyle = .none
-            addItem("Live Checking Paused Until \(f.string(from: until)) — Resume", #selector(menuResumeChecking), to: m, symbol: "pause.circle")
         }
     }
 
@@ -3678,52 +3656,9 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         i.keyEquivalentModifierMask = NSEvent.ModifierFlags(rawValue: ke.mods)
     }
 
-    /// Group C: actions for the email app / Webex in front, the SCP lines in a terminal / Finder; nothing for other apps.
-    private func addFrontApp(to m: NSMenu, kind: FrontKind, name: String, header: Bool, appleFM: Bool = true, review: Int = 0) {
-        guard kind != .other else { return }
-        if header { m.addItem(.sectionHeader(title: name)) }
-        if kind == .terminal || kind == .finder {   // the palette's rows, in the menu's Title Case
-            if kind == .terminal { addItem(SCPDirection.download.menuTitle, #selector(menuSCPDownload), to: m, symbol: "arrow.down.doc") }
-            addItem(SCPDirection.upload.menuTitle, #selector(menuSCPUpload), to: m, symbol: "arrow.up.doc")
-            if kind == .terminal { addItem(GrammarFast.menuTitle, #selector(menuGrammarFast), to: m, symbol: "wand.and.sparkles") }
-            return
-        }
-        if kind == .chat {
-            addItem(GrammarFast.menuTitle, #selector(menuGrammarFast), to: m, symbol: "wand.and.sparkles")
-            return
-        }
-        if review > 0 {   // the palette's row 1, in the menu's Title Case
-            addItem("Review \(review) Issue\(review == 1 ? "" : "s")…", #selector(menuOpenReview), to: m, symbol: "text.badge.checkmark")
-        }
-        let fm = LocalAI.status(config: model.config)
-        let haiku = Executor.isHaikuAvailable
-        let haikuTip = haiku ? nil : "mdgen / rex not installed on PATH"
-        if appleFM {
-            addItem("Fix Grammar & Spelling · Apple FM" + (fm.isUsable ? "" : " — Unavailable"),
-                    fm.isUsable ? #selector(menuQuickFixGrammar) : nil, to: m, symbol: "checkmark.circle", tip: fm.isUsable ? nil : fm.summary)
-        }
-        addItem("Fix & Polish Writing · Haiku" + (haiku ? "" : " — Not Set Up"),
-                haiku ? #selector(menuQuickRewrite) : nil, to: m, symbol: "sparkles", tip: haikuTip)
-        addItem(GrammarFast.menuTitle, #selector(menuGrammarFast), to: m, symbol: "wand.and.sparkles")
-        guard kind == .email else { return }
-        addItem("Draft Reply from Notes · Haiku" + (haiku ? "" : " — Not Set Up"),
-                haiku ? #selector(menuQuickDraftReply) : nil, to: m, symbol: "arrowshape.turn.up.left", tip: haikuTip)
-        addItem("Paste Markdown as Formatted Email", #selector(menuQuickPasteMarkdown), to: m, symbol: "doc.richtext")
-        addItem("Strip Formatting", #selector(menuQuickStripFormatting), to: m, symbol: "eraser")
-    }
-
-    /// Group D: undo / diff for the last in-place edit.
-    private func addLastEdit(to m: NSMenu) {
-        addItem("Undo Last Edit", lastUndoSnapshot != nil ? #selector(menuUndoInPlace) : nil, to: m, key: "z", symbol: "arrow.uturn.backward")
-        addItem("Show Last Diff Card", lastToastInfo != nil ? #selector(menuShowLastDiff) : nil, to: m, symbol: "list.bullet.rectangle")
-    }
-
-    /// Group E: `Activity…`, or running jobs (click = show, ⌥-click = cancel) and unseen results.
+    /// Group E: running jobs (click = show, ⌥-click = cancel) and unseen results.
     private func addActivity(to m: NSMenu, running: [JobRecord], unseen: [JobRecord], shownRunning: Int, shownUnseen: Int) {
-        if running.isEmpty && unseen.isEmpty {
-            addItem("Activity…", #selector(menuActivity), to: m, key: "y")
-            return
-        }
+        if running.isEmpty && unseen.isEmpty { return }
         if shownRunning + shownUnseen > 0 { m.addItem(.sectionHeader(title: "Activity")) }
         for r in running.prefix(shownRunning) {
             let p = r.progress?.summary ?? ""
@@ -3743,53 +3678,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         addItem(more > 0 ? "Show All Activity (\(more) More)…" : "Show All Activity…", #selector(menuActivity), to: m, key: "y")
     }
 
-    /// Single top-level `Preferences ▸` submenu keeping all configuration & history neatly tucked away.
-    private func addSubmenus(to m: NSMenu) {
-        addSubmenu("Preferences", to: m, symbol: "gearshape") { prefs in
-            addSubmenu("Settings & Files", to: prefs, build: buildSettingsFiles)
-            addSubmenu("Writing & AI", to: prefs, build: buildWritingAI)
-            addSubmenu("Floating Orb", to: prefs) { sub in
-                sub.addItem(.sectionHeader(title: "Show Floating Orb In"))
-                for a in AppButton.apps {
-                    addItem(a.name, #selector(menuButtonApp(_:)), to: sub, checked: AppButton.isOn(a.id), object: a.id)
-                }
-            }
-            prefs.addItem(.separator())
-            addSubmenu("Folders & Paths", to: prefs, build: buildDirectories)
-            addSubmenu("File Sets", to: prefs, build: buildFileSets)
-            addSubmenu("Recent History", to: prefs, build: buildRecentHistory)
-        }
-    }
-
-    private func buildWritingAI(_ sub: NSMenu) {
-        sub.addItem(.sectionHeader(title: "Live Checking"))
-        addLiveChecking(to: sub)
-        sub.addItem(.sectionHeader(title: "Engines"))
-        addItem("Use Apple Intelligence (On-Device)", #selector(menuToggleAppleAI), to: sub, checked: model.config.appleAI)
-        let fm = LocalAI.status(config: model.config)
-        addItem("Apple FM: \(Self.shortStatus(fm))", nil, to: sub, tip: fm.summary)
-        let missing = ["mdgen", "rex"].filter { ($0 == "rex" ? Executor.findRex() : Executor.findExecutable($0)) == nil }
-        let haiku = Executor.isHaikuAvailable
-        addItem("Haiku: \(haiku ? "Ready" : "Not Set Up")", nil, to: sub,
-                tip: haiku || missing.isEmpty ? nil : "Missing: \(missing.joined(separator: ", "))")
-        sub.addItem(.sectionHeader(title: "Dictionary"))
-        let dict = PersonalDictionary.shared
-        addItem("Personal Dictionary… (\(dict.words.count) Words)", #selector(menuOpenDictionary), to: sub)
-        addItem("Add Word to Dictionary…", #selector(menuAddDictionaryWord), to: sub)
-        addResetDismissed(to: sub)
-    }
-
-    /// Live Grammar Checking (checkmark), then Pause for 1 Hour / Resume Live Checking.
-    private func addLiveChecking(to m: NSMenu) {
-        let liveOn = model.config.grammarBadge
-        addItem("Live Grammar Checking", #selector(menuToggleLiveChecking), to: m, checked: liveOn)
-        if button.isCheckingPaused {
-            addItem("Resume Live Checking", #selector(menuResumeChecking), to: m)
-        } else {
-            addItem("Pause for 1 Hour", liveOn ? #selector(menuPauseChecking) : nil, to: m)
-        }
-    }
-
     /// Only when something was dismissed: never a greyed-out row.
     private func addResetDismissed(to m: NSMenu) {
         let dismissed = PersonalDictionary.shared.sessionDismissedCount
@@ -3797,69 +3685,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         addItem("Reset Dismissed Suggestions (\(dismissed))", #selector(menuClearDismissals), to: m)
     }
 
-    private static func shortStatus(_ s: LocalAI.Status) -> String {
-        switch s {
-        case .available: "Ready"
-        case .disabledByConfig: "Off"
-        case .unavailable: "Unavailable"
-        }
-    }
-
-    /// Pinned, frequent and ssh.ini folders (click: reveal / list files; ⌥: pin or unpin), recent files (click: copy
-    /// path), then the actions that add folders. Empty sections are left out; nothing greyed out.
-    private func buildDirectories(_ sub: NSMenu) {
-        addDirectorySections(to: sub, folderLimit: 8, fileLimit: 8)
-        sub.addItem(.separator())
-        addFolderManagement(to: sub)
-        addClearDirectories(to: sub)
-    }
-
-    /// The non-empty folder/file sections, or one "No saved folders yet" line when all are empty.
-    private func addDirectorySections(to sub: NSMenu, folderLimit: Int, fileLimit: Int) {
-        let history = History.shared
-        let pinned = Array(history.pinnedDirectories.prefix(folderLimit))
-        let frequent = history.frequentDirectories(limit: folderLimit)
-        let configured = Array(history.savedRemoteDirectories().filter { !$0.pinned && $0.count == 0 }.prefix(folderLimit))
-        let files = Array(history.recentFiles.prefix(fileLimit))
-        if pinned.isEmpty && frequent.isEmpty && configured.isEmpty && files.isEmpty {
-            addItem("No saved folders yet", nil, to: sub, tip: "Pin one below, or upload/download a file and it shows here")
-            return
-        }
-        if !pinned.isEmpty {
-            sub.addItem(.sectionHeader(title: "Pinned Folders"))
-            for d in pinned { addDirectory(d, to: sub) }
-        }
-        if !frequent.isEmpty {
-            sub.addItem(.sectionHeader(title: "Frequent & Recent Folders"))
-            for d in frequent { addDirectory(d, to: sub) }
-        }
-        if !configured.isEmpty {
-            sub.addItem(.sectionHeader(title: "Server Folders (ssh.ini)"))
-            for d in configured { addDirectory(d, to: sub) }
-        }
-        if !files.isEmpty {
-            sub.addItem(.sectionHeader(title: "Recent File Paths"))
-            for f in files { addRecentFile(f, to: sub) }
-        }
-    }
-
-    private func addRecentFile(_ f: RecentFileEntry, to sub: NSMenu) {
-        let item: NSMenuItem
-        switch f.kind {
-        case .local:
-            let d = PathDisplay(f.path)
-            item = addItem(Self.clip(d.name, 48), #selector(menuCopyRecentPath(_:)), to: sub, object: f.path,
-                           tip: "\(f.path)\nClick to copy the full path")
-            item.subtitle = d.directory.isEmpty ? nil : d.directory
-        case .remote(let host):
-            let d = PathDisplay(f.path, home: "")
-            item = addItem(Self.clip(d.name, 48), #selector(menuCopyRecentPath(_:)), to: sub, object: f.path,
-                           tip: "\(host):\(f.path)\nClick to copy the full path")
-            item.subtitle = "\(host):\(TransferPaths.remoteParent(f.path))"
-        }
-    }
-
-    /// Pin Local Folder…, Pin Server Folder…, Edit Servers & Folders… (menu bar Directories & Paths ▸).
+    /// Pin Local Folder…, Pin Server Folder…, Edit Servers & Folders… (Terminal / Finder ⚙).
     private func addFolderManagement(to m: NSMenu) {
         addItem("Pin Local Folder…", #selector(menuPinLocalFolder), to: m, symbol: "pin", tip: "Choose a folder on this Mac")
         addItem("Pin Server Folder…", #selector(menuPinServerFolder), to: m, symbol: "server.rack",
@@ -3867,7 +3693,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         addServersINI(to: m)
     }
 
-    /// The one name for ssh.ini everywhere (UI audit F13): menu bar, ⚙, Settings & Files ▸.
+    /// The one name for ssh.ini everywhere (UI audit F13): the ⚙ menus and ⌘K.
     private func addServersINI(to m: NSMenu) {
         addItem("Edit Servers & Folders…", #selector(menuServersINI), to: m, tip: "~/external/lens/ssh.ini")
     }
@@ -3883,96 +3709,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             addItem("Clear Recent Folders & Paths", #selector(menuClearRecentDirectories), to: m, tip: "Pinned folders are kept")
         }
         if hasPinned { addItem("Clear Pinned Folders", #selector(menuClearPinnedDirectories), to: m) }
-    }
-
-    /// One folder row plus its ⌥ alternate (Pin / Unpin). Local: click reveals it in Finder; remote: click lists its files.
-    private func addDirectory(_ d: DirectoryEntry, to sub: NSMenu) {
-        let label: String, subtitle: String?, full: String, action: Selector?
-        var note: String?
-        switch d.kind {
-        case .local:
-            let p = PathDisplay(d.path)
-            label = p.name
-            subtitle = p.directory.isEmpty ? nil : p.directory
-            full = d.path
-            let exists = FileManager.default.fileExists(atPath: d.path)
-            action = exists ? #selector(menuRevealDirectory(_:)) : nil
-            if !exists { note = "Folder no longer exists" }
-        case .remote(let host):
-            let p = PathDisplay(d.path, home: "")
-            label = "\(host) · \(p.name)"
-            subtitle = p.full == p.name ? nil : p.full
-            full = "\(host):\(d.path)"
-            action = #selector(menuDownloadFromDirectory(_:))
-        }
-        let usage = d.count > 0 ? "Used \(d.count) time\(d.count == 1 ? "" : "s")" : nil
-        let fromHistory = d.pinned || d.count > 0   // false: a folder only listed in ssh.ini (nothing to pin)
-        let hint = !fromHistory ? "From ssh.ini" : d.pinned ? "Hold ⌥ to unpin" : "Hold ⌥ to pin"
-        let tip = [full, note, [usage, hint].compactMap { $0 }.joined(separator: " · ")].compactMap { $0 }.joined(separator: "\n")
-        let row = addItem(Self.clip(label, 48), action, to: sub, object: d, tip: tip)
-        row.subtitle = subtitle
-        row.keyEquivalentModifierMask = []
-        guard fromHistory else { return }
-        let alt = addItem("\(d.pinned ? "Unpin" : "Pin") \(Self.clip(label, 44))", #selector(menuTogglePin(_:)), to: sub, object: d, tip: full)
-        alt.keyEquivalent = ""
-        alt.keyEquivalentModifierMask = [.option]
-        alt.isAlternate = true
-    }
-
-    /// Pre-edit text, rewrite instructions (click: copy), servers (click: list files); only non-empty parts.
-    private func buildRecentHistory(_ sub: NSMenu) {
-        let history = History.shared
-        let rewrites = history.rewriteSuggestions()
-        let hosts = history.recentHosts()
-        if lastOriginalText != nil { addItem("Copy Last Pre-Edit Text", #selector(menuCopyOriginal), to: sub) }
-        if !rewrites.isEmpty {
-            sub.addItem(.sectionHeader(title: "Rewrite Instructions"))
-            for r in rewrites.prefix(5) {
-                addItem(Self.clip(r, 48), #selector(menuCopyRecentText(_:)), to: sub, object: r, tip: "Click to copy")
-            }
-        }
-        if !hosts.isEmpty {
-            sub.addItem(.sectionHeader(title: "Servers"))
-            for h in hosts.prefix(5) {
-                let dirs = history.dirSuggestions(for: h).prefix(2).joined(separator: ", ")
-                let line = dirs.isEmpty ? h : "\(h) — \(dirs)"
-                addItem(Self.clip(line, 48), #selector(menuListServer(_:)), to: sub, object: h, tip: "Click to list files on \(h)")
-            }
-        }
-        if lastOriginalText == nil && rewrites.isEmpty && hosts.isEmpty {
-            addItem("No recent history yet", nil, to: sub)
-        }
-        guard !rewrites.isEmpty || !hosts.isEmpty else { return }
-        sub.addItem(.separator())
-        addItem("Clear Recent History", #selector(menuClearHistory), to: sub)
-    }
-
-
-    private func buildSettingsFiles(_ sub: NSMenu) {
-        addSettingsFile(to: sub)
-        sub.addItem(.separator())
-        addServersINI(to: sub)
-        addItem("Edit SSH Config…", #selector(menuSSHConfig), to: sub, tip: "~/.ssh/config")
-        sub.addItem(.separator())
-        if Permissions.accessibility {
-            addItem("Accessibility: Allowed", nil, to: sub)
-        } else {
-            addItem("Allow Accessibility Access…", #selector(menuPermissions), to: sub)
-        }
-        addItem("Keyboard Shortcuts…", #selector(menuKeys), to: sub, tip: "Every Lens key (\(model.config.hotkeys.spec(.keys).map(HotkeyFormat.display) ?? "Hyper+/ is off"))")
-        addItem("Open Log", #selector(menuLog), to: sub, tip: Log.url.path)
-        if ProcessInfo.processInfo.environment["LENS_DEV"] == "1" {
-            sub.addItem(.sectionHeader(title: "Developer"))
-            addItem("Show Over Front App in 3 s", #selector(menuShowDelayed), to: sub)
-        }
-        sub.addItem(.separator())
-        addItem("Version \(AppVersion.display)", #selector(menuCopyRecentText(_:)), to: sub, object: AppVersion.display,
-                tip: "Click to copy")
-    }
-
-    private func addSettingsFile(to m: NSMenu) {
-        addItem("Open Settings…", #selector(menuEdit), to: m, key: ",", tip: "~/external/lens/settings.toml")
-        addItem("Reload Settings", #selector(menuReload), to: m, key: "r")
     }
 
     // MARK: ⚙ action settings (Palette and Review drawer headers)
@@ -3998,8 +3734,9 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .writing: buildWritingSettings(m, email: panel.isVisible ? DefaultActions.isEmailContext(bundleID: model.ctx.bundleID, url: model.ctx.url)
                                                                        : reviewDrawer.isVisible ? (reviewTarget?.isEmail ?? false) : false)
         case .grammar: buildGrammarSettings(m)
-        case .general: addSettingsFile(to: m); addServersINI(to: m)   // ssh.ini in every app's ⚙ (owner, 2026-12-11)
+        case .general: addServersINI(to: m)   // ssh.ini in every app's ⚙ (owner, 2026-12-11)
         }
+        addShowOrb(to: m)
         if m.items.last?.isSeparatorItem == false { m.addItem(.separator()) }
         addItem("Keyboard Shortcuts…", #selector(menuKeysHere), to: m, symbol: "keyboard", tip: "The keys of this step (⌘/); Hyper+/ lists every key")
         whilePresenting { _ = m.popUp(positioning: nil, at: point ?? NSEvent.mouseLocation, in: nil) }
@@ -4007,41 +3744,23 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         syncSavedRemoteDirs()
     }
 
-    /// Terminal / Finder: the settings behind this app's rows only (UI audit F13): servers & folders, ssh config, sets.
-    /// No history copies: recent / pinned folders live in the menu bar's Directories & Paths ▸.
+    /// Terminal / Finder: the settings behind this app's rows only (UI audit F13): pinned folders, servers & folders, ssh config, sets.
     private func buildFolderSettings(_ m: NSMenu) {
-        addServersINI(to: m)
+        addFolderManagement(to: m)
         addItem("Edit SSH Config…", #selector(menuSSHConfig), to: m, tip: "~/.ssh/config")
         addFileSetsShortcut(to: m)
+        addClearDirectories(to: m)
     }
 
-    /// File Sets ▸ (menu bar): every set (click opens it in the File Sets window, with its count and missing files),
-    /// then the window itself and Undo of a delete in its 30 s. Empty: one line on how to make a set.
-    private func buildFileSets(_ sub: NSMenu) {
-        let lib = FileSetLibrary.shared
-        lib.reload()
-        if lib.sets.isEmpty {
-            addItem("No file sets yet", nil, to: sub, tip: "In a terminal: ⇪ space › Mark files on screen…  ·  In Finder: Add selected files to a set…")
-        }
-        for s in lib.sets.prefix(10) {   // most recently used first
-            let missing = s.items.filter { !FileSetLibrary.exists($0) }.count
-            let noun = FileSetMenu.noun(s.items, plural: s.items.count != 1).lowercased()   // folders are items, not files
-            // each set: open it, or upload it (the palette's Server → Folder steps, a subfolder named after the set)
-            let item = addSubmenu(s.name, to: sub, symbol: "folder") { m in
-                _ = addItem("Open in File Sets Window", #selector(menuOpenFileSet(_:)), to: m, object: s.name, tip: "Drag files out · ⌫ removes from the set · zip")
-                _ = addItem("Upload to Server…", #selector(menuUploadFileSet(_:)), to: m, symbol: "arrow.up.doc", object: s.name,
-                        tip: "Server, then folder (a subfolder “\(s.name)” is offered); missing files are left out")
-            }
-            item.subtitle = "\(s.items.count) \(noun)" + (missing > 0 ? " · \(missing) missing" : "")
-        }
-        sub.addItem(.separator())
-        addFileSetsShortcut(to: sub)
-        if lib.canUndoDelete, let name = lib.lastDeleted?.set.name {
-            addItem("Undo Delete “\(name)”", #selector(menuUndoDeleteFileSet), to: sub)
-        }
+    /// The orb is hidden in the app in front (its own menu's "Hide Orb in …"): the way back is here, since a hidden orb has no menu.
+    private func addShowOrb(to m: NSMenu) {
+        let id = model.ctx.bundleID
+        guard let app = AppButton.apps.first(where: { $0.id == id }), !AppButton.isOn(id) else { return }
+        if m.items.last?.isSeparatorItem == false { m.addItem(.separator()) }
+        addItem("Show Floating Orb in \(app.name)", #selector(menuButtonApp(_:)), to: m, symbol: "circle.dotted", object: id)
     }
 
-    /// Opens the File Sets window (menu bar File Sets ▸ and the Terminal / Finder ⚙ menu).
+    /// Opens the File Sets window (the Terminal / Finder ⚙ menu and the email ⚙ menu).
     private func addFileSetsShortcut(to m: NSMenu) {
         addItem("Open File Sets…", #selector(menuOpenFileSet(_:)), to: m, tip: "Drag files out · ⌫ removes from a set · zip")
     }
@@ -4051,26 +3770,22 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         FileSetWindow.shared.show(set: sender.representedObject as? String)
     }
 
-    @objc private func menuUploadFileSet(_ sender: NSMenuItem) {
-        guard let name = sender.representedObject as? String, let set = FileSetLibrary.shared.set(named: name) else { return }
-        startUpload(set.items, from: "files of \(name)")
-    }
-
-    @objc private func menuUndoDeleteFileSet() {
-        let name = FileSetLibrary.shared.lastDeleted?.set.name
-        FileSetLibrary.shared.undoDelete()
-        if FileSetWindow.shared.isVisible { FileSetWindow.shared.show(set: name) }
-    }
-
     /// Grammar fast… panel ⚙ menu: strictly grammar/writing controls (never SSH config, ssh.ini, or File Sets).
     private func buildGrammarSettings(_ m: NSMenu) {
-        addItem(model.grammarShowPrompt ? "Hide Prompt Markdown" : "Show Prompt Markdown",
+        addItem(model.grammarShowPrompt ? "Hide Prompt" : "Show Prompt",
                 #selector(menuToggleGrammarPrompt), to: m, key: "p", symbol: "doc.text",
-                tip: "View the active engine's optimized prompt inside this window")
-        addItem("Edit Grammar Prompt…", #selector(menuEditGrammarPrompt), to: m, symbol: "pencil",
-                tip: GrammarAgent.folder.appendingPathComponent("CLAUDE.md").path)
-        m.addItem(.separator())
-        addItem("Use Apple Intelligence (On-Device)", #selector(menuToggleAppleAI), to: m, checked: model.config.appleAI)
+                tip: "Shows the prompt Sonnet and Haiku follow, and where it comes from")
+        addFileRow("Edit Grammar Prompt…", #selector(menuEditGrammarPrompt), path: GrammarPrompt.userURL, to: m, symbol: "pencil")
+        addDictionaryMenu(to: m)
+        if !model.grammarHistory.entries.isEmpty {
+            m.addItem(.separator())
+            addItem("Clear Grammar History", #selector(menuClearGrammarHistory), to: m, symbol: "trash",
+                    tip: "Remove all \(model.grammarHistory.entries.count) saved polish\(model.grammarHistory.entries.count == 1 ? "" : "es")")
+        }
+    }
+
+    /// Personal Dictionary ▸: Add Word…, Edit dictionary.txt…, the saved words (click removes).
+    private func addDictionaryMenu(to m: NSMenu) {
         let words = PersonalDictionary.shared.sortedWords
         let dict = addSubmenu("Personal Dictionary", to: m) { sub in
             addItem("Add Word…", #selector(menuAddDictionaryWord), to: sub)
@@ -4081,13 +3796,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             for w in words.prefix(20) { addItem(Self.clip(w, 40), #selector(menuRemoveDictionaryWord(_:)), to: sub, object: w) }
         }
         dict.subtitle = words.isEmpty ? nil : "\(words.count) word\(words.count == 1 ? "" : "s")"
-        if !model.grammarHistory.entries.isEmpty {
-            m.addItem(.separator())
-            addItem("Clear Grammar History", #selector(menuClearGrammarHistory), to: m, symbol: "trash",
-                    tip: "Remove all \(model.grammarHistory.entries.count) saved polish\(model.grammarHistory.entries.count == 1 ? "" : "es")")
-        }
-        m.addItem(.separator())
-        addItem("Open Settings…", #selector(menuEdit), to: m, tip: "~/external/lens/settings.toml")
     }
 
     @objc private func menuToggleGrammarPrompt() {
@@ -4096,9 +3804,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc func menuEditGrammarPrompt() {
-        GrammarAgent.install()
         closeSurfaces()
-        NSWorkspace.shared.open(GrammarAgent.folder.appendingPathComponent("CLAUDE.md"))
+        TextFiles.open(GrammarPrompt.ensureUserFile())
     }
 
     @objc func menuClearGrammarHistory() {
@@ -4108,30 +3815,11 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Log.info("grammar", "history cleared")
     }
 
-    /// Review drawer, email and Webex: personal dictionary, dismissed suggestions, live checking, engine; in email also
-    /// File Sets (its row 1 is Attach a file set…).
+    /// Review drawer, email and Webex: personal dictionary, dismissed suggestions; in email also File Sets (its row 1 is Attach a file set…).
     private func buildWritingSettings(_ m: NSMenu, email: Bool) {
-        let words = PersonalDictionary.shared.sortedWords
-        if GrammarFast.isOffered(bundleID: model.ctx.bundleID) {
-            addItem(GrammarFast.menuTitle, #selector(menuGrammarFast), to: m, symbol: "wand.and.sparkles", tip: "Paste a block; Haiku, Sonnet or Apple FM polishes it in the window; ⌃C copies the result")
-            m.addItem(.separator())
-        }
-        let dict = addSubmenu("Personal Dictionary", to: m) { sub in
-            addItem("Add Word…", #selector(menuAddDictionaryWord), to: sub)
-            addItem("Edit dictionary.txt…", #selector(menuOpenDictionary), to: sub, tip: PersonalDictionary.fileURL.path)
-            guard !words.isEmpty else { return }
-            sub.addItem(.separator())
-            sub.addItem(.sectionHeader(title: "Saved Words — Click to Remove"))
-            for w in words.prefix(20) { addItem(Self.clip(w, 40), #selector(menuRemoveDictionaryWord(_:)), to: sub, object: w) }
-        }
-        dict.subtitle = words.isEmpty ? nil : "\(words.count) word\(words.count == 1 ? "" : "s")"
+        addDictionaryMenu(to: m)
         addResetDismissed(to: m)
-        m.addItem(.separator())
-        addLiveChecking(to: m)
-        addItem("Use Apple Intelligence (On-Device)", #selector(menuToggleAppleAI), to: m, checked: model.config.appleAI)
-        m.addItem(.separator())
-        if email || DefaultActions.browserIDs.contains(model.ctx.bundleID) { addFileSetsShortcut(to: m) }
-        addItem("Open Settings…", #selector(menuEdit), to: m, tip: "~/external/lens/settings.toml")
+        if email || DefaultActions.browserIDs.contains(model.ctx.bundleID) { m.addItem(.separator()); addFileSetsShortcut(to: m) }
         addServersINI(to: m)   // ssh.ini in every app's ⚙ (owner, 2026-12-11)
     }
 
@@ -4223,17 +3911,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         syncSavedRemoteDirs()
     }
 
-    @objc private func menuCopyRecentText(_ sender: NSMenuItem) {
-        guard let text = sender.representedObject as? String else { return }
-        TextIO.setClipboard(text)
-        Log.info("copy", "copied menu text (\(text.count) chars)")
-    }
-
-    @objc private func menuListServer(_ sender: NSMenuItem) {
-        guard let host = sender.representedObject as? String else { return }
-        openRemoteDownload(host: host, directory: History.shared.dirSuggestions(for: host).first ?? "~")
-    }
-
     @objc private func menuAddDictionaryWord() {
         let alert = NSAlert()
         alert.messageText = "Add to Personal Dictionary"
@@ -4262,62 +3939,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refreshLiveIssues(closeWhenClear: false)
     }
 
-    @objc private func menuQuickFixGrammar() { runActionDirectly(ids: ["fix-grammar-email", "webex-fix-grammar"], fallbackTitle: "Fix spelling & grammar") }
-    @objc private func menuQuickRewrite() { runActionDirectly(ids: ["rewrite-email", "webex-rewrite"], fallbackTitle: "Polish or rewrite…") }
-    @objc private func menuGrammarFast() { runActionDirectly(ids: [GrammarFast.actionID], fallbackTitle: GrammarFast.title, hint: "It works in email, chat, notes, browser and terminal windows.") }
-    @objc private func menuQuickDraftReply() { runActionDirectly(ids: ["draft-reply"], fallbackTitle: "Draft reply from notes") }
-    @objc private func menuQuickStripFormatting() { runActionDirectly(ids: ["strip-formatting"], fallbackTitle: "Strip formatting") }
-    @objc private func menuQuickPasteMarkdown() { runActionDirectly(ids: ["paste-md-outlook"], fallbackTitle: "Paste Markdown as formatted email") }
-    @objc private func menuSCPDownload() {
-        runActionDirectly(ids: ["terminal-scp-down"], fallbackTitle: SCPDirection.download.title,
-                          hint: "It needs an ssh pane, or server folders Lens knows (ssh.ini or an earlier copy).")
-    }
-    @objc private func menuSCPUpload() {
-        runActionDirectly(ids: ["terminal-scp-up"], fallbackTitle: SCPDirection.upload.title,
-                          hint: "It needs files on screen in a local terminal pane, or files selected in Finder.")
-    }
-
-    @objc private func menuToggleLiveChecking() {
-        Config.setLiveChecking(!model.config.grammarBadge)
-        Log.info("config", "live grammar checking set to \(model.config.grammarBadge)")
-    }
-    @objc private func menuPauseChecking() { button.pauseChecking(minutes: 60) }
-    @objc private func menuResumeChecking() { button.resumeChecking() }
-    @objc private func menuToggleAppleAI() {
-        Config.setAppleAI(!model.config.appleAI)
-        Log.info("config", "apple_ai set to \(model.config.appleAI)")
-    }
-    @objc private func menuShowLastDiff() {
-        guard let info = lastToastInfo else { return }
-        changeToast.show(
-            title: info.title, subtitle: info.subtitle, changes: info.changes,
-            anchorPill: button.currentFrame, windowFrame: info.windowFrame, targetPID: info.pid, canUndo: info.canUndo
-        )
-    }
-    @objc private func menuClearHistory() {
-        History.shared.clear()
-        Log.info("history", "cleared recent history")
-    }
-
-    @objc private func menuRevealDirectory(_ sender: NSMenuItem) {
-        guard let d = sender.representedObject as? DirectoryEntry else { return }
-        closeSurfaces()
-        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: d.path)])
-    }
-    @objc private func menuDownloadFromDirectory(_ sender: NSMenuItem) {
-        guard let d = sender.representedObject as? DirectoryEntry, let host = d.kind.host else { return }
-        openRemoteDownload(host: host, directory: d.path)
-    }
-    @objc private func menuTogglePin(_ sender: NSMenuItem) {
-        guard let d = sender.representedObject as? DirectoryEntry else { return }
-        History.shared.togglePin(id: d.id)
-        Log.info("history", "\(d.pinned ? "unpinned" : "pinned") \(d.id)")
-    }
-    @objc private func menuCopyRecentPath(_ sender: NSMenuItem) {
-        guard let path = sender.representedObject as? String else { return }
-        TextIO.setClipboard(path)
-        Log.info("copy", "copied absolute path: \(path)")
-    }
     @objc private func menuClearRecentDirectories() {
         History.shared.clearRecentDirectoriesAndPaths()
         Log.info("history", "cleared recent directories and file paths (pinned kept)")
@@ -4337,28 +3958,24 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func menuCancelJob(_ sender: NSMenuItem) {
         if let id = sender.representedObject as? UUID { JobCenter.shared.cancel(id) }
     }
-    @objc private func menuShowJob(_ sender: NSMenuItem) { showActivity(sender.representedObject as? UUID) }
-    @objc private func menuScreenshot() { sendToShotHelper(.screenshot([]), what: "screenshot") }
-    @objc private func menuShow() { toggle(pill: .tools) }
-    @objc private func menuShowDelayed() {
-        Task { try? await Task.sleep(for: .seconds(3)); toggle() }
-    }
     @objc private func menuOpenDictionary() { closeSurfaces(); PersonalDictionary.shared.openFile() }
     @objc private func menuClearDismissals() {
         PersonalDictionary.shared.clearSessionDismissals()
         refreshLiveIssues(closeWhenClear: false)
     }
-    @objc private func menuUndoInPlace() { performUndo() }
+    @objc func menuSSHConfig() { closeSurfaces(); History.openSSHConfigFile() }
+    @objc private func menuPermissions() { Permissions.request(openPane: true) }
+    @objc private func menuGrammarFast() { runActionDirectly(ids: [GrammarFast.actionID], fallbackTitle: GrammarFast.title, hint: "It works in email, chat, notes, browser and terminal windows.") }
+    @objc private func menuShowJob(_ sender: NSMenuItem) { showActivity(sender.representedObject as? UUID) }
+    @objc private func menuScreenshot() { sendToShotHelper(.screenshot([]), what: "screenshot") }
+    @objc private func menuShow() { toggle(pill: .tools) }
     @objc private func menuCopyOriginal() {
         guard let orig = lastOriginalText else { return }
         TextIO.setClipboard(orig)
         Log.info("undo", "copied pre-edit text (\(orig.count) chars) to clipboard")
     }
-    @objc func menuEdit() { closeSurfaces(); Config.ensureFile(); NSWorkspace.shared.open(Config.url) }
-    @objc private func menuReload() { reload() }
+    @objc func menuEdit() { closeSurfaces(); Config.ensureFile(); TextFiles.open(Config.url) }
     @objc func menuServersINI() { closeSurfaces(); History.openServersINI() }
-    @objc func menuSSHConfig() { closeSurfaces(); History.openSSHConfigFile() }
-    @objc private func menuPermissions() { Permissions.request(openPane: true) }
-    @objc private func menuLog() { NSWorkspace.shared.open(Log.url) }
+    @objc func menuLog() { closeSurfaces(); LogWindow.shared.show() }
     @objc private func menuQuit() { NSApp.terminate(nil) }
 }

@@ -179,6 +179,7 @@ extension LensApp {
         switch id {
         case QuickCatalog.keysID: showKeySheet(scope: currentKeyScope())
         case QuickCatalog.settingsID: menuEdit()
+        case QuickCatalog.logsID: menuLog()
         case "open": if let row { run(row) }
         case "path.copy": if let row { copyAbsolutePath(row) }
         case "path.reveal":

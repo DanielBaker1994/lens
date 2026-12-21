@@ -114,6 +114,13 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
     /// Lens global keys that equal a macOS shortcut (`SystemShortcuts.clashes`) and how many keys the `⌘/` sheet lists
     public var hotkeyClashes: [String] = []
     public var keyCount: Int = 0
+    /// an old `hotkey = …` / `[hotkeys] here = …` line is still in settings.toml (ignored)
+    public var retiredHotkeyLine = false
+    /// Lens's version and where the log is (`Lens logs` prints it too); nil = not checked
+    public var version: String?
+    public var logPath: String?
+    /// where Grammar fast's prompt comes from: the user's file path, or nil = the built-in default
+    public var grammarPromptFile: String?
     /// `[theme] photo` as set, and why it is not used (nil = fine; `PhotoBackgrounds.problem`)
     public var photoSetting: String?
     public var photoProblem: String?
@@ -150,6 +157,8 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
     public static func formatText(_ r: DoctorReport) -> String {
         var out: [String] = []
         func line(_ mark: String, _ label: String, _ detail: String) { out.append("\(mark) \(label.padding(toLength: max(14, label.count), withPad: " ", startingAt: 0)) \(detail)") }
+        if let v = r.version { line("ok", "Version", v) }
+        if let l = r.logPath { line("ok", "Log", l + " (Lens logs; the menu bar's View Logs…)") }
         line(r.accessibility ? "ok" : "!!", "Accessibility", r.accessibility ? "granted" : "not granted (run: Lens permissions)")
         line(r.ai.usable ? "ok" : "--", "Apple AI", r.ai.status)
         if let b = r.ai.benchmark {
@@ -197,9 +206,11 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
             + (scpPam ? "; [pam] servers need sshpass on PATH" : ""))
         let g = r.grammarWay
         line(g.mark, "Grammar fast", g.text)
+        line("ok", "Grammar prompt", r.grammarPromptFile.map { "\($0) (your copy; delete it to restore the built-in default)" } ?? "built-in default (Edit Grammar Prompt… makes your own copy)")
         line(r.hotkey == "none" ? "--" : "ok", "Hotkeys", r.hotkey)
         for p in r.hotkeyProblems { line("!!", "Hotkey", p) }
         for c in r.hotkeyClashes { line("!!", "Hotkey", c) }
+        if r.retiredHotkeyLine { line("--", "Hotkey", "no longer used: Hyper+S opens Lens; delete the line (`hotkey = …` / `here = …`) from settings.toml") }
         if let ph = r.photoSetting { line(r.photoProblem == nil ? "ok" : "!!", "Photo", r.photoProblem ?? ph) }
         if r.keyCount > 0 { line("ok", "Keys", "\(r.keyCount) keys on the ⌘/ sheet (Hyper+/: all; `Lens keys` or `Lens keys --json` prints them)") }
         if let rc = r.recent { let d = rc.doctorLine; line(d.mark, "Recent Files", d.text) }

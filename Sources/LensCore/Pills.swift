@@ -1,7 +1,7 @@
 import Foundation
 
 /// The palette's tab strip (a `pill` in code), in Tab order: `Tools · Recent Files · Recent Screenshots`.
-/// Tools is the numbered home (Hyper+Space opens on it; Hyper+S opens on the last-run tab): its fixed rows 1–6, then the rows tied to the app in
+/// Tools is the numbered home (Hyper+S opens on the last-run tab): its fixed rows 1–6, then the rows tied to the app in
 /// front under an "IN <APP>" divider; the two Recent tabs are file lists. SSH & SCP is Tools row 3 (a panel, not a tab).
 /// `.recent` is the tab named "Recent Files" (the case keeps its old name: the `[hotkeys] recent` key and `recent.json` use it).
 public enum Pill: String, CaseIterable, Sendable {
@@ -63,8 +63,8 @@ public enum PillKeys {
     public enum Press: Equatable, Sendable { case open(Pill), switchTo(Pill), close }
 
     /// What a pill hotkey does. `open` = the palette is up in its list step on `current`.
-    /// Hyper+S while open = next pill; a pill key on its own pill closes; Hyper+Space goes to Tools (and closes there).
-    /// Hyper+S (`HotkeySlot.followsLastPill`) opens on `last`, the tab a row was last run from; Hyper+Space and the dedicated
+    /// Hyper+S while open = next pill; a pill key on its own pill closes; 
+    /// Hyper+S (`HotkeySlot.followsLastPill`) opens on `last`, the tab a row was last run from; the dedicated
     /// keys (`[hotkeys] tools` / `recent`) always open on their own tab.
     public static func press(_ slot: HotkeySlot, open: Bool, current: Pill, last: Pill = .tools) -> Press? {
         guard let target = slot.pill else { return nil }

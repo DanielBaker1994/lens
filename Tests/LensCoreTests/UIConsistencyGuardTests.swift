@@ -86,7 +86,7 @@ struct UIConsistencyGuardTests {
         }
     }
 
-    /// UI audit F12: the Review Drawer is reachable from the keyboard: palette row 1 and menu bar group C's first row.
+    /// UI audit F12: the Review Drawer is reachable from the keyboard: palette row 1 (the menu bar no longer lists front-app rows).
     @Test func reviewRowLeadsPaletteAndGroupC() {
         let actions = ActionConfig.load(user: nil).actions
         guard let review = actions.first(where: { $0.id == "review-issues" }) else { Issue.record("no review-issues action"); return }
@@ -96,8 +96,6 @@ struct UIConsistencyGuardTests {
             #expect(review.priority > a.priority, "`review-issues` must outrank `\(a.id)` (row 1 in email / Webex)")
         }
         #expect(DefaultActions.reviewTitle(1) == "Review 1 issue" && DefaultActions.reviewTitle(4) == "Review 4 issues")
-        Self.expectOrder(["Review \\(review) Issue", "Fix Grammar & Spelling · Apple FM"], in: Self.body(of: "addFrontApp", in: Self.lensApp),
-                         surface: "Menu bar group C", section: Self.engineSection)
     }
 
     /// UI audit F16: the glossary names each concept once, and the surfaces use its words.
@@ -203,17 +201,23 @@ struct UIConsistencyGuardTests {
         }
     }
 
+    /// Menu teardown (2026-12-21): the menu bar is health rows, Open Lens, Screenshot, activity rows, Edit Grammar Prompt…, Edit Settings…,
+    /// View Logs…, Quit. No Preferences ▸, no Reload row, no front-app rows; docs/UI-SURFACES.md §1 lists every removed row.
     @Test func topMenuBarStaysMinimalAndCohesive() {
         let pop = Self.body(of: "populate", in: Self.lensApp) ?? ""
-        #expect(!pop.contains("addFrontApp("), "Top macOS menu bar must NOT dump front-app AI/Grammar/SCP rows (all actions live in Hyper+S)")
-        #expect(!pop.contains("addLastEdit("), "Top macOS menu bar must NOT dump Undo/Diff rows at top level")
-        let sub = Self.body(of: "addSubmenus", in: Self.lensApp) ?? ""
-        #expect(sub.contains("addSubmenu(\"Preferences\""), "Configuration & history submenus must be grouped cleanly under Preferences ▸")
-    }
-
-    @Test func menuBarWritingAIListsAppleFMFirst() {
-        Self.expectOrder(["Apple FM: ", "Haiku: "], in: Self.body(of: "buildWritingAI", in: Self.lensApp),
-                         surface: "Top menu bar Writing & AI ▸ (LensApp.buildWritingAI) status rows", section: Self.engineSection)
+        for gone in ["addFrontApp(", "addLastEdit(", "addSubmenus(", "Preferences", "Reload", "Activity…\""] {
+            #expect(!pop.contains(gone), "Top macOS menu bar must NOT have `\(gone)` (docs/UI-SURFACES.md §1 Menu bar teardown)")
+        }
+        Self.expectOrder(["addHealth(", "addOpenLens(", "addScreenshot(", "addActivity(", "Edit Grammar Prompt…", "Edit Settings…", "View Logs…", "Quit Lens"],
+                         in: pop, surface: "Top menu bar (LensApp.populate)", section: "docs/UI-SURFACES.md §1 Menu bar teardown")
+        for gone in ["func addSubmenus", "func buildWritingAI", "func buildSettingsFiles", "func buildDirectories", "func buildRecentHistory", "func buildFileSets",
+                     "private enum FrontKind", "func addFrontApp", "func menuReload", "Reload Settings", "Open Settings…"] {
+            #expect(!Self.lensApp.contains(gone), "LensApp.swift still has `\(gone)`: the menu teardown removed it")
+        }
+        for row in ["Preferences", "Reload Settings", "Floating Orb", "Folders & Paths", "Recent History", "Writing & AI", "Settings & Files"] {
+            #expect(Self.doc.contains(row), "docs/UI-SURFACES.md must list the removed menu row `\(row)`")
+        }
+        #expect(Self.lensApp.contains("SettingsWatcher(") && Self.read("Sources/Lens/Support/SettingsWatcher.swift").contains("settings reloaded"), "settings reload on their own (no Reload row)")
     }
 
     @Test func doctorListsAppleFMBeforeHaiku() {
@@ -396,9 +400,6 @@ struct UIConsistencyGuardTests {
         #expect(keys.contains("NavigationKey.classify(") && keys.contains("escapeBack()"),
                 "LensApp.handleSCPLine must classify keys with NavigationKey and go back through escapeBack (docs/UI-SURFACES.md §2.3)")
         #expect(keys.firstMatch(of: /keyCode\s*==\s*12[3-6]\b/) == nil, "handleSCPLine matches raw arrow key codes")
-        let groupC = Self.body(of: "addFrontApp", in: Self.lensApp) ?? ""
-        #expect(groupC.contains("SCPDirection.download.menuTitle") && groupC.contains("SCPDirection.upload.menuTitle"),
-                "menu bar group C must name the SCP lines with SCPDirection.menuTitle (docs/UI-SURFACES.md §1)")
         #expect(Self.read("Sources/LensCore/DoctorReport.swift").contains("\"SCP lines\""), "Lens doctor lost its SCP lines line")
         for old in ["Upload files to server…", "Download files from server…", "Upload selected files to server…"] {
             for doc in ["README.md", "docs/SHOWCASE.md", "docs/UI-SURFACES.md"] {
@@ -428,23 +429,17 @@ struct UIConsistencyGuardTests {
             #expect(mgmt.contains("\"\(title)\""), "LensApp.addFolderManagement lost `\(title)`: see docs/UI-SURFACES.md §2.2 SCP / Folders")
         }
         #expect(mgmt.contains("addServersINI("))
-        let dirs = Self.body(of: "buildDirectories", in: Self.lensApp) ?? ""
-        #expect(dirs.contains("addFolderManagement(") && dirs.contains("addClearDirectories("),
-                "Top menu bar Folders & Paths ▸ (LensApp.buildDirectories) must keep pinning and clearing: docs/UI-SURFACES.md §2.2")
-        // UI audit F13: ⚙ in Terminal / Finder is this app's settings only, no history copies
+        // the menu bar's Folders & Paths ▸ is gone: pinning, servers, ssh config, sets and clearing live in the Terminal / Finder ⚙ (UI teardown 2026-12-21)
         let gear = Self.body(of: "buildFolderSettings", in: Self.lensApp) ?? ""
-        for call in ["addServersINI(", "menuSSHConfig", "addFileSetsShortcut("] {
+        for call in ["addFolderManagement(", "menuSSHConfig", "addFileSetsShortcut(", "addClearDirectories("] {
             #expect(gear.contains(call), "Header ⚙ .scp (LensApp.buildFolderSettings) lost \(call): docs/UI-SURFACES.md §2.2")
-        }
-        for history in ["addDirectorySections(", "addClearDirectories("] {
-            #expect(!gear.contains(history), "Header ⚙ .scp must not copy history (\(history)): docs/UI-SURFACES.md §2.2")
         }
         #expect((Self.body(of: "buildWritingSettings", in: Self.lensApp) ?? "").contains("addFileSetsShortcut("),
                 "Header ⚙ .writing in email offers File Sets (UI audit F13)")
         // ssh.ini (Edit Servers & Folders…) is in every app's header ⚙ (owner, 2026-12-11)
         #expect((Self.body(of: "buildWritingSettings", in: Self.lensApp) ?? "").contains("addServersINI("),
                 "Header ⚙ .writing lost Edit Servers & Folders…: docs/UI-SURFACES.md")
-        #expect((Self.body(of: "showActionSettingsMenu", in: Self.lensApp) ?? "").contains("case .general: addSettingsFile(to: m); addServersINI(to: m)"),
+        #expect((Self.body(of: "showActionSettingsMenu", in: Self.lensApp) ?? "").contains("case .general: addServersINI(to: m)"),
                 "Header ⚙ .general lost Edit Servers & Folders…: docs/UI-SURFACES.md")
         // one name for ssh.ini everywhere
         #expect((Self.body(of: "addServersINI", in: Self.lensApp) ?? "").contains("\"Edit Servers & Folders…\""))
@@ -510,9 +505,9 @@ struct UIConsistencyGuardTests {
     // MARK: the registry names every anchor the guard checks
 
     @Test func registryNamesEveryGuardedAnchor() {
-        for anchor in ["addFrontApp", "buildWritingAI", "buildWritingSettings", "buildContextMenu",
-                       "formatText", "addFolderManagement", "buildDirectories", "buildFolderSettings", "NavigationKey",
-                       "windowDragArea", "UIConsistencyGuardTests", "handleSCPLine", "addFrontApp"] {
+        for anchor in ["populate", "buildWritingSettings", "buildContextMenu",
+                       "formatText", "addFolderManagement", "buildFolderSettings", "buildGrammarSettings", "NavigationKey",
+                       "windowDragArea", "UIConsistencyGuardTests", "handleSCPLine", "SettingsWatcher", "LogWindow"] {
             #expect(Self.doc.contains(anchor), "docs/UI-SURFACES.md no longer mentions `\(anchor)`, which UIConsistencyGuardTests checks")
         }
     }
@@ -532,7 +527,6 @@ struct UIConsistencyGuardTests {
         #expect(Body.has(".closeNow", in: handle) && Body.has(".showKeys", in: handle) && Body.has(".deleteWordBack", in: handle), "LensApp.handle lost ⌘W / ⌘/ / ⌃W: \(section)")
         #expect(Body.has("allowBareDigits: true", in: handle), "bare 1–9 are gone from Here / pick lists: \(section)")
         // every surface that lists the sheet
-        #expect(Self.body(of: "buildSettingsFiles", in: app)?.contains("Keyboard Shortcuts…") == true, "menu bar lost Keyboard Shortcuts…: \(section)")
         #expect(Self.body(of: "showActionSettingsMenu", in: app)?.contains("Keyboard Shortcuts…") == true, "header ⚙ lost Keyboard Shortcuts…: \(section)")
         #expect(Self.appButton.contains("Keyboard Shortcuts…") && Self.appButton.contains("onShowKeys"), "orb menu lost Keyboard Shortcuts…: \(section)")
         #expect(Self.read("Sources/Lens/main.swift").contains("case \"keys\""), "`Lens keys` is gone: \(section)")
@@ -652,7 +646,7 @@ struct UIConsistencyGuardTests {
         #expect(GrammarFast.footer.contains("⌘⏎") && GrammarFast.footer.contains("⌃C") && GrammarFast.footer.contains("Tab Engine"), "quiet Raycast footer (docs/RAYCAST-UI-PRINCIPLES.md §1): \(section)")
         let doc = Self.read("docs/UI-SURFACES.md")
         #expect(doc.contains("GrammarHistory") && doc.contains("GrammarEngine") && doc.contains("grammar-fast.sh"), "docs/UI-SURFACES.md must describe the upgrade: \(section)")
-        #expect(app.contains("Haiku, Sonnet or Apple FM polishes it in the window"), "menu bar tip: \(section)")
+        #expect(Self.body(of: "buildGrammarSettings", in: app)?.contains("Edit Grammar Prompt…") == true, "Grammar ⚙ lost Edit Grammar Prompt…: \(section)")
     }
 
     /// Tools row 3 `SSH & SCP`: one panel, three modes (`SSHPanelMode`), the front app's rows under the six: on every surface.
@@ -708,7 +702,7 @@ struct UIConsistencyGuardTests {
         #expect(doc.tables["action"]?.count == 1)
         #expect(doc.tables["hotkeys"]?.first?["palette"]?.string == "hyper+s")
         let plan = HotkeyPlan.resolve(top: doc.top, table: doc.tables["hotkeys"]?.first ?? [:])
-        #expect(plan.entries.map(\.slot) == [.palette, .screenshot, .here, .keys, .chrome] && plan.problems.isEmpty)
+        #expect(plan.entries.map(\.slot) == [.palette, .screenshot, .keys, .chrome] && plan.problems.isEmpty)
     }
 }
 

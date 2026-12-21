@@ -11,7 +11,7 @@ snap() { screencapture -x ~/lens/runs/recent-$1.png; }
 D=~/lens-recent-case; STORE=~/lens/recent-test.json
 export LENS_RECENT=$STORE
 rm -rf $D $STORE; mkdir -p $D
-sed 's/^hotkey = .*/hotkey = "hyper+space"/' ~/lens/test.toml > ~/lens/recent.toml
+cp ~/lens/test.toml ~/lens/recent.toml
 printf '\n[recent]\nignore = ["*.skipme"]\n\n[hotkeys]\nrecent = "hyper+r"\n' >> ~/lens/recent.toml
 relaunch ~/lens/recent.toml
 START=$(wc -l < $LOG); new() { tail -n +$((START+1)) $LOG; }

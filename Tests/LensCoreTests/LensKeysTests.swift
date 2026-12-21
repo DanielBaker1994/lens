@@ -63,7 +63,7 @@ struct LensKeysTests {
     }
 
     @Test func systemClashesAreNamed() {
-        let bad = HotkeyPlan.resolve(top: [:], table: ["here": .string("cmd+space"), "recent": .string("shift+cmd+4")])
+        let bad = HotkeyPlan.resolve(top: [:], table: ["recent": .string("cmd+space"), "tools": .string("shift+cmd+4")])
         let c = SystemShortcuts.clashes(bad)
         #expect(c.count == 2 && c[0].contains("Spotlight") && c[1].contains("screenshot of an area"))
         #expect(SystemShortcuts.clashes(plan).isEmpty, "Lens's own defaults must not clash with macOS")

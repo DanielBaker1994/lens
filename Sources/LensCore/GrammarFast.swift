@@ -1,6 +1,6 @@
 import Foundation
 
-/// "Grammar fast…": paste a block, an engine (Haiku · Sonnet · Apple FM) polishes it in the window; Copy puts it on the clipboard. Pure rules: which apps
+/// "Grammar fast…": paste a block, an engine (Sonnet · Haiku · Apple FM) polishes it in the window; Copy puts it on the clipboard. Pure rules: which apps
 /// show the row, the guard on the agent's file, the orb's phase, the agent's settings. The app side is `GrammarAgent`.
 public enum GrammarFast {
     public static let actionID = "grammar-fast"
@@ -8,10 +8,10 @@ public enum GrammarFast {
     public static let title = "Grammar fast…"
     public static let menuTitle = "Grammar Fast…"
     /// the Tools row's one-line detail
-    public static let detail = "polish text · Haiku · Sonnet · Apple FM"
+    public static let detail = "polish text · Sonnet · Haiku · Apple FM"
     public static let footer = "⌘⏎ Polish   ⌃C Copy   Tab Engine"
     public static let promptFooter = "Esc Close preview"
-    /// Unified grammar & polish rules shared across Haiku, Sonnet, and Apple FM.
+    /// Apple FM's rules (small and strict: it needs them). The Claude engines follow the prompt file instead (`GrammarPrompt`).
     public static let sharedRules = """
     Fix spelling, grammar, punctuation, capitalisation, missing or doubled words, run-on sentences, dictation slips, and broken Markdown (`code', **bold*, [text](url). \
     Never change names, @mentions, email addresses, links, file paths, commands, code spans, or technical names (camelCase, PascalCase, snake_case, kebab-case). \
@@ -69,7 +69,11 @@ public enum GrammarFast {
 
     /// The agent's file text → what may go to the clipboard, or why not. Line breaks stay as the agent wrote them; a
     /// trailing newline only stays when the original had one.
-    public static func check(original: String, result: String) -> Verdict {
+    /// Claude engines (and the test stub) may reword, split and join lines: only empty / preface / front matter and a 30 %–250 % length
+    /// (texts over 40 chars) are refused. Apple FM keeps the strict line shape and 50–150 %.
+    /// Usage: `GrammarFast.check(original: text, result: out, engine: .appleFM)` → `.ok(t)` / `.refused(why)`
+    public static func check(original: String, result: String, engine: GrammarEngine = .sonnet) -> Verdict {
+        let strict = !engine.runsClaude
         var t = stripWrapper(result, original: original)
         if !original.hasSuffix("\n") { while t.hasSuffix("\n") { t.removeLast() } }
         if t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return .refused("the agent's file is empty") }
@@ -79,12 +83,12 @@ public enum GrammarFast {
             return .refused("starts with a preface (“\(p)…”) the text did not have")
         }
         if t.hasPrefix("---\n") && !original.hasPrefix("---") { return .refused("adds front matter") }
-        if let shape = shapeProblem(original: original, result: t) { return .refused(shape) }
+        if strict, let shape = shapeProblem(original: original, result: t) { return .refused(shape) }
         let n = original.count
         if n > 40 {
             let r = Double(t.count) / Double(n)
-            if r < 0.5 { return .refused("much shorter than the text (\(Int(r * 100)) %)") }
-            if r > 1.5 { return .refused("much longer than the text (\(Int(r * 100)) %)") }
+            if r < (strict ? 0.5 : 0.3) { return .refused("much shorter than the text (\(Int(r * 100)) %)") }
+            if r > (strict ? 1.5 : 2.5) { return .refused("much longer than the text (\(Int(r * 100)) %)") }
         }
         return .ok(t)
     }
@@ -104,7 +108,7 @@ public enum GrammarFast {
         return nil
     }
 
-    /// The retry's extra instruction after a shape refusal: the exact shape to keep.
+    /// The retry's extra instruction after a shape refusal (Apple FM's strict rules only): the exact shape to keep.
     public static func shapeNote(_ original: String) -> String {
         let shape = lineShape(original)
         let blanks = shape.indices.filter { shape[$0] }.map { String($0 + 1) }
@@ -121,7 +125,7 @@ public enum GrammarFast {
         case failed(since: Date)
     }
 
-    /// What the orb shows: working while Haiku runs, green ✓ / red ✕ until you next use Lens or 2 minutes pass.
+    /// What the orb shows: working while the engine runs, green ✓ / red ✕ until you next use Lens or 2 minutes pass.
     public struct State: Equatable, Sendable {
         public private(set) var phase: Phase = .idle
         public init() {}
@@ -149,10 +153,10 @@ public enum GrammarFast {
         template.replacingOccurrences(of: "__FOLDER__", with: folder)
     }
 
-    /// `claude -p` arguments (same rules and tools); `model` picks `--model haiku` / `--model sonnet` (Apple FM never runs claude: Haiku's args).
-    public static func claudeArgs(file: String, note: String? = nil, model: GrammarEngine = .haiku) -> [String] {
+    /// `claude -p` arguments (same prompt and tools); `model` picks `--model sonnet` / `--model haiku` (Apple FM never runs claude: Sonnet's args).
+    public static func claudeArgs(file: String, note: String? = nil, model: GrammarEngine = .sonnet) -> [String] {
         ["-p", request(file: file, note: note), "--permission-mode", "auto", "--tools", "Read,Edit", "--strict-mcp-config",
-         "--disable-slash-commands", "--no-chrome", "--model", model.claudeModel ?? GrammarEngine.haiku.claudeModel!]
+         "--disable-slash-commands", "--no-chrome", "--model", model.claudeModel ?? GrammarEngine.sonnet.claudeModel!]
     }
 
     /// How many places the polish changed: word-level, an edited word counts once (insert + delete pair).
@@ -167,7 +171,7 @@ public enum GrammarFast {
         return max(removed, inserted)
     }
 
-    /// `Polished · 1.2s · Haiku · 3 changes` (the summary under the result).
+    /// `Polished · 1.2s · Sonnet · 3 changes` (the summary under the result).
     public static func summary(seconds: Double, engine: GrammarEngine, changes: Int) -> String {
         "Polished · " + String(format: "%.1f", seconds) + "s · \(engine.title) · " + (changes == 0 ? "no changes" : changes == 1 ? "1 change" : "\(changes) changes")
     }
@@ -179,17 +183,17 @@ public enum GrammarFast {
 }
 
 
-/// The engine behind a polish: Haiku and Sonnet run `claude -p` with that model, Apple FM runs on-device (`LocalAI`).
-/// The last choice is kept in UserDefaults (`GrammarEngine.stored`); the default is Haiku.
+/// The engine behind a polish: Sonnet and Haiku run `claude -p` with that model, Apple FM runs on-device (`LocalAI`).
+/// The last choice is kept in UserDefaults (`GrammarEngine.stored`); the default is Sonnet.
 public enum GrammarEngine: String, CaseIterable, Codable, Sendable {
-    case haiku, sonnet, appleFM
+    case sonnet, haiku, appleFM
 
     public static let defaultsKey = "grammarFastEngine"
 
     public var title: String {
         switch self { case .haiku: "Haiku"; case .sonnet: "Sonnet"; case .appleFM: "Apple FM" }
     }
-    /// `⌘1` Haiku, `⌘2` Sonnet, `⌘3` Apple FM
+    /// `⌘1` Sonnet, `⌘2` Haiku, `⌘3` Apple FM
     public var number: Int { (Self.allCases.firstIndex(of: self) ?? 0) + 1 }
     /// the `claude --model` value (nil for Apple FM, which never runs claude)
     public var claudeModel: String? {
@@ -198,17 +202,17 @@ public enum GrammarEngine: String, CaseIterable, Codable, Sendable {
     public var runsClaude: Bool { claudeModel != nil }
     public static func forNumber(_ n: Int) -> GrammarEngine? { allCases.first { $0.number == n } }
 
-    /// Tab (`forward`) / ⇧Tab: Haiku → Sonnet → Apple FM → Haiku; without Apple FM only Haiku ↔ Sonnet.
-    /// Usage: `GrammarEngine.sonnet.cycled(forward: true, appleFMAvailable: false)` → `.haiku`
+    /// Tab (`forward`) / ⇧Tab: Sonnet → Haiku → Apple FM → Sonnet; without Apple FM only Sonnet ↔ Haiku.
+    /// Usage: `GrammarEngine.haiku.cycled(forward: true, appleFMAvailable: false)` → `.sonnet`
     public func cycled(forward: Bool, appleFMAvailable: Bool) -> GrammarEngine {
         let pool = Self.allCases.filter { $0 != .appleFM || appleFMAvailable }
         guard let i = pool.firstIndex(of: self) else { return forward ? pool[0] : pool[pool.count - 1] }   // Apple FM chosen but gone: back into the ring
         return pool[(i + (forward ? 1 : pool.count - 1)) % pool.count]
     }
 
-    /// The remembered engine (Haiku when none, or when the stored value is unknown).
+    /// The remembered engine (Sonnet when none, or when the stored value is unknown).
     public static func stored(_ defaults: UserDefaults = .standard) -> GrammarEngine {
-        defaults.string(forKey: defaultsKey).flatMap(GrammarEngine.init(rawValue:)) ?? .haiku
+        defaults.string(forKey: defaultsKey).flatMap(GrammarEngine.init(rawValue:)) ?? .sonnet
     }
     public func store(_ defaults: UserDefaults = .standard) { defaults.set(rawValue, forKey: Self.defaultsKey) }
 }

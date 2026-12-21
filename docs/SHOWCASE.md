@@ -9,7 +9,7 @@
 | Trigger | Where It Lives | Best For |
 |---|---|---|
 | **Floating Lens Orb** | Anchored directly under the Subject line in email, or quietly on the right edge in other apps | Glancing at live issue count (`7` / ✓), clicking for email actions, or right-clicking to pause/hide |
-| **Top macOS Menu Bar** | Lens iris icon in the macOS menu bar | Discovering every feature by app, toggling live checking / Apple Intelligence, managing per-app orbs, Undo & History |
+| **Top macOS Menu Bar** | Lens iris icon in the macOS menu bar | Opening Lens, screenshots, running jobs, editing the settings and the grammar prompt, reading the log |
 | **Global Hotkey** | `⌃⌥⇧⌘Space` (`hyper+space`, configurable) | Zero-mouse keyboard workflows across Email, Webex, Terminal, Finder, and Jira |
 
 ---
@@ -22,7 +22,7 @@
 | **Email** *(Replies)* | Typing above a quoted thread | **Draft reply from notes** (reads thread as read-only context) | Word-level diff preview before applying; never auto-sends |
 | **Email** *(Outlook + Markdown clipboard)* | Clipboard contains Markdown | **Paste Markdown as formatted email** *(ranked above the writing rows)* | Local `mdgen email` HTML conversion (no AI) |
 | **Webex** *(100% token-free)* | Typing in chat / any chat | **Review N issues** *(#1 when the orb found issues)* · **Fix grammar & spelling · Apple FM** · **Fix & polish writing · Haiku** · **Attach recent file to this chat…** | Keeps valid Webex Markdown; 14-day recent file picker; never auto-sends |
-| **Terminal** *(Ghostty, Terminal, iTerm2)* | Local or remote path selected, hovered, or cwd-resolved | **Mark files on screen…** *(#1 when files are on screen)* · **SCP local → remote** · **SCP remote → local** *(ssh pane, or once server folders are known)* | One line in scp's order (`[Server] : [Remote path] → [Save to]`, `[Send] → [Server] : [Remote path]`), `⌃Y` completes (ghost text, then the list); servers from active `ssh` + `~/external/lens/ssh.ini` + MRU + `~/.ssh/config`; Remote path from the paths you copied with that server (direction + age), then `ssh.ini` folders; `ControlMaster` passphrase reuse; never overwrites downloads; `⌃C` copies the full path; in an `ssh` pane the header names the server; after the first step the header is the task's breadcrumb (**SCP local → remote › Pick files**); header `⚙` menu: **Edit Servers & Folders…** (`ssh.ini`), **Edit SSH Config…**, **Open File Sets…** (recent and pinned folders live in the menu bar's Folders & Paths) |
+| **Terminal** *(Ghostty, Terminal, iTerm2)* | Local or remote path selected, hovered, or cwd-resolved | **Mark files on screen…** *(#1 when files are on screen)* · **SCP local → remote** · **SCP remote → local** *(ssh pane, or once server folders are known)* | One line in scp's order (`[Server] : [Remote path] → [Save to]`, `[Send] → [Server] : [Remote path]`), `⌃Y` completes (ghost text, then the list); servers from active `ssh` + `~/external/lens/ssh.ini` + MRU + `~/.ssh/config`; Remote path from the paths you copied with that server (direction + age), then `ssh.ini` folders; `ControlMaster` passphrase reuse; never overwrites downloads; `⌃C` copies the full path; in an `ssh` pane the header names the server; after the first step the header is the task's breadcrumb (**SCP local → remote › Pick files**); header `⚙` menu: **Edit Servers & Folders…** (`ssh.ini`), **Edit SSH Config…**, **Open File Sets…** (plus **Pin Local Folder…**, **Pin Server Folder…** and the Clear rows) |
 | **Finder** | One or more files selected | **SCP local → remote** · **Open Markdown as Outlook draft** *(for `.md`)* · **Add selected files to a set…** | Background `scp` upload; local `mdgen email --open` `.eml` draft |
 | **Anywhere** | Jira key (`PROJ-123`) selected or hovered | **Open Jira `{key}`** *(when `jira_url` is configured)* | Opens directly in default browser |
 
@@ -30,20 +30,13 @@
 
 ## 1. Top macOS Menu Bar (Mission Control)
 
-Clicking the **Lens iris icon** in the top macOS menu bar opens a short native menu that changes with what you are doing. Groups always appear in the same order, and a group with nothing to show is left out:
+Clicking the **Lens iris icon** in the top macOS menu bar opens a short native menu (torn down 2026-12-21 to what is used; the removed rows and where each lives now are in `docs/UI-SURFACES.md` §1):
 
-- **Health banner (only when something needs you):** **Allow Accessibility Access…** (raises the macOS prompt with Lens already listed), **Hotkey Not Registered**, **Settings Error** (opens `settings.toml`), or **Live Checking Paused Until 15:42 — Resume**.
-- **Open Lens** with the global hotkey (`⌃⌥⇧⌘Space`) right-aligned.
-- **Front-app section:** headed by the app in front. First **Review N Issues…** when the orb found issues there (opens the Review Drawer). In Outlook, Outlook Web or Gmail: **Fix Grammar & Spelling · Apple FM**, **Fix & Polish Writing · Haiku**, **Draft Reply from Notes · Haiku**, **Paste Markdown as Formatted Email**, **Strip Formatting**; in Webex, the first three. An engine that can't run shows the row disabled (`— Unavailable` / `— Not Set Up`). Other apps get no section; their actions live in the palette.
-- **Last edit (after Lens edited text):** **Undo Last Edit** (`⌘Z`) and **Show Last Diff Card**.
-- **Activity:** **Activity…** (`⌘Y`), or a live block of running transfers (click shows the job, hold ⌥ to turn the row into **Cancel**) and unseen results.
-- **Six one-level submenus:**
-  - **Writing & AI:** Live Grammar Checking, Pause for 1 Hour / Resume, Use Apple Intelligence (On-Device), Apple FM and Haiku readouts, Personal Dictionary…, Add Word to Dictionary…, Reset Dismissed Suggestions (only when something was dismissed).
-  - **Floating Orb:** show or hide the orb per app (Outlook, Outlook Web / Gmail, Webex, Ghostty, Finder).
-  - **Folders & Paths:** pinned and frequent folders from uploads and downloads (click: reveal a local folder in Finder, or open **SCP remote → local** at a server folder; hold ⌥ to pin or unpin), server folders from ssh.ini, recent file paths (click copies the full path); empty sections are left out (one `No saved folders yet` line when all are). Always: Pin Local Folder… (folder picker), Pin Server Folder… (host + path), Edit Servers & Folders…; Clear Recent Folders & Paths (pinned stay) and Clear Pinned Folders only when there is something to clear.
-  - **File Sets:** every set, most recently used first (click opens it in the File Sets window; count and missing files as a subtitle), **Open File Sets…**, and **Undo Delete “x”** for 30 s after a delete.
-  - **Recent History:** Copy Last Pre-Edit Text (when there is one), recent rewrite instructions (click copies) and servers (click lists files), Clear Recent History; `No recent history yet` when empty.
-  - **Settings & Files:** Open Settings… (`⌘,`), Reload Settings (`⌘R`), Edit Servers & Folders…, Edit SSH Config…, Accessibility status, Open Log, `Version 1.0.N (sha)` (click copies; also `Lens version`).
+- **Health rows**, only when something is wrong: Allow Accessibility Access…, Hotkey Not Registered, Settings Error.
+- **Open Lens** (`⌃⌥⇧⌘S`, Hyper+S) and **Screenshot** (`⌃⌥⇧⌘X`).
+- **Activity rows**, only while jobs run or have an unseen result: click shows the job, hold ⌥ to turn the row into **Cancel**, then **Show All Activity…** (`⌘Y`).
+- **Edit Grammar Prompt…** (opens `~/external/lens/grammar-prompt.md` in TextEdit), **Edit Settings…** (`⌘,`, `~/external/lens/settings.toml` in TextEdit; reloaded on every save) and **View Logs…** (the Lens Logs window: path, version, live log, filter, Copy Path / Reveal in Finder / Open in TextEdit / Copy All).
+- **Quit Lens** (`⌘Q`).
 
 ![Top macOS Menu Bar](images/01-menubar.png)
 
@@ -416,7 +409,6 @@ panel. Text-editing keys in the search field stay native (`⌃A` `⌃E` `⌃B` `
 | Activity | `⌘.` · `⌘C` · `⌘R` · `⌘Z` | Cancel running job · Copy output · Retry · Undo the latest edit |
 | Activity | `⌘,` · `Esc` / `⌃[` | Open `settings.toml` · Close |
 | Diff toast (clicked) | `Esc` / `⌃[` · `⌘Z` | Dismiss diff toast · Undo the edit |
-| Menu bar | `⌘R` | Reload `settings.toml` |
 
 ### Custom Actions & Settings (`~/external/lens/settings.toml`)
 

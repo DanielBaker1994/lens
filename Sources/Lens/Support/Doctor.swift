@@ -47,6 +47,10 @@ enum Doctor {
             hotkey: config.hotkeys.summary
         )
         report.hotkeyProblems = config.hotkeys.problems
+        report.retiredHotkeyLine = config.hasRetiredHotkeyLine
+        report.version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
+        report.logPath = Log.url.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")
+        report.grammarPromptFile = GrammarPrompt.userFileExists ? GrammarPrompt.userURL.path.replacingOccurrences(of: NSHomeDirectory(), with: "~") : nil
         report.hotkeyClashes = SystemShortcuts.clashes(config.hotkeys)
         let photo = ThemeStore.current.activePhoto
         switch photo {
