@@ -205,7 +205,7 @@ public enum QuickCatalog {
                     keywords: [a.name, "open with"], searchOnly: searchOnly, appPath: a.path)
     }
 
-    /// Inside the Chrome Tabs & Bookmarks view (`.chrome`): grouped actions for 1 or N marked/highlighted Tabs, Bookmark Folders, & Bookmarks.
+    /// Inside the Chrome Tabs & Bookmarks view (`.chrome`): grouped actions for 1 or N marked/highlighted Tabs & Bookmarks.
     public static func chrome(targets: [ChromeItem], markedCount: Int = 0, scope: ChromeScope, folders: [ChromeBookmarkFolder] = []) -> [QuickAction] {
         var out: [QuickAction] = []
         let tabs = targets.filter(\.isTab)
@@ -239,13 +239,6 @@ public enum QuickCatalog {
                     QuickAction(id: "chrome.copy-url", title: "Copy URL", symbol: "link", shortcut: "⌃C", section: "Copy", keywords: ["link", "address"]),
                     QuickAction(id: "chrome.copy-title", title: "Copy Title", symbol: "textformat", keywords: ["name"]),
                     QuickAction(id: "chrome.copy-md", title: "Copy Markdown Link", symbol: "doc.plaintext", keywords: ["markdown", "md"]),
-                ]
-            case .bookmarkFolder(let path, let bms):
-                out += [
-                    QuickAction(id: "chrome.open", title: "Open All \(bms.count) Bookmarks in New Tabs", symbol: "plus.square.on.square", shortcut: "⏎", section: "Open", keywords: ["folder", "all", "open all", path]),
-                    QuickAction(id: "chrome.open-window", title: "Open All \(bms.count) in New Window", symbol: "macwindow.badge.plus", keywords: ["window", "folder", "all", "open all"]),
-                    QuickAction(id: "chrome.copy-url", title: "Copy \(bms.count) URLs", symbol: "link", shortcut: "⌃C", section: "Copy", keywords: ["link", "address"]),
-                    QuickAction(id: "chrome.copy-md", title: "Copy \(bms.count) Markdown Links", symbol: "doc.plaintext", keywords: ["markdown", "md"]),
                 ]
             case .moreTabs:
                 out.append(QuickAction(id: "chrome.open", title: "Show All Open Tabs", symbol: "globe", shortcut: "⏎", section: "Open"))

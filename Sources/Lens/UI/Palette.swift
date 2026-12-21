@@ -206,7 +206,6 @@ final class PaletteModel {
             scope: chrome.scope,
             tabs: chrome.tabs,
             bookmarks: chrome.bookmarks,
-            folders: chrome.folders,
             bookmarksPermissionDenied: chrome.bookmarksPermissionDenied
         )
     }
@@ -796,7 +795,6 @@ final class PaletteModel {
                     let v = pickOptions[selected].value
                     if v == ChromeBookmarks.openFDASettingsValue { return "Open System Settings" }
                     if ChromeBookmarks.parseTabValue(v) != nil { return "Switch to tab" }
-                    if v.hasPrefix(ChromeBookmarks.folderValuePrefix) { return "Open all in folder" }
                 }
                 return "Open in new tab"
             case "lens:recent-files": return item.action.run == "lens:webex-attach-here" ? "Attach" : "Use this file"
@@ -823,7 +821,6 @@ final class PaletteModel {
             switch item.kind {
             case .tab: return "Switch to Tab"
             case .bookmark: return "Open Bookmark"
-            case .bookmarkFolder(_, let bms): return "Open All (\(bms.count))"
             case .moreTabs: return "Show All Tabs"
             case .allowFullDiskAccess: return "Allow"
             }

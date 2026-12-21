@@ -80,7 +80,6 @@ public struct ChromeItem: Equatable, Sendable, Identifiable {
     public enum Kind: Equatable, Sendable {
         case tab(window: Int, index: Int, active: Bool)
         case bookmark(folder: String, openTab: TabRef?)
-        case bookmarkFolder(path: String, bookmarks: [ChromeBookmark])
         case moreTabs(hiddenCount: Int)
         case allowFullDiskAccess
     }
@@ -109,12 +108,7 @@ public struct ChromeItem: Equatable, Sendable, Identifiable {
         return false
     }
 
-    public var isBookmarkFolder: Bool {
-        if case .bookmarkFolder = kind { return true }
-        return false
-    }
-
-    public var isMarkable: Bool { isTab || isBookmark || isBookmarkFolder }
+    public var isMarkable: Bool { isTab || isBookmark }
 
     public var tabRef: TabRef? {
         if case .tab(let w, let i, _) = kind { return TabRef(window: w, index: i) }
@@ -123,7 +117,6 @@ public struct ChromeItem: Equatable, Sendable, Identifiable {
 
     public var folderPath: String? {
         switch kind {
-        case .bookmarkFolder(let path, _): path
         case .bookmark(let folder, _) where !folder.isEmpty: folder
         default: nil
         }
@@ -131,7 +124,6 @@ public struct ChromeItem: Equatable, Sendable, Identifiable {
 
     public var openableURLs: [String] {
         switch kind {
-        case .bookmarkFolder(_, let bms): bms.map(\.url).filter { !$0.isEmpty }
         case .tab, .bookmark: url.isEmpty ? [] : [url]
         case .moreTabs, .allowFullDiskAccess: []
         }
@@ -143,7 +135,6 @@ public struct ChromeItem: Equatable, Sendable, Identifiable {
 
     public var markdownLinks: [String] {
         switch kind {
-        case .bookmarkFolder(_, let bms): bms.filter { !$0.url.isEmpty }.map { "[\($0.name)](\($0.url))" }
         case .tab, .bookmark: url.isEmpty ? [] : [markdownLink]
         case .moreTabs, .allowFullDiskAccess: []
         }
@@ -166,7 +157,6 @@ public struct ChromeSection: Equatable, Sendable, Identifiable {
 public enum ChromeBookmarks {
     public static let tabValuePrefix = "tab:"
     public static let urlValuePrefix = "url:"
-    public static let folderValuePrefix = "folder:"
     public static let openFDASettingsValue = "lens:open-fda-settings"
     public static let defaultAllTabCap = 6
 
@@ -286,16 +276,13 @@ public enum ChromeBookmarks {
     }
 
     /// `⌃A`: marks every markable row shown, or unmarks them if all shown are already marked.
-    /// Leaves bookmark folder rows out when individual tabs/bookmarks are shown too so rows inside folders aren't doubled;
-    /// `Space` still marks a folder row explicitly.
     public static func toggleAll(_ shown: [ChromeItem], marked: Set<String>) -> Set<String> {
-        let leafIDs = Set(shown.filter { $0.isTab || $0.isBookmark }.map(\.id))
-        let all = leafIDs.isEmpty ? Set(shown.filter(\.isMarkable).map(\.id)) : leafIDs
+        let all = Set(shown.filter(\.isMarkable).map(\.id))
         guard !all.isEmpty else { return marked }
         return marked.isSuperset(of: all) ? marked.subtracting(all) : marked.union(all)
     }
 
-    /// Deduplicated URLs across targets in display order (expanding bookmark folders into all their bookmark URLs).
+    /// Deduplicated URLs across targets in display order .
     public static func resolvedURLs(for items: [ChromeItem]) -> [String] {
         var seen = Set<String>()
         var out: [String] = []
@@ -307,21 +294,17 @@ public enum ChromeBookmarks {
         return out
     }
 
-    /// Deduplicated bookmark URLs across `.bookmark` and `.bookmarkFolder` targets in display order.
+    /// Deduplicated bookmark URLs across `.bookmark` targets in display order.
     public static func bookmarkURLs(for items: [ChromeItem]) -> [String] {
-        resolvedURLs(for: items.filter { $0.isBookmark || $0.isBookmarkFolder })
+        resolvedURLs(for: items.filter(\.isBookmark))
     }
 
-    /// Deduplicated Markdown links across targets in display order (expanding bookmark folders).
+    /// Deduplicated Markdown links across targets in display order.
     public static func resolvedMarkdownLinks(for items: [ChromeItem]) -> [String] {
         var seen = Set<String>()
         var out: [String] = []
         for item in items {
             switch item.kind {
-            case .bookmarkFolder(_, let bms):
-                for b in bms where !b.url.isEmpty && seen.insert(b.url).inserted {
-                    out.append("[\(b.name)](\(b.url))")
-                }
             case .tab, .bookmark:
                 if !item.url.isEmpty && seen.insert(item.url).inserted {
                     out.append(item.markdownLink)
@@ -370,16 +353,6 @@ public enum ChromeBookmarks {
         return bookmarks.filter { ($0.folder == path || $0.folder.hasPrefix(prefix)) && seen.insert($0.url).inserted }
     }
 
-    /// Compact second-line summary of a folder's bookmarks: `Name 1 · Name 2 · Name 3 · +N more`.
-    public static func folderSummary(_ bookmarks: [ChromeBookmark], maxNames: Int = 3) -> String {
-        let shown = bookmarks.prefix(maxNames).map(\.name)
-        let extra = bookmarks.count - shown.count
-        if extra > 0 {
-            return (shown + ["+\(extra) more"]).joined(separator: " · ")
-        }
-        return shown.joined(separator: " · ")
-    }
-
     /// Parses `winIdx<TAB>tabIdx<TAB>[isActive<TAB>]title<TAB>url` lines returned by `listTabsAppleScript`.
     public static func parseTabs(_ raw: String) -> [ChromeTab] {
         raw.split(whereSeparator: \.isNewline).compactMap { line in
@@ -409,16 +382,15 @@ public enum ChromeBookmarks {
         return (w, t)
     }
 
-    /// Builds sectioned Open Tabs, Bookmark Folders, & Bookmarks for the dedicated Chrome view.
+    /// Builds sectioned Open Tabs & Bookmarks for the dedicated Chrome view.
     /// - In `.all`: Open Tabs come first (active tabs first on empty query, capped at `tabCapInAll` with a `+ N more tabs` row),
-    ///   followed by Bookmark Folders (`Open all`) and Bookmarks (or the inline Full Disk Access row if TCC blocked Chrome's folder).
+    ///   followed by Bookmarks (or the inline Full Disk Access row if TCC blocked Chrome's folder).
     /// - In `.tabs` / `.bookmarks`: shows the full uncapped list of that scope only.
     public static func sections(
         query: String,
         scope: ChromeScope,
         tabs: [ChromeTab],
         bookmarks: [ChromeBookmark],
-        folders: [ChromeBookmarkFolder]? = nil,
         bookmarksPermissionDenied: Bool = false,
         tabCapInAll: Int = defaultAllTabCap
     ) -> [ChromeSection] {
@@ -442,12 +414,6 @@ public enum ChromeBookmarks {
         let filteredTabs = q.isEmpty
             ? orderedTabs
             : FuzzyMatch.filter(orderedTabs, query: q) { "\($0.title) \(shortURL($0.url))" }
-
-        // Bookmark folders: fuzzy-ranked across folder name, path, and "open all folder" (never individual bookmark titles)
-        let allFolders = folders ?? Self.folders(from: bookmarks)
-        let filteredFolders = q.isEmpty
-            ? allFolders
-            : FuzzyMatch.filter(allFolders, query: q) { "\($0.name) \(displayFolder($0.path)) open all folder" }
 
         // Bookmarks: fuzzy-ranked across name, folder path, and host/path
         let filteredBookmarks = q.isEmpty
@@ -496,18 +462,6 @@ public enum ChromeBookmarks {
                     )]
                 ))
             } else {
-                if !filteredFolders.isEmpty {
-                    let folderItems: [ChromeItem] = filteredFolders.map { f in
-                        ChromeItem(
-                            id: "folder:\(f.path)",
-                            title: displayFolder(f.path),
-                            url: "",
-                            host: folderSummary(f.bookmarks),
-                            kind: .bookmarkFolder(path: f.path, bookmarks: f.bookmarks)
-                        )
-                    }
-                    out.append(ChromeSection(id: "folders", title: "BOOKMARK FOLDERS · \(filteredFolders.count)", items: folderItems))
-                }
                 if !filteredBookmarks.isEmpty {
                     let bmItems: [ChromeItem] = filteredBookmarks.enumerated().map { i, b in
                         ChromeItem(
@@ -654,16 +608,13 @@ public enum ChromeBookmarks {
         }
     }
 
-    /// Formats open Chrome tabs, bookmark folders (`Open all`), and bookmarks as `.pick` options (kept for CLI/pick compatibility).
-    public static func pickOptions(tabs: [ChromeTab] = [], bookmarks: [ChromeBookmark], folders: [ChromeBookmarkFolder]? = nil, bookmarksPermissionDenied: Bool = false) -> [PickOption] {
+    /// Formats open Chrome tabs, and bookmarks as `.pick` options (kept for CLI/pick compatibility).
+    public static func pickOptions(tabs: [ChromeTab] = [], bookmarks: [ChromeBookmark], bookmarksPermissionDenied: Bool = false) -> [PickOption] {
         var out: [PickOption] = []
         for t in tabs {
             let host = shortURL(t.url)
             let label = host.isEmpty ? "[Tab] \(t.title)" : "[Tab] \(t.title)  ·  \(host)"
             out.append(PickOption(title: label, value: "\(tabValuePrefix)\(t.windowIndex):\(t.tabIndex)"))
-        }
-        for f in (folders ?? Self.folders(from: bookmarks)) {
-            out.append(PickOption(title: "[Folder] \(displayFolder(f.path))  ·  Open all \(f.bookmarks.count) bookmarks", value: "\(folderValuePrefix)\(f.path)"))
         }
         for b in bookmarks {
             let host = shortURL(b.url)
