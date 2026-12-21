@@ -59,7 +59,7 @@ enum PickSources {
             if tabsOut.status != 0 {
                 Log.info("pick", "chrome-tabs: osascript exit \(tabsOut.status): \(tabsOut.stderr.trimmingCharacters(in: .whitespacesAndNewlines))")
             }
-            return ChromeBookmarks.pickOptions(tabs: tabs, bookmarks: bmRes.bookmarks, folders: bmRes.folders, bookmarksPermissionDenied: bmRes.permissionDenied)
+            return ChromeBookmarks.pickOptions(tabs: tabs, bookmarks: bmRes.bookmarks, bookmarksPermissionDenied: bmRes.permissionDenied)
         default:
             let r = await Runner.run(expanded, env: config.environment, timeout: 15)
             return r.stdout.split(separator: "\n").map { PickOption.parse(String($0)) }

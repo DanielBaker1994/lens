@@ -214,65 +214,51 @@ import Testing
         #expect(res.folders[0].urls == ["https://jira.example.com", "https://grafana.example.com", "https://pagerduty.example.com"])
         #expect(res.folders[1].urls == ["https://grafana.example.com", "https://pagerduty.example.com"])
 
-        // Sections: folders appear in .all and .bookmarks, not .tabs
-        let all = ChromeBookmarks.sections(query: "", scope: .all, tabs: [], bookmarks: res.bookmarks, folders: res.folders)
-        #expect(all.map(\.id) == ["folders", "bookmarks"])
-        #expect(all[0].title == "BOOKMARK FOLDERS · 2")
-        #expect(all[0].items.map(\.title) == ["Work", "Work › Ops"])
-        #expect(all[0].items[0].host == "Jira · Grafana Ops · PagerDuty")
+        // No folder section anywhere: only individual bookmarks
+        let all = ChromeBookmarks.sections(query: "", scope: .all, tabs: [], bookmarks: res.bookmarks)
+        #expect(all.map(\.id) == ["bookmarks"])
+        #expect(!all.flatMap(\.items).contains { $0.title.contains("Work ›") || $0.url.isEmpty })
+        let bmScope = ChromeBookmarks.sections(query: "", scope: .bookmarks, tabs: [], bookmarks: res.bookmarks)
+        #expect(bmScope.map(\.id) == ["bookmarks"])
+        #expect(ChromeBookmarks.sections(query: "", scope: .tabs, tabs: [], bookmarks: res.bookmarks).isEmpty)
 
-        let tabsOnly = ChromeBookmarks.sections(query: "", scope: .tabs, tabs: [], bookmarks: res.bookmarks, folders: res.folders)
-        #expect(tabsOnly.isEmpty)
+        // Typing a folder name finds the bookmarks inside it, never a folder row
+        let folderQuery = ChromeBookmarks.sections(query: "ops", scope: .all, tabs: [], bookmarks: res.bookmarks)
+        #expect(folderQuery.map(\.id) == ["bookmarks"])
+        #expect(Set(folderQuery[0].items.map(\.title)).contains("PagerDuty"))
+        #expect(folderQuery[0].items.allSatisfy { $0.isBookmark })
 
-        // Query "open all" finds all folders; query "pagerduty" matches only the bookmark (never opens the whole folder on Enter)
-        let openAllQuery = ChromeBookmarks.sections(query: "open all", scope: .all, tabs: [], bookmarks: res.bookmarks, folders: res.folders)
-        #expect(openAllQuery.map(\.id) == ["folders"])
-        #expect(openAllQuery[0].items.count == 2)
-
-        let bookmarkQuery = ChromeBookmarks.sections(query: "pagerduty", scope: .all, tabs: [], bookmarks: res.bookmarks, folders: res.folders)
-        #expect(bookmarkQuery.map(\.id) == ["bookmarks"])
+        let bookmarkQuery = ChromeBookmarks.sections(query: "pagerduty", scope: .all, tabs: [], bookmarks: res.bookmarks)
         #expect(bookmarkQuery[0].items.first?.title == "PagerDuty")
 
-        // pickOptions includes [Folder] entries with folder: prefix
-        let picks = ChromeBookmarks.pickOptions(tabs: [], bookmarks: res.bookmarks, folders: res.folders)
-        #expect(picks.contains { $0.value == "folder:Work" && $0.title.contains("Open all 3 bookmarks") })
-        #expect(picks.contains { $0.value == "folder:Work / Ops" && $0.title.contains("Open all 2 bookmarks") })
+        // The pick list has tabs and single bookmarks only
+        let picks = ChromeBookmarks.pickOptions(tabs: [], bookmarks: res.bookmarks)
+        #expect(picks.count == res.bookmarks.count)
+        #expect(!picks.contains { $0.value.hasPrefix("folder:") || $0.title.contains("[Folder]") })
     }
 
-    @Test func chromeFolderQuickActionsMultiSelectAndToggleAll() {
-        let bmA = ChromeBookmark(name: "Jira", url: "https://jira.example.com", folder: "Work")
-        let bmB = ChromeBookmark(name: "Wiki", url: "https://wiki.example.com", folder: "Work")
-        let bmC = ChromeBookmark(name: "News", url: "https://news.example.com", folder: "Morning")
-        let bmD = ChromeBookmark(name: "Mail", url: "https://mail.example.com", folder: "Morning")
-        let workFolder = ChromeBookmarkFolder(path: "Work", bookmarks: [bmA, bmB])
-        let morningFolder = ChromeBookmarkFolder(path: "Morning", bookmarks: [bmC, bmD])
+    @Test func chromeOpenAllInFolderOnlyInQuickActions() {
+        let bmA = ChromeBookmark(name: "Jira", url: "https://jira.example.com", folder: "Work / Ops")
+        let bmB = ChromeBookmark(name: "Wiki", url: "https://wiki.example.com", folder: "Work / Ops")
+        let root = ChromeBookmark(name: "Root", url: "https://root.example.com", folder: "")
+        let folder = ChromeBookmarkFolder(path: "Work / Ops", bookmarks: [bmA, bmB])
+        let item = ChromeItem(id: "bm:0", title: "Jira", url: bmA.url, host: "jira.example.com", kind: .bookmark(folder: "Work / Ops", openTab: nil))
+        let rootItem = ChromeItem(id: "bm:1", title: "Root", url: root.url, host: "root.example.com", kind: .bookmark(folder: "", openTab: nil))
 
-        let folderItem1 = ChromeItem(id: "folder:Work", title: "Work", url: "", host: "Jira · Wiki", kind: .bookmarkFolder(path: "Work", bookmarks: [bmA, bmB]))
-        let folderItem2 = ChromeItem(id: "folder:Morning", title: "Morning", url: "", host: "News · Mail", kind: .bookmarkFolder(path: "Morning", bookmarks: [bmC, bmD]))
-        let bmItem = ChromeItem(id: "bm:0", title: "Jira", url: "https://jira.example.com", host: "jira.example.com", kind: .bookmark(folder: "Work", openTab: nil))
+        let acts = QuickCatalog.chrome(targets: [item], scope: .bookmarks, folders: [folder])
+        #expect(acts.first { $0.id == "chrome.open" }?.title == "Open in New Tab")
+        #expect(acts.first { $0.id == "chrome.open-folder" }?.title == "Open All in “Work › Ops” (2)")
+        #expect(acts.contains { $0.id == "chrome.open-folder-window" })
+        let ids = acts.map(\.id)
+        #expect(ids.firstIndex(of: "chrome.open-window")! < ids.firstIndex(of: "chrome.open-folder")!)
 
-        // Single folder QuickActions
-        let folderActions = QuickCatalog.chrome(targets: [folderItem1], scope: .bookmarks, folders: [workFolder, morningFolder])
-        #expect(folderActions.first { $0.id == "chrome.open" }?.title == "Open All 2 Bookmarks in New Tabs")
-        #expect(folderActions.first { $0.id == "chrome.open-window" }?.title == "Open All 2 in New Window")
-        #expect(folderActions.first { $0.id == "chrome.copy-url" }?.title == "Copy 2 URLs")
-        #expect(folderActions.first { $0.id == "chrome.copy-md" }?.title == "Copy 2 Markdown Links")
+        let rootActs = QuickCatalog.chrome(targets: [rootItem], scope: .bookmarks, folders: [folder])
+        #expect(!rootActs.contains { $0.id == "chrome.open-folder" || $0.id == "chrome.open-folder-window" })
 
-        // Single bookmark inside a multi-bookmark folder offers Open All in Folder in ⌘K
-        let bmActions = QuickCatalog.chrome(targets: [bmItem], scope: .bookmarks, folders: [workFolder])
-        #expect(bmActions.first { $0.id == "chrome.open-folder" }?.title == "Open All in “Work” (2)")
-        #expect(bmActions.contains { $0.id == "chrome.open-folder-window" })
-
-        // Multi-select 2 folders (4 unique URLs)
-        let multiFolders = QuickCatalog.chrome(targets: [folderItem1, folderItem2], markedCount: 2, scope: .bookmarks, folders: [workFolder, morningFolder])
-        #expect(multiFolders.first { $0.id == "chrome.open" }?.title == "Open 4 Bookmarks in New Tabs")
-        #expect(multiFolders.first { $0.id == "chrome.copy-url" }?.title == "Copy 4 URLs")
-        #expect(ChromeBookmarks.bookmarkURLs(for: [folderItem1, bmItem]).count == 2, "overlapping bookmark + folder deduplicates URLs")
-
-        // ⌃A skips folder rows when individual bookmarks are shown too, but marks folder rows when only folders are shown
-        let mixedShown = [folderItem1, bmItem]
-        #expect(ChromeBookmarks.toggleAll(mixedShown, marked: []) == Set(["bm:0"]))
-        let foldersOnlyShown = [folderItem1, folderItem2]
-        #expect(ChromeBookmarks.toggleAll(foldersOnlyShown, marked: []) == Set(["folder:Work", "folder:Morning"]))
+        // ⌃A marks every shown tab/bookmark row
+        #expect(ChromeBookmarks.toggleAll([item, rootItem], marked: []) == Set(["bm:0", "bm:1"]))
+        // 2+ marked bookmarks: open exactly those
+        let multi = QuickCatalog.chrome(targets: [item, rootItem], markedCount: 2, scope: .bookmarks, folders: [folder])
+        #expect(multi.first { $0.id == "chrome.open" }?.title == "Open 2 Bookmarks in New Tabs")
     }
 }

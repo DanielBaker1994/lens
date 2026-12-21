@@ -1137,8 +1137,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             switchChromeTab(window: win, index: tabIdx)
         case .bookmark:
             openChromeURL(item.url)
-        case .bookmarkFolder(_, let bms):
-            openChromeURLs(bms.map(\.url))
         case .moreTabs:
             switchChromeScope(.tabs)
         case .allowFullDiskAccess:
@@ -2892,15 +2890,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 Task.detached {
                     let r = await Runner.run("osascript -e \(Template.quote(script))", env: env, timeout: 4)
                     Log.info("run", "chrome-tabs: switch w=\(tab.windowIndex) t=\(tab.tabIndex) exit=\(r.status)")
-                }
-                return
-            }
-            if raw.hasPrefix(ChromeBookmarks.folderValuePrefix) {
-                let folderPath = String(raw.dropFirst(ChromeBookmarks.folderValuePrefix.count))
-                Task { [weak self] in
-                    let data = await Task.detached { ChromeBookmarks.loadAllData() }.value
-                    let urls = ChromeBookmarks.folderBookmarks(path: folderPath, folders: data.folders, bookmarks: data.bookmarks).map(\.url)
-                    self?.openChromeURLs(urls)
                 }
                 return
             }

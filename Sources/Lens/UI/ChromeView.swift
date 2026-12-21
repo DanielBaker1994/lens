@@ -153,9 +153,9 @@ struct ChromeView: View {
 
     private var searchPlaceholder: String {
         switch model.chrome.scope {
-        case .all: "Search tabs, bookmarks, and folders…"
+        case .all: "Search tabs and bookmarks…"
         case .tabs: "Search open Chrome tabs…"
-        case .bookmarks: "Search Chrome bookmarks and folders…"
+        case .bookmarks: "Search Chrome bookmarks…"
         }
     }
 
@@ -219,32 +219,6 @@ struct ChromeView: View {
                             .foregroundStyle(selected ? LensInk.text.opacity(0.8) : LensInk.accent.opacity(0.85))
                             .help("Already open in a Chrome tab")
                     }
-                }
-
-            case .bookmarkFolder(_, let bms):
-                Image(systemName: "folder.fill")
-                    .font(.system(size: 13))
-                    .foregroundStyle(selected ? LensInk.text : LensInk.gold)
-                    .frame(width: 18)
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 8) {
-                        Text(item.title)
-                            .font(.system(size: 13.5, weight: .medium))
-                            .foregroundStyle(selected ? LensInk.text : .primary)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                        Spacer(minLength: 8)
-                        Text("Open all · \(bms.count)")
-                            .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                            .foregroundStyle(selected ? LensInk.text.opacity(0.85) : LensInk.dim)
-                            .padding(.horizontal, 6).padding(.vertical, 2)
-                            .lensBadge(selected: selected)
-                    }
-                    Text(item.host)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(selected ? LensInk.text.opacity(0.75) : LensInk.dim)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
                 }
 
             case .moreTabs:
