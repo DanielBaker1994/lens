@@ -67,7 +67,13 @@ extension PaletteModel {
     var recentTargets: [RecentList.Row] { RecentList.targets(recentRows, marked: recent.marks, cursor: selected) }
 
     /// What ⏎ does in the app in front (the footer verb).
-    var recentEnter: RecentEnter { RecentEnter.resolve(bundleID: ctx.bundleID, url: ctx.url) }
+    /// A terminal in front never turns pictures into pasted paths: pictures just open (preview / Screenshot Editor).
+    var recentEnter: RecentEnter {
+        let how = RecentEnter.resolve(bundleID: ctx.bundleID, url: ctx.url)
+        guard how == .pastePath else { return how }
+        let t = recentTargets
+        return !t.isEmpty && t.allSatisfy { LensApp.isImageFile($0.path) } ? .open : how
+    }
 
     /// The footer verb of ⏎: Open, or Attach / Paste path where the app in front takes a file.
     /// With 2+ pictures marked: `Open in Editor` (the Screenshot Editor, stacked and numbered).
