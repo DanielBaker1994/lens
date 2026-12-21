@@ -77,6 +77,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let button = AppButton()
     let changeToast = ChangeToast()
     private var grammar = GrammarFast.State()
+    /// bumps with every Grammar fast opening: a reading-pane read that comes back late for an older opening is dropped
+    private var grammarThreadTick = 0
     private var grammarUndo: (() -> Void)?
     private var grammarTimer: Timer?
     private let reviewDrawer = ReviewDrawer()
@@ -1233,6 +1235,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if k.cmdOnly && NavigationKey.key(k, "p", 35) {
             model.grammarShowPrompt.toggle()
+            if model.grammarShowPrompt { model.grammarShowThread = false }
             Log.info("grammar", "prompt: \(model.grammarShowPrompt ? "shown" : "hidden") (\(model.grammarEngine.title))")
             return true
         }
@@ -1246,7 +1249,9 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if isC && (k.ctrlOnly || (k.cmd && k.shift && !k.ctrl && !k.opt)) { model.copyGrammarOutput(); return true }   // ⌃C / ⌘⇧C: always the result
         if isC && k.cmdOnly && model.grammarOutputFocused { model.copyGrammarOutput(); return true }                  // ⌘C on the result pane
         if k.cmdOnly && NavigationKey.key(k, "e", 14) { grammarOutlookDraft(); return true }
+        if k.cmdOnly && NavigationKey.key(k, "t", 17), model.grammarThread != nil { model.toggleGrammarThread(); return true }   // Outlook: the thread goes with the text or not
         if NavigationKey.classify(k) == .escape {
+            if model.grammarShowThread { model.grammarShowThread = false; Log.info("grammar", "thread preview: hidden (Esc)"); return true }
             if model.grammarShowPrompt { model.grammarShowPrompt = false; Log.info("grammar", "prompt: hidden (Esc)"); return true }   // the prompt view: back to the text first
             escapeBack()
             return true
@@ -1271,6 +1276,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         model.grammarError = nil
         model.grammarShowPrompt = false
+        model.grammarShowThread = false
+        if model.grammarBusy == nil { captureGrammarThread() }   // Outlook in front: the email thread, read now (before the panel takes focus)
         model.grammarEngine = GrammarEngine.stored()
         let fm = LocalAI.status(config: model.config)
         model.grammarFMReason = fm.isUsable ? nil : "Apple FM can't run here: " + fm.summary
@@ -1285,26 +1292,29 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// (⌃C / Copy does that); every success is kept in the history rail.
     func polishGrammar() {
         let text = model.grammarText
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { model.grammarError = GrammarFast.emptyMessage; return }
+        let thread = model.grammarThreadActive ? model.grammarThread : nil
+        guard thread != nil || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { model.grammarError = GrammarFast.emptyMessage; return }
         guard model.grammarBusy == nil else { return }   // one polish at a time
-        let engine = model.grammarEngine
+        let chosen = model.grammarEngine
+        let engine: GrammarEngine = thread != nil && chosen == .appleFM ? .sonnet : chosen   // Apple FM can't use the thread: Sonnet for this run
         let draftToReplace = model.grammarHistory.entries.first(where: { $0.id == model.grammarCurrentEntry && $0.isDraft })?.id
         model.grammarOutput = nil; model.grammarSummary = nil; model.grammarError = nil; model.grammarCurrentEntry = nil
         model.grammarShowPrompt = false
+        model.grammarShowThread = false
         model.grammarBusy = engine
         let ctx = model.ctx
-        Log.info("grammar", "started (\(engine.title)): \(text.count) chars")
-        Task { @MainActor [weak self] in await self?.runGrammar(text, engine: engine, ctx: ctx, replaceDraftID: draftToReplace) }
+        Log.info("grammar", "started (\(engine.title)): \(text.count) chars\(thread.map { ", with thread (\($0.logSummary))" } ?? "")\(thread != nil && chosen != engine ? "; \(chosen.title) can't use the thread" : "")")
+        Task { @MainActor [weak self] in await self?.runGrammar(text, engine: engine, ctx: ctx, replaceDraftID: draftToReplace, thread: thread, fellBackFrom: thread != nil && chosen != engine ? chosen : nil) }
     }
 
-    private func runGrammar(_ text: String, engine: GrammarEngine, ctx: AppContext, replaceDraftID: String? = nil) async {
+    private func runGrammar(_ text: String, engine: GrammarEngine, ctx: AppContext, replaceDraftID: String? = nil, thread: ThreadContext? = nil, fellBackFrom: GrammarEngine? = nil) async {
         grammar.start()
         syncGrammarOrb()
         let t0 = Date()
         let config = model.config
-        var result = await GrammarAgent.polish(text, engine: engine, config: config)
+        var result = await GrammarAgent.polish(text, engine: engine, thread: thread, config: config)
         // the lines came back in another shape (a dropped or joined line): one retry that names the shape to keep (Claude engines)
-        if engine.runsClaude || GrammarAgent.stubMode != nil, case .success(let first) = result,
+        if thread == nil, engine.runsClaude || GrammarAgent.stubMode != nil, case .success(let first) = result,
            GrammarFast.shapeProblem(original: text, result: GrammarFast.stripWrapper(first.text, original: text)) != nil {
             Log.info("grammar", "line shape changed; retrying once with the shape")
             result = await GrammarAgent.polish(text, note: GrammarFast.shapeNote(text), engine: engine, config: config)
@@ -1317,7 +1327,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .failure(.message(let why, _)):
             verdict = .refused(why)
         case .success(let reply):
-            if engine.runsClaude || GrammarAgent.stubMode != nil { verdict = GrammarFast.check(original: text, result: reply.text) }
+            if engine.runsClaude || GrammarAgent.stubMode != nil { verdict = GrammarFast.check(original: text, result: reply.text, engine: engine, thread: thread?.text) }
             else {   // Apple FM: its own sanity guard ran; chunks join with blank lines, so the line-shape rules don't apply
                 let t = reply.text.trimmingCharacters(in: .whitespacesAndNewlines)
                 verdict = t.isEmpty ? .refused("Apple FM returned nothing") : .ok(t)
@@ -1330,14 +1340,16 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         switch verdict {
         case .ok(let polished):
             if let draftID = replaceDraftID { model.grammarHistory.remove(id: draftID) }
-            let entry = GrammarHistory.Entry(engine: engine, original: text, polished: polished, durationSeconds: seconds)
+            let entry = GrammarHistory.Entry(engine: engine, original: text, polished: polished, durationSeconds: seconds, usedThread: thread != nil)
             model.grammarHistory.add(entry)
             model.grammarHistory.save()
             model.grammarOutput = polished
             model.grammarCurrentEntry = entry.id
-            model.grammarSummary = GrammarFast.summary(seconds: seconds, engine: engine, changes: GrammarFast.changeCount(original: text, polished: polished))
+            model.grammarSummary = thread != nil
+                ? GrammarFast.replySummary(seconds: seconds, engine: engine, messages: thread?.messageCount, fellBackFrom: fellBackFrom)
+                : GrammarFast.summary(seconds: seconds, engine: engine, changes: GrammarFast.changeCount(original: text, polished: polished))
             grammarUndo = nil
-            Log.info("grammar", "polished in \(secs) s (\(way)): \(text.count) → \(polished.count) chars (\(engine.title), clipboard untouched)")
+            Log.info("grammar", "polished in \(secs) s (\(way)): \(text.count) → \(polished.count) chars (\(engine.title)\(thread != nil ? ", with thread" : ""), clipboard untouched)")
             if !panel.isVisible {   // the window was closed meanwhile: the result waits in the history
                 changeToast.show(title: "Grammar fast: polished", subtitle: "\(secs) s · open Grammar fast… (⌘H) to copy it", changes: [], anchorPill: button.currentFrame,
                                  windowFrame: ctx.windowFrame, targetPID: ctx.pid, canUndo: false)
@@ -1348,6 +1360,34 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if !panel.isVisible {
                 changeToast.show(title: "Grammar fast: not polished", subtitle: why, changes: [], anchorPill: button.currentFrame,
                                  windowFrame: ctx.windowFrame, targetPID: ctx.pid, canUndo: false)
+            }
+        }
+    }
+
+    /// Outlook (desktop or Outlook Web) in front: reads the email thread for "Thread context" while that app still has the focus: the quoted chain
+    /// under the text in the reply compose body, else the message open in the reading pane (≤ 0.4 s, off the main thread). Never logs the thread.
+    private func captureGrammarThread() {
+        model.grammarThread = nil
+        model.grammarUseThread = true
+        grammarThreadTick += 1
+        let tick = grammarThreadTick
+        let ctx = model.ctx
+        guard ThreadCapture.isOutlook(ctx) else { return }
+        let t0 = Date()
+        func ms() -> Int { Int(Date().timeIntervalSince(t0) * 1000) }
+        if let t = ThreadCapture.compose(ctx) {
+            model.grammarThread = t
+            Log.info("grammar", "thread: compose quote, \(t.logSummary), \(ms()) ms")
+            return
+        }
+        Task { @MainActor [weak self] in
+            let t = await ThreadCapture.readingPane(ctx)
+            guard let self, self.grammarThreadTick == tick else { return }
+            if let t {
+                self.model.grammarThread = t
+                Log.info("grammar", "thread: reading pane, \(t.logSummary), \(ms()) ms")
+            } else {
+                Log.info("grammar", "thread: none (no quoted chain, nothing in the reading pane), \(ms()) ms")
             }
         }
     }
@@ -2966,7 +3006,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func accept() {
         guard case .result(let fullText, _, _, _, let resultHTML, let fullReplace?) = model.mode else { return }
-        let drafted = previewJob?.ready.item.action.replyContext == true   // Draft reply: "Reply drafted · Undo", not "9 fixes"
         consumePreview()
         let readyID = readyJobID   // hide() below forgets it; the paste resolves it
         let (text, effHTML, rOpt) = effectiveResult(text: fullText, html: resultHTML ?? fullReplace.html, replace: fullReplace)
@@ -3088,16 +3127,15 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             resolveReady(readyID, "Applied in \(appName)")
             button.forceRecheck()
             if !changes.isEmpty || r.clearFirst {
-                showAppliedToast(changes: changes, stripped: r.clearFirst, drafted: drafted, windowFrame: winFrame, pid: pid,
+                showAppliedToast(changes: changes, stripped: r.clearFirst, windowFrame: winFrame, pid: pid,
                                  canUndo: !r.original.isEmpty, appName: displayName)
             }
         }
     }
 
-    private func showAppliedToast(changes: [ChangeDiff.Pair], stripped: Bool, drafted: Bool = false, windowFrame: CGRect?, pid: pid_t,
+    private func showAppliedToast(changes: [ChangeDiff.Pair], stripped: Bool, windowFrame: CGRect?, pid: pid_t,
                                   canUndo: Bool, appName: String? = nil) {
-        let title = drafted ? "Reply drafted"
-            : stripped && changes.isEmpty ? "Formatting stripped"
+        let title = stripped && changes.isEmpty ? "Formatting stripped"
             : "\(changes.count) fix\(changes.count == 1 ? "" : "es") applied"
         let subtitle = stripped && changes.isEmpty ? "Aptos 12 pt, no formatting · Undo restores original" : nil
         grammarUndo = nil

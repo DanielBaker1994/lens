@@ -206,6 +206,7 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
             + (scpPam ? "; [pam] servers need sshpass on PATH" : ""))
         let g = r.grammarWay
         line(g.mark, "Grammar fast", g.text)
+        line("ok", "Grammar thread", "Outlook / Outlook Web: Thread context reads the quoted chain or the reading pane (⌘T; Sonnet · Haiku; never attachments); desktop Outlook untested")
         line("ok", "Grammar prompt", r.grammarPromptFile.map { "\($0) (your copy; delete it to restore the built-in default)" } ?? "built-in default (Edit Grammar Prompt… makes your own copy)")
         line(r.hotkey == "none" ? "--" : "ok", "Hotkeys", r.hotkey)
         for p in r.hotkeyProblems { line("!!", "Hotkey", p) }

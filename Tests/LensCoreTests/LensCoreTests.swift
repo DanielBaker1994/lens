@@ -70,7 +70,7 @@ struct TOMLTests {
             #expect(!a.title.contains("("), "Parenthetical instruction in title: \(a.id) -> \(a.title)")
             #expect(!a.title.lowercased().contains("sending"), "Misleading 'sending' copy: \(a.id) -> \(a.title)")
         }
-        for id in ["fix-grammar-email", "rewrite-email", "webex-fix-grammar", "webex-rewrite", "draft-reply"] {
+        for id in ["fix-grammar-email", "rewrite-email", "webex-fix-grammar", "webex-rewrite"] {
             let a = actions.first { $0.id == id }
             #expect(a?.preview == true, "\(id) must require preview")
         }
@@ -111,16 +111,6 @@ struct TOMLTests {
         #expect(pasteMD?.htmlRun == DefaultActions.emailHTMLRun)
 
         #expect(actions.allSatisfy { $0.prompt == nil }, "No default rows for user-defined prompts")
-        let draftReply = actions.first { $0.id == "draft-reply" }
-        #expect(draftReply?.mineOnly == true)
-        #expect(draftReply?.replyContext == true)
-        #expect(draftReply?.input == .field)
-        #expect(draftReply?.output == .replace)
-        #expect(draftReply?.role == "AXTextArea")
-        #expect(draftReply?.htmlRun == "mdgen email {file} {base} --no-clipboard")
-        #expect(draftReply?.okExit == [0, 4])
-        #expect(draftReply?.run.contains("mdgen polish {file}") == true)
-        #expect(draftReply?.run.contains("MY NOTES") == true && draftReply?.run.contains("THREAD") == true)
     }
 
     @Test func userOverridesAndDisables() {
@@ -284,10 +274,10 @@ struct MatcherTests {
                      "polish-email", "polish-email-desktop", "webex-polish", "polish-draft-eml", "chrome-tabs", "path-open", "path-reveal",
                      "scp-down", "path-scp-down", "terminal-scp-down-saved", "path-outlook", "finder-outlook", "webex-files", "webex-connect", "path-webex", "finder-webex", "terminal-webex-code",
                      "terminal-scp-down", "terminal-scp-up", "terminal-ssh-space", "finder-scp",   // the SSH tab's rows (SSHRows)
-                     "fix-grammar-email-desktop", "rewrite-email-desktop", "draft-reply-desktop", "paste-md-outlook-desktop"] {
+                     "fix-grammar-email-desktop", "rewrite-email-desktop", "paste-md-outlook-desktop"] {
             #expect(!ids.contains(gone), "Pruned action still present: \(gone)")
         }
-        #expect(ids == Set(["fix-grammar-email", "rewrite-email", "draft-reply", "paste-md-outlook", "paste-table-outlook", "strip-formatting",
+        #expect(ids == Set(["fix-grammar-email", "rewrite-email", "paste-md-outlook", "paste-table-outlook", "strip-formatting",
                             "webex-fix-grammar", "webex-rewrite", "webex-attach",
                             "finder-eml", "jira-open",
                             "terminal-mark-files", "finder-add-to-set", "email-file-set", "review-issues",
@@ -324,7 +314,7 @@ struct MatcherTests {
         #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["grammar-fast"])
     }
 
-    @Test func draftReplyOfferedOnlyOnReplies() {
+    @Test func emailRowsSameOnRepliesAndNewMessages() {
         // Matches Tests/fixtures/outlook-web-compose.html (#reply vs #new)
         let replyBody = """
         yes friday, ask for budget, cc Sam
@@ -350,7 +340,7 @@ struct MatcherTests {
         #expect(EmailSplit.hasQuotedThread(newBody) == false)
         #expect(EmailSplit.hasQuotedThread("Sounds good\n\n> quoted line without header") == false)
 
-        // Outlook Web & Gmail: reply offers draft-reply; new message hides it
+        // Outlook Web & Gmail: a reply and a new message get the same rows
         for url in [
             "https://outlook.live.com/mail/0/",
             "https://outlook.office.com/mail/0/",
@@ -367,7 +357,7 @@ struct MatcherTests {
                 $0.selectionReliable = true
                 $0.hasQuotedThread = EmailSplit.hasQuotedThread(replyBody)
             }
-            #expect(ActionMatcher.items(actions, for: replyCtx).map(\.action.id) == ["fix-grammar-email", "rewrite-email", "draft-reply", "strip-formatting", "grammar-fast"], "Reply URL failed: \(url)")
+            #expect(ActionMatcher.items(actions, for: replyCtx).map(\.action.id) == ["fix-grammar-email", "rewrite-email", "strip-formatting", "grammar-fast"], "Reply URL failed: \(url)")
 
             let newCtx = ctx {
                 $0.bundleID = "com.google.Chrome"
@@ -389,7 +379,7 @@ struct MatcherTests {
                 $0.selectionReliable = true
                 $0.hasQuotedThread = true
             }
-            #expect(ActionMatcher.items(actions, for: replyCtx).map(\.action.id) == ["fix-grammar-email", "rewrite-email", "draft-reply", "strip-formatting", "grammar-fast"])
+            #expect(ActionMatcher.items(actions, for: replyCtx).map(\.action.id) == ["fix-grammar-email", "rewrite-email", "strip-formatting", "grammar-fast"])
 
             let newCtx = ctx {
                 $0.bundleID = app
@@ -401,7 +391,7 @@ struct MatcherTests {
             #expect(ActionMatcher.items(actions, for: newCtx).map(\.action.id) == ["fix-grammar-email", "rewrite-email", "strip-formatting", "grammar-fast"])
         }
 
-        // Subject / search box (AXTextField) or non-webmail page hides draft-reply even if hasQuotedThread is true
+        // Subject / search box (AXTextField) or non-webmail page never gets the writing rows even if hasQuotedThread is true
         let subjectBox = ctx {
             $0.bundleID = "com.google.Chrome"
             $0.url = "https://outlook.cloud.microsoft/mail/0/"
@@ -410,7 +400,7 @@ struct MatcherTests {
             $0.selectionReliable = true
             $0.hasQuotedThread = true
         }
-        #expect(!ActionMatcher.items(actions, for: subjectBox).map(\.action.id).contains("draft-reply"))
+        #expect(!ActionMatcher.items(actions, for: subjectBox).map(\.action.id).contains("fix-grammar-email"))
 
         let otherSite = ctx {
             $0.bundleID = "com.google.Chrome"
@@ -420,7 +410,7 @@ struct MatcherTests {
             $0.selectionReliable = true
             $0.hasQuotedThread = true
         }
-        #expect(!ActionMatcher.items(actions, for: otherSite).map(\.action.id).contains("draft-reply"))
+        #expect(!ActionMatcher.items(actions, for: otherSite).map(\.action.id).contains("fix-grammar-email"))
     }
 
     @Test func rewriteGatedLikePolish() {
@@ -816,8 +806,8 @@ struct EmailSplitTests {
     }
 }
 
-struct ReplyPromptTests {
-    @Test func separatesNotesAndReadOnlyThread() throws {
+struct ReplySplitTests {
+    @Test func separatesNotesAndQuotedThread() {
         let body = """
         yes friday, ask for budget, cc Sam
 
@@ -832,51 +822,6 @@ struct ReplyPromptTests {
         let parts = EmailSplit.split(body)
         #expect(parts.mine == "yes friday, ask for budget, cc Sam")
         #expect(parts.rest.hasPrefix("From: Sarah Chen"))
-
-        let prompt = ReplyPrompt.format(notes: parts.mine, thread: parts.rest)
-        let notesRange = try #require(prompt.range(of: ReplyPrompt.notesHeading))
-        let notesBodyRange = try #require(prompt.range(of: parts.mine))
-        let threadRange = try #require(prompt.range(of: ReplyPrompt.threadHeading))
-        let threadBodyRange = try #require(prompt.range(of: "From: Sarah Chen <sarah.chen@contoso.com>"))
-
-        #expect(prompt.hasPrefix(ReplyPrompt.notesHeading))
-        #expect(notesRange.upperBound < notesBodyRange.lowerBound)
-        #expect(notesBodyRange.upperBound < threadRange.lowerBound)
-        #expect(threadRange.upperBound < threadBodyRange.lowerBound)
-        // Divider between sections must never be misread as YAML front matter
-        #expect(Frontmatter.split(prompt).meta == nil)
-    }
-
-    @Test func cleanOutputPassesCleanReplyThrough() {
-        let reply = "Hi Sarah,\n\nFriday works for me. Could you share the budget numbers?\n\n---\n\nBest,\nDaniel\n"
-        #expect(ReplyPrompt.cleanOutput(reply) == reply)
-    }
-
-    @Test func cleanOutputStripsLeakedHeadingsAndThread() {
-        let leaked = """
-        # MY NOTES
-
-        Hi Sarah,
-
-        Friday works for me — I'll loop in Sam and follow up on budget.
-
-        ---
-
-        # THREAD (context, do not rewrite)
-
-        From: Sarah Chen <sarah.chen@contoso.com>
-        Sent: Thursday, December 3, 2026 4:18 PM
-        """
-        #expect(ReplyPrompt.cleanOutput(leaked) == "Hi Sarah,\n\nFriday works for me — I'll loop in Sam and follow up on budget.")
-
-        let onlyNotesHeading = "# MY NOTES\n\nHi Sarah,\n\nSounds good."
-        #expect(ReplyPrompt.cleanOutput(onlyNotesHeading) == "Hi Sarah,\n\nSounds good.")
-
-        let onlyThreadLeaked = "Hi Sarah,\n\nSounds good.\n\n# THREAD (context, do not rewrite)\n\nFrom: Sarah"
-        #expect(ReplyPrompt.cleanOutput(onlyThreadLeaked) == "Hi Sarah,\n\nSounds good.")
-
-        let emptyAfterStrip = "# MY NOTES\n\n---\n\n# THREAD (context, do not rewrite)\n\nFrom: Sarah"
-        #expect(ReplyPrompt.cleanOutput(emptyAfterStrip) == "")
     }
 }
 

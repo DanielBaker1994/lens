@@ -356,6 +356,27 @@ final class PaletteModel {
     enum GrammarPane { case input, output }
     /// The Apple FM ⓘ card (why it can't run, where Lens looks) is up: Esc or a click anywhere else closes it.
     var grammarShowFMInfo = false
+    /// Outlook only: the email thread captured when Grammar fast opened (nil = none), whether ⌘T has it on (default on), and the read-only
+    /// preview of exactly what is sent (shown in the same overlay as the prompt)
+    var grammarThread: ThreadContext?
+    var grammarUseThread = true
+    var grammarShowThread = false
+    /// the thread goes with the next polish
+    var grammarThreadActive: Bool { grammarThread != nil && grammarUseThread }
+    /// ⌘T / the chip
+    func toggleGrammarThread() {
+        guard grammarThread != nil else { return }
+        grammarUseThread.toggle()
+        grammarError = nil
+        Log.info("grammar", "thread context: \(grammarUseThread ? "on" : "off")\(grammarUseThread && grammarEngine == .appleFM ? " (Apple FM: Sonnet is used for the run)" : "")")
+    }
+    /// the status line's click: show / hide what is sent
+    func toggleGrammarThreadPreview() {
+        guard grammarThread != nil else { return }
+        grammarShowThread.toggle()
+        if grammarShowThread { grammarShowPrompt = false }
+        Log.info("grammar", "thread preview: \(grammarShowThread ? "shown" : "hidden")")
+    }
 
     // MARK: ⌘K action menu (Raycast style; `LensApp+QuickActions.swift` builds and runs the rows)
 
@@ -408,7 +429,7 @@ final class PaletteModel {
     func newGrammar() {
         saveGrammarDraftIfNeeded()
         grammarText = ""; grammarOutput = nil; grammarSummary = nil; grammarError = nil; grammarCurrentEntry = nil
-        grammarShowPrompt = false
+        grammarShowPrompt = false; grammarShowThread = false
         grammarFocusRequest = .input
     }
     /// A history or draft entry: recalls its original (and result if polished) + engine.
@@ -423,7 +444,7 @@ final class PaletteModel {
         grammarText = e.original; grammarOutput = e.polished; grammarEngine = e.engine; e.engine.store()
         grammarCurrentEntry = e.id; grammarError = nil; grammarShowPrompt = false
         grammarSummary = GrammarFast.summary(seconds: e.durationSeconds, engine: e.engine, changes: GrammarFast.changeCount(original: e.original, polished: e.polished))
-            .replacingOccurrences(of: "Polished", with: "From history")
+            .replacingOccurrences(of: "Polished", with: e.usedThread ? "From history · with thread" : "From history")
         Log.info("grammar", "history: recalled \(e.engine.title), \(e.original.count) chars")
     }
     /// ⌃C / ⌘⇧C / the Copy button: the polished text goes to the clipboard, only now. Returns false when there is none.
@@ -1800,7 +1821,7 @@ struct PaletteView: View {
         case .saved:
             return "⏎ Done   ↑↓ Select   Esc Close"
         case .grammarFast:
-            return model.grammarShowPrompt ? GrammarFast.promptFooter : GrammarFast.footer
+            return model.grammarShowPrompt || model.grammarShowThread ? GrammarFast.promptFooter : model.grammarThread != nil ? GrammarFast.threadFooter : GrammarFast.footer
         case .tool(let session):
             return session.footer
         case .chrome:
@@ -1854,6 +1875,7 @@ struct PaletteView: View {
     @ViewBuilder private var grammarFastContent: some View {
         VStack(spacing: 8) {
             grammarToolbar
+            if model.grammarThread != nil { grammarThreadLine }
             HStack(alignment: .top, spacing: 10) {
                 if model.grammarShowHistory { grammarRail }
                 grammarEditor
@@ -1871,7 +1893,7 @@ struct PaletteView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .padding(16)
         .overlay {
-            if model.grammarShowPrompt { grammarPromptOverlay }
+            if model.grammarShowPrompt || model.grammarShowThread { grammarPromptOverlay }
         }
         .onChange(of: model.grammarText) { model.grammarError = nil }
         .onChange(of: model.grammarOutputFocused) { _, on in if on != grammarOutFocused { grammarOutFocused = on } }
@@ -1925,8 +1947,9 @@ struct PaletteView: View {
             }
             .padding(3)
             .lensPillTrack()
+            if let thread = model.grammarThread { grammarThreadChip(thread) }
             Spacer()
-            Button { model.grammarShowPrompt.toggle() } label: {
+            Button { model.grammarShowPrompt.toggle(); if model.grammarShowPrompt { model.grammarShowThread = false } } label: {
                 HStack(spacing: 5) {
                     Image(systemName: "doc.text").font(.system(size: 11))
                     Text("Prompt").font(.system(size: 12, weight: .medium))
@@ -1940,6 +1963,46 @@ struct PaletteView: View {
             .help("Preview the shared prompt Markdown (read-only)").accessibilityLabel("Prompt")
         }
         .frame(height: 30)
+    }
+
+    /// `Thread context ⌘T`: on by default whenever a thread was captured; Apple FM can't use it (dimmed + tip, the run uses Sonnet)
+    private func grammarThreadChip(_ thread: ThreadContext) -> some View {
+        let on = model.grammarUseThread
+        let fm = model.grammarEngine == .appleFM
+        return Button { model.toggleGrammarThread() } label: {
+            HStack(spacing: 5) {
+                Image(systemName: on ? "checkmark.square.fill" : "square").font(.system(size: 11))
+                Text("Thread context").font(.system(size: 12, weight: on ? .semibold : .medium))
+                Text("⌘T").font(.system(size: 10)).opacity(0.55)
+            }
+            .foregroundStyle(on ? AnyShapeStyle(LensInk.onPill) : AnyShapeStyle(LensInk.dim))
+            .opacity(fm ? 0.55 : 1)
+            .padding(.horizontal, 11).padding(.vertical, 5)
+            .lensPill(on, off: Color.primary.opacity(0.06))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain).focusable(false).focusEffectDisabled()
+        .help(fm ? ThreadContext.tip : "Send the email thread with your text (⌘T)")
+        .accessibilityLabel("Thread context").accessibilityValue(on ? "on" : "off")
+    }
+
+    /// `Thread: 4 messages · Anna, Raj, you · 1.2k words`: a click shows the captured context (read-only), exactly what is sent
+    private var grammarThreadLine: some View {
+        HStack(spacing: 6) {
+            Button { model.toggleGrammarThreadPreview() } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "envelope.open").font(.system(size: 11))
+                    Text(model.grammarThread?.statusLine ?? "").font(.system(size: 12)).lineLimit(1)
+                    Text("· click to see what is sent").font(.system(size: 11)).foregroundStyle(.tertiary)
+                    if model.grammarThread != nil && !model.grammarUseThread { Text("· off").font(.system(size: 11)).foregroundStyle(.tertiary) }
+                }
+                .foregroundStyle(model.grammarUseThread ? LensInk.dim : Color.secondary.opacity(0.7))
+                .frame(maxWidth: .infinity, alignment: .leading).frame(height: 22)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).focusable(false).focusEffectDisabled()
+            .help("Show the thread that is sent with your text").accessibilityLabel("Thread status")
+        }
     }
 
     /// The left rail: `+ New` and recent polishes & 48h auto-saved drafts, newest first (click recalls; `×` hides/deletes immediately).
@@ -2082,7 +2145,7 @@ struct PaletteView: View {
         ZStack {
             Color.black.opacity(0.5)
                 .contentShape(Rectangle())
-                .onTapGesture { model.grammarShowPrompt = false }
+                .onTapGesture { model.grammarShowPrompt = false; model.grammarShowThread = false }
             grammarPrompt
                 .padding(14)
                 .frame(width: 640, height: 390)
@@ -2094,25 +2157,28 @@ struct PaletteView: View {
 
     /// Read-only preview of the shared prompt Markdown (`grammar-agent/CLAUDE.md`).
     private var grammarPrompt: some View {
-        let text = GrammarAgent.prompt(for: model.grammarEngine)
+        let isThread = model.grammarShowThread && model.grammarThread != nil
+        let text = isThread ? (model.grammarThread?.previewText ?? "") : GrammarAgent.prompt(for: model.grammarEngine)
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Image(systemName: "doc.text").font(.system(size: 12)).foregroundStyle(LensInk.accent)
-                Text("Prompt Preview · \(GrammarPrompt.sourceLabel)")
+                Image(systemName: isThread ? "envelope.open" : "doc.text").font(.system(size: 12)).foregroundStyle(LensInk.accent)
+                Text(isThread ? ThreadContext.previewTitle : "Prompt Preview · \(GrammarPrompt.sourceLabel)")
                     .font(.system(size: 12.5, weight: .semibold)).foregroundStyle(LensInk.text)
-                Text("Edit Grammar Prompt… (⌘K) changes it")
-                    .font(.system(size: 10, weight: .medium)).foregroundStyle(LensInk.dim)
-                    .padding(.horizontal, 6).padding(.vertical, 2)
-                    .background(Color.white.opacity(0.07), in: Capsule())
+                if !isThread {
+                    Text("Edit Grammar Prompt… (⌘K) changes it")
+                        .font(.system(size: 10, weight: .medium)).foregroundStyle(LensInk.dim)
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(Color.white.opacity(0.07), in: Capsule())
+                }
                 Spacer()
-                Button { model.grammarShowPrompt = false } label: {
+                Button { model.grammarShowPrompt = false; model.grammarShowThread = false } label: {
                     Image(systemName: "xmark.circle.fill").font(.system(size: 14)).foregroundStyle(LensInk.dim)
                 }
                 .buttonStyle(.plain).focusable(false).focusEffectDisabled()
                 .help("Close preview (Esc)").accessibilityLabel("Close prompt preview")
             }
             ScrollView {
-                VStack(alignment: .leading, spacing: 2) {
+                LazyVStack(alignment: .leading, spacing: 2) {
                     ForEach(Array(text.components(separatedBy: "\n").enumerated()), id: \.offset) { _, line in
                         let heading = line.hasPrefix("#")
                         Text(line.isEmpty ? " " : line)
@@ -2125,7 +2191,7 @@ struct PaletteView: View {
                 .padding(10)
             }
             .lensSearchBox()
-            Text("Used by Sonnet and Haiku · Esc or click outside to close")
+            Text(isThread ? "Read-only · sent to Sonnet or Haiku with your text · Esc or click outside to close" : "Used by Sonnet and Haiku · Esc or click outside to close")
                 .font(.system(size: 11)).foregroundStyle(LensInk.dim)
         }
     }

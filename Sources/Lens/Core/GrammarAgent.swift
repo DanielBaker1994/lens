@@ -42,6 +42,7 @@ enum GrammarAgent {
         } else {
             sync("CLAUDE.md", to: folder.appendingPathComponent("CLAUDE.md"))
         }
+        sync(ThreadContext.instructionsFile, to: folder.appendingPathComponent(ThreadContext.instructionsFile))   // how to use CTXFILE: bundled, never the owner's prompt
         trustFolder()
         sync("settings.json", to: folder.appendingPathComponent(".claude/settings.json")) { GrammarFast.settingsJSON(template: $0, folder: folder.path) }
     }
@@ -87,6 +88,8 @@ enum GrammarAgent {
             .filter { $0.lastPathComponent.hasPrefix("req-") }
             .sorted { ((try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast) > ((try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast) }
         for f in files.dropFirst(30) { try? fm.removeItem(at: f) }
+        // a thread file is deleted right after its run; one left behind by a crash goes too
+        for f in (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] where f.lastPathComponent.hasPrefix("ctx-") { try? fm.removeItem(at: f) }
     }
 
     /// The prompt Markdown the Claude engines follow: your file when it exists, else the bundled default.
@@ -97,7 +100,10 @@ enum GrammarAgent {
     }
 
     /// Runs one polish with `engine`. `LENS_GRAMMAR_AGENT=stub` answers for every engine (tests stay offline).
-    static func polish(_ text: String, note: String? = nil, engine: GrammarEngine = .sonnet, config: Config = Config.load()) async -> Result<Reply, Failure> {
+    /// `thread`: the email thread goes to the agent as `ctx-<ts>.md` (`polish FILE with context CTXFILE`); Apple FM cannot use it
+    /// (the caller picks Sonnet then). The context file is deleted after the run and must come back unchanged, else the run is refused.
+    /// The stub keeps `last-request.txt` (the request line) and `last-context.md` (the context file) in the agent folder for tests.
+    static func polish(_ text: String, note: String? = nil, engine: GrammarEngine = .sonnet, thread: ThreadContext? = nil, config: Config = Config.load()) async -> Result<Reply, Failure> {
         if stubMode == nil, engine == .appleFM {
             switch await LocalAI.fixGrammar(text, webex: false, config: config) {
             case .success(let out): return .success(Reply(file: nil, text: out, way: "Apple FM", warm: false))
@@ -106,15 +112,35 @@ enum GrammarAgent {
         }
         install()
         prune()
-        let file = folder.appendingPathComponent("req-\(Int(Date().timeIntervalSince1970 * 1000)).md")
+        let stamp = Int(Date().timeIntervalSince1970 * 1000)
+        let file = folder.appendingPathComponent("req-\(stamp).md")
         do { try text.write(to: file, atomically: true, encoding: .utf8) } catch {
             return .failure(.message("could not write \(file.path): \(error.localizedDescription)", file: nil))
         }
+        var ctxFile: URL?
+        var ctxText = ""
+        if let thread {
+            ctxText = thread.fileText
+            let f = folder.appendingPathComponent("ctx-\(stamp).md")
+            do { try ctxText.write(to: f, atomically: true, encoding: .utf8) } catch {
+                return .failure(.message("could not write \(f.path): \(error.localizedDescription)", file: nil))
+            }
+            ctxFile = f
+        }
+        defer { if let ctxFile { try? FileManager.default.removeItem(at: ctxFile) } }
+        let request = GrammarFast.request(file: file.path, note: note, context: ctxFile?.path)
         let quiet: @Sendable (String) -> Void = { _ in }
         if let mode = stubMode {
+            try? request.write(to: folder.appendingPathComponent("last-request.txt"), atomically: true, encoding: .utf8)
+            if ctxFile != nil { try? ctxText.write(to: folder.appendingPathComponent("last-context.md"), atomically: true, encoding: .utf8) }
+            else { try? FileManager.default.removeItem(at: folder.appendingPathComponent("last-context.md")) }
+            let fixed = text.replacingOccurrences(of: "teh", with: "the").replacingOccurrences(of: "recieve", with: "receive")
             let out: String
             if mode == "stub-preface" { out = "Here's the polished text:\n" + text }
-            else { out = text.replacingOccurrences(of: "teh", with: "the").replacingOccurrences(of: "recieve", with: "receive") }
+            else if mode == "stub-leak", let thread { out = fixed + "\n\n---\n\n" + thread.text }   // echoes the thread under the reply: stripped
+            else if mode == "stub-copy", let thread { out = fixed + "\n\n" + thread.text }            // copies it into the reply: refused
+            else if thread != nil { out = "Hi,\n\n" + fixed + "\n\nThanks" }                          // notes → a longer reply
+            else { out = fixed }
             try? await Task.sleep(for: .milliseconds(300))
             try? out.write(to: file, atomically: true, encoding: .utf8)
             return .success(Reply(file: file, text: out, way: "stub", warm: true))
@@ -122,8 +148,11 @@ enum GrammarAgent {
         guard let claude = Executor.findExecutable("claude") else {
             return .failure(.message("needs claude on PATH", file: file))
         }
-        let cmd = "cd \(Template.quote(folder.path)) && \(Template.quote(claude)) " + GrammarFast.claudeArgs(file: file.path, note: note, model: engine).map(Template.quote).joined(separator: " ")
+        let cmd = "cd \(Template.quote(folder.path)) && \(Template.quote(claude)) " + GrammarFast.claudeArgs(file: file.path, note: note, model: engine, context: ctxFile?.path).map(Template.quote).joined(separator: " ")
         let r = await Runner.run(cmd, env: ProcessInfo.processInfo.environment, timeout: 180, onOutput: quiet)
+        if let ctxFile, (try? String(contentsOf: ctxFile, encoding: .utf8)) != ctxText {
+            return .failure(.message("the agent changed the thread file (only your text may be edited)", file: file))
+        }
         guard r.status == 0, let out = try? String(contentsOf: file, encoding: .utf8) else {
             return .failure(.message("claude -p (\(engine.title)) failed (exit \(r.status)): \(AppContext.short(r.stderr.isEmpty ? r.stdout : r.stderr, 200))", file: file))
         }

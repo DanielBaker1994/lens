@@ -5,6 +5,9 @@ per request:
 
     polish /path/to/file.md
 
+When the line goes on with `with context CTXFILE (read thread-context.md …)`, the text is a reply to an email thread:
+read `thread-context.md` in this folder first, it says how to use CTXFILE. CTXFILE is never edited.
+
 ## Each request
 
 1. Read the file.

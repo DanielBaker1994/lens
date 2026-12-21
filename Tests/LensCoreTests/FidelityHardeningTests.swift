@@ -9,56 +9,56 @@ private func apply(_ edits: [InPlaceEdits.Edit], to original: String) -> String 
     return ns as String
 }
 
-@Suite("Fidelity: ReplyPrompt.cleanOutput")
+@Suite("Fidelity: ReplyTidy.tidy")
 struct ReplyCleanOutputFidelityTests {
     let reply = "Hi Sarah,\n\nThanks, Friday works.\n\nDaniel"
 
     @Test func clean_reply_untouched() {
-        #expect(ReplyPrompt.cleanOutput(reply) == reply)
-        #expect(ReplyPrompt.cleanOutput(reply + "\n") == reply + "\n")
+        #expect(ReplyTidy.tidy(reply) == reply)
+        #expect(ReplyTidy.tidy(reply + "\n") == reply + "\n")
     }
 
     @Test(arguments: ["markdown", "md", "text", ""])
     func unwrapsWholeReplyFence(lang: String) {
-        #expect(ReplyPrompt.cleanOutput("```\(lang)\n\(reply)\n```") == reply)
-        #expect(ReplyPrompt.cleanOutput("\n```\(lang)\n\(reply)\n```\n") == reply)
+        #expect(ReplyTidy.tidy("```\(lang)\n\(reply)\n```") == reply)
+        #expect(ReplyTidy.tidy("\n```\(lang)\n\(reply)\n```\n") == reply)
     }
 
     @Test func unwrapKeepsInteriorCodeBlocks() {
         let inner = "Run this:\n\n```bash\nmake test\n```\n\nThen ping me."
-        #expect(ReplyPrompt.cleanOutput("```markdown\n\(inner)\n```") == inner)
-        #expect(ReplyPrompt.cleanOutput("````\n\(inner)\n````") == inner)
+        #expect(ReplyTidy.tidy("```markdown\n\(inner)\n```") == inner)
+        #expect(ReplyTidy.tidy("````\n\(inner)\n````") == inner)
     }
 
     @Test func leavesGenuineCodeOnlyAndMultiBlockReplies() {
         let two = "```bash\nmake\n```\n\nthen\n\n```bash\nmake test\n```"
-        #expect(ReplyPrompt.cleanOutput(two) == two)
+        #expect(ReplyTidy.tidy(two) == two)
         let one = "```bash\nmake test\n```"
-        #expect(ReplyPrompt.cleanOutput(one) == one)
+        #expect(ReplyTidy.tidy(one) == one)
         let mixed = "Try:\n\n```\nls\n```"
-        #expect(ReplyPrompt.cleanOutput(mixed) == mixed)
+        #expect(ReplyTidy.tidy(mixed) == mixed)
     }
 
     @Test(arguments: ["Here is a draft reply:", "Here's your reply:", "Here’s a draft reply:", "Draft reply:",
                       "Suggested reply:", "Sure! Here is a drafted response:", "**Draft reply:**"])
     func stripsPreamble(pre: String) {
-        #expect(ReplyPrompt.cleanOutput("\(pre)\n\n\(reply)") == reply)
-        #expect(ReplyPrompt.cleanOutput("\(pre)\n\(reply)") == reply)
+        #expect(ReplyTidy.tidy("\(pre)\n\n\(reply)") == reply)
+        #expect(ReplyTidy.tidy("\(pre)\n\(reply)") == reply)
     }
 
     @Test func preambleThenFence() {
-        #expect(ReplyPrompt.cleanOutput("Here is a draft reply:\n\n```markdown\n\(reply)\n```") == reply)
+        #expect(ReplyTidy.tidy("Here is a draft reply:\n\n```markdown\n\(reply)\n```") == reply)
     }
 
     @Test func stripsBareSubjectLine() {
-        #expect(ReplyPrompt.cleanOutput("Subject: Re: Friday\n\n\(reply)") == reply)
-        #expect(ReplyPrompt.cleanOutput("Draft reply:\n\nSubject: Re: Friday\n\n\(reply)") == reply)
+        #expect(ReplyTidy.tidy("Subject: Re: Friday\n\n\(reply)") == reply)
+        #expect(ReplyTidy.tidy("Draft reply:\n\nSubject: Re: Friday\n\n\(reply)") == reply)
     }
 
     @Test func stripsLeakedThreadTail() {
-        #expect(ReplyPrompt.cleanOutput("\(reply)\n\n---\n\nFrom: Sarah <s@x.com>\nSent: Monday\n\nCan you do Friday?") == reply)
-        #expect(ReplyPrompt.cleanOutput("\(reply)\n\n___\nOn Mon, Dec 1, 2026 at 9:00 AM Sarah wrote:\n> Can you do Friday?") == reply)
-        #expect(ReplyPrompt.cleanOutput("\(reply)\n\n---\nOn Mon, Dec 1, 2026 at 9:00 AM,\nSarah <s@x.com> wrote:\n> hi") == reply)
+        #expect(ReplyTidy.tidy("\(reply)\n\n---\n\nFrom: Sarah <s@x.com>\nSent: Monday\n\nCan you do Friday?") == reply)
+        #expect(ReplyTidy.tidy("\(reply)\n\n___\nOn Mon, Dec 1, 2026 at 9:00 AM Sarah wrote:\n> Can you do Friday?") == reply)
+        #expect(ReplyTidy.tidy("\(reply)\n\n---\nOn Mon, Dec 1, 2026 at 9:00 AM,\nSarah <s@x.com> wrote:\n> hi") == reply)
     }
 
     @Test func neverStripsRealProse() {
@@ -74,12 +74,7 @@ struct ReplyCleanOutputFidelityTests {
             "Hi,\n\n---\n\nFrom now on I will send notes Friday.",
             "Draft replies are due Friday.\n\nDaniel",
         ]
-        for c in cases { #expect(ReplyPrompt.cleanOutput(c) == c, "changed: \(c)") }
-    }
-
-    @Test func existingHeadingLeakStillWorks() {
-        let leaked = "# MY NOTES\n\n\(reply)\n\n---\n\n# THREAD (context, do not rewrite)\n\nold"
-        #expect(ReplyPrompt.cleanOutput(leaked) == reply)
+        for c in cases { #expect(ReplyTidy.tidy(c) == c, "changed: \(c)") }
     }
 }
 

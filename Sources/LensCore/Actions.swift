@@ -64,8 +64,6 @@ public struct Action: Sendable, Equatable, Identifiable {
     public var mineOnly = false
     /// email: send the text with its line breaks as they are (grammar fixes), instead of one paragraph per line
     public var keepLines = false
-    /// email reply: only offer when EmailSplit finds a quoted thread, and pass the thread as read-only context
-    public var replyContext = false
     /// clipboard: only offer when the clipboard holds Markdown (headings, **bold**, lists, links, code fences)
     public var clipboardMarkdown = false
     /// clipboard: only offer when the clipboard's text is a table (`TextTable.looksLikeTable`)
@@ -235,7 +233,6 @@ public enum ActionConfig {
             if let v = t["role"]?.string { a.role = v }
             if let v = t["mine_only"]?.bool { a.mineOnly = v }
             if let v = t["keep_lines"]?.bool { a.keepLines = v }
-            if let v = t["reply_context"]?.bool { a.replyContext = v }
             if let v = t["clipboard_markdown"]?.bool { a.clipboardMarkdown = v }
             if let v = t["clipboard_table"]?.bool { a.clipboardTable = v }
             if let v = t["html_run"]?.string { a.htmlRun = v }
@@ -271,7 +268,6 @@ public enum ActionMatcher {
                 let has = ctx.capabilities.contains(n.hasPrefix("!") ? String(n.dropFirst()) : n)
                 if n.hasPrefix("!") ? has : !has { continue }
             }
-            if a.replyContext && !ctx.hasQuotedThread { continue }
             if a.clipboardMarkdown && !ctx.clipboardHasMarkdown { continue }
             if a.clipboardTable && !ctx.clipboardHasTable { continue }
             var score = a.priority

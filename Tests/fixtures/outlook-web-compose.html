@@ -771,6 +771,39 @@
           </div>
         </div>
       </section>
+
+      <!-- =================================================================
+           VARIANT 4 (#pane): reading pane with a conversation (3 messages, newest first), compose empty
+           ================================================================= -->
+      <section id="variant-pane" class="owa-compose-variant" data-variant="pane" aria-label="Reading pane conversation" hidden>
+        <div class="owa-compose-card" data-testid="ReadingPaneCard">
+          <div id="ReadingPaneContainer" role="region" aria-label="Reading pane" style="padding:14px 18px;font-family:Aptos,Calibri,Helvetica,sans-serif;font-size:11pt;color:#242424">
+            <div role="heading" aria-level="2" style="font-size:15pt;font-weight:600;margin-bottom:8px">Q3 launch timeline</div>
+            <div class="pane-msg" style="border-top:1px solid #ddd;padding:8px 0">
+              <div>Anna Lee &lt;anna.lee@contoso.com&gt;</div>
+              <div>To: Daniel Baker; Raj Patel</div>
+              <div>Thu 12/3/2026 4:18 PM</div>
+              <p>Hi Dan, thanks for the draft. Can you confirm that Thursday still works for the vendor call? Raj, we also still need the Q3 numbers before the review.</p>
+              <p>Anna</p>
+            </div>
+            <div class="pane-msg" style="border-top:1px solid #ddd;padding:8px 0">
+              <div>Daniel Baker &lt;daniel.baker@contoso.com&gt;</div>
+              <div>To: Anna Lee; Raj Patel</div>
+              <div>Thu 12/3/2026 3:02 PM</div>
+              <p>Hi Anna, the draft is attached. Raj, can you send the Q3 numbers? Thanks, Dan</p>
+            </div>
+            <div class="pane-msg" style="border-top:1px solid #ddd;padding:8px 0">
+              <div>Raj Patel &lt;raj.patel@contoso.com&gt;</div>
+              <div>To: Daniel Baker; Anna Lee</div>
+              <div>Thu 12/3/2026 9:30 AM</div>
+              <p>Morning both. Kicking off the thread for the vendor call. I will have the numbers shortly. Raj</p>
+            </div>
+          </div>
+          <div class="owa-editor-wrapper" data-testid="ComposeEditor">
+            <div id="editor-pane" class="owa-editor-body" role="textbox" aria-multiline="true" aria-label="Message body" contenteditable="true" spellcheck="true" tabindex="0" dir="ltr"><div><br></div></div>
+          </div>
+        </div>
+      </section>
     </main>
   </div>
 
@@ -793,6 +826,38 @@
         });
       }
 
+      // #thread: a reply with rough notes above a 4-message quoted chain (Anna Lee, Dan Baker = the owner, Raj Patel, Anna Lee), newest first
+      if (window.location.hash.toLowerCase() === "#thread") {
+        var te = document.getElementById("editor-reply");
+        var tcss = "font-family: Aptos, Calibri, Helvetica, sans-serif; font-size: 12pt; color: rgb(0, 0, 0);";
+        te.innerHTML = "";
+        ["say yes to thursday, ask raj for the numbers", ""].forEach(function (t) {
+          var d = document.createElement("div"); d.className = "elementToProof"; d.style.cssText = tcss;
+          if (t) d.textContent = t; else d.appendChild(document.createElement("br"));
+          te.appendChild(d);
+        });
+        var chain = [
+          ["Anna Lee", "anna.lee@contoso.com", "Thursday, December 3, 2026 4:18 PM", "Daniel Baker", "Raj Patel", "Q3 launch timeline",
+            ["Hi Dan,", "Thanks for the draft. Can you confirm that Thursday still works for the vendor call? Raj, we also still need the Q3 numbers before the review.", "Anna"]],
+          ["Daniel Baker", "daniel.baker@contoso.com", "Thursday, December 3, 2026 3:02 PM", "Anna Lee", "Raj Patel", "RE: Q3 launch timeline",
+            ["Hi Anna,", "The draft is attached. Raj, can you send the Q3 numbers?", "Thanks, Dan"]],
+          ["Raj Patel", "raj.patel@contoso.com", "Thursday, December 3, 2026 9:30 AM", "Daniel Baker; Anna Lee", "", "Q3 launch timeline",
+            ["Morning both,", "Kicking off the thread for the vendor call. I will have the numbers shortly.", "Raj"]],
+          ["Anna Lee", "anna.lee@contoso.com", "Wednesday, December 2, 2026 5:12 PM", "Daniel Baker; Raj Patel", "", "Q3 launch timeline",
+            ["Dan, Raj,", "We need to set up the vendor call this week. Any slot that works?", "Anna"]]
+        ];
+        chain.forEach(function (m, i) {
+          var hr = document.createElement("hr"); hr.style.cssText = "display:inline-block;width:98%"; hr.tabIndex = -1; te.appendChild(hr);
+          var h = document.createElement("div"); if (i === 0) h.id = "divRplyFwdMsg"; h.dir = "ltr";
+          h.innerHTML = '<font face="Calibri, sans-serif" style="font-size:11pt" color="#000000"><b>From:</b> ' + m[0] + ' &lt;' + m[1] + '&gt;<br><b>Sent:</b> ' + m[2] +
+            '<br><b>To:</b> ' + m[3] + (m[4] ? '<br><b>Cc:</b> ' + m[4] : '') + '<br><b>Subject:</b> ' + m[5] + '</font><div>&nbsp;</div>';
+          te.appendChild(h);
+          var b = document.createElement("div"); b.className = "BodyFragment"; b.style.cssText = "font-family: Aptos, Calibri, Helvetica, sans-serif; font-size: 11pt; color: rgb(36, 36, 36);";
+          m[6].forEach(function (t) { var p = document.createElement("p"); p.textContent = t; b.appendChild(p); });
+          te.appendChild(b);
+        });
+      }
+
       // #body=<text>: a new message whose body is that text, one line per <div> (for checker tests: names, mentions…)
       if (window.location.hash.indexOf("#body=") === 0) {
         var text = decodeURIComponent(window.location.hash.slice(6));
@@ -809,11 +874,13 @@
 
       function syncVariant() {
         var isNew = window.location.hash.toLowerCase() === "#new";
-        replySection.hidden = isNew;
+        var isPane = window.location.hash.toLowerCase() === "#pane";
+        replySection.hidden = isNew || isPane;
         newSection.hidden = !isNew;
+        document.getElementById("variant-pane").hidden = !isPane;
         navReply.classList.toggle("is-active", !isNew);
         navNew.classList.toggle("is-active", isNew);
-        document.title = isNew
+        document.title = isPane ? "Q3 launch timeline - Mail - Outlook" : isNew
           ? "New message - Mail - Outlook"
           : "Re: Q3 launch timeline & vendor sign-off - Mail - Outlook";
       }
