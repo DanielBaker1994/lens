@@ -1,5 +1,4 @@
 # Lens settings for the VM tests (LENS_CONFIG): OCR off, the rest default.
-hotkey = "hyper+space"
 ocr = false
 
 # Activity tests (Tests/vm/cases/activity.sh): a slow background command with a percentage, and a slow foreground one

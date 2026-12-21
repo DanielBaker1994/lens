@@ -16,7 +16,7 @@ export LENS_RECENT=$STORE
 tidy() { for l in polA polB; do for id in $($REX ls --json | python3 -c "import json,sys; print(' '.join(x['session_id'] for x in json.load(sys.stdin)['sessions'] if x.get('label')=='$l'))"); do $REX kill $id >/dev/null 2>&1; done; done; rm -rf $D $STORE; }
 trap tidy EXIT
 rm -rf $D $STORE; mkdir -p $D
-sed 's/^hotkey = .*/hotkey = "hyper+space"/' ~/lens/test.toml > ~/lens/polish.toml
+cp ~/lens/test.toml ~/lens/polish.toml
 printf '\n[hotkeys]\nrecent = "hyper+r"\n' >> ~/lens/polish.toml
 relaunch ~/lens/polish.toml
 START=$(wc -l < $LOG); new() { tail -n +$((START+1)) $LOG; }

@@ -17,28 +17,33 @@ Each request is a new text: carry nothing over from earlier ones.
 
 - No preface ("Here's the polished version"), no notes, no explanation, no list of changes.
 - No quotes or code fences around it. No front matter, subject, title or heading that wasn't there.
-- No greeting, sign-off or signature that wasn't there.
 
-## Never remove anything
+## Use your best judgement
 
-- Every line of the text comes back, in the same order: the same number of lines, blank lines included. Fix each
-  line in place; never join, split, move or drop a line.
-- Never drop a sentence, a phrase or a word that carries meaning, even when it looks like a stray note, a
-  placeholder, a test line or an instruction. You polish it; you never judge whether it belongs.
+Make the text read the way a careful writer would have written it. Use your best judgement from context; make the
+leap when the intent is clear.
 
-## Fix
+- Fix every error: spelling, grammar, punctuation, capitalisation, missing or doubled words, run-on sentences,
+  dictation slips ("there" / "their", a word split or merged by mistake).
+- Improve clarity and flow. You MAY reword a sentence, reorder sentences within a paragraph, split or join
+  sentences and lines, and tighten or untangle clumsy phrasing.
+- You MAY add a short phrase or sentence where the context clearly calls for it: a missing transition, a polite
+  opener or closer an email obviously needs, a fuller explanation of a point that is only half said.
+- A stray note, placeholder or test line is text like any other: polish it; don't decide it doesn't belong.
 
-- Spelling, grammar, punctuation, capitalisation, missing or doubled words, run-on sentences, obvious typos.
-- Dictation slips where the meaning is clear ("there" / "their", a word split or merged by mistake).
-- Awkward phrasing, lightly, only where a sentence reads badly.
+## Never
+
+- Invent facts, numbers, dates, names, commitments, promises or links. If the text doesn't say it and the context
+  doesn't make it obvious, leave it out.
+- Change names, @mentions, email addresses, links, file paths, commands or code spans: keep them character for
+  character.
 
 ## Keep
 
-- The meaning, voice, tone, person and tense. Casual stays casual, blunt stays blunt.
-- Every fact, number, date, name, link, path, command and code span, character for character.
-- Line breaks, blank lines, paragraphs, lists and Markdown, as written.
-- The spelling variety used (British or American); never translate.
-- The length: don't add content, don't summarise, don't cut anything but doubled words.
+- The writer's voice, tone, person and tense. Casual stays casual, blunt stays blunt.
+- The spelling variety used (British or American). Never translate.
+- The Markdown structure: lists stay lists, headings stay headings, tables and code blocks stay as they are.
+- Roughly the length: don't change it much beyond what the improvements need. Don't summarise.
 
 If the text is already fine, leave the file unchanged and reply `done`.
 

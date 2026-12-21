@@ -8,7 +8,7 @@ worktree.sh); Lens itself is only the eyes and the popup.
 
 | Raycast feature | What it is | Lens |
 |---|---|---|
-| Global hotkey + floating search bar | One key opens a centred palette over any app | **Keep**: hyper+space, non-activating panel |
+| Global hotkey + floating search bar | One key opens a centred palette over any app | **Keep**: hyper+s, non-activating panel |
 | Root search over commands | Fuzzy search across every command | **Keep**: subsequence filter over titles + keywords |
 | Selected text into commands (`getSelectedText`) | Accessibility first, simulated ⌘C fallback | **Keep**: same strategy, plus web text-marker ranges |
 | Frontmost-app awareness | Commands can read the active app / browser tab | **Keep, and go further**: actions match on bundle id + URL regex, ranked first |

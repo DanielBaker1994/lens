@@ -9,7 +9,7 @@ check() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; fails=$((fails
 snap() { screencapture -x ~/lens/runs/keys-$1.png; }
 D=~/lens-keys-case; rm -rf $D; mkdir -p $D; swift ~/lens/bin/text-image.swift $D/shot-20261212-100000-000.png "KEYS CASE" 2>/dev/null; touch -t 202612121001 $D/shot-20261212-100000-000.png; cp $D/shot-20261212-100000-000.png $D/a.png
 rm -f /tmp/lens-digit-ran
-mk() { sed 's/^hotkey = .*/hotkey = "hyper+space"/' ~/lens/test.toml > $1
+mk() { cp ~/lens/test.toml $1
   printf '\n[[action]]\nid = "test-digit"\ntitle = "Digit test"\napps = ["com.apple.TextEdit"]\ninput = "none"\nrun = "touch /tmp/lens-digit-ran"\noutput = "show"\n\n[screenshot]\nhistory-dir = "%s"\n' $D >> $1; }
 mk ~/lens/keys.toml
 export LENS_RECENT=~/lens/shots-recent.json
@@ -49,7 +49,7 @@ check "Hyper+/ again closes the sheet" '[ $(new | grep -c "keys: sheet closed") 
 
 # 5. ⌘W closes the palette at once, even one step deep (the sheet on top first)
 osascript -e 'tell application "TextEdit" to activate'; sleep 0.8
-hyper 49; sleep 1.2     # Hyper+Space: Tools
+hyper 1; sleep 1.2     # Hyper+S: the palette
 ~/lens/bin/typekeys "hello world"; sleep 0.5
 # Edit menu: ⌘A then ⌘C in the filter copies the typed text (no per-box patch)
 pbcopy </dev/null
@@ -66,7 +66,7 @@ check "⌘W closes the palette" '[ -z "$(lens_palette)" ]'
 
 # 6. a bare digit on an empty filter runs that row (the app's rows on Tools, over TextEdit); with a filter it is text
 osascript -e 'tell application "TextEdit" to activate'; sleep 0.8
-hyper 49; sleep 1.2
+hyper 1; sleep 1.2
 IDS=$(new | grep "show:" | tail -1 | sed -E 's/.*→ //')
 N=$(echo $IDS | tr ' ' '\n' | grep -n '^test-digit$' | cut -d: -f1)   # the row number of the test row
 ~/lens/bin/typekeys "z"; sleep 0.4; ~/lens/bin/typekeys "$N"; sleep 1

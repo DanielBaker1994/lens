@@ -151,20 +151,20 @@ import Testing
 
 @Suite struct GrammarEngineCycleTests {
     @Test func tabCyclesAllThreeWhenAppleFMRuns() {
-        #expect(GrammarEngine.haiku.cycled(forward: true, appleFMAvailable: true) == .sonnet)
-        #expect(GrammarEngine.sonnet.cycled(forward: true, appleFMAvailable: true) == .appleFM)
-        #expect(GrammarEngine.appleFM.cycled(forward: true, appleFMAvailable: true) == .haiku)
+        #expect(GrammarEngine.sonnet.cycled(forward: true, appleFMAvailable: true) == .haiku)
+        #expect(GrammarEngine.haiku.cycled(forward: true, appleFMAvailable: true) == .appleFM)
+        #expect(GrammarEngine.appleFM.cycled(forward: true, appleFMAvailable: true) == .sonnet)
     }
     @Test func shiftTabGoesBackwards() {
-        #expect(GrammarEngine.haiku.cycled(forward: false, appleFMAvailable: true) == .appleFM)
-        #expect(GrammarEngine.appleFM.cycled(forward: false, appleFMAvailable: true) == .sonnet)
-        #expect(GrammarEngine.sonnet.cycled(forward: false, appleFMAvailable: true) == .haiku)
+        #expect(GrammarEngine.sonnet.cycled(forward: false, appleFMAvailable: true) == .appleFM)
+        #expect(GrammarEngine.appleFM.cycled(forward: false, appleFMAvailable: true) == .haiku)
+        #expect(GrammarEngine.haiku.cycled(forward: false, appleFMAvailable: true) == .sonnet)
     }
-    @Test func withoutAppleFMOnlyHaikuAndSonnet() {
-        #expect(GrammarEngine.haiku.cycled(forward: true, appleFMAvailable: false) == .sonnet)
+    @Test func withoutAppleFMOnlySonnetAndHaiku() {
         #expect(GrammarEngine.sonnet.cycled(forward: true, appleFMAvailable: false) == .haiku)
-        #expect(GrammarEngine.haiku.cycled(forward: false, appleFMAvailable: false) == .sonnet)
-        #expect(GrammarEngine.appleFM.cycled(forward: true, appleFMAvailable: false) == .haiku, "a remembered Apple FM that can't run is left")
-        #expect(GrammarEngine.appleFM.cycled(forward: false, appleFMAvailable: false) == .sonnet)
+        #expect(GrammarEngine.haiku.cycled(forward: true, appleFMAvailable: false) == .sonnet)
+        #expect(GrammarEngine.sonnet.cycled(forward: false, appleFMAvailable: false) == .haiku)
+        #expect(GrammarEngine.appleFM.cycled(forward: true, appleFMAvailable: false) == .sonnet, "a remembered Apple FM that can't run is left")
+        #expect(GrammarEngine.appleFM.cycled(forward: false, appleFMAvailable: false) == .haiku)
     }
 }

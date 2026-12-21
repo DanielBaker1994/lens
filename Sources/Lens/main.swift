@@ -36,6 +36,7 @@ Lens: app-aware popup (~/external/lens/settings.toml). No arguments = the menu b
                                                           into the panes once the prompt shows, ` | ` = per pane, "" = nothing;
                                                           default: the server's [run] line in ssh.ini)
   Lens ssh HOST [--handoff ID]                           (ssh with the server's [ssh] options and [rc] file; --handoff: the [pam] password from Lens)
+  Lens logs [--tail N] [--open]                          (the log file path(s); --tail: the last N lines; --open: the View Logs window)
   Lens permissions                                       (the running app asks for Accessibility)
   Lens version                                           (also --version, -v: "Lens 1.0.N (sha)")
 """
@@ -216,6 +217,14 @@ case "doctor":
     let report = await Doctor.run(config: Config.load(), benchmarkAI: bench)
     if json { printJSON(report) } else { print(Doctor.formatText(report)) }
     exit(report.accessibility ? 0 : 1)
+case "logs":
+    args.removeFirst()
+    let tail = option("--tail").flatMap { Int($0) }
+    if flag("--open") {
+        DistributedNotificationCenter.default().postNotificationName(LensApp.logsNotification, object: nil, userInfo: nil, deliverImmediately: true)
+    }
+    print(Log.paths().map(\.path).joined(separator: "\n"))
+    if let n = tail { print(Log.tail(lines: n)) }
 case "keys":   // every Lens key, from the one table the ⌘/ sheet uses (--json for scripts)
     let rows = LensKeys.everything(plan: Config.load().hotkeys)
     print(flag("--json") ? LensKeys.json(rows) : LensKeys.text(rows))

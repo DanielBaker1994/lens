@@ -73,14 +73,9 @@ hyper 1
 check "…and again: Recent Screenshots" '[ "$(lastpill)" = screenshots ] && [ -n "$(lens_palette)" ]'
 tab
 check "back on Tools after one more Tab (from Recent Screenshots)" '[ "$(lastpill)" = tools ]'
-# Hyper+Space opens on Tools too (no Here tab) and closes when pressed on Tools; Hyper+Space from another tab goes to Tools
-hyper 49
-check "Hyper+Space on Tools closes the palette" '[ -z "$(lens_palette)" ]'
-hyper 49
-check "Hyper+Space opens on Tools" 'new | grep "pill: opened on" | tail -1 | grep -q "opened on tools" && [ -n "$(lens_palette)" ]'
-tab
-hyper 49
-check "Hyper+Space from Recent Files goes to Tools (palette stays open)" '[ "$(lastpill)" = tools ] && [ -n "$(lens_palette)" ]'
+# Hyper+Space is gone (2026-12-21): it opens nothing
+hyper 49; sleep 0.8
+check "Hyper+Space does nothing (palette stays closed)" '[ -z "$(lens_palette)" ]'
 
 # 4. a filter on Tools; ⌘1 mid-filter runs row 1 of the filtered list (Create File)
 ~/lens/bin/typekeys "create"; sleep 0.6

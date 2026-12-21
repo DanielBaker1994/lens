@@ -154,7 +154,7 @@ final class History {
 
     static func openServersINI() {
         ensureServersINI()
-        NSWorkspace.shared.open(serversINI)
+        TextFiles.open(serversINI)
     }
 
     /// Opens ~/external/lens/ssh.ini (template if new) and ~/.ssh/config (created if missing).
@@ -170,7 +170,7 @@ final class History {
             try? fm.createDirectory(at: sshConfig.deletingLastPathComponent(), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             try? "# SSH host aliases used by ssh, scp, and Lens\n".write(to: sshConfig, atomically: true, encoding: .utf8)
         }
-        NSWorkspace.shared.open(sshConfig)
+        TextFiles.open(sshConfig)
     }
 
     private func save() {

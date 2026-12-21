@@ -13,7 +13,7 @@ X=~/src/x; OD=~/Library/CloudStorage/OneDrive-Test; DOT=~/.dotfiles
 IC="$HOME/Library/Mobile Documents/com~apple~CloudDocs/lens-cov"
 rm -rf $STORE $X $OD $H "$IC"; mkdir -p $H
 [ -d $DOT/.git ] || { mkdir -p $DOT && git -C $DOT init -q; CREATED_DOT=1; }
-sed 's/^hotkey = .*/hotkey = "hyper+space"/' ~/lens/test.toml > ~/lens/cov.toml
+cp ~/lens/test.toml ~/lens/cov.toml
 printf '\n[hotkeys]\nrecent = "hyper+r"\n\n[screenshot]\nhistory-dir = "%s"\n' $H >> ~/lens/cov.toml
 why() { python3 -I - "$STORE" "$1" <<'PY'
 import json,sys

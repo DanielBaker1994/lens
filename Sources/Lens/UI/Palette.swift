@@ -1884,7 +1884,7 @@ struct PaletteView: View {
         }
     }
 
-    /// `[clock]  Haiku ⌘1 · Sonnet ⌘2 · Apple FM ⌘3 ………… Prompt ⌘P`
+    /// `[clock]  Sonnet ⌘1 · Haiku ⌘2 · Apple FM ⌘3 ………… Prompt ⌘P`
     private var grammarToolbar: some View {
         HStack(spacing: 8) {
             Button { model.grammarShowHistory.toggle() } label: {
@@ -2098,9 +2098,9 @@ struct PaletteView: View {
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Image(systemName: "doc.text").font(.system(size: 12)).foregroundStyle(LensInk.accent)
-                Text("Prompt Preview · grammar-agent/CLAUDE.md")
+                Text("Prompt Preview · \(GrammarPrompt.sourceLabel)")
                     .font(.system(size: 12.5, weight: .semibold)).foregroundStyle(LensInk.text)
-                Text("read-only")
+                Text("Edit Grammar Prompt… (⌘K) changes it")
                     .font(.system(size: 10, weight: .medium)).foregroundStyle(LensInk.dim)
                     .padding(.horizontal, 6).padding(.vertical, 2)
                     .background(Color.white.opacity(0.07), in: Capsule())
@@ -2125,7 +2125,7 @@ struct PaletteView: View {
                 .padding(10)
             }
             .lensSearchBox()
-            Text("Shared across Haiku, Sonnet, and Apple FM · Esc or click outside to close")
+            Text("Used by Sonnet and Haiku · Esc or click outside to close")
                 .font(.system(size: 11)).foregroundStyle(LensInk.dim)
         }
     }

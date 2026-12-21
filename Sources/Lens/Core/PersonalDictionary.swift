@@ -84,7 +84,7 @@ final class PersonalDictionary {
             let header = DictionaryFile.defaultHeader + "\n"
             try? header.write(to: url, atomically: true, encoding: .utf8)
         }
-        NSWorkspace.shared.open(url)
+        TextFiles.open(url)
     }
 
     private func currentFile() -> DictionaryFile {

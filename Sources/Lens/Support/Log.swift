@@ -8,6 +8,18 @@ enum Log {
     static func info(_ component: String, _ message: String) { write("INFO", component, message) }
     static func error(_ component: String, _ message: String) { write("ERROR", component, message) }
 
+    /// The older file (`lens.log.1`) when there is one, then the current one.
+    static func paths() -> [URL] {
+        let old = url.appendingPathExtension("1")
+        return (FileManager.default.fileExists(atPath: old.path) ? [old] : []) + [url]
+    }
+
+    /// The last `lines` lines of the log (across `lens.log.1` when the current file is short).
+    static func tail(lines n: Int) -> String {
+        let text = paths().compactMap { try? String(contentsOf: $0, encoding: .utf8) }.joined()
+        return text.split(separator: "\n", omittingEmptySubsequences: false).suffix(max(1, n) + 1).joined(separator: "\n").trimmingCharacters(in: .newlines)
+    }
+
     private static let lock = NSLock()
 
     private static func write(_ level: String, _ component: String, _ message: String) {
