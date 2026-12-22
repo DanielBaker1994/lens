@@ -1,4 +1,2 @@
-# Live-test config: no OCR (avoids the screen-capture prompt), mock Webex API on 127.0.0.1:8732
-ocr = false
+# Live-test config: mock Webex API on 127.0.0.1:8732
 webex_api = "http://127.0.0.1:8732/v1"
-jira_url = "https://example.atlassian.net"

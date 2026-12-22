@@ -25,9 +25,6 @@ enum ContextCapture {
         }
         ctx.bundleID = front.bundleIdentifier ?? ""
         let cfg = config ?? Config.load()
-        if !(cfg.settings["jira_url"]?.string ?? "").trimmingCharacters(in: .whitespaces).isEmpty {
-            ctx.capabilities.append("jira_url")
-        }
         ctx.appName = front.localizedName ?? ""
         ctx.pid = front.processIdentifier
         guard ctx.axTrusted else {

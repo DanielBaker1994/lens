@@ -31,7 +31,7 @@ public struct AppContext: Sendable, Codable, Equatable {
     /// "ax" or "ocr".
     public var underMouseSource: String?
     public var entities: [Entity] = []
-    /// what is set up on this Mac, for `needs` ("webex" = a Webex token is stored, "jira_url" = configured)
+    /// what is set up on this Mac, for `needs` ("webex" = a Webex token is stored)
     public var capabilities: [String] = []
     /// Finder selected file paths (from Accessibility when available).
     public var selectedFiles: [String] = []

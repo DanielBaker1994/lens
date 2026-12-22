@@ -86,7 +86,7 @@ extension LensApp {
         case .moveUp?, .wrapUp?, .pageUp?: model.moveQuick(-1); return true
         case .jumpFirst?: model.quickSelected = QuickActionCursor.first(shown) ?? 0; return true
         case .jumpLast?: if let i = shown.lastIndex(where: { $0.isEnabled }) { model.quickSelected = i }; return true
-        case .quickSelect?, .openSettings?, .focusSearch?, .openRow?, .closeRow?: return true
+        case .quickSelect?, .focusSearch?, .openRow?, .closeRow?: return true
         default:
             return k.keyCode == NavigationKey.Code.tab   // Tab goes nowhere: it must not switch the tab behind the menu
         }
@@ -178,7 +178,6 @@ extension LensApp {
         }
         switch id {
         case QuickCatalog.keysID: showKeySheet(scope: currentKeyScope())
-        case QuickCatalog.settingsID: menuEdit()
         case QuickCatalog.logsID: menuLog()
         case "open": if let row { run(row) }
         case "path.copy": if let row { copyAbsolutePath(row) }

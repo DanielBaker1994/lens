@@ -1,6 +1,6 @@
 import AppKit
 
-/// Opens one of Lens's own text files (settings.toml, ssh.ini, ~/.ssh/config, dictionary.txt, grammar-prompt.md, the log) in TextEdit,
+/// Opens one of Lens's own text files (ssh.ini, ~/.ssh/config, dictionary.txt, grammar-prompt.md, the log) in TextEdit,
 /// never in whatever the system has as the default for `.toml` / `.ini` / `.log` (an IDE). Creates the file first when it is missing.
 /// Usage: `TextFiles.open(Config.url)`
 enum TextFiles {

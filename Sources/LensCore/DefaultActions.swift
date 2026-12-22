@@ -1,7 +1,7 @@
 import Foundation
 
 /// The built-in actions: every one is tied to the app in front, or to what is selected / under the mouse there.
-/// Copy one into ~/external/lens/settings.toml (same id) to change it, or add `enabled = false`.
+/// A config file (see `Config`) may override one by id or add `enabled = false`.
 public enum DefaultActions {
     public static let browserIDs = ["com.google.Chrome", "com.microsoft.edgemac", "com.apple.Safari", "com.brave.Browser"]
     public static let mailAppIDs = ["com.microsoft.Outlook"]
@@ -237,17 +237,6 @@ public enum DefaultActions {
     apps = ["com.apple.finder"]
     input = "files"
     run = "lens:file-set-add"
-
-    # ---- Anywhere (detected Jira key) ----
-
-    [[action]]
-    id = "jira-open"
-    title = "Open Jira {entity}"
-    icon = "ticket"
-    keywords = ["jira", "ticket", "issue", "open"]
-    entity = "jira"
-    needs = "jira_url"
-    run = "[ -n \\"$LENS_JIRA_URL\\" ] || { echo 'set jira_url in ~/external/lens/settings.toml'; exit 1; }; open \\"$LENS_JIRA_URL/browse/\\"{entity}"
 
     # ---- Grammar fast…: paste a block, Haiku / Sonnet / Apple FM polishes it in the window, you copy the result ----
 

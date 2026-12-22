@@ -56,7 +56,9 @@ import Testing
     }
 
     @Test func noSettingsFile() {
-        #expect(DoctorReport.formatText(report(settings: false)).contains("no settings.toml yet"))
+        let none = DoctorReport.formatText(report(settings: false))
+        #expect(!none.contains("settings.toml") && !none.contains("Settings") && !none.contains("Config file"))
+        #expect(DoctorReport.formatText(report(settings: true)).contains("Config file"))
     }
 
     @Test func benchmarkLines() {

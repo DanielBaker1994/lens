@@ -160,7 +160,7 @@ enum GrammarAgent {
     }
 }
 
-/// Grammar fast's prompt for the Claude engines: `grammar-prompt.md` next to settings.toml (yours, made by "Edit Grammar Prompt…"),
+/// Grammar fast's prompt for the Claude engines: `grammar-prompt.md` in ~/external/lens (yours, made by "Edit Grammar Prompt…"),
 /// else the bundled `grammar-agent/CLAUDE.md`. Delete the file to get the default back.
 /// Usage: `GrammarPrompt.ensureUserFile(); TextFiles.open(GrammarPrompt.userURL)`
 enum GrammarPrompt {

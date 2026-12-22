@@ -6,11 +6,11 @@ hyper+x                         # screenshot overlay (lens-shot, Lens's own help
 make install                    # build, sign, install to /Applications via ~/.dotfiles/setup.sh apps
 Lens probe                      # inspect what Lens sees in the app in front (--json, --delay 2, --app ID, --at X,Y)
 Lens jobs                       # background jobs and recent activity (--json); Lens activity opens the panel
-Lens doctor [--bench] [--json]  # permissions, Apple FM, tools, settings, SSH (--bench times the warm model)
+Lens doctor [--bench] [--json]  # permissions, Apple FM, tools, SSH (--bench times the warm model)
 Lens check-ai [--bench]         # Apple FM usable? exit 0/1 (--bench adds warm latency)
 ```
 
-An app-aware macOS command palette: press `⌃⌥⇧⌘S` (`hyper+s`) or click the high-contrast right-edge Lens button, and Lens detects **which app** (and browser URL), **what you selected or are typing in**, and **what file path or Jira key is under your mouse** (via Accessibility + `rex` terminal context — no OCR or Screen Recording permission required).
+An app-aware macOS command palette: press `⌃⌥⇧⌘S` (`hyper+s`) or click the high-contrast right-edge Lens button, and Lens detects **which app** (and browser URL), **what you selected or are typing in**, and **what file path is under your mouse** (via Accessibility + `rex` terminal context — no OCR or Screen Recording permission required).
 
 Every action belongs to the app in front. Nothing generic. See **[docs/SHOWCASE.md](docs/SHOWCASE.md)** for a full visual product walkthrough with screenshots and the current roadmap.
 
@@ -23,7 +23,6 @@ Every action belongs to the app in front. Nothing generic. See **[docs/SHOWCASE.
 | **Ghostty / Terminal / iTerm2** *(always)* | **SSH to server…** (typing `ssh` or a server's name finds it): Server (completions from `~/.ssh/config` + `Include`s and `ssh.ini`, recent first; any name works) · `Tab` · Panes (1–8, empty = 2) · `Tab` · Then run (typed into each pane after login, `cd /srv/app \| tail -f app.log` = one command per pane; starts with what you typed for that server last time, else its `[run]` line; empty = nothing typed) · `Tab` · `Log in with a password` (a checkbox for any server that is not `[pam]`: a PAM or password-only login with no key; `Space` toggles it, off every time) · Password (a `[pam]` server, or with the box on; hidden, `⌘V` pastes; sshpass gets it through its environment, no second prompt in the pane) · `⏎`. Lens kills the Rex session named after the server if there is one, makes a new one with the blocks stacked top to bottom in equal rows, each running `Lens ssh SERVER` (the server's `[ssh]` options and `[rc]` file as its bash rc), and brings the terminal back in front (AeroSpace when it runs). Once a pane shows the server's prompt (past a password or one-time code, up to 60 s) Lens types its Then run command there, visible and in the shell's history; a pane that shows none gets nothing and a toast says **Didn't see a prompt on SERVER: nothing typed**. Needs Rex (the row says **Needs Rex** otherwise; Rex.app must be installed, and its Remote Control setting lets Lens show the new session). From a terminal: `Lens ssh-space SERVER [PANES] [--run "CMD \| CMD"] [--password]` (`--password`: ask for the password on any server; without `--run`: the `[run]` line) |
 | **Finder** *(files selected)* | **SCP local → remote** (the selection is Send; menu bar **SCP Local → Remote…**), **Open Markdown as Outlook draft** (when `.md`/`.markdown` files are selected), **Add selected files to a set…** (straight to **Save to…**: a new set named after the folder, or an existing set showing how many are new to it; then **Saved**: Done, Open here, Upload) |
 | **Outlook / Outlook Web / Gmail** *(once a set exists)* | **Attach a file set…**: drag a set straight from the list (all its files), or open it to see its files in the palette and drag one, some (`Space` / `⌘-click` marks, `⌃A` marks every row shown) or all of them into the mail; right-click for copy, Finder, zip, remove, delete |
-| **Anywhere** | **Open Jira `{entity}`** when `jira_url` is set in settings |
 
 Keys in the popup: type to filter, `↑`/`↓` (`⌃N`/`⌃P`, `Tab`), `⌥↑`/`⌥↓` page, `⌘↑`/`⌘↓` first/last, `⌘1`–`⌘9` run row, `⏎` run, `⌘K` searchable actions of the row or panel (`⚙` is the settings chip), `Esc` clears the filter, then goes back one step, and closes only when nothing is behind (the footer says `Esc Back` or `Esc Close`; from the Review Drawer's `Tab` it goes back to the drawer; in preview: `⏎` replace, `⌘C` copy, `⌘D` toggle Diff/Final, `Esc` back, and the result waits in Activity as ready). Full table: `docs/SHOWCASE.md` → Keyboard Reference.
 
@@ -122,14 +121,11 @@ and `Lens doctor` names it. SCP transfers don't use `[ssh]`: they read `~/.ssh/c
 
 | Path | What |
 |---|---|
-| `~/external/lens/settings.toml` | settings and your own actions |
 | `~/external/lens/ssh.ini` | common SSH hosts and their folders; `[rc]` (rc file per server), `[pam]` (password servers), `[run]` (typed after login) and `[ssh]` (extra ssh options) for SSH to server… (`$LENS_SSH_INI` overrides it for tests; the panes inherit it) |
 | `~/external/lens/rc/` | the rc files `[rc]` names (`prod.bashrc` …), next to ssh.ini |
 | `~/external/lens/dictionary.txt` | your personal spelling dictionary |
 | `~/external/lens/grammar-prompt.md` | the prompt Grammar fast gives Sonnet and Haiku: **Edit Grammar Prompt…** (menu bar, Grammar fast ⚙, ⌘K) creates it from the built-in prompt and opens it in TextEdit; it applies on the next polish; delete it to get the built-in prompt back (Apple FM keeps its own short built-in rules) |
 | `~/Library/Application Support/lens/recent.json` | the Recent list, the last FSEvents event id (replayed at the next start), the coverage / gap record and the Spotlight miss count (`$LENS_RECENT` overrides it for tests); `~/Library/Logs/lens/lens.log` logs every `recent: MISS` |
-| `[recent]` in `settings.toml` | `ignore = [...]`, `include = ["~/.config/nvim"]` (dot folders to show; git-repo dot folders such as `~/.dotfiles` show without it), `days`, `limit` |
-| `[theme] photo` | a picture of yours to put behind the glass panels (read only, decoded at ≤ 1280 px; the bundled ones live in `Lens.app/Contents/Resources/backgrounds/`) |
 | `~/.ssh/config` (+ `Include`s) | every SSH host alias (read only; created empty if you open it via Edit and it is missing) |
 | `~/Library/Caches/lens/` | `cm/%C` ssh ControlMaster sockets and transient temp files |
 | `~/Library/Caches/lens/handoff/` (0700) | `<pid>.sock` (0600): the password handoff sockets of the app and of `Lens ssh-space` runs; passwords live only in memory |
@@ -144,8 +140,8 @@ and `Lens doctor` names it. SCP transfers don't use `[ssh]`: they read `~/.ssh/c
 | `~/Library/Logs/lens/lens.log` | log (`lens.log.1` after 1 MB): **View Logs…** in the menu bar (or ⌘K, or `Lens logs [--tail N] [--open]`) shows it live |
 | `~/Library/Logs/lens/lens-shot.log` | the screenshot helper's log (2 MB, then `.1`) |
 | `$TMPDIR/lens-shot.sock` | the screenshot helper (`lens-shot`, started and restarted by Lens): Hyper+X, Pane Shot and the picture preview send `screenshot[\tWORDS]`, `pane-shot`, `edit\tPATH`, `merge\tPATH…`, `copy-text\tPATH…`, `state`, `ping`, `quit` there (`$LENS_SHOT_SOCK` overrides it for tests) |
-| `~/Library/Application Support/Lens/lens-shot.toml` | the helper's config: Lens writes it from `settings.toml` `[screenshot]` / `[pane-shot]` at start and whenever settings.toml changes (do not edit) |
-| `~/Library/Application Support/lens/recent.json` | the Recent Files list (path, time, why, download source), written by the file watcher a few seconds after changes; `$LENS_RECENT` points tests elsewhere. `[recent]` in settings.toml: `ignore = ["*.psd", "scratch/"]` (added to the built-in ignore list, Bansho's old `paths.ignore`), `days = 14`, `limit = 200` |
+| `~/Library/Application Support/Lens/lens-shot.toml` | the helper's config: Lens writes it at start from the optional TOML file (see Development) (do not edit) |
+| `~/Library/Application Support/lens/recent.json` | the Recent Files list (path, time, why, download source), written by the file watcher a few seconds after changes; `$LENS_RECENT` points tests elsewhere. |
 | `~/Library/Application Support/Lens/screenshots/` | every capture you keep (Recents): history you browse, so not in a cache. `setup.sh install` moves the old `~/Library/Caches/bansho/screenshots` here once, when this folder does not exist |
 | `~/Library/Application Support/Lens/screenshot-state.json` | the helper's last overlay state |
 | `~/Library/Caches/dev.danielbaker.lens/` | Vision's compiled accurate-OCR model for Copy Text (rebuilt once, ~45 s, in the background) |
@@ -159,17 +155,11 @@ The palette has three tabs, in Tab order: **Tools · Recent Files · Recent Scre
 - Recent ignores iCloud Drive on purpose and does not cover sshfs (`~/Files`) or external drives (the line under the list says so); OneDrive / Dropbox / Google Drive are watched through FSEvents plus the 5-minute Spotlight cross-check, which needs Spotlight indexing on for the home folder. Spotlight does not index hidden folders, so a gap in `~/.dotfiles` is not filled (the replayed journal covers Lens being off).
 - Changelog 2026-12-12: Lens uses Rex (the `rex` CLI) instead of herdr for terminal context, SSH to server… and Pane Shot; Grammar fast no longer keeps a warm agent (`claude -p` only).
 
-- The menu bar is only Open Lens, Screenshot, running jobs, Edit Grammar Prompt…, Edit Settings…, View Logs…, Quit (teardown 2026-12-21; removed rows: `docs/UI-SURFACES.md` §1). Live checking and Apple FM are settings.toml keys (`grammar_badge`, `apple_ai`), no longer menu toggles.
+- The menu bar is only Open Lens, Screenshot, running jobs, Edit Grammar Prompt…, View Logs…, Quit (teardown 2026-12-21; removed rows: `docs/UI-SURFACES.md` §1). Live checking and Apple FM are no longer menu toggles. Lens has no settings window or settings file.
 - Desktop Outlook and WebEx are untested end to end (Outlook Web runs against `Tests/fixtures/`). Grammar fast's Thread context in desktop Outlook (the quoted chain and the reading-pane read through Accessibility) is untested too; Outlook Web's compose quote and reading pane are tested on the fixtures only, not on a live mailbox.
 - No rendered Outlook preview of Markdown text: the draft itself is the preview (accepted).
 - The VM cases (`Tests/vm/cases/`) use stand-ins for `mdgen` and Haiku; a real Haiku round trip is only checked by hand.
 - Needs: Accessibility and Screen Recording (`Lens permissions`), `cargo` to build (not to install the zip), `mdgen` for the email and polish rows, `rex` (Rex.app) for Pane Shot and SSH to server….
-
-## Settings and custom prompts: `~/external/lens/settings.toml`
-
-Open from the menu bar (**Edit Settings…** (⌘,)); it opens in TextEdit and Lens reloads it by itself half a second after each save (there is no Reload row). Top-level keys: `grammar_badge` (`true`), `apple_ai` (`true`: use Apple Foundation Models when available), and any `name = "value"` exposed as `$LENS_NAME` (e.g. `jira_url`). Add custom `[[action]]` entries with `prompt = "..."` (or `run = "..."`), override any built-in by `id`, or set `enabled = false` to hide it. Global keys live in a `[hotkeys]` table (keep it below the top-level keys): `palette = "hyper+s"` (opens on the tab you last ran something from), `screenshot = "hyper+x"`, `keys = "hyper+/"` (every Lens key on one sheet; `⌘/` in a panel shows that step's keys; `Lens keys --json` prints them), and (Hyper+Space is gone: an old top-level `hotkey = …` or `here = …` line is ignored, and `Lens doctor` says to delete it) `recent` / `shots` / `tools` (empty = off: open straight on that pill). `""` turns any key off; a key that fails to register or is used twice gets its own line in the menu bar and in `Lens doctor`. If Bansho is installed, its `quick-hotkey-palette` / `quick-hotkey-screenshot` must be empty (Lens holds those keys). Bansho keeps only Jira + Confluence; Lens does not need it.
-
-**Look: `[theme]` table.** `style = "glass"` (default) draws every panel as Liquid Glass: blurred see-through violet-navy (`#12102A`, tint opacity 0.90 so every text colour stays ≥ 4.5:1 even over a plain white page), a faint aurora, a 1 px border and a bright top edge. `style = "card"` is the older opaque dark card. Optional colour keys override either style (`#RRGGBB`): `background`, `header`, `highlight`, `text`, `dim`, `accent`, `accent2`, `success`, `warning`, `danger`, `info`. Glass defaults: `text #FFFFFF`, `dim` white 74 %, `accent #7FE0FF`, `accent2 #B18CFF`, `warning #FFC46B`; card defaults: `background #192330`, `text #CDCECF`, `accent #719CD6`. An explicit `text` / `dim` / `highlight` / `header` is used solid; `background` stays a tint in glass. Panels pick it up the next time they open (after Reload). **`photo`** (glass only): a Japanese landscape photo behind the glass, softly blurred (still recognisably the photo) under a black scrim measured per photo and per horizontal band, just heavy enough that text and dim text stay ≥ 4.5:1 over that band's brightest (95th-percentile) pixel, plus a light violet tint; a bright photo (snow) gets a heavier scrim in its bright bands, and rotation skips photos whose average scrim would exceed 0.7 (still usable when named). `"rotate"` (default) = a different one of the 8 bundled photos each time a panel opens, `"off"` = just the aurora, a bundled file name (`"04-water-reflection-of-kinkaku-ji-temple-a.jpg"`), or the path of your own picture (`"~/Pictures/me.jpg"`; missing / unreadable → rotate, and `Lens doctor` says so). Ignored with `style = "card"`. **Photo credits:** Wikimedia Commons, CC BY / CC BY-SA / CC0, listed with licence and URL in the app's `Contents/Resources/backgrounds/CREDITS.md` (`Resources/backgrounds/CREDITS.md` in the repo).
 
 ## Development
 
@@ -177,6 +167,8 @@ Open from the menu bar (**Edit Settings…** (⌘,)); it opens in TextEdit and L
 `make install` / `make zip` / `make release` build the helper with `cargo build --release -p lens-shot` and put it at
 `Lens.app/Contents/MacOS/lens-shot` (plus `Contents/Resources/bin/ks-livetext`, Copy Text's Live Text stand-in), so the
 Mac that builds needs **cargo** (`https://rustup.rs`); a Mac that only installs the zip does not.
+
+The TOML reader stays for developers: `LENS_CONFIG=/tmp/x.toml` loads test hotkeys and `[[action]]` tables (`Lens run ID`), `lens-shot`'s generated config uses it, and a `~/external/lens/settings.toml` copied from another Mac still loads. Lens never creates, opens or documents that file.
 
 `rust/ks-core` is Bansho's screenshot engine with its git history (`git log -- rust/ks-core`), cut down to what `lens-shot`
 reaches; `rust/lens-shot` is the binary (`lens-shot --config FILE`). Lens starts it with `Process`, never launchd or

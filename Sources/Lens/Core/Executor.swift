@@ -476,7 +476,7 @@ enum Executor {
             case .clipboardOnly(let reason):
                 return .done("File copied to clipboard because \(reason).\nClick the message box in Webex and press ⌘V.", persistent: true)
             }
-        case "scp-down":   // a user's per-path row (settings.toml); the built-in download is the marking picker (F14)
+        case "scp-down":   // a config-file per-path row; the built-in download is the marking picker (F14)
             guard let host = pick?.value, !host.isEmpty else { return .failed("No server chosen.") }
             let remote = (item.entity?.value ?? input ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             guard !remote.isEmpty else { return .failed("No remote path given.") }

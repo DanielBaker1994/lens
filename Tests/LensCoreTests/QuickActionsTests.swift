@@ -86,7 +86,7 @@ import Testing
     @Test func otherRowsRunTheRowAndPathRowsCopy() {
         let plain = QuickCatalog.toolsRow(kind: .other, title: "Create File", appleFMReason: nil)
         #expect(plain.first?.title == "Run Create File" && plain.first?.shortcut == "⏎")
-        #expect(shortcut(plain, "keys") == "⌘/" && shortcut(plain, "settings") == "⌘,")
+        #expect(shortcut(plain, "keys") == "⌘/" && !plain.contains { $0.id == "settings" })
         #expect(!ids(plain).contains("path.copy"))
         let remote = QuickCatalog.toolsRow(kind: .other, title: "Open /x", appleFMReason: nil, path: true, localPath: false)
         #expect(shortcut(remote, "path.copy") == "⌃C" && !ids(remote).contains("path.reveal"))
@@ -136,7 +136,7 @@ import Testing
         let apps = [OpenWithApp(name: "TextEdit", path: "/A/TextEdit.app", isDefault: true), OpenWithApp(name: "Xcode", path: "/A/Xcode.app")]
         let withApps = QuickCatalog.recent(RecentCommand.groups(count: 1, allImages: false, helper: true), verb: "Open", apps: apps)
         #expect(QuickActionFilter.filter(withApps, query: "").allSatisfy { !$0.id.hasPrefix(QuickCatalog.openWithPrefix) }, "no app rows until something is typed")
-        #expect(QuickActionFilter.filter(withApps, query: "").count == a.count && !a.contains { $0.id == QuickCatalog.settingsID }, "9 + 1 rows: one screen, zero scrollbar")
+        #expect(QuickActionFilter.filter(withApps, query: "").count == a.count && !a.contains { $0.id == "settings" }, "9 + 1 rows: one screen, zero scrollbar")
         #expect(withApps.first { $0.id.hasPrefix(QuickCatalog.openWithPrefix) }?.appPath == "/A/TextEdit.app", "the row draws the app's own icon")
         #expect(QuickActionFilter.filter(withApps, query: "textedit").first?.id == "openwith./A/TextEdit.app", "⌘K → textedit → ⏎")
         #expect(QuickActionFilter.filter(withApps, query: "textedit").first?.title == "Open With: TextEdit (default)")
