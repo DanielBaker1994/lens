@@ -6,7 +6,8 @@ hyper+x                         # screenshot overlay (lens-shot, Lens's own help
 make install                    # build, sign, install to /Applications via ~/.dotfiles/setup.sh apps
 Lens probe                      # inspect what Lens sees in the app in front (--json, --delay 2, --app ID, --at X,Y)
 Lens jobs                       # background jobs and recent activity (--json); Lens activity opens the panel
-Lens doctor [--bench] [--json]  # permissions, Apple FM, tools, settings, SSH (--bench times the warm model)
+Lens permissions [--wait]       # the running app asks for each missing permission, one at a time; prints granted / asked / still missing
+Lens doctor [--bench] [--json]  # permissions (the running app's four), Apple FM, tools, settings, SSH (--bench times the warm model)
 Lens check-ai [--bench]         # Apple FM usable? exit 0/1 (--bench adds warm latency)
 ```
 
@@ -163,7 +164,7 @@ The palette has three tabs, in Tab order: **Tools · Recent Files · Recent Scre
 - Desktop Outlook and WebEx are untested end to end (Outlook Web runs against `Tests/fixtures/`). Grammar fast's Thread context in desktop Outlook (the quoted chain and the reading-pane read through Accessibility) is untested too; Outlook Web's compose quote and reading pane are tested on the fixtures only, not on a live mailbox.
 - No rendered Outlook preview of Markdown text: the draft itself is the preview (accepted).
 - The VM cases (`Tests/vm/cases/`) use stand-ins for `mdgen` and Haiku; a real Haiku round trip is only checked by hand.
-- Needs: Accessibility and Screen Recording (`Lens permissions`), `cargo` to build (not to install the zip), `mdgen` for the email and polish rows, `rex` (Rex.app) for Pane Shot and SSH to server….
+- Needs: Accessibility, Screen Recording, Automation of Google Chrome (Chrome tabs and bookmarks) and Full Disk Access (`Lens permissions` asks for each missing one in turn, in the running app; the app is signed with the `apple-events` entitlement, `Resources/Lens.entitlements`), `cargo` to build (not to install the zip), `mdgen` for the email and polish rows, `rex` (Rex.app) for Pane Shot and SSH to server….
 
 ## Settings and custom prompts: `~/external/lens/settings.toml`
 

@@ -74,6 +74,15 @@ final class ShotHelperService {
         return false
     }
 
+    /// Screen Recording was just granted: a running helper keeps its old answer until it starts again.
+    func restart() {
+        guard isRunning else { return }
+        Log.info("shot", "Screen Recording granted: restarting lens-shot")
+        stop()
+        stopping = false; gaveUp = false; exits = 0
+        launch()
+    }
+
     /// settings.toml changed (Reload): rewrite the file; the helper re-reads it on every request.
     func reload(config: Config) { writeConfig(config) }
 

@@ -13,6 +13,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Test hook: `Lens dev-choose TEXT` picks the option containing TEXT, or answers the ask step with TEXT.
     static let devChooseNotification = Notification.Name("dev.danielbaker.lens.dev-choose")
     static let permissionsNotification = Notification.Name("dev.danielbaker.lens.permissions")
+    /// The CLI asks for the permission state without raising anything (`Lens doctor`).
+    static let permissionsStateNotification = Notification.Name("dev.danielbaker.lens.permissions-state")
     /// `Lens logs --open`: the View Logs window of the running app.
     static let logsNotification = Notification.Name("dev.danielbaker.lens.logs")
     /// Test hook: `Lens dev-cancel` cancels every running job.
@@ -256,7 +258,10 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         DistributedNotificationCenter.default().addObserver(forName: Self.permissionsNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { Permissions.request(openPane: true); self?.status?.menu = self?.menu() }
         }
-        if !Permissions.accessibility { Permissions.request(openPane: false) }
+        DistributedNotificationCenter.default().addObserver(forName: Self.permissionsStateNotification, object: nil, queue: .main) { _ in
+            Task { @MainActor in await Permissions.publish() }
+        }
+        if !Permissions.accessibility { Permissions.request(openPane: false) } else { Task { await Permissions.publish() } }
     }
 
     // MARK: background jobs
@@ -3641,8 +3646,12 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Group A: only what is broken or paused; every row is clickable.
     private func addHealth(to m: NSMenu) {
         let warn = "exclamationmark.triangle"
-        if !Permissions.accessibility {
-            addItem("Allow Accessibility Access…", #selector(menuPermissions), to: m, symbol: warn)
+        let missing = Permissions.missing
+        if let only = missing.first, missing.count == 1 {
+            addItem("Allow \(only.title) Access…", #selector(menuPermissions), to: m, symbol: warn)
+        } else if missing.count > 1 {
+            addItem("Allow Permissions (\(missing.count) missing)…", #selector(menuPermissions), to: m, symbol: warn,
+                    tip: missing.map(\.title).joined(separator: ", "))
         }
         for e in hotkeyErrors {   // each failing key on its own line
             addItem("Hotkey Not Registered: \(e.slot)", #selector(menuEdit), to: m, symbol: warn, tip: e.message)

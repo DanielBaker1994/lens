@@ -75,7 +75,7 @@ app: build shot
 	@printf 'APPL????' > "$(CONTENTS)/PkgInfo"
 	@xattr -cr "$(BUNDLE)"
 	@for f in "$(CONTENTS)/MacOS/lens-shot" "$(CONTENTS)/Resources/bin/ks-livetext"; do [ -f "$$f" ] && codesign --force --sign "$(SIGN_ID)" --options runtime --timestamp=none "$$f"; done; true
-	@codesign --force --sign "$(SIGN_ID)" --options runtime --timestamp=none "$(BUNDLE)"
+	@codesign --force --sign "$(SIGN_ID)" --options runtime --entitlements Resources/Lens.entitlements --timestamp=none "$(BUNDLE)"
 	@echo "built $(BUNDLE)  [signed: $(SIGN_ID)]"
 
 run: app

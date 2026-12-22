@@ -81,7 +81,7 @@ Removed rows and where each one lives now (Bias: delete; every real feature stay
 | `Reload Settings` `⌘R` (menu bar and ⚙ menus) | settings reload on their own 0.5 s after `settings.toml` changes (`SettingsWatcher`, log `settings reloaded`) |
 | `Settings & Files ▸`: `Edit Settings…` | `Edit Settings…` at top level; `⌘K` ▸ `Edit Settings…` |
 | … `Edit Servers & Folders…`, `Edit SSH Config…` | Terminal / Finder ⚙, every app's ⚙ (servers), `⌘K` in `SSH & SCP` |
-| … `Accessibility: Allowed` / `Allow Accessibility Access…` | the health row, only while the permission is missing; `Lens doctor`; `Lens permissions` |
+| … `Accessibility: Allowed` / `Allow Accessibility Access…` | the health row, only while a permission is missing (2026-12-22: one missing = `Allow <Permission> Access…`, several = `Allow Permissions (N missing)…`; every click, the palette's `Accessibility off` chip / `Grant Permissions` button and `Lens permissions` start the same one-at-a-time walk: Accessibility → Screen Recording → Automation of Google Chrome (only while Chrome runs) → Full Disk Access; `Permissions.request`, `PermissionWalk` in LensCore; launch only raises the Accessibility prompt and opens no pane); `Lens doctor` lists all four with the running app's state (`ok` granted · `!!` asked / still missing · `--` Chrome not running; `Lens not running` says so; never the terminal's grants), text and `--json` (`permissions`); `Lens permissions [--wait]` prints the same four lines (granted / asked / still missing) |
 | … `Keyboard Shortcuts…` | header ⚙, `⌘K`, orb menu, `⌘/`, `Hyper+/`, `Lens keys` |
 | … `Open Log` | `View Logs…` |
 | … `Show Over Front App in 3 s` (LENS_DEV only) | gone (dev-run covers tests) |

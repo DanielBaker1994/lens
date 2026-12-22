@@ -1213,7 +1213,7 @@ struct PaletteView: View {
                     }
                     .buttonStyle(.plain)
                     .focusEffectDisabled()
-                    .help("Click to request Accessibility permission")
+                    .help("Click: Lens asks for Accessibility, then Screen Recording, Chrome Automation and Full Disk Access, one at a time")
                 }
                 Button(action: openSettingsMenu) { LensIconChip(symbol: "gearshape", label: "Action settings") }
                     .buttonStyle(.plain)
@@ -1442,7 +1442,7 @@ struct PaletteView: View {
                 Text("Accessibility permission is off").font(.system(size: 14, weight: .medium))
                 Text("Lens needs Accessibility to read the active field, selection, and text under the mouse.")
                     .font(.system(size: 12)).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 420)
-                Button("Grant Accessibility", action: requestPermissions).buttonStyle(.borderedProminent)
+                Button("Grant Permissions", action: requestPermissions).buttonStyle(.borderedProminent)
             } else if !model.query.trimmingCharacters(in: .whitespaces).isEmpty {
                 Text("No actions match \"\(model.query)\"").foregroundStyle(.secondary)
             } else {

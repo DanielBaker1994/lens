@@ -407,7 +407,7 @@ Menu bar → Reload settings applies changes.
 ## 7. Permissions
 
 - **Accessibility** (read the app in front, select, paste) and **Screen Recording** (OCR only). Lens raises the
-  macOS prompts itself at launch; `Lens permissions` raises them again. It never sends you into System Settings.
+  macOS prompts itself at launch; `Lens permissions` walks the missing ones again (Accessibility, Screen Recording, Chrome Automation, Full Disk Access), one at a time. It never sends you into System Settings.
 
 ---
 

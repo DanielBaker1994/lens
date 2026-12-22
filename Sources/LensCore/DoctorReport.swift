@@ -100,6 +100,10 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
     }
 
     public var accessibility: Bool
+    /// What the running app says about all four permissions (nil = not asked, or the app is not running: see `appRunning`).
+    public var permissions: PermissionSnapshot?
+    /// false = `Lens doctor` found no running Lens, so no permission state is known (the terminal's own grants are not Lens's).
+    public var appRunning: Bool = true
     public var ai: AI
     public var mdgenPath: String?
     public var rexPath: String?
@@ -159,7 +163,13 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
         func line(_ mark: String, _ label: String, _ detail: String) { out.append("\(mark) \(label.padding(toLength: max(14, label.count), withPad: " ", startingAt: 0)) \(detail)") }
         if let v = r.version { line("ok", "Version", v) }
         if let l = r.logPath { line("ok", "Log", l + " (Lens logs; the menu bar's View Logs…)") }
-        line(r.accessibility ? "ok" : "!!", "Accessibility", r.accessibility ? "granted" : "not granted (run: Lens permissions)")
+        if let p = r.permissions {
+            for l in PermissionWalk.lines(p) { line(l.mark, l.label, l.text) }
+        } else if !r.appRunning {
+            line("!!", "Permissions", PermissionWalk.notRunningDoctor)
+        } else {
+            line(r.accessibility ? "ok" : "!!", "Accessibility", r.accessibility ? "granted" : "not granted (run: Lens permissions)")
+        }
         line(r.ai.usable ? "ok" : "--", "Apple AI", r.ai.status)
         if let b = r.ai.benchmark {
             line(b.passed ? "ok" : "!!", "AI benchmark", String(format: "%.2fs, %@: %@", b.seconds, b.passed ? "pass" : "FAIL", b.detail))
