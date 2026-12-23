@@ -15,7 +15,7 @@ Lens probe       # from a terminal: what Lens sees in the app in front (--app co
   (`.agents/rules/install-and-release.md`).
 - After a change: `make test`, then `make run` and press the hotkey over Chrome. README "Known limits" lists what is
   untested (desktop Outlook, WebEx).
-- **Here** rows must be tied to the app in front or to what is selected / under the mouse. The everywhere tools live only in `ToolRows.rows` (Tools rows 1–6, SSH & SCP is row 6) and `SSHRows.actions`, never `DefaultActions`; the palette has three tabs: Tools, Recent Files, Recent Screenshots. The app in front's rows (the old Here list) sit on Tools under the six, below an `IN <APP>` divider. Never add generic rows there
+- **Here** rows must be tied to the app in front or to what is selected / under the mouse. The everywhere tools live only in `ToolRows.rows` (Tools has seven fixed rows, SSH & SCP is row 4) and `SSHRows.actions`, never `DefaultActions`; the palette has three tabs: Tools, Recent Files, Recent Screenshots. The app in front's rows (the old Here list) sit on Tools under the seven, below an `IN <APP>` divider. Never add generic rows there
   (the user: "when I send an email, do I care what my dotfiles look like? No.").
 - **UI Parity Rule (mandatory):** Before any UI, action, writing engine, shortcut, or setting change, read
   `docs/UI-SURFACES.md` (and follow `.agents/skills/ui-parity-check/SKILL.md`) to update **every** sibling surface

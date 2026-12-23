@@ -1896,7 +1896,8 @@ struct PaletteView: View {
                 grammarEditor
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            Group {
+            HStack(alignment: .center, spacing: 10) {
+              Group {
                 if let e = model.grammarError {
                     Label(e, systemImage: "exclamationmark.triangle").font(.system(size: 12)).foregroundStyle(.orange).lineLimit(2)
                 } else if let n = model.grammarNotice {
@@ -1909,7 +1910,12 @@ struct PaletteView: View {
                     .font(.system(size: 12)).foregroundStyle(LensInk.dim).lineLimit(1)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading).frame(minHeight: 18)
+              .frame(maxWidth: .infinity, alignment: .leading)
+              if model.grammarOutput != nil, model.grammarChanges != .unchanged, !model.grammarViewingRun {
+                  grammarOriginalToggle(on: model.grammarShowOriginal).fixedSize().layoutPriority(2)
+              }
+            }
+            .frame(minHeight: 22)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .padding(16)
@@ -2109,25 +2115,20 @@ struct PaletteView: View {
             return showingOriginal ? removed : changed
         }()
         return VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                if model.grammarViewingRun, let busy = model.grammarBusy {
-                    ProgressView().controlSize(.small)
-                    Text("Polishing with \(busy.title)…").font(.system(size: 12)).foregroundStyle(LensInk.dim)
-                } else {
-                    Text(showingOriginal ? GrammarChanges.originalNote : (model.grammarSummary ?? "Polished")).font(.system(size: 12)).foregroundStyle(LensInk.dim).lineLimit(1)
-                    if changes == .rewritten && !showingOriginal {
-                        Text(GrammarChanges.rewrittenLabel).font(.system(size: 11, weight: .semibold)).foregroundStyle(LensInk.text)
-                            .padding(.horizontal, 8).padding(.vertical, 2)
-                            .background(Color.white.opacity(0.16), in: Capsule())
-                            .overlay(Capsule().strokeBorder(Color.white.opacity(0.5), lineWidth: 1))
-                            .help(GrammarChanges.rewrittenHelp).accessibilityLabel(GrammarChanges.rewrittenLabel)
-                    }
+            // Copy buttons never shrink or truncate (fixed size, higher layout priority). The summary sits beside them when it fits,
+            // else on its own line above them (rail open, long summary). ⌘D Show original lives under the result, not here.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    grammarSummaryRow(changes: changes, showingOriginal: showingOriginal)
+                    Spacer(minLength: 8)
+                    grammarCopyRow
                 }
-                Spacer()
-                if model.grammarOutput != nil, changes != .unchanged { grammarOriginalToggle(on: showingOriginal) }
-                ForEach(model.grammarCopyButtons, id: \.self) { f in grammarCopyButton(f) }
+                VStack(alignment: .leading, spacing: 4) {
+                    grammarSummaryRow(changes: changes, showingOriginal: showingOriginal)
+                    HStack(spacing: 8) { Spacer(minLength: 0); grammarCopyRow }
+                }
             }
-            .frame(height: 24)
+            .frame(minHeight: 24)
             Group {
                 if let out = model.grammarOutput {
                     GrammarResultText(text: showingOriginal ? original : out, marks: marks, focused: model.grammarOutputFocused) { model.grammarOutputFocused = $0 }
@@ -2141,6 +2142,33 @@ struct PaletteView: View {
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(LensInk.accent.opacity(0.25)))
         }
         .frame(maxHeight: .infinity)
+    }
+
+    /// `Polished · 4.1s · Sonnet` + the `Rewritten` badge (or the Polishing… line while a run is open).
+    private func grammarSummaryRow(changes: GrammarChanges.Result?, showingOriginal: Bool) -> some View {
+        HStack(spacing: 8) {
+            if model.grammarViewingRun, let busy = model.grammarBusy {
+                ProgressView().controlSize(.small)
+                Text("Polishing with \(busy.title)…").font(.system(size: 12)).foregroundStyle(LensInk.dim).lineLimit(1)
+            } else {
+                Text(showingOriginal ? GrammarChanges.originalNote : (model.grammarSummary ?? "Polished")).font(.system(size: 12)).foregroundStyle(LensInk.dim).lineLimit(1)
+                if changes == .rewritten && !showingOriginal {
+                    Text(GrammarChanges.rewrittenLabel).font(.system(size: 11, weight: .semibold)).foregroundStyle(LensInk.text)
+                        .padding(.horizontal, 8).padding(.vertical, 2)
+                        .background(Color.white.opacity(0.16), in: Capsule())
+                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.5), lineWidth: 1))
+                        .help(GrammarChanges.rewrittenHelp).accessibilityLabel(GrammarChanges.rewrittenLabel)
+                        .fixedSize()
+                }
+            }
+        }
+    }
+
+    private var grammarCopyRow: some View {
+        HStack(spacing: 8) {
+            ForEach(model.grammarCopyButtons, id: \.self) { f in grammarCopyButton(f) }
+        }
+        .fixedSize().layoutPriority(2)
     }
 
     /// `Show original` ⌘D: the pane shows your text, its removed words marked; the polished result and the copy buttons are not touched.

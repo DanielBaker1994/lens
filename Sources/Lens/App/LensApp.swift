@@ -614,6 +614,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 copyGrammar(GrammarCopy.Format(rawValue: String(text.dropFirst(5))))
                 return
             }
+            if text.hasPrefix("notice:") { model.grammarNotice = String(text.dropFirst(7)); return }   // layout tests: a notice under the result
+            if text.hasPrefix("origin:") { model.grammarOrigin = String(text.dropFirst(7)); model.grammarOriginText = model.grammarText; return }   // … a long origin line
             Log.info("dev", "dev-choose grammar: \(text.count) chars")
             model.grammarText = text
             polishGrammar()
