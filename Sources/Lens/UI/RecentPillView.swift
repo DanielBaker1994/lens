@@ -391,10 +391,10 @@ struct RecentPreviewPane: View {
                 content(path).frame(maxWidth: .infinity, maxHeight: .infinity)
                 Divider().opacity(0.5)
                 Text(path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
-                    .font(.system(size: 10.5)).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle)
+                    .font(.system(size: 10.5)).foregroundStyle(LensInk.dim).lineLimit(1).truncationMode(.middle)
                     .padding(.horizontal, 12).frame(height: 24, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                Text("Select a file to preview").font(.system(size: 13)).foregroundStyle(.tertiary)
+                Text("Select a file to preview").font(.system(size: 13)).foregroundStyle(LensInk.dim)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
@@ -439,8 +439,8 @@ struct RecentPreviewPane: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(d.text ?? "").font(.system(size: 11.5, design: .monospaced)).textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .topLeading)
-                        if d.truncated { Text("… truncated (first 120 lines · 16 KB)").font(.system(size: 10.5)).foregroundStyle(.tertiary) }
-                        if d.text?.characters.isEmpty ?? true, !d.truncated { Text("Empty file").font(.system(size: 12)).foregroundStyle(.tertiary) }
+                        if d.truncated { Text("… truncated (first 120 lines · 16 KB)").font(.system(size: 10.5)).foregroundStyle(LensInk.dim) }
+                        if d.text?.characters.isEmpty ?? true, !d.truncated { Text("Empty file").font(.system(size: 12)).foregroundStyle(LensInk.dim) }
                     }
                     .padding(10)
                 }
@@ -466,7 +466,7 @@ struct RecentPreviewPane: View {
                     }
                     .padding(.horizontal, 12).frame(height: 24)
                 }
-                if d.entries.isEmpty { Text("Empty folder").font(.system(size: 12)).foregroundStyle(.tertiary).padding(12) }
+                if d.entries.isEmpty { Text("Empty folder").font(.system(size: 12)).foregroundStyle(LensInk.dim).padding(12) }
             }
             .padding(.vertical, 4)
         }
@@ -482,7 +482,7 @@ struct RecentPreviewPane: View {
                 if !d.typeDescription.isEmpty { Text(d.typeDescription).font(.system(size: 12)).foregroundStyle(.secondary) }
                 Text(d.meta).font(.system(size: 11.5)).foregroundStyle(.secondary)
             }
-            Text(d.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")).font(.system(size: 10.5)).foregroundStyle(.tertiary)
+            Text(d.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")).font(.system(size: 10.5)).foregroundStyle(LensInk.dim)
                 .lineLimit(3).truncationMode(.middle).multilineTextAlignment(.center).padding(.horizontal, 16)
         }
         .padding(12).frame(maxWidth: .infinity, maxHeight: .infinity)
