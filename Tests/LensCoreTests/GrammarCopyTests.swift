@@ -58,6 +58,15 @@ struct GrammarCopyFormatTests {
         #expect(t == "Before\n\n```\n| a | b |\n|---|---|\n| 1 | 2 |\n```\n\nAfter")
         #expect(GrammarCopy.webexMarkdown("```\n| not | a table |\n```") == "```\n| not | a table |\n```", "a table inside a code block is left alone")
     }
+    @Test func onlyARealMarkdownTableBecomesACodeBlock() {
+        for prose in ["Use a | b to pick one", "ls -la | grep foo\nps aux | wc -l", "a | b\nc | d", "x | y\n---\nz", "| just a pipe\nnext line", "Options: yes | no\n\nThanks"] {
+            #expect(GrammarCopy.webexMarkdown(prose) == prose, "not a table: \(prose)")
+        }
+        let t = GrammarCopy.webexMarkdown("Run `ls | wc -l` first.\n\nName | Qty\n--- | ---\napple | 2\npear | 3\nnot a row\n\n| a |\n|:-:|\n| 1 |")
+        #expect(t == "Run `ls | wc -l` first.\n\n```\nName | Qty\n--- | ---\napple | 2\npear | 3\n```\nnot a row\n\n```\n| a |\n|:-:|\n| 1 |\n```")
+        #expect(GrammarCopy.webexMarkdown("| a | b |\n|---|---|") == "```\n| a | b |\n|---|---|\n```", "a header and separator alone is a table")
+        #expect(GrammarCopy.webexMarkdown("| a | b | c |\n|---|---|\n| 1 | 2 | 3 |") == "| a | b | c |\n|---|---|\n| 1 | 2 | 3 |", "cell counts differ: not a table")
+    }
     @Test func emailFallbackIsPlainText() {
         let p = GrammarCopy.plainText(fromMarkdown: "## Status\n\n**Done:** see [docs](https://x.com/a)\n\n- `a`\n- b\n\n> quote")
         #expect(p == "Status\n\nDone: see docs (https://x.com/a)\n\n- a\n- b\n\nquote")
@@ -185,5 +194,39 @@ struct ProtectedSpanTests {
         #expect(hit("thanks @Dana Lee for it", "Dana"))
         #expect(hit("| a | b |", "a"))
         #expect(!hit("me and Sam went", "Sam") && !hit("APIs was down", "APIs"), "words stay grammar")
+    }
+}
+
+@Suite("Grammar · unseen results and new messages")
+struct GrammarUnseenTests {
+    @Test func unseenResultIsTheNewestEndedUnseenEntry() throws {
+        var h = GrammarHistory()
+        let a = h.startRun(original: "a", engine: .sonnet, usedThread: false, source: nil)
+        h.finishRun(id: a, polished: "A", seconds: 1, file: nil)
+        let b = h.startRun(original: "b", engine: .sonnet, usedThread: false, source: nil)
+        #expect(h.unseenResult == nil)
+        h.setUnseen(id: b, true)
+        #expect(h.unseenResult == nil, "a run that is going on is not a result")
+        h.finishRun(id: b, polished: "B", seconds: 1, file: nil)
+        #expect(h.unseenResult?.id == b)
+        h.setUnseen(id: b, false)
+        #expect(h.unseenResult == nil)
+    }
+    @Test func unseenSurvivesTheFileAndOldFilesLoad() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("lens-unseen-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        var h = GrammarHistory()
+        let a = h.startRun(original: "a", engine: .haiku, usedThread: false, source: nil)
+        h.finishRun(id: a, polished: "A", seconds: 1, file: nil); h.setUnseen(id: a, true)
+        #expect(h.save(to: url, results: FileManager.default.temporaryDirectory.appendingPathComponent("lens-unseen-res")))
+        #expect(GrammarHistory.load(from: url).unseenResult?.id == a)
+        let old = #"{"entries":[{"id":"x","createdAt":"2026-12-01T10:00:00Z","engine":"appleFM","original":"t","polished":"T","durationSeconds":1}]}"#
+        try old.write(to: url, atomically: true, encoding: .utf8)
+        let loaded = GrammarHistory.load(from: url, now: ISO8601DateFormatter().date(from: "2026-12-01T11:00:00Z")!)
+        #expect(loaded.entries.count == 1 && loaded.entries[0].unseen == false && loaded.entries[0].engineTitle == "Apple FM")
+    }
+    @Test func newMessageWindowsHaveNoThread() {
+        for t in ["New message - Mail - Outlook", "New message", "Untitled", "(No subject)", "Untitled - Message (HTML)"] { #expect(ThreadContext.isNewMessage(windowTitle: t), "\(t)") }
+        for t in ["Re: Q3 launch timeline & vendor sign-off - Mail - Outlook", "Q3 launch timeline - Mail - Outlook", "Newsletter - Mail - Outlook", nil] { #expect(!ThreadContext.isNewMessage(windowTitle: t), "\(String(describing: t))") }
     }
 }

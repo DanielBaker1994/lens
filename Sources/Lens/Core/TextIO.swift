@@ -22,7 +22,7 @@ enum TextIO {
     }
 
     /// ⌘C (after ⌘A when selectAll) and wait up to 0.6 s for the clipboard to change; the old clipboard is put back.
-    static func copy(selectAll: Bool, expectedPID: pid_t? = nil) async -> String? {
+    static func copy(selectAll: Bool, collapseAfter: Bool = false, expectedPID: pid_t? = nil) async -> String? {
         guard !Task.isCancelled, verifyFrontmost(expectedPID, action: selectAll ? "copy-all" : "copy") else { return nil }
         let pb = NSPasteboard.general
         let saved = save(pb)
@@ -41,6 +41,11 @@ enum TextIO {
         for _ in 0..<30 {
             do { try await Task.sleep(for: .milliseconds(20)) } catch { restore(saved, pb); return nil }
             if pb.changeCount != before { text = pb.string(forType: .string); break }
+        }
+        // ⌘A left the whole draft selected: the next typed key would replace it. → (Right arrow) collapses the selection to its end, text untouched.
+        if selectAll, collapseAfter, !Task.isCancelled, verifyFrontmost(expectedPID, action: "copy-collapse-selection") {
+            key(124, [])
+            try? await Task.sleep(for: .milliseconds(40))
         }
         if text == nil {
             Log.error("textio", "copy timed out after 600ms (selectAll=\(selectAll))")

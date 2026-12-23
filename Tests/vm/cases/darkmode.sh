@@ -1,5 +1,5 @@
 # darkmode: every floating Lens surface in macOS Dark Mode (orb with issues, drag + persisted per-app offset + reset,
-# Review Drawer, Actions Palette, word-diff preview, post-apply diff toast + clean orb); Light Mode is restored on exit.
+# Review Drawer, Actions Palette, the Grammar fast window with its result); Light Mode is restored on exit.
 # Usage: Tests/vm/lens-vm run darkmode 120     (screenshots: ~/lens/shots/dark-*.png in the VM)
 . ~/lens/bin/g.sh
 # appearance dark|light: the system-wide switch (SkyLight, what the Control Center toggle calls; System Events hangs on
@@ -42,6 +42,7 @@ else:
 drag() { cgmouse "$@"; }
 rclick() { cgmouse $1 $2 $1 $2 right; }
 
+export LENS_GRAMMAR_AGENT=stub LENS_GRAMMAR_HISTORY=/tmp/lens-dark-history.json LENS_GRAMMAR_RESULTS=/tmp/lens-dark-results; rm -rf $LENS_GRAMMAR_HISTORY $LENS_GRAMMAR_RESULTS
 offkeys
 appearance dark
 check "VM is in Dark Mode" '[ "$(defaults read -g AppleInterfaceStyle 2>/dev/null)" = Dark ]'
@@ -84,23 +85,18 @@ read dx dy dw dh <<< "$(big)"
 check "click opens the Review Drawer in Dark Mode" '[ -n "$dx" ] && [ $dw -ge 340 ] && [ $dw -le 430 ]'
 shot dark-03-review
 
-# 5. Tab → Actions Palette (row 0 = Apple FM, greyed in the VM; Haiku polish is the selected row)
+# 5. Tab → the list (the app's rows: Fix Writing…, no Apple FM / Haiku polish rows any more)
 ~/lens/bin/keytap 48; sleep 1.5
 read px py pw ph <<< "$(big)"
 check "palette opens in Dark Mode" '[ -n "$px" ] && since "show: "'
 shot dark-04-palette
 
-# 6. ⏎ on Haiku polish, ⏎ on its optional note (mdgen stub) → word-diff preview (a reply, so it previews first)
-~/lens/bin/keytap 36; sleep 1
-~/lens/bin/keytap 36; waitlog "rewrite-email exit|result in|failed" 20; sleep 1.5
-check "Haiku polish ran from ⏎ ⏎ in Dark Mode" 'since "rewrite-email exit 0"'
+# 6. Fix Writing… → the Grammar fast window polishes in place (claude stub); it never writes into the app
+~/lens/bin/typekeys "fix writing"; sleep 0.5; ~/lens/bin/keytap 36; waitlog "grammar: polished in" 25; sleep 1.5
+check "Fix Writing… polished in Dark Mode" 'since "grammar: polished in"'
 read vx vy vw vh <<< "$(big)"
-check "diff preview opens in Dark Mode" '[ -n "$vx" ] && [ $vw -ge 500 ]'
-shot dark-05-diff
-
-# 7. ⏎ → applied: diff toast beside the orb, orb turns green/clean
-~/lens/bin/keytap 36; waitlog "toast: shown beside orb" 15; sleep 1.2
-check "diff toast shown in Dark Mode" 'since "toast: shown beside orb"'
-shot dark-06-toast
+check "the Grammar window is open in Dark Mode" '[ -n "$vx" ] && [ $vw -ge 500 ]'
+check "nothing was pasted into the app" '! since "paste: done"'
+shot dark-05-grammar
 
 [ $fails = 0 ] && echo PASS || echo "FAIL ($fails)"

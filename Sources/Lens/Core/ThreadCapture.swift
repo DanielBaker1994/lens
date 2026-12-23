@@ -32,7 +32,7 @@ enum ThreadCapture {
 
     /// Source 2: the open message / conversation in the reading pane, read off the main thread within `timeLimit`. nil when nothing is open.
     static func readingPane(_ ctx: AppContext) async -> ThreadContext? {
-        guard isOutlook(ctx), ctx.pid != 0 else { return nil }
+        guard isOutlook(ctx), ctx.pid != 0, !ThreadContext.isNewMessage(windowTitle: ctx.windowTitle) else { return nil }   // a new message replies to nothing
         let pid = ctx.pid, who = owner
         return await Task.detached(priority: .userInitiated) { () -> ThreadContext? in
             guard let raw = readPaneText(pid: pid, deadline: Date().addingTimeInterval(timeLimit)) else { return nil }

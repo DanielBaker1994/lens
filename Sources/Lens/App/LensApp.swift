@@ -1279,10 +1279,15 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.grammarShowThread = false
         model.grammarEngine = GrammarEngine.stored()
         let running = model.grammarHistory.running
-        if let running {
+        let unseen = model.grammarHistory.unseenResult
+        if let running {   // the run going on: its text, engine and spinner, whoever opened the window
             model.recallGrammar(running)
             if text != nil { model.grammarError = "A polish is still running: the new text was not started. Wait for it, then use \(GrammarFast.fixWritingTitle) again." }
-        } else {
+            Log.info("grammar", "opened: showing the running polish")
+        } else if text == nil, let unseen {   // the last result that ended while the window was closed
+            model.recallGrammar(unseen)
+            Log.info("grammar", "opened: showing the unseen result (\(unseen.isDraft ? "not polished" : "polished"))")
+        } else {   // new text (its own run starts, an unseen result stays marked in the rail) or the clipboard
             model.grammarText = text ?? NSPasteboard.general.string(forType: .string) ?? ""
             model.grammarOutput = nil; model.grammarSummary = nil; model.grammarCurrentEntry = nil
             model.grammarSource = source
@@ -1292,6 +1297,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.mode = .grammarFast
         model.focusTick += 1
         if autorun, running == nil, text != nil { polishGrammar() }
+        else if text == nil, running == nil, let u = unseen, !u.isDraft { model.grammarFocusRequest = .output }
         else if text == nil { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil) } }
     }
 
@@ -1402,6 +1408,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.grammarBusy = nil
         grammarTask = nil
         grammarJob = nil
+        let windowShowsIt = panel.isVisible && { if case .grammarFast = model.mode { return model.grammarCurrentEntry == id }; return false }()
+        defer { if !windowShowsIt, !cancelled { model.grammarHistory.setUnseen(id: id, true); model.grammarHistory.save() } }   // ended while nobody was looking: the rail marks it
         var failure: String?
         switch verdict {
         case .ok(let polished):

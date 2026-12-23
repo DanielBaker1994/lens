@@ -439,6 +439,7 @@ final class PaletteModel {
     func recallGrammar(_ e: GrammarHistory.Entry) {
         grammarText = e.original; grammarEngine = e.engine; if e.legacyEngine == nil { e.engine.store() }
         grammarCurrentEntry = e.id; grammarShowPrompt = false; grammarShowThread = false
+        if e.unseen { grammarHistory.setUnseen(id: e.id, false); grammarHistory.save() }   // looked at now
         grammarOutput = nil; grammarSummary = nil; grammarError = nil
         if e.isRunning {
             Log.info("grammar", "history: showing the running polish, \(e.original.count) chars")
@@ -2006,6 +2007,7 @@ struct PaletteView: View {
                                     VStack(alignment: .leading, spacing: 1) {
                                         Text(e.title).font(.system(size: 12)).lineLimit(1).foregroundStyle(on ? Color.primary : Color.primary.opacity(0.85))
                                         HStack(spacing: 4) {
+                                            if e.unseen { Circle().fill(LensInk.accent).frame(width: 6, height: 6).accessibilityLabel("Not seen yet") }
                                             if e.isDraft && !e.isRunning {
                                                 Text(e.error == nil ? "Draft" : "Not polished").font(.system(size: 9.5, weight: .semibold)).foregroundStyle(LensInk.warning)
                                             } else if e.isRunning {

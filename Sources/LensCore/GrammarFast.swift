@@ -249,17 +249,20 @@ public struct GrammarHistory: Codable, Equatable, Sendable {
         public var source: String?
         /// the app in front when it started, for the default copy button: "email" (Outlook, Outlook Web, Gmail), "webex", else nil (`GrammarCopy.target`)
         public var target: String?
+        /// the run ended while the window was closed and nobody has looked at it yet (the rail marks it; the next plain opening shows it)
+        public var unseen: Bool
 
         public init(id: String = UUID().uuidString, createdAt: Date = Date(), engine: GrammarEngine,
                     original: String, polished: String, durationSeconds: Double, isDraft: Bool = false, usedThread: Bool = false,
-                    isRunning: Bool = false, error: String? = nil, resultFile: String? = nil, source: String? = nil, target: String? = nil) {
+                    isRunning: Bool = false, error: String? = nil, resultFile: String? = nil, source: String? = nil, target: String? = nil, unseen: Bool = false) {
+            self.unseen = unseen
             self.id = id; self.createdAt = createdAt; self.engine = engine
             self.original = original; self.polished = polished; self.durationSeconds = durationSeconds
             self.isDraft = isDraft; self.usedThread = usedThread
             self.isRunning = isRunning; self.error = error; self.resultFile = resultFile; self.source = source; self.target = target
         }
 
-        enum CodingKeys: String, CodingKey { case id, createdAt, engine, original, polished, durationSeconds, isDraft, usedThread, isRunning, error, resultFile, source, target }
+        enum CodingKeys: String, CodingKey { case id, createdAt, engine, original, polished, durationSeconds, isDraft, usedThread, isRunning, error, resultFile, source, target, unseen }
 
         public init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -278,6 +281,7 @@ public struct GrammarHistory: Codable, Equatable, Sendable {
             resultFile = try c.decodeIfPresent(String.self, forKey: .resultFile)
             source = try c.decodeIfPresent(String.self, forKey: .source)
             target = try c.decodeIfPresent(String.self, forKey: .target)
+            unseen = try c.decodeIfPresent(Bool.self, forKey: .unseen) ?? false
         }
 
         public func encode(to encoder: Encoder) throws {
@@ -295,6 +299,7 @@ public struct GrammarHistory: Codable, Equatable, Sendable {
             try c.encodeIfPresent(resultFile, forKey: .resultFile)
             try c.encodeIfPresent(source, forKey: .source)
             try c.encodeIfPresent(target, forKey: .target)
+            if unseen { try c.encode(true, forKey: .unseen) }
         }
 
         /// the name shown for the engine ("Apple FM" for an old entry)
@@ -323,6 +328,12 @@ public struct GrammarHistory: Codable, Equatable, Sendable {
     public func entry(_ id: String) -> Entry? { entries.first { $0.id == id } }
     /// the run that is going on now (one at a time)
     public var running: Entry? { entries.first { $0.isRunning } }
+    /// the newest result (or failure) that ended while the window was closed and has not been looked at
+    public var unseenResult: Entry? { entries.first { $0.unseen && !$0.isRunning } }
+    public mutating func setUnseen(id: String, _ value: Bool) {
+        guard let i = entries.firstIndex(where: { $0.id == id }), entries[i].unseen != value else { return }
+        entries[i].unseen = value
+    }
 
     /// A run starts: a running entry at the top (a draft with the same id or text is taken over, never doubled).
     /// Usage: `let id = h.startRun(original: text, engine: .sonnet, usedThread: false, source: "Outlook", replacing: draftID)`
@@ -476,25 +487,43 @@ public enum GrammarCopy {
     /// and has no table syntax; text pasted from rich apps is converted to Webex's own styles. So: Markdown text, a table becomes a code
     /// block (columns stay aligned), a heading deeper than `###` becomes `###`.
     public static func webexMarkdown(_ md: String) -> String {
+        let lines = md.components(separatedBy: "\n")
         var out: [String] = []
-        var table: [String] = []
         var inFence = false
-        func flush() {
-            guard !table.isEmpty else { return }
-            out.append("```"); out += table; out.append("```"); table = []
-        }
-        func isTableLine(_ l: String) -> Bool { l.contains("|") && l.trimmingCharacters(in: .whitespaces).count > 1 }
-        for line in md.components(separatedBy: "\n") {
+        var i = 0
+        while i < lines.count {
+            let line = lines[i]
             let t = line.trimmingCharacters(in: .whitespaces)
-            if t.hasPrefix("```") || t.hasPrefix("~~~") { flush(); inFence.toggle(); out.append(line); continue }
-            if inFence { out.append(line); continue }
-            if isTableLine(line) { table.append(line); continue }
-            flush()
-            if let r = line.range(of: #"^\s{0,3}#{4,6}(?=\s)"#, options: .regularExpression) { out.append("###" + line[r.upperBound...]); continue }
-            out.append(line)
+            if t.hasPrefix("```") || t.hasPrefix("~~~") { inFence.toggle(); out.append(line); i += 1; continue }
+            if inFence { out.append(line); i += 1; continue }
+            if let end = tableEnd(lines, from: i) {   // header + separator + its rows
+                out.append("```"); out += lines[i..<end]; out.append("```")
+                i = end; continue
+            }
+            if let r = line.range(of: #"^\s{0,3}#{4,6}(?=\s)"#, options: .regularExpression) { out.append("###" + line[r.upperBound...]); i += 1; continue }
+            out.append(line); i += 1
         }
-        flush()
         return out.joined(separator: "\n")
+    }
+
+    /// A Markdown table starts at `from` when that line has a `|`, the next line is a separator (`|---|:--:|`) with as many cells, and
+    /// the rows follow while they still hold a `|`. Returns the index after the last row; nil for anything else (prose with a `|`, a shell pipe).
+    static func tableEnd(_ lines: [String], from: Int) -> Int? {
+        guard from + 1 < lines.count, lines[from].contains("|") else { return nil }
+        func cells(_ l: String) -> [String] {
+            var t = l.trimmingCharacters(in: .whitespaces)
+            if t.hasPrefix("|") { t.removeFirst() }
+            if t.hasSuffix("|") { t.removeLast() }
+            return t.components(separatedBy: "|").map { $0.trimmingCharacters(in: .whitespaces) }
+        }
+        let sep = lines[from + 1]
+        guard sep.contains("|") || sep.contains("-") else { return nil }
+        let sc = cells(sep)
+        guard sc.allSatisfy({ $0.range(of: #"^:?-+:?$"#, options: .regularExpression) != nil }), sc.count == cells(lines[from]).count, sc.count >= 1,
+              sep.contains("|") || sc.count > 1 else { return nil }
+        var end = from + 2
+        while end < lines.count, lines[end].contains("|"), !lines[end].trimmingCharacters(in: .whitespaces).hasPrefix("```") { end += 1 }
+        return end
     }
 
     /// The plain-text fallback that goes with the Email HTML: Markdown marks removed, links as `text (url)`, list dashes kept.

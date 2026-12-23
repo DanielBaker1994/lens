@@ -3,7 +3,8 @@ import LensCore
 
 /// Reads the text Fix Writing… polishes from the app in front: the selection, else the field. Accessibility only, nothing is typed,
 /// pasted or selected in that app. Only when Accessibility gives nothing, `readByCopy` falls back to ⌘A ⌘C (a read; the old clipboard comes
-/// back); that is the one keystroke grammar can still post, and it never changes the app's text.
+/// back); that is the one keystroke grammar can still post, and it never changes the app's text: after ⌘A ⌘C a → collapses the selection so the next key
+/// the user types does not replace the draft; the clipboard is restored on every exit (`TextIO.copy`).
 @MainActor
 enum GrammarCapture {
     /// Your own message only: in a mail the quoted thread and the signature stay out (the thread goes as context, `ThreadCapture`).
@@ -28,7 +29,7 @@ enum GrammarCapture {
     static func readByCopy(_ ctx: AppContext, withTargetFocused: ((@MainActor () async -> Void) async -> Void)) async -> String? {
         var got: String?
         await withTargetFocused {
-            got = await TextIO.copy(selectAll: (ctx.selection ?? "").isEmpty, expectedPID: ctx.pid)
+            got = await TextIO.copy(selectAll: (ctx.selection ?? "").isEmpty, collapseAfter: true, expectedPID: ctx.pid)
         }
         guard let t = got, !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         Log.info("grammar", "Accessibility could not read the text: used a ⌘C copy (\(t.count) chars)")

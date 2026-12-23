@@ -26,6 +26,13 @@ public struct ThreadContext: Equatable, Sendable {
 
     /// newest characters kept (about 10k tokens)
     public static let limit = 40_000
+
+    /// A window that is a fresh compose ("New message - Mail - Outlook", desktop "Untitled", "(No subject)"): it replies to nothing, so with no quoted
+    /// chain there is no thread, and the window's other text (folders, ribbon, form labels) must never be read as one.
+    public static func isNewMessage(windowTitle: String?) -> Bool {
+        let t = (windowTitle ?? "").trimmingCharacters(in: .whitespaces).lowercased()
+        return ["new message", "untitled", "(no subject)", "new email", "new mail"].contains { t == $0 || t.hasPrefix($0 + " ") || t.hasPrefix($0 + "-") || t.hasPrefix($0 + " -") || t.hasPrefix($0 + " –") }
+    }
     /// the one extra file the agent reads for how to use the context (`Resources/grammar-agent/thread-context.md`)
     public static let instructionsFile = "thread-context.md"
     public static let trimmedNote = "older messages trimmed"

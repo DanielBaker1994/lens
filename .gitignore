@@ -10,3 +10,4 @@ PRODUCT.html
 PRODUCT.pdf
 PRODUCT.png
 rust/target/
+.DS_Store
