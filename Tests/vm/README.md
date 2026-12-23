@@ -70,5 +70,5 @@ Tests/vm/lens-vm job-fetch NAME              # fetch each clone's main into its 
 - Added 2026-12-23 (one case = one topic, screenshots `~/lens/runs/gp-*.jpg`): `hyper-s-tools` (Hyper+S always Tools, rows 1–7 in four apps), `grammar-draft-sources` (Outlook Web draft / reply / selection;
   never a search box, To, Subject, reading pane; Finder = clipboard), `grammar-unseen-running` (running polish wins, unseen result only for no draft / same text; 22 s stub delay),
   `grammar-highlights-photos` (visual, brightest + darkest photo), `grammar-clipboard-types` (plain text only after every copy path), `recent-bulk-store` (600-file unzip = one row, MISS lines, big store),
-  `recent-marks-ask-find` (⌘A / ⌃A, ask above 10 files, ⌘F), `saves-default-folder` (~/Downloads/Lens/<date>). Helper `axfocus2 PID LABEL` focuses To / Subject / Search.
+  `recent-marks-ask-find` (⌘A / ⌃A, ask above 10 files, ⌘F), `saves-default-folder` (~/Downloads/Lens/<date>). Helper `axfocus2 PID LABEL` focuses To / Subject / Search. `hints-ink-accessibility` (hints on the brightest/darkest photo, Reduce Transparency, Increase Contrast, ⌘/ sheets; restores the defaults).
   These cases run in the VM itself (`/tmp/runcase.sh`-style: `. ~/lens/bin/g.sh; perl -e 'alarm 300; exec @ARGV' zsh ~/lens/cases/NAME.sh`) or through `lens-vm run`.
