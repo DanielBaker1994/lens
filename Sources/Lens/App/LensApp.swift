@@ -1288,7 +1288,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             model.grammarSource = text != nil ? source : nil
             model.grammarOrigin = GrammarFast.originLine(app: text != nil ? source : nil, selection: selection)
             model.grammarOriginText = loaded
-            if unseen != nil { model.grammarNotice = GrammarFast.lastResultInHistory; Log.info("grammar", "opened: new \(source ?? "app") text loaded, the unseen result stays in the history") }
+            if unseen != nil { Log.info("grammar", "opened: new \(source ?? "app") text loaded, the unseen result stays in the history") }
             captureGrammarThread()   // Outlook in front: the email thread, read now (before the panel takes focus)
             loadedNew = true
         }
@@ -1298,6 +1298,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if autorun, loadedNew, text != nil { polishGrammar() }
         else if text == nil, running == nil, !loadedNew, let u = unseen, !u.isDraft { model.grammarFocusRequest = .output }
         else if text == nil { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil) } }
+        // after polishGrammar(), which clears the notice: the old unseen result keeps its dot in the history, and the window says so
+        if loadedNew, unseen != nil { model.grammarNotice = GrammarFast.lastResultInHistory }
     }
 
     /// `Grammar fast…` from every surface (Tools row 2, the orb, the Review Drawer, the menu bar). Outlook, Outlook Web, Gmail or Webex in front

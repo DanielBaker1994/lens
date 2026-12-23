@@ -95,6 +95,25 @@ import Foundation
         #expect(m.bursts.isEmpty && m.all.count == 40)
     }
 
+    /// An unzip also creates its folders: the folder holding the drop must not be listed twice (same path = same row id = a blank row).
+    @Test func theDropFolderIsOneRowNotTwo() {
+        let d = Disk(); var l = RecentLedger(home: home, limit: 200)
+        let folder = "\(home)/Downloads/gp/pkg/sub"
+        let files = (0..<40).map { "\(folder)/f\($0).txt" }
+        d.present.formUnion(files); d.present.insert(folder)
+        l.handle([Ev(path: folder, flags: [.created, .isDir])] + files.map { Ev(path: $0, flags: [.created, .isFile]) }, now: 100, env: d.env)
+        let es = l.entries(now: 101, exists: { _ in true })
+        #expect(es.filter { $0.path == folder }.count == 1, "one entry for the folder: \(es.map(\.path))")
+        #expect(es.first { $0.path == folder }?.count == 40, "…and it is the drop row")
+        #expect(Set(RecentList.rows(es, query: "", now: Date(timeIntervalSince1970: 101), home: home).map(\.id)).count == es.count, "no two rows share an id")
+        // the same folder dropped into again later: still one row, the newest drop
+        let again = (0..<30).map { "\(folder)/g\($0).txt" }
+        d.present.formUnion(again)
+        l.handle(again.map { Ev(path: $0, flags: [.created, .isFile]) }, now: 100_000, env: d.env)
+        let es2 = l.entries(now: 100_001, exists: { _ in true })
+        #expect(es2.filter { $0.path == folder }.count == 1 && es2.first { $0.path == folder }?.count == 30, "\(es2.map { "\($0.path) \($0.count ?? 0)" })")
+    }
+
     @Test func burstThresholdAndFolder() {
         let d = Disk(); var l = RecentLedger(home: home, limit: 200)
         let few = (0..<RecentBurst.minFiles - 1).map { "\(home)/p/f\($0)" }

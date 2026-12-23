@@ -445,7 +445,7 @@ public struct RecentLedger: Sendable {
         func flush() {
             defer { cluster = [] }
             guard cluster.count >= RecentBurst.minFiles, let folder = RecentBurst.folder(of: cluster.map(\.path), home: home) else { return }
-            let members = cluster.filter { Self.under($0.path, folder) }
+            let members = cluster.filter { Self.under($0.path, folder) && $0.path != folder }   // the drop's own folder is the row, not one of its files
             guard members.count >= RecentBurst.minFiles else { return }
             let why: RecentWhy = members.contains { items[$0.path]?.why == .created } ? .created : (items[members[0].path]?.why ?? .modified)
             let b = RecentBurst(folder: folder, count: members.count, since: members.first!.at, at: members.last!.at, why: why)
@@ -453,6 +453,7 @@ public struct RecentLedger: Sendable {
                 bursts[i].count += b.count; bursts[i].since = min(bursts[i].since, b.since); bursts[i].at = max(bursts[i].at, b.at)
             } else { bursts.append(b) }
             moved += members.map(\.path)
+            if cluster.contains(where: { $0.path == folder }) { moved.append(folder) }   // its plain entry would repeat the row
         }
         for r in rest {
             if let last = cluster.last, r.at - last.at > RecentBurst.gap { flush() }
@@ -480,9 +481,13 @@ public struct RecentLedger: Sendable {
         let since = now - Double(max(1, days)) * 86400
         let files = items.filter { $0.value.at >= since && keep($0.key) && exists($0.key) }
             .map { RecentEntry(path: $0.key, at: $0.value.at, why: $0.value.why, source: $0.value.source) }
-        let drops = bursts.filter { $0.at >= since && inScope($0.folder) && exists($0.folder) }
-            .map { RecentEntry(path: $0.folder, at: $0.at, why: $0.why, count: $0.count) }
-        return (files + drops).sorted { $0.at != $1.at ? $0.at > $1.at : $0.path < $1.path }.prefix(limit).map { $0 }
+        // one row per folder: a folder unzipped into twice keeps its newest drop (two rows would share one id)
+        var newest: [String: RecentBurst] = [:]
+        for b in bursts where b.at >= since && inScope(b.folder) && exists(b.folder) { if (newest[b.folder]?.at ?? -1) < b.at { newest[b.folder] = b } }
+        let drops = newest.values.map { RecentEntry(path: $0.folder, at: $0.at, why: $0.why, count: $0.count) }
+        // the unzip's own folder entry and its bulk-drop row are one path (one row id): the drop row replaces the plain entry
+        let dropFolders = Set(drops.map(\.path))
+        return (files.filter { !dropFolders.contains($0.path) } + drops).sorted { $0.at != $1.at ? $0.at > $1.at : $0.path < $1.path }.prefix(limit).map { $0 }
     }
 
     public var all: [RecentEntry] { items.map { RecentEntry(path: $0.key, at: $0.value.at, why: $0.value.why, source: $0.value.source) } }
