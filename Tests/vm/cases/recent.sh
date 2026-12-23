@@ -13,6 +13,7 @@ export LENS_RECENT=$STORE
 rm -rf $D $STORE; mkdir -p $D
 cp ~/lens/test.toml ~/lens/recent.toml
 printf '\n[recent]\nignore = ["*.skipme"]\n\n[hotkeys]\nrecent = "hyper+r"\n' >> ~/lens/recent.toml
+pkill -x Lens; sleep 1.5; rm -f ~/Library/Application\ Support/lens/recent.json   # a Lens that lens-shot revived after an earlier case's pkill has no LENS_RECENT: its journal replay must not make this check fail
 relaunch ~/lens/recent.toml
 START=$(wc -l < $LOG); new() { tail -n +$((START+1)) $LOG; }
 hyper() { ~/lens/bin/keytap "$1" hyper; sleep 1; }
@@ -70,8 +71,10 @@ sleep 3; snap 3-toast
 
 # 3. Space marks, ⏎ acts on all marked rows; marks survive a filter change
 osascript -e 'tell application "TextEdit" to activate'; sleep 0.8
+printf '%%PDF-1.4\n' > $D/second.pdf; sleep 1.5   # two non-picture, non-text rows (a newest-first pick would be this run's own screenshots: those open in the editor)
 hyper 15
-~/lens/bin/keytap 49; sleep 0.3; ~/lens/bin/keytap 125; sleep 0.3; ~/lens/bin/keytap 49; sleep 0.3   # mark row 0, down, mark row 1
+~/lens/bin/typekeys "pdf"; sleep 0.6
+~/lens/bin/keytap 125; sleep 0.3; ~/lens/bin/keytap 49; sleep 0.3; ~/lens/bin/keytap 126; sleep 0.3; ~/lens/bin/keytap 49; sleep 0.3   # filter pdf: ↓ Space marks row 1, ↑ Space marks row 0
 snap 4-marked
 ~/lens/bin/keytap 36; sleep 1.5
 check "two marked rows → both open in their default apps, never the viewer" 'new | grep -q "recent: open: 2 file(s) → text 0, system 2"'

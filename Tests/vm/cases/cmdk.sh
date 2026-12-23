@@ -49,6 +49,7 @@ check "⌘K twice opens then closes" '[ -n "$(lens_palette)" ]'
 close_all
 
 # 4. Grammar fast…: ⌘K, Tab cycling
+defaults delete dev.danielbaker.lens grammarEngineV2 2>/dev/null   # an earlier case may have left Haiku stored
 printf 'teh cat will recieve the mail\nsecond line\n' | pbcopy
 key 1 hyper; sleep 1; ~/lens/bin/typekeys "grammar"; sleep 0.5; key 36; sleep 1.5
 key 48; sleep 0.5

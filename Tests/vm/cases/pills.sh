@@ -74,8 +74,10 @@ check "…and again: Recent Screenshots" '[ "$(lastpill)" = screenshots ] && [ -
 tab
 check "back on Tools after one more Tab (from Recent Screenshots)" '[ "$(lastpill)" = tools ]'
 # Hyper+Space is gone (2026-12-21): it opens nothing
+~/lens/bin/keytap 53; sleep 0.6   # the palette is still open from the Tab check: close it first
 hyper 49; sleep 0.8
 check "Hyper+Space does nothing (palette stays closed)" '[ -z "$(lens_palette)" ]'
+hyper 1; sleep 0.8                            # Hyper+S: Tools again, for the filter step
 
 # 4. a filter on Tools; ⌘1 mid-filter runs row 1 of the filtered list (Create File)
 ~/lens/bin/typekeys "create"; sleep 0.6

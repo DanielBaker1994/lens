@@ -25,12 +25,12 @@ check "Esc on the palette goes back to the drawer" 'new | grep -q "nav: Esc: bac
 shot esc-2-back-to-drawer
 ~/lens/bin/keytap 53; sleep 1                 # Esc: drawer closes
 
-# 2. Fix Writing… (claude stub) opens the one Grammar window and polishes in it; Esc closes it (it was opened from the app), and the
+# 2. Grammar fast… (claude stub; Fix Writing… is retired: the one row is grammar-fast) opens the one Grammar window and polishes in it; Esc closes it (it was opened from the app), and the
 # finished run waits in Activity as done (grammar never writes into the app: no preview, no Replace)
 export LENS_GRAMMAR_AGENT=stub LENS_GRAMMAR_HISTORY=/tmp/lens-esc-history.json LENS_GRAMMAR_RESULTS=/tmp/lens-esc-results; rm -rf $LENS_GRAMMAR_HISTORY $LENS_GRAMMAR_RESULTS
 pkill -x Lens; relaunch; focusbody
 START=$(wc -l < $LOG)
-L dev-run fix-writing-email >/dev/null 2>&1; waitlog "grammar: polished in" 25; sleep 1
+L dev-run grammar-fast >/dev/null 2>&1; waitlog "grammar: polished in" 25; sleep 1
 shot esc-3-grammar-window
 check "the Grammar window is open over the app" '[ -n "$(lens_palette)" ]'
 ~/lens/bin/keytap 53; sleep 1.2               # Esc: back one step (the Tools list it was opened over), Esc again: closed

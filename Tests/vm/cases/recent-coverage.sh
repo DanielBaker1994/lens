@@ -60,11 +60,11 @@ osascript -e 'tell application "Finder" to activate'; sleep 1
 check "Hyper+R opens Recent with the replayed rows" 'new | grep "recent: palette:" | tail -1 | grep -qE "palette: [0-9]+ rows"'
 sleep 1; ~/lens/bin/typetext "out"; sleep 0.8; snap 2-filtered
 ~/lens/bin/keytap 3 cmd; sleep 2; snap 3-spotlight
-check "⌘F runs the Spotlight search of today" 'new | grep -q "recent: ⌘F: Spotlight search of today"'
+check "⌘F runs the Spotlight name search (any date)" 'new | grep -q "recent: ⌘F: Spotlight name search for"'
 ~/lens/bin/keytap 53; sleep 0.5; ~/lens/bin/keytap 53; sleep 0.5; ~/lens/bin/keytap 53; sleep 0.5
 # 4. Lens doctor
 o=$(LENS_CONFIG=~/lens/cov.toml lrun 25 doctor)
-check "Lens doctor has the Recent files line with the Spotlight cross-check count" 'echo "$o" | grep -E "Recent files" | grep -q "cross-check"'
+check "Lens doctor has the Recent files line with the Spotlight cross-check count" 'echo "$o" | grep -E "Recent Files" | grep -q "cross-check"'
 
 rm -rf $X $OD $H "$IC"; [ -n "${CREATED_DOT:-}" ] && rm -rf $DOT; rm -f $DOT/cov-note.md
 pkill -x Lens
