@@ -14,6 +14,10 @@ public enum RecentList {
         public let age: String
         /// the last row of a filtered list: `Not here? Search all files changed today (⌘F)`
         public var isSearch = false
+        /// a folder found by typing its path (⏎ opens it in Finder)
+        public var isDirectory = false
+        /// why ⏎ can't open it (a file found by its path that can't be read), else nil
+        public var problem: String?
         public var path: String { entry.path }
         /// Stable id for marks: the path.
         public var id: String { isSearch ? RecentList.searchRowID : entry.path }
@@ -26,14 +30,19 @@ public enum RecentList {
     /// - found: what the Spotlight search of today found (merged in by date, rows of the ledger win); nil = not searched yet.
     /// - A filtered list ends with the search row until a search has run (`found != nil`).
     public static func rows(_ entries: [RecentEntry], query: String, now: Date, home: String = NSHomeDirectory(),
-                            found: [RecentEntry]? = nil, offerSearch: Bool = false) -> [Row] {
+                            found: [RecentEntry]? = nil, offerSearch: Bool = false,
+                            real: RealPath.Lookup? = nil, timeZone: TimeZone = .current) -> [Row] {
         let f = FileFilter.parse(query)
+        let top = realRows(real, entries: entries, now: now, home: home, timeZone: timeZone)
+        let shownPaths = Set(top.map { $0.path.lowercased() })
         var all = entries
         if let found {
             let have = Set(entries.map(\.path))
             all = (entries + found.filter { !have.contains($0.path) }).sorted { $0.at != $1.at ? $0.at > $1.at : $0.path < $1.path }
         }
-        var out: [Row] = all.compactMap { e in
+        var out: [Row] = top
+        out += all.compactMap { e in
+            if shownPaths.contains(e.path.lowercased()) { return nil }   // already shown once, as the real path
             let d = PathDisplay(e.path, home: home)
             if !f.isEmpty, !f.matches(d.full) { return nil }
             return Row(entry: e, name: d.name, folder: d.directory, why: whyLabel(e), age: RecentFiles.age(e.date, now: now))
@@ -45,6 +54,46 @@ public enum RecentList {
         }
         return out
     }
+
+    /// The rows a typed absolute path puts first (the file, then a folder's children, or the matches in the parent): never filtered
+    /// by age, ignore rules or the list limit. A file that is also a recent entry keeps that entry's why.
+    static func realRows(_ real: RealPath.Lookup?, entries: [RecentEntry], now: Date, home: String, timeZone: TimeZone) -> [Row] {
+        guard let real else { return [] }
+        func row(_ h: RealPath.Hit, note: String? = nil) -> Row {
+            let d = PathDisplay(h.path, home: home)
+            let recent = entries.first { $0.path.lowercased() == h.path.lowercased() }
+            var why = h.isDirectory ? "folder" : "file"
+            if let e = recent { why = whyLabel(e) }
+            if let l = h.line { why += " · line \(l)" + (h.column.map { ":\($0)" } ?? "") }
+            var problem: String?
+            if !h.readable {
+                problem = h.isDirectory ? "Can't open this folder: no permission to read it" : "Can't open this file: no permission to read it"
+                why = "can't open: no read permission"
+            }
+            let at = h.modified ?? recent?.date ?? Date(timeIntervalSince1970: 0)
+            var r = Row(entry: RecentEntry(path: h.path, at: at.timeIntervalSince1970, why: recent?.why ?? .modified, source: recent?.source),
+                        name: d.name, folder: d.directory, why: why, age: h.modified.map { dateLabel($0, now: now, timeZone: timeZone) } ?? "")
+            r.isDirectory = h.isDirectory
+            r.problem = problem
+            return r
+        }
+        switch real {
+        case .notAPath, .missing: return []
+        case .found(let h, let kids): return [row(h)] + kids.map { row($0) }
+        case .partial(let hits): return hits.map { row($0) }
+        }
+    }
+
+    /// The modified date of a file found by its path: "just now" … "yesterday" for the last two days, else `2024-12-22`.
+    public static func dateLabel(_ d: Date, now: Date, timeZone: TimeZone = .current) -> String {
+        if now.timeIntervalSince(d) < 172_800 { return RecentFiles.age(d, now: now) }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = timeZone; f.dateFormat = "yyyy-MM-dd"
+        return f.string(from: d)
+    }
+
+    /// What the list says when a typed path has nothing at it, else nil.
+    public static func realNote(_ real: RealPath.Lookup?) -> String? { real == .missing ? RealPath.missingNote : nil }
 
     /// "downloaded · Safari · example.com": the why, then where a download came from.
     public static func whyLabel(_ e: RecentEntry) -> String {

@@ -20,6 +20,9 @@ final class RecentPillState {
     /// ⌘F: what Spotlight found for `foundQuery` (merged into the rows while the filter is still that text)
     var found: [RecentEntry]?
     var foundQuery = ""
+    /// The disk's answer for a filter typed as an absolute path (`RealPath`), read off the main thread; used while `realQuery` is still the filter.
+    var real: RealPath.Lookup?
+    var realQuery = ""
     /// ⌘⇧P: the right-hand preview pane (`filename | preview`), on by default; the choice is kept across launches.
     var showPreview: Bool = UserDefaults.standard.object(forKey: RecentPillState.previewKey) as? Bool ?? true {
         didSet { UserDefaults.standard.set(showPreview, forKey: RecentPillState.previewKey) }
@@ -37,7 +40,7 @@ final class RecentPillState {
     @ObservationIgnored var ran: () -> Void = {}
     @ObservationIgnored var menu: () -> NSMenu? = { nil }
 
-    func reset() { rename = nil; marks = []; note = nil; found = nil; foundQuery = "" }
+    func reset() { rename = nil; marks = []; note = nil; found = nil; foundQuery = ""; real = nil; realQuery = "" }
 }
 
 extension PaletteModel {
@@ -58,7 +61,27 @@ extension PaletteModel {
         _ = recent.tick
         if pills.current == .screenshots { return ShotList.rows(shotFiles, query: query, now: Date()) }
         let found = recent.foundQuery == query ? recent.found : nil
-        return RecentList.rows(RecentService.shared.entries, query: query, now: Date(), found: found, offerSearch: true)
+        return RecentList.rows(RecentService.shared.entries, query: query, now: Date(), found: found, offerSearch: true, real: realLookup)
+    }
+
+    /// The disk's answer for the filter, when it is still the filter (a stale answer is never shown).
+    var realLookup: RealPath.Lookup? { recent.realQuery == query ? recent.real : nil }
+
+    /// Filter typed as an absolute path: stat / list it off the main thread (a hung network mount never blocks typing), drop the
+    /// answer when the filter moved on, then show it first and select it. Never adds anything to recent.json.
+    func lookupRealPath() {
+        let q = query
+        guard RealPath.looksLikePath(q) else { recent.real = nil; recent.realQuery = ""; return }
+        Task.detached { [weak self] in
+            let r = RealPath.lookup(q, home: NSHomeDirectory(), fs: .disk)
+            await MainActor.run {
+                guard let self, self.query == q else { return }
+                self.recent.real = r
+                self.recent.realQuery = q
+                if self.listFocus == .filter { self.selected = 0 }
+                self.onLayout?()
+            }
+        }
     }
 
     var shotFiles: [ShotList.File] { ShotsService.shared.files(config: config) }
@@ -70,9 +93,10 @@ extension PaletteModel {
     /// A terminal in front never turns pictures into pasted paths: pictures just open (preview / Screenshot Editor).
     var recentEnter: RecentEnter {
         let how = RecentEnter.resolve(bundleID: ctx.bundleID, url: ctx.url)
-        guard how == .pastePath else { return how }
         let t = recentTargets
-        return !t.isEmpty && t.allSatisfy { LensApp.isImageFile($0.path) } ? .open : how
+        if !t.isEmpty, t.allSatisfy(\.isDirectory) { return .open }   // a folder found by its path opens in Finder
+        guard how == .pastePath else { return how }
+        return !t.isEmpty && t.allSatisfy { LensApp.isImageFile($0.path) || $0.isDirectory } ? .open : how
     }
 
     /// The footer verb of ⏎: Open, or Attach / Paste path where the app in front takes a file.
@@ -228,6 +252,7 @@ struct RecentListView: View {
 
     private func headerLine(_ rows: [RecentList.Row]) -> String? {
         if let n = model.recent.note { return n }
+        if let n = RecentList.realNote(model.realLookup) { return n }
         let m = model.markedShown, h = model.markedHidden
         let hidden = h > 0 ? " · \(h) more marked, hidden by the filter" : ""
         if m == 0, h > 0 { return "\(h) marked, hidden by the filter · clear it to see them" }
@@ -243,6 +268,7 @@ struct RecentListView: View {
                                               folderExists: FileManager.default.fileExists(atPath: d)))
                 .foregroundStyle(.secondary).padding(12)
         }
+        if let n = RecentList.realNote(model.realLookup) { return Text(n).foregroundStyle(.secondary).padding(12) }
         let msg = model.query.isEmpty
             ? (RecentService.shared.running ? "Nothing yet: files you create, download or copy under ~ show up here."
                                             : "The file watcher is not running (see Lens doctor).")
