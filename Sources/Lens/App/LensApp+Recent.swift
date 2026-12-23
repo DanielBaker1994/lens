@@ -102,6 +102,7 @@ extension LensApp {
     /// binaries) → its default app. A picture never opens in the Preview app: with lens-shot down it is started (≤ 2 s), else the list says so.
     func recentOpen() {
         let rows = model.recentTargets
+        if let p = rows.compactMap(\.problem).first { model.recent.note = p; return }
         let paths = rows.map(\.path).filter { FileManager.default.fileExists(atPath: $0) }
         guard !paths.isEmpty else { model.recent.note = "Those files are gone"; return }
         let plan = RecentList.openPlan(kinds: paths.map { Self.fileKind($0) })
@@ -189,6 +190,7 @@ extension LensApp {
 
     /// ⏎ where the app in front takes a file: attach it to the mail / chat, or type the quoted paths at the prompt (`RecentEnter`).
     func recentUseHere() {
+        if let p = model.recentTargets.compactMap(\.problem).first { model.recent.note = p; return }
         let t = model.recentTargets.map(\.path).filter { FileManager.default.fileExists(atPath: $0) }
         guard !t.isEmpty else { model.recent.note = "Those files are gone"; return }
         let ctx = model.ctx

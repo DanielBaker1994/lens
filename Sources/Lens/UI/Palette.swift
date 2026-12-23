@@ -575,6 +575,7 @@ final class PaletteModel {
             listFocus = .filter   // typing is always the filter's
             askSelectedSuggestion = nil
             if case .mark = mode { marks.query = query }
+            lookupRealPath()
             onLayout?()
         }
     }
