@@ -20,6 +20,9 @@ final class RecentPillState {
     /// ⌘F: what Spotlight found for `foundQuery` (merged into the rows while the filter is still that text)
     var found: [RecentEntry]?
     var foundQuery = ""
+    var foundTotal = 0
+    /// the filter text a ⌘F search is running for (nil = none); an answer for any other text is dropped
+    var searching: String?
     /// The disk's answer for a filter typed as an absolute path (`RealPath`), read off the main thread; used while `realQuery` is still the filter.
     var real: RealPath.Lookup?
     var realQuery = ""
@@ -35,12 +38,14 @@ final class RecentPillState {
     var rename: Rename?
     struct Rename { var path: String; var text: String; var error: String? }
 
+    /// "Open 181 files? ⏎ again to open, Esc to cancel" (`RecentConfirm`); valid only while `signature` is the list's (`PaletteModel.recentAsk`).
+    var ask: Ask?
+    struct Ask { var action: RecentConfirm.Action; var count: Int; var signature: String }
+
     @ObservationIgnored var enter: () -> Void = {}
-    /// A file was dragged out of this list: counts as running something here (`LastPill`).
-    @ObservationIgnored var ran: () -> Void = {}
     @ObservationIgnored var menu: () -> NSMenu? = { nil }
 
-    func reset() { rename = nil; marks = []; note = nil; found = nil; foundQuery = ""; real = nil; realQuery = "" }
+    func reset() { rename = nil; ask = nil; marks = []; note = nil; found = nil; foundQuery = ""; foundTotal = 0; searching = nil; real = nil; realQuery = "" }
 }
 
 extension PaletteModel {
@@ -62,6 +67,13 @@ extension PaletteModel {
         if pills.current == .screenshots { return ShotList.rows(shotFiles, query: query, now: Date()) }
         let found = recent.foundQuery == query ? recent.found : nil
         return RecentList.rows(RecentService.shared.entries, query: query, now: Date(), found: found, offerSearch: true, real: realLookup)
+    }
+
+    /// The ⌘F line (searching / found / nothing), only while the filter is still the text it was run for.
+    var recentSearchLine: String? {
+        guard !query.isEmpty else { return nil }
+        let searching = recent.searching == query
+        return RecentList.searchLine(query: query, searching: searching, found: recent.foundQuery == query ? recent.found : nil, total: recent.foundTotal)
     }
 
     /// The disk's answer for the filter, when it is still the filter (a stale answer is never shown).
@@ -105,6 +117,13 @@ extension PaletteModel {
     /// Marked rows, else the one under the cursor.
     var recentTargets: [RecentList.Row] { RecentList.targets(recentRows, marked: recent.marks, cursor: selected) }
 
+    /// The pending "N files? ⏎ again" question while the tab, filter and files are still the ones it was asked about.
+    var recentAsk: RecentPillState.Ask? {
+        guard let a = recent.ask, a.signature == recentSignature else { return nil }
+        return a
+    }
+    var recentSignature: String { RecentConfirm.signature(pill: pills.current.rawValue, query: query, paths: recentTargets.map(\.path)) }
+
     /// What ⏎ does in the app in front (the footer verb).
     /// A terminal in front never turns pictures into pasted paths: pictures just open (preview / Screenshot Editor).
     var recentEnter: RecentEnter {
@@ -131,6 +150,7 @@ extension PaletteModel {
     func recentFooter(esc: String) -> String {
         let n = markedShown
         if recent.rename != nil { return "⏎ Rename   Esc Cancel" }
+        if recentAsk != nil { return "⏎ Again to confirm   Esc Cancel" }
         let typed = !query.isEmpty && listFocus == .filter
         if pills.current == .screenshots { return ShotList.footer(marked: n, verb: recentEnterVerb, filterTyped: typed) }
         return RecentList.filesFooter(marked: n, verb: recentEnterVerb, filterTyped: typed)
@@ -192,7 +212,7 @@ struct RecentListView: View {
                                         if !model.recent.marks.contains(row.id) { model.recent.marks = []; model.selected = i }
                                         return model.recent.menu()
                                     },
-                                    onDragStart: { n in Log.info("recent", "drag out: \(n) file(s)"); model.recent.ran() }))
+                                    onDragStart: { n in Log.info("recent", "drag out: \(n) file(s)"); }))
                             }
                         }
                         if rows.isEmpty { emptyState }
@@ -267,7 +287,9 @@ struct RecentListView: View {
     }
 
     private func headerLine(_ rows: [RecentList.Row]) -> String? {
+        if let a = model.recentAsk { return a.action.question(count: a.count) }
         if let n = model.recent.note { return n }
+        if let n = model.recentSearchLine { return n }
         if let n = RecentList.realNote(model.realLookup) { return n }
         let m = model.markedShown, h = model.markedHidden
         let hidden = h > 0 ? " · \(h) more marked, hidden by the filter" : ""
@@ -285,6 +307,7 @@ struct RecentListView: View {
                 .foregroundStyle(.secondary).padding(12)
         }
         if let n = RecentList.realNote(model.realLookup) { return Text(n).foregroundStyle(.secondary).padding(12) }
+        if model.recent.searching == model.query { return Text("Searching all files for “\(model.query)”…").foregroundStyle(.secondary).padding(12) }
         let msg = model.query.isEmpty
             ? (RecentService.shared.running ? "Nothing yet: files you create, download or copy under ~ show up here."
                                             : "The file watcher is not running (see Lens doctor).")
@@ -295,7 +318,7 @@ struct RecentListView: View {
     private func rowView(_ row: RecentList.Row, index: Int, cursor: Bool, marked: Bool) -> AnyView {
         let ink: AnyShapeStyle = cursor ? AnyShapeStyle(LensInk.text) : AnyShapeStyle(.primary)
         let dim: AnyShapeStyle = cursor ? AnyShapeStyle(LensInk.dim) : AnyShapeStyle(.secondary)
-        if row.isSearch {   // the last row of a filtered list: ask Spotlight for everything changed today
+        if row.isSearch {   // the last row of a filtered list: ask Spotlight for files of any date by name
             return AnyView(HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass").font(.system(size: 13)).foregroundStyle(dim).frame(width: 16)
                 Text(row.name).font(.system(size: 13.5)).foregroundStyle(ink).lineLimit(1)

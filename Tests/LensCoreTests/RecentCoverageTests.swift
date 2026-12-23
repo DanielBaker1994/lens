@@ -178,7 +178,7 @@ import Foundation
         let now = Date(timeIntervalSince1970: 200)
         #expect(RecentList.rows(es, query: "", now: now, home: home, offerSearch: true).count == 2, "no filter, no search row")
         let r = RecentList.rows(es, query: "*.png", now: now, home: home, offerSearch: true)
-        #expect(r.count == 2 && r.last?.isSearch == true && r.last?.name == "Not here? Search all files changed today (⌘F)")
+        #expect(r.count == 2 && r.last?.isSearch == true && r.last?.name == "Search all files (⌘F)")
         #expect(RecentList.rows(es, query: "zzz", now: now, home: home, offerSearch: true).map(\.isSearch) == [true], "even an empty result offers it")
         let found = [RecentEntry(path: "\(home)/deep/c.png", at: 150, why: .modified), es[0]]
         let after = RecentList.rows(es, query: "*.png", now: now, home: home, found: found, offerSearch: true)

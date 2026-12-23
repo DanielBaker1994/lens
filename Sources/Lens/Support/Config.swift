@@ -25,7 +25,7 @@ struct Config: Sendable {
     var theme: LensTheme { LensTheme.parse(themeTable) }
     var recent: RecentSettings { RecentSettings.parse(recentTable) }
 
-    /// Every global key: palette (Hyper+S, opens on the tab you last ran something from), screenshot (Hyper+X),
+    /// Every global key: palette (Hyper+S, opens Tools), screenshot (Hyper+X),
     /// and recent / tools (off until set; an old `shots = …` or top-level `hotkey = …` line is ignored).
     var hotkeys: HotkeyPlan { HotkeyPlan.resolve(top: settings, table: hotkeyTable) }
     /// the key that opens Lens (Hyper+S; the orb's and the menu's), or "" when off

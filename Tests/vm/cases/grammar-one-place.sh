@@ -10,11 +10,9 @@ key() { ~/lens/bin/keytap "$@"; sleep 0.5; }
 H=/tmp/lens-gop-history.json; R=/tmp/lens-gop-results; rm -rf $H $R
 export LENS_GRAMMAR_HISTORY=$H LENS_GRAMMAR_RESULTS=$R LENS_GRAMMAR_AGENT=stub
 install_stubs
-defaults delete dev.danielbaker.lens lens.palette.lastPill 2>/dev/null
 relaunch; reset_desktop; osascript -e 'tell application "Finder" to activate'; sleep 1
 START=$(wc -l < $LOG); new() { tail -n +$((START+1)) $LOG; }
-reset_pill() { defaults delete dev.danielbaker.lens lens.palette.lastPill 2>/dev/null; }
-open_grammar() { reset_pill; ~/lens/bin/keytap 1 hyper; sleep 1.5; ~/lens/bin/typekeys "grammar"; sleep 0.5; key 36; sleep 1.2; }
+open_grammar() { ~/lens/bin/keytap 1 hyper; sleep 1.5; ~/lens/bin/typekeys "grammar"; sleep 0.5; key 36; sleep 1.2; }
 close_palette() { key 53; key 53; key 53; }
 
 # 1. plain result: one Copy
