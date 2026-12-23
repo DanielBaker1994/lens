@@ -49,6 +49,8 @@ leap when the intent is clear.
 - Markdown only when the text needs it: if it clearly has structure (several items, steps, a table, sections), you MAY
   return it as Markdown (a list, a table, short headings). An ordinary message stays plain prose, with no bullets,
   bold or headings added. Never add structure for its own sake.
+- Structure written as run-on prose gets its structure: steps (do this, then that) become a numbered list, three or more
+  separate items or topics a bulleted list, options compared on the same points a table. A message with one or two points stays prose.
 - Roughly the length: don't change it much beyond what the improvements need. Don't summarise.
 
 If the text is already fine, leave the file unchanged and reply `done`.

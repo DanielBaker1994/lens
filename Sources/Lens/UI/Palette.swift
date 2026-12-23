@@ -450,7 +450,7 @@ final class PaletteModel {
         } else {
             grammarOutput = e.polished
             grammarSummary = GrammarFast.summary(seconds: e.durationSeconds, engineTitle: e.engineTitle, changes: GrammarFast.changeCount(original: e.original, polished: e.polished))
-                .replacingOccurrences(of: "Polished", with: e.usedThread ? "From history · with thread" : "From history")
+                .replacingOccurrences(of: "Polished", with: e.unseen ? (e.usedThread ? "Polished · with thread" : "Polished") : (e.usedThread ? "From history · with thread" : "From history"))
             Log.info("grammar", "history: recalled \(e.engineTitle), \(e.original.count) chars")
         }
     }
