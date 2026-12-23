@@ -2,7 +2,7 @@
 
 ```bash
 Tests/vm/lens-vm sync                     # make app, copy Lens.app + fixtures + stubs into the VM (boots it headless)
-Tests/vm/lens-vm ssh '. ~/lens/bin/g.sh; relaunch; serve; owa reply; focusbody; L dev-run fix-grammar-email; waitlog "paste: done"; shot r1'
+Tests/vm/lens-vm ssh '. ~/lens/bin/g.sh; relaunch; serve; owa reply; focusbody; L dev-run fix-writing-email; waitlog "grammar: polished in"; shot r1'
 Tests/vm/lens-vm pull /Users/admin/lens/shots/r1.png /tmp/r1.png
 ```
 

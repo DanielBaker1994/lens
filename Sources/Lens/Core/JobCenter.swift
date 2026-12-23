@@ -42,6 +42,8 @@ final class JobCenter: NSObject, UNUserNotificationCenterDelegate {
     /// set by the app: open a ready preview / undo the latest edit / retry a job from an earlier session
     @ObservationIgnored var openReady: ((UUID, ReadyResult) -> Void)?
     @ObservationIgnored var undoLatestEdit: (() -> Void)?
+    /// open a Grammar fast entry in its window (Activity's "Open in Grammar fast")
+    @ObservationIgnored var openGrammar: ((String) -> Void)?
     /// A scp upload / download ended in failure (true = upload, the message the job kept): the app shows a warning toast.
     @ObservationIgnored var transferFailed: ((Bool, String?) -> Void)?
     @ObservationIgnored var retrySpec: ((RetrySpec, JobRecord) -> Void)?
@@ -117,6 +119,29 @@ final class JobCenter: NSObject, UNUserNotificationCenterDelegate {
         scheduleSave()
         changed()
         return (r.id, true)
+    }
+
+    /// A Grammar fast run: one row in Activity that points at its history entry (`GrammarFast.subjectPrefix + entry id`). The run itself
+    /// lives in the app; `task` lets Activity's Cancel stop it.
+    func beginGrammar(entryID: String, title: String, ctx: AppContext) -> UUID {
+        var r = JobRecord(actionID: GrammarFast.actionID, title: title, kind: .command, appName: ctx.displayAppName, bundleID: ctx.bundleID)
+        r.subject = GrammarFast.subjectPrefix + entryID
+        let rt = Runtime()
+        rt.redactOutput = true
+        runtimes[r.id] = rt
+        store.insert(r)
+        scheduleSave()
+        changed()
+        return r.id
+    }
+
+    /// The run ended: `message` is the result summary or the reason it failed (never the text).
+    func endGrammar(_ id: UUID, state: JobState, message: String) {
+        guard !quitting, store.record(id) != nil else { return }
+        runtimes[id]?.task = nil
+        store.finish(id, state: state, message: message)
+        scheduleSave()
+        changed()
     }
 
     /// A job the popup runs while you watch (Esc sends it to the background with `detach`). Its Task is the caller's.

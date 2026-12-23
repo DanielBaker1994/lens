@@ -160,7 +160,7 @@ import Foundation
     @Test func replySummaryLine() {
         #expect(GrammarFast.replySummary(seconds: 2.4, engine: .sonnet, messages: 4) == "Replied with thread · 2.4s · Sonnet · 4 messages")
         #expect(GrammarFast.replySummary(seconds: 2.4, engine: .haiku, messages: nil) == "Replied with thread · 2.4s · Haiku")
-        #expect(GrammarFast.replySummary(seconds: 1, engine: .sonnet, messages: 1, fellBackFrom: .appleFM) == "Replied with thread · 1.0s · Sonnet (Apple FM can't use the thread) · 1 message")
+        #expect(GrammarFast.replySummary(seconds: 1, engine: .sonnet, messages: 1) == "Replied with thread · 1.0s · Sonnet · 1 message")
     }
 
     @Test func guardWithThreadHasNoRatioCheck() {

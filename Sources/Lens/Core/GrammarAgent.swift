@@ -2,9 +2,11 @@ import Foundation
 import LensCore
 
 /// Grammar fast's engines: Sonnet / Haiku (headless `claude -p` following the prompt file, see `GrammarPrompt`) (`Contents/Resources/grammar-agent/`), run in
-/// `~/Library/Application Support/Lens/grammar-agent/`. Runs `claude -p` headless (there is no warm agent any more).
+/// `~/Library/Application Support/Lens/grammar-agent/`. Runs `claude -p` headless (there is no warm agent any more). Every grammar entry point
+/// (Grammar fast…, Fix Writing…, the orb, the Review Drawer) comes through `polish`; if claude is missing or fails the caller says so and keeps the text.
 /// Contract: write the text to a new file there, ask the agent to `polish FILE`, read the file back; the chat reply is ignored.
-/// Test stub: `LENS_GRAMMAR_AGENT=stub` fixes "teh" → "the"; `stub-preface` writes a preface (the guard must refuse it).
+/// Test stub: `LENS_GRAMMAR_AGENT=stub` fixes "teh" → "the"; `stub-preface` writes a preface (the guard must refuse it); `stub-md` answers with a
+/// Markdown list and a heading (a result that needs the three copy buttons); `stub-fail` fails like an offline claude.
 @MainActor
 enum GrammarAgent {
     static var folder: URL {
@@ -94,22 +96,15 @@ enum GrammarAgent {
 
     /// The prompt Markdown the Claude engines follow: your file when it exists, else the bundled default.
     static func promptMarkdown() -> String { GrammarPrompt.currentText() }
-    /// What the Prompt preview shows: its source on the first line, then the prompt Markdown the Claude engines follow.
+    /// What the Prompt preview shows: its source on the first line, then the prompt Markdown Sonnet and Haiku follow.
     static func prompt(for engine: GrammarEngine) -> String {
-        "Source: \(GrammarPrompt.sourceLabel) (Sonnet and Haiku; Apple FM uses its own short built-in rules)\n\n" + promptMarkdown()
+        "Source: \(GrammarPrompt.sourceLabel) (Sonnet and Haiku)\n\n" + promptMarkdown()
     }
 
     /// Runs one polish with `engine`. `LENS_GRAMMAR_AGENT=stub` answers for every engine (tests stay offline).
-    /// `thread`: the email thread goes to the agent as `ctx-<ts>.md` (`polish FILE with context CTXFILE`); Apple FM cannot use it
-    /// (the caller picks Sonnet then). The context file is deleted after the run and must come back unchanged, else the run is refused.
+    /// `thread`: the email thread goes to the agent as `ctx-<ts>.md` (`polish FILE with context CTXFILE`). The context file is deleted after the run and must come back unchanged, else the run is refused.
     /// The stub keeps `last-request.txt` (the request line) and `last-context.md` (the context file) in the agent folder for tests.
     static func polish(_ text: String, note: String? = nil, engine: GrammarEngine = .sonnet, thread: ThreadContext? = nil, config: Config = Config.load()) async -> Result<Reply, Failure> {
-        if stubMode == nil, engine == .appleFM {
-            switch await LocalAI.fixGrammar(text, webex: false, config: config) {
-            case .success(let out): return .success(Reply(file: nil, text: out, way: "Apple FM", warm: false))
-            case .failure(let e): return .failure(.message(e.message, file: nil))
-            }
-        }
         install()
         prune()
         let stamp = Int(Date().timeIntervalSince1970 * 1000)
@@ -136,12 +131,15 @@ enum GrammarAgent {
             else { try? FileManager.default.removeItem(at: folder.appendingPathComponent("last-context.md")) }
             let fixed = text.replacingOccurrences(of: "teh", with: "the").replacingOccurrences(of: "recieve", with: "receive")
             let out: String
+            if mode == "stub-fail" { return .failure(.message("claude -p (\(engine.title)) failed (exit 1): could not reach the API (offline?)", file: nil)) }
             if mode == "stub-preface" { out = "Here's the polished text:\n" + text }
+            else if mode == "stub-md" { out = "## Status\n\n" + fixed + "\n\n- Done: the draft\n- Next: the review\n- Later: the release" }
             else if mode == "stub-leak", let thread { out = fixed + "\n\n---\n\n" + thread.text }   // echoes the thread under the reply: stripped
             else if mode == "stub-copy", let thread { out = fixed + "\n\n" + thread.text }            // copies it into the reply: refused
             else if thread != nil { out = "Hi,\n\n" + fixed + "\n\nThanks" }                          // notes → a longer reply
             else { out = fixed }
-            try? await Task.sleep(for: .milliseconds(300))
+            let extra = Double(ProcessInfo.processInfo.environment["LENS_GRAMMAR_STUB_DELAY"] ?? "") ?? 0   // tests: a slow run to close the window on
+            try? await Task.sleep(for: .milliseconds(300 + Int(extra * 1000)))
             try? out.write(to: file, atomically: true, encoding: .utf8)
             return .success(Reply(file: file, text: out, way: "stub", warm: true))
         }
@@ -166,7 +164,7 @@ enum GrammarAgent {
 enum GrammarPrompt {
     static var userURL: URL { Config.url.deletingLastPathComponent().appendingPathComponent("grammar-prompt.md") }
     static var userFileExists: Bool { FileManager.default.fileExists(atPath: userURL.path) }
-    static let header = "<!-- Lens: the prompt Grammar fast gives Sonnet and Haiku (Apple FM uses its own short built-in rules). Edit it freely; it applies on the next polish. Delete this file to restore the built-in default. -->\n"
+    static let header = "<!-- Lens: the prompt Grammar fast gives Sonnet and Haiku. Edit it freely; it applies on the next polish. Delete this file to restore the built-in default. -->\n"
 
     static var bundledText: String {
         if let b = Bundle.main.resourceURL?.appendingPathComponent("grammar-agent/CLAUDE.md"), let t = try? String(contentsOf: b, encoding: .utf8) { return t }

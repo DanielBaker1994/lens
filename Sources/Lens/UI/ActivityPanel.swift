@@ -427,6 +427,9 @@ struct JobDetail: View {
             if record.state.isActive {
                 Button("Cancel") { center.cancel(record.id) }.keyboardShortcut(".", modifiers: .command)
             }
+            if let entry = GrammarFast.entryID(fromSubject: record.subject) {
+                Button("Open in Grammar fast") { center.openGrammar?(entry) }.keyboardShortcut(.defaultAction)
+            }
             if record.state == .ready, center.readyResult(record.id) != nil {
                 Button("Open result") { center.open(record.id) }.keyboardShortcut(.defaultAction)
             }
@@ -439,7 +442,7 @@ struct JobDetail: View {
             if center.canRetry(record.id) {
                 Button("Retry") { center.retry(record.id) }
             }
-            if record.kind != .edit {
+            if record.kind != .edit, GrammarFast.entryID(fromSubject: record.subject) == nil {
                 Button("Copy output") { ActivityPanel.copyOutput(record, center: center) }
             }
             Spacer()

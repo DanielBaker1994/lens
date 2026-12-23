@@ -23,12 +23,6 @@ extension LensApp {
         model.focusTick += 1
     }
 
-    /// Apple FM's reason for being off (nil = it can run).
-    private func appleFMReason() -> String? {
-        let fm = LocalAI.status(config: model.config)
-        return fm.isUsable ? nil : "Apple FM can't run here: " + fm.summary
-    }
-
     func openQuickMenu() {
         var row: PaletteItem?
         let actions: [QuickAction]
@@ -48,10 +42,10 @@ extension LensApp {
                 let local = path && item.action.pathScope != .remote && !model.ctx.inRemoteShell
                     && FileManager.default.fileExists(atPath: (item.entity?.target ?? "") as String)
                 actions = QuickCatalog.toolsRow(kind: .of(run: item.action.run, id: item.action.id), title: item.title,
-                                                appleFMReason: appleFMReason(), path: path, localPath: local)
+                                                path: path, localPath: local)
             } else { actions = QuickCatalog.generic() }
         case .grammarFast:
-            actions = QuickCatalog.grammar(engine: model.grammarEngine, appleFMReason: model.grammarFMReason, hasOutput: model.grammarOutput != nil,
+            actions = QuickCatalog.grammar(engine: model.grammarEngine, copyButtons: model.grammarCopyButtons,
                                            hasHistory: !model.grammarHistory.entries.isEmpty, showPrompt: model.grammarShowPrompt,
                                            showHistory: model.grammarShowHistory, busy: model.grammarBusy != nil)
         case .sshForm, .scpLine:
@@ -64,7 +58,6 @@ extension LensApp {
         default:
             actions = QuickCatalog.generic()
         }
-        model.grammarShowFMInfo = false
         model.quickRow = row
         model.quickQuery = ""
         model.quickActions = actions
@@ -191,7 +184,7 @@ extension LensApp {
         case "scp.pick": pickUploadFiles()
         case "scp.swap": if case .scpLine = model.mode { swapSCPDirection() }
         case "grammar.polish": polishGrammar()
-        case "grammar.copy": model.copyGrammarOutput()
+        case _ where id.hasPrefix("grammar.copy."): copyGrammar(GrammarCopy.Format(rawValue: String(id.dropFirst(13))))
         case "grammar.prompt": model.grammarShowPrompt.toggle(); Log.info("grammar", "prompt: \(model.grammarShowPrompt ? "shown" : "hidden") (⌘K)")
         case "grammar.history": model.grammarShowHistory.toggle(); Log.info("grammar", "history: \(model.grammarShowHistory ? "shown" : "hidden") (⌘K)")
         case "grammar.new": model.newGrammar(); Log.info("grammar", "new polish (⌘K)")

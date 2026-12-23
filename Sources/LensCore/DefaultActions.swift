@@ -17,10 +17,6 @@ public enum DefaultActions {
     static let outlookWebURLTOML = outlookWebURLPattern.replacingOccurrences(of: "\\", with: "\\\\")
     static let webmailURLTOML = webmailURLPattern.replacingOccurrences(of: "\\", with: "\\\\")
     public static let emailHTMLRun = "mdgen email {file} {base} --no-clipboard"
-    static let rewriteEmail = #"mdgen polish {file} --note 'fix spelling, grammar, and light phrasing/clarity as asked (no instruction = fix grammar & spelling and lightly polish clarity while preserving meaning and voice): '{input}'; goes back into an email/message box: body only, no front matter or subject'"#
-    static let rewriteWebex = #"mdgen polish {file} --note 'fix spelling, grammar, and light phrasing/clarity as asked (no instruction = fix grammar & spelling and lightly polish clarity): '{input}'; a Webex chat message, not an email: keep the markdown valid in Webex (lists, **bold**, `code`, ```blocks```, links); no greeting or sign-off added; body only, no front matter or subject'"#
-    static let rewriteAsk = "Press ⏎ to fix & polish, or add an optional note"
-    static let rewritePlaceholder = "⏎ alone = fix grammar & polish (Haiku) · or type a note"
 
     /// True when the URL's host is an Outlook Web host.
     public static func isOutlookWebURL(_ url: String) -> Bool {
@@ -66,38 +62,16 @@ public enum DefaultActions {
     run = "lens:review-issues"
 
     [[action]]
-    id = "fix-grammar-email"
-    title = "Fix grammar & spelling · Apple FM"
-    icon = "checkmark.circle"
-    keywords = ["grammar", "spell", "spelling", "typo", "proofread", "apple", "fm", "local", "outlook", "email"]
+    id = "fix-writing-email"
+    title = "\(GrammarFast.fixWritingTitle)"
+    icon = "wand.and.sparkles"
+    keywords = ["grammar", "spell", "spelling", "typo", "proofread", "polish", "rewrite", "fix", "writing", "sonnet", "outlook", "email"]
     apps = \(emailApps)
     url = "\(webmailURLTOML)"
     input = "selection-or-field"
     role = "AXTextArea"
-    run = "lens:apple-fm-grammar"
-    output = "replace"
-    mine_only = true
-    keep_lines = true
-    html_run = "\(emailHTMLRun)"
-    ok_exit = [0, 4]
-
-    [[action]]
-    id = "rewrite-email"
-    ask_optional = true
-    title = "Fix & polish writing · Haiku"
-    icon = "sparkles"
-    keywords = ["polish", "rewrite", "grammar", "spell", "haiku", "improve", "clean", "outlook", "email"]
-    apps = \(emailApps)
-    url = "\(webmailURLTOML)"
-    input = "selection-or-field"
-    role = "AXTextArea"
-    ask = "\(rewriteAsk)"
-    ask_placeholder = "\(rewritePlaceholder)"
-    run = "\(rewriteEmail)"
-    output = "replace"
-    mine_only = true
-    html_run = "\(emailHTMLRun)"
-    ok_exit = [0, 4]
+    preview = false
+    run = "\(GrammarFast.fixWritingRun)"
 
     [[action]]
     id = "paste-md-outlook"
@@ -167,33 +141,17 @@ public enum DefaultActions {
     pick = "lens:file-sets"
     run = "lens:file-set-open"
 
-    # ---- Webex (token-free local actions) ----
+    # ---- Webex ----
 
     [[action]]
-    id = "webex-fix-grammar"
-    title = "Fix grammar & spelling · Apple FM"
-    icon = "checkmark.circle"
-    keywords = ["grammar", "spell", "spelling", "typo", "proofread", "apple", "fm", "local", "webex"]
+    id = "fix-writing-webex"
+    title = "\(GrammarFast.fixWritingTitle)"
+    icon = "wand.and.sparkles"
+    keywords = ["grammar", "spell", "spelling", "typo", "proofread", "polish", "rewrite", "fix", "writing", "sonnet", "webex"]
     apps = ["Cisco-Systems.Spark"]
     input = "selection-or-field"
-    run = "lens:apple-fm-grammar"
-    output = "replace"
-    keep_lines = true
-    ok_exit = [0, 4]
-
-    [[action]]
-    id = "webex-rewrite"
-    ask_optional = true
-    title = "Fix & polish writing · Haiku"
-    icon = "sparkles"
-    keywords = ["polish", "rewrite", "grammar", "spell", "haiku", "improve", "clean", "markdown", "webex"]
-    apps = ["Cisco-Systems.Spark"]
-    input = "selection-or-field"
-    ask = "\(rewriteAsk)"
-    ask_placeholder = "\(rewritePlaceholder)"
-    run = "\(rewriteWebex)"
-    output = "replace"
-    ok_exit = [0, 4]
+    preview = false
+    run = "\(GrammarFast.fixWritingRun)"
 
     [[action]]
     id = "webex-attach"
@@ -238,13 +196,13 @@ public enum DefaultActions {
     input = "files"
     run = "lens:file-set-add"
 
-    # ---- Grammar fast…: paste a block, Haiku / Sonnet / Apple FM polishes it in the window, you copy the result ----
+    # ---- Grammar fast…: paste a block, Sonnet / Haiku polishes it in the window, you copy the result ----
 
     [[action]]
     id = "\(GrammarFast.actionID)"
     title = "\(GrammarFast.title)"
     icon = "wand.and.sparkles"
-    keywords = ["grammar", "fast", "polish", "fix", "spelling", "paste", "clipboard", "haiku", "sonnet", "apple", "fm"]
+    keywords = ["grammar", "fast", "polish", "fix", "spelling", "paste", "clipboard", "haiku", "sonnet"]
     apps = \(grammarFastApps)
     run = "\(GrammarFast.run)"
     """

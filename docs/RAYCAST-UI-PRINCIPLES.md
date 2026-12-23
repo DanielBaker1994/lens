@@ -30,7 +30,7 @@ Every panel, list, overlay, footer, and `⌘K` Action Menu in Lens must adhere t
 - **Clear semantic sections with dividers:** never dump unrelated actions under a previous section's header.
   - Every distinct group gets a crisp `Divider` + uppercase section header (`POLISH`, `VIEW & HISTORY`, `PROMPT & DATA`, `MODE`, `CONFIG`, `LENS`).
   - Example (`Grammar fast…`):
-    - **Polish:** `Polish Now (⌘⏎)`, `Copy Polished Result (⌃C)`, `Use Haiku`, `Use Sonnet`, `Use Apple FM`
+    - **Polish:** `Polish Now (⌘⏎)`, `Copy` / `Copy for Email` · `Copy for Webex` · `Copy Markdown` (⌃C on the first), `Use Sonnet`, `Use Haiku`
     - **View & History:** `Preview Prompt`, `Show / Hide History`, `New Polish`, `Open as Outlook Draft`
     - **Prompt & Data:** `Edit Grammar Prompt…`, `Clear History` (hidden when empty)
 - **Focused-item scoping:** `⌘K` always acts on the currently highlighted row or active tool panel — never hijack `⌘K` to open the top-right `⚙` settings menu.
@@ -46,8 +46,8 @@ Every panel, list, overlay, footer, and `⌘K` Action Menu in Lens must adhere t
 
 ## 5. Unified Prompt & Behavior Parity Across Engines
 
-- Switching engines (`Haiku`, `Sonnet`, `Apple FM`) changes **which model runs**, not the core editing rules.
-- Keep the core grammar/polishing rules defined in one place (`GrammarFast.coreRules`) so Apple FM and Claude (`Haiku` / `Sonnet`) follow the same rules and the Prompt preview never surprises the user with contradictory instructions.
+- Switching engines (`Sonnet`, `Haiku`) changes **which model runs**, not the core editing rules.
+- Keep the core grammar/polishing rules defined in one place (`GrammarFast.coreRules`) so Claude (`Sonnet` / `Haiku`) follows the same rules and the Prompt preview never surprises the user with contradictory instructions.
 
 ---
 
@@ -63,7 +63,7 @@ Every panel, list, overlay, footer, and `⌘K` Action Menu in Lens must adhere t
 - **Measure quality by how little you show, not how much.** Fewer, clearer groups beat a wall of 12 flat options.
 - **Minimal macOS Menu Bar (6 top-level items):** The top menu bar dropdown shows only `Open Lens`, `Screenshot`, `Activity…`, `Preferences ▸` (housing Settings & Files, Writing & AI, Floating Orb, Folders & Paths, File Sets, Recent History), `Reload Settings`, and `Quit Lens` (plus health warnings only when broken). Never dump front-app AI, Grammar, or SCP rows into the top-level menu bar — those live in `Hyper+S`.
 - Keep fixed `800 × 592` Bansho dark cards (`LensInk` / `LensTheme`, never `Color.accentColor`, never glass on cards).
-- Every diagnostic state (like unavailable `Apple FM ⓘ`) must explain **why** and **where Lens checks** in a lightweight, Esc-dismissible popover.
+- Every diagnostic state (like a missing `claude`) must explain **why** and **where Lens checks** in a lightweight, Esc-dismissible popover.
 
 ---
 

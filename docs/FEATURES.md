@@ -158,7 +158,7 @@ tested. "Copy" = the Outlook Web copy in `Tests/fixtures/` (real Outlook Web mar
   then ⌘⏎.
 - **Lens:** writes the thread to a temporary file next to the request (`polish FILE with context CTXFILE`; the agent also reads
   the bundled `thread-context.md`); only your text may be edited, the thread file must come back unchanged; the file is deleted
-  after the run. Apple FM cannot use it: Sonnet runs and the summary says so.
+  after the run.
 - **Result:** the reply body under the box (`Replied with thread · 2.4s · Sonnet · 4 messages`); never the quoted thread (a
   reply that repeats it is refused). ⌃C copies it, ⌘E opens it as an Outlook draft.
 - **Tested:** Outlook Web fixtures `#thread` and `#pane` with the stub agent; desktop Outlook untested.
@@ -341,19 +341,19 @@ tested. "Copy" = the Outlook Web copy in `Tests/fixtures/` (real Outlook Web mar
 
 ### 4.5b Grammar fast… (email, Webex, browsers, Slack, Teams, Notes, TextEdit, Messages, terminals)
 
-- **Grammar fast…** (Tools row 2; keywords grammar, fast, polish, fix, spelling, paste, clipboard, haiku, sonnet, apple, fm) opens
-  the one 800 × 592 card: an engine strip **Haiku ⌘1 · Sonnet ⌘2 · Apple FM ⌘3** (remembered; Apple FM is dimmed with the
-  reason when it can't run on this Mac), a **Prompt ⌘P** pill, the text box (prefilled with the clipboard, all selected),
+- **Grammar fast…** (Tools row 2; keywords grammar, fast, polish, fix, spelling, paste, clipboard, haiku, sonnet) opens
+  the one 800 × 592 card: an engine strip **Sonnet ⌘1 · Haiku ⌘2** (remembered; Sonnet for everyone at first), a **Prompt ⌘P** pill, the text box (prefilled with the clipboard, all selected),
   **⌘⏎ polishes in the window**: a spinner with the engine's name, then the result under the text with
-  `Polished · 1.2s · Haiku · 3 changes` (or the refusal inline). **The clipboard stays as it is until you copy**:
-  the **Copy** button, `⌃C` / `⌘⇧C` (always), `⌘C` while the result has the keyboard → `Copied ✓`. Tab moves text ↔ result,
+  `Polished · 1.2s · Sonnet · 3 changes` (or the refusal inline; your text stays). **The clipboard stays as it is until you copy**:
+  **Copy** (plain prose) or **Copy for Email** · **Copy for Webex** · **Copy Markdown** (a result with structure), made from the saved
+  result file; `⌃C` / `⌘⇧C` press the default for the app in front, `⌘C` while the result has the keyboard → `Copied ✓`. Tab moves text ↔ result,
   `⌘E` opens the polished text as an Outlook draft, Esc closes the prompt view, then goes back.
-- `⌘P` shows the prompt the engine follows (Haiku / Sonnet: `grammar-agent/CLAUDE.md`; Apple FM: `LocalAI`'s instructions), read-only.
+- `⌘P` shows the prompt the engine follows (Sonnet / Haiku: `grammar-agent/CLAUDE.md`, or your `grammar-prompt.md`), read-only.
 - `⌘H` opens a slim history rail on the left (30 newest polishes, `~/Library/Application Support/lens/grammar-history.json`):
   click one to get its text, result and engine back (copy it, or re-polish with another engine); `+ New` (`⌘N`) starts afresh.
 - The orb (and the pip) show working, then a **green ✓** (red ✕ on failure) until you next use Lens or 2 minutes. A polish that
   lands after you closed the window shows a toast and waits in the history.
-- The agent: headless Haiku (low effort) with its own rules, `Contents/Resources/grammar-agent/CLAUDE.md` +
+- The agent: headless Sonnet (or Haiku) with its own rules, `Contents/Resources/grammar-agent/CLAUDE.md` +
   `.claude/settings.json`, copied to `~/Library/Application Support/Lens/grammar-agent/` (rebuilt whenever the bundle's
   copy differs). Run with `claude -p` in that folder (no warm agent).
   Per request: a new file `req-*.md` there, `polish FILE`, Lens reads the file back; `/clear` before each.

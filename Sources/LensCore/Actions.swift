@@ -62,8 +62,6 @@ public struct Action: Sendable, Equatable, Identifiable {
     public var role: String?
     /// email: work on your message only (stop at the quoted reply/forward thread) and replace only that
     public var mineOnly = false
-    /// email: send the text with its line breaks as they are (grammar fixes), instead of one paragraph per line
-    public var keepLines = false
     /// clipboard: only offer when the clipboard holds Markdown (headings, **bold**, lists, links, code fences)
     public var clipboardMarkdown = false
     /// clipboard: only offer when the clipboard's text is a table (`TextTable.looksLikeTable`)
@@ -232,7 +230,6 @@ public enum ActionConfig {
             if let v = t["ask_optional"]?.bool { a.askOptional = v }
             if let v = t["role"]?.string { a.role = v }
             if let v = t["mine_only"]?.bool { a.mineOnly = v }
-            if let v = t["keep_lines"]?.bool { a.keepLines = v }
             if let v = t["clipboard_markdown"]?.bool { a.clipboardMarkdown = v }
             if let v = t["clipboard_table"]?.bool { a.clipboardTable = v }
             if let v = t["html_run"]?.string { a.htmlRun = v }

@@ -164,13 +164,13 @@ struct UIConsistencyGuardTests {
         }
     }
 
-    // MARK: 3. Apple FM → Haiku on every surface that lists writing engines (the bug that bit us)
+    // MARK: 3. One Fix Writing… row per app, on every surface that offers it
 
-    @Test func paletteListsAppleFMBeforeHaikuForEmailAndWebex() {
+    @Test func paletteOffersOneFixWritingRowForEmailAndWebex() {
         let actions = ActionConfig.load(user: nil).actions
-        for (name, bundleID, family) in [
-            ("Palette · Email (Outlook)", "com.microsoft.Outlook", ["fix-grammar-email", "rewrite-email"]),
-            ("Palette · Webex", ActionSettingsScope.webexID, ["webex-fix-grammar", "webex-rewrite"]),
+        for (name, bundleID, id) in [
+            ("Palette · Email (Outlook)", "com.microsoft.Outlook", "fix-writing-email"),
+            ("Palette · Webex", ActionSettingsScope.webexID, "fix-writing-webex"),
         ] {
             var c = AppContext()
             c.bundleID = bundleID
@@ -179,8 +179,44 @@ struct UIConsistencyGuardTests {
             c.selectionReliable = true
             c.refreshEntities()
             let rows = ActionMatcher.items(actions, for: c).map(\.action.id)
-            Self.expectOrder(family, in: rows.joined(separator: " "), surface: "\(name) (DefaultActions.swift)", section: Self.engineSection)
+            #expect(rows.filter { $0.hasPrefix("fix-writing") } == [id], "\(name): exactly one Fix Writing… row (the old Fix grammar / Fix & polish rows are gone)")
+            for gone in ["fix-grammar-email", "rewrite-email", "webex-fix-grammar", "webex-rewrite"] { #expect(!rows.contains(gone)) }
         }
+    }
+
+    /// 2026-12-23: grammar never writes into another app. No Replace, no paste, no typing, no diff-accept, no Undo toast for a grammar result;
+    /// the only key grammar may post is a ⌘C read, and only when Accessibility returned nothing.
+    @Test func noGrammarActionWritesIntoAnotherApp() {
+        let app = Self.lensApp
+        let grammarFns = ["startFixWriting", "openGrammarFast", "openGrammarEntry", "polishGrammar", "runGrammar", "copyGrammar", "handleGrammarFast"]
+        let writers = ["TextIO.paste", "TextIO.type", "ContextCapture.select", "restoreSelection", "accept()", "Replace(", "AXUIElementSetAttributeValue", "CGEvent", "abortPasteToClipboard", "showAppliedToast"]
+        for fn in grammarFns {
+            let body = Self.body(of: fn, in: app) ?? ""
+            #expect(!body.isEmpty, "LensApp.\(fn) not found: update the guard")
+            for w in writers { #expect(!body.contains(w), "LensApp.\(fn) must not write into another app (`\(w)`)") }
+        }
+        for f in ["Sources/Lens/Core/GrammarAgent.swift", "Sources/Lens/Core/GrammarCapture.swift"] {
+            let text = Self.read(f)
+            for w in writers + ["TextIO.copy(selectAll: true", "NSPasteboard.general"] { #expect(!text.contains(w), "\(f) must not write into another app (`\(w)`)") }
+        }
+        #expect(Self.read("Sources/Lens/Core/GrammarCapture.swift").contains("TextIO.copy"), "the ⌘C read fallback is the one key grammar can post")
+        // the rows: no replace output, no mine-only paste, no Outlook HTML paste, no ask step
+        for a in ActionConfig.load(user: nil).actions where GrammarFast.fixWritingIDs.contains(a.id) || a.id == GrammarFast.actionID {
+            #expect(a.output != .replace && !a.mineOnly && a.htmlRun == nil && a.ask == nil, "\(a.id) must not write into an app")
+            #expect(GrammarFast.fixWritingIDs.contains(a.id) ? !a.preview : true, "\(a.id): no diff preview to accept")
+            #expect(a.run == GrammarFast.run || a.run == GrammarFast.fixWritingRun, "\(a.id) opens the Grammar fast window")
+        }
+        // the surfaces that start grammar all go through the same two rows
+        #expect(app.contains("button.onFixWriting") && app.contains("reviewDrawer.onFixWriting") && app.contains("GrammarFast.fixWritingIDs"))
+        for gone in ["Replace in Outlook", "Replace in Webex", "apple-fm-grammar", "onRunAppleFM", "onRunHaiku", "fix-grammar-email", "rewrite-email", "webex-rewrite"] {
+            for f in ["Sources/Lens/App/LensApp.swift", "Sources/Lens/UI/ReviewDrawer.swift", "Sources/Lens/UI/AppButton.swift", "Sources/Lens/UI/Palette.swift", "Sources/Lens/Core/Executor.swift", "Sources/LensCore/DefaultActions.swift"] {
+                #expect(!Self.read(f).contains(gone), "\(f) still has `\(gone)`")
+            }
+        }
+        #expect(!FileManager.default.fileExists(atPath: Self.root.appending(path: "Sources/Lens/Core/LocalAI.swift").path), "Apple FM (LocalAI) is gone")
+        // every copy button is made from the result file
+        let copy = Self.body(of: "copyGrammar", in: app) ?? ""
+        #expect(copy.contains("GrammarResults.read") && copy.contains("Executor.outlookHTML(file:") && copy.contains("webexMarkdown"), "copy buttons are produced from the saved file")
     }
 
     @Test func attachFileSetLeadsTheEmailPalette() {
@@ -233,10 +269,10 @@ struct UIConsistencyGuardTests {
         #expect(!Self.doc.contains("| `Edit Settings…`") && !Self.doc.contains("⌘, openSettings"), "docs/UI-SURFACES.md still lists Edit Settings…")
     }
 
-    @Test func doctorListsAppleFMBeforeHaiku() {
-        Self.expectOrder(["\"Apple AI\"", "\"Haiku\""],
-                         in: Self.body(of: "formatText", in: Self.read("Sources/LensCore/DoctorReport.swift")),
-                         surface: "Lens doctor (DoctorReport.formatText)", section: Self.engineSection)
+    @Test func doctorHasNoAppleAIAndNamesGrammar() {
+        let doctor = Self.read("Sources/LensCore/DoctorReport.swift")
+        #expect(!doctor.contains("Apple AI") && !doctor.contains("benchmark"), "Lens doctor: Apple FM is gone")
+        #expect(doctor.contains("\"Grammar fast\"") && doctor.contains("\"Grammar results\""), "Lens doctor names Grammar fast and where results are kept")
     }
 
     @Test func directRunIDsAreRealActions() {
@@ -565,7 +601,7 @@ struct UIConsistencyGuardTests {
         #expect(Body.has("Is Used by Another App", in: Self.body(of: "addHealth", in: Self.lensApp)), "menu bar health group lost the per-key hotkey rows: \(section)")
         #expect(Body.has("Allow Permissions…", in: Self.body(of: "addHealth", in: Self.lensApp)) && !(Self.body(of: "addHealth", in: Self.lensApp) ?? "").contains("missing.count"), "menu bar health group: one `Allow Permissions…` row, required permissions only: \(section)")
         #expect(!Self.read("Sources/Lens/Support/Doctor.swift").contains("Bansho"), "`Lens doctor` must not ask Bansho anything: \(section)")
-        #expect(DoctorReport.formatText(DoctorReport(accessibility: true, ai: .init(usable: true, status: ""), mdgenPath: nil, rexPath: nil,
+        #expect(DoctorReport.formatText(DoctorReport(accessibility: true, mdgenPath: nil, rexPath: nil,
                                                       settings: .init(exists: false, actionCount: 0), dictionaryWords: 0,
                                                       ssh: .init(iniExists: false, iniHosts: 0, iniFolders: 0, sshConfigHosts: 0), hotkey: "x")).contains("Hotkeys"))
         for needle in ["pillStrip", "ToolRows", "Hyper+X", "[hotkeys]"] {
@@ -586,7 +622,7 @@ struct UIConsistencyGuardTests {
                 "LensApp must route keys to handleRecent and start / stop the watcher: \(section)")
         #expect(Self.read("Sources/Lens/Support/Doctor.swift").contains("recentStatus"), "`Lens doctor` lost the Recent Files line: \(section)")
         #expect(DoctorReport.formatText({
-            var r = DoctorReport(accessibility: true, ai: .init(usable: true, status: ""), mdgenPath: nil, rexPath: nil,
+            var r = DoctorReport(accessibility: true, mdgenPath: nil, rexPath: nil,
                                  settings: .init(exists: false, actionCount: 0), dictionaryWords: 0,
                                  ssh: .init(iniExists: false, iniHosts: 0, iniFolders: 0, sshConfigHosts: 0), hotkey: "x")
             r.recent = RecentStatus(storePath: "~/r.json", storeExists: true, entries: 3, ownIgnoreRules: 0, days: 14)
@@ -651,12 +687,13 @@ struct UIConsistencyGuardTests {
         #expect(ToolRows.rows[1].id == GrammarFast.actionID && ToolRows.rows[2].id == ToolRows.chromeBookmarksID && ToolRows.rows[3].id == ToolRows.sshScpID, "Grammar fast… is row 2, Chrome Tabs & Bookmarks row 3, SSH & SCP row 4: \(section)")
         #expect(palette.contains("grammarToolbar") && palette.contains("grammarRail") && palette.contains("grammarPrompt") && palette.contains("GrammarEngine.allCases"), "Palette lost the engine strip / history rail / prompt view: \(section)")
         let handle = Self.body(of: "handleGrammarFast", in: app) ?? ""
-        for key in ["GrammarEngine.forNumber", "grammarShowPrompt", "grammarShowHistory", "newGrammar", "copyGrammarOutput"] {
+        for key in ["GrammarEngine.forNumber", "grammarShowPrompt", "grammarShowHistory", "newGrammar", "copyGrammar(nil)"] {
             #expect(handle.contains(key), "handleGrammarFast lost `\(key)`: \(section)")
         }
         // the clipboard is touched by a copy only: neither the polish nor its result handler writes it
         #expect(!(Self.body(of: "runGrammar", in: app) ?? "").contains("setClipboard") && !(Self.body(of: "polishGrammar", in: app) ?? "").contains("setClipboard"), "a polish must not overwrite the clipboard: \(section)")
-        #expect(Self.read("Sources/Lens/Core/GrammarAgent.swift").contains("LocalAI.fixGrammar") && Self.read("Sources/Lens/Core/LocalAI.swift").contains("static let emailGrammarInstructions"), "Apple FM engine / prompt: \(section)")
+        #expect(!Self.read("Sources/Lens/Core/GrammarAgent.swift").contains("LocalAI") && GrammarEngine.allCases == [.sonnet, .haiku], "Sonnet and Haiku only: \(section)")
+        #expect(palette.contains("grammarCopyButton") && palette.contains("grammarCopyButtons"), "the result screen has the copy buttons: \(section)")
         #expect(GrammarFast.footer.contains("⌘⏎") && GrammarFast.footer.contains("⌃C") && GrammarFast.footer.contains("Tab Engine"), "quiet Raycast footer (docs/RAYCAST-UI-PRINCIPLES.md §1): \(section)")
         let doc = Self.read("docs/UI-SURFACES.md")
         #expect(doc.contains("GrammarHistory") && doc.contains("GrammarEngine") && doc.contains("grammar-fast.sh"), "docs/UI-SURFACES.md must describe the upgrade: \(section)")
@@ -696,7 +733,7 @@ struct UIConsistencyGuardTests {
             #expect(Self.doc.contains(needle), "docs/UI-SURFACES.md lost `\(needle)`: \(section)")
         }
         let line = DoctorReport.formatText({
-            var r = DoctorReport(accessibility: true, ai: .init(usable: true, status: ""), mdgenPath: nil, rexPath: nil,
+            var r = DoctorReport(accessibility: true, mdgenPath: nil, rexPath: nil,
                                  settings: .init(exists: false, actionCount: 0), dictionaryWords: 0,
                                  ssh: .init(iniExists: false, iniHosts: 0, iniFolders: 0, sshConfigHosts: 0), hotkey: "x")
             r.shotHelper = .init(binaryExists: true, state: nil, ownVersion: "1")
@@ -807,7 +844,7 @@ struct CrossSurfaceCohesionGuardTests {
     }
 }
 
-/// ⌘K action menu, terminal-only Pane Shot, Grammar Tab + Apple FM ⓘ (2026-12-13): code, key sheet and docs move together.
+/// ⌘K action menu, terminal-only Pane Shot, Grammar Tab (2026-12-13): code, key sheet and docs move together.
 @Suite("⌘K action menu, Pane Shot and Grammar Tab stay in step")
 struct QuickMenuGuardTests {
     static let doc = UIConsistencyGuardTests.doc
@@ -835,7 +872,7 @@ struct QuickMenuGuardTests {
         #expect(v.contains("Divider()"), "distinct sections must be separated by a divider (docs/RAYCAST-UI-PRINCIPLES.md §3)")
     }
     @Test func theKeysAndTheDocsAreListed() {
-        for s in ["QuickActionFilter", "QuickCatalog", "QuickMenuCard", "`⌘K Actions`", "AppleFMInfoCard", "GrammarEngine.cycled", "Search actions…", "Format Text` (`.tool`)"] {
+        for s in ["QuickActionFilter", "QuickCatalog", "QuickMenuCard", "`⌘K Actions`", "GrammarEngine.cycled", "Search actions…", "Format Text` (`.tool`)"] {
             #expect(Self.doc.contains(s), "docs/UI-SURFACES.md must mention \(s): \(Self.section)")
         }
         #expect(LensKeys.rows(for: .palette).contains { $0.keys == "⌘K" && $0.does.contains("Search") })
@@ -848,29 +885,26 @@ struct QuickMenuGuardTests {
         #expect(Self.doc.contains("Pane Shot is NOT a global row") && Self.doc.contains("IN <TERMINAL>"))
         #expect(!LensKeys.table.contains { $0.does.contains("6 Pane Shot") })
     }
-    @Test func grammarTabCyclesTheEngineAndAppleFMHasItsInfo() {
+    @Test func grammarTabCyclesTheEngine() {
         let app = UIConsistencyGuardTests.read("Sources/Lens/App/LensApp.swift")
         let palette = UIConsistencyGuardTests.read("Sources/Lens/UI/Palette.swift")
         let handle = UIConsistencyGuardTests.body(of: "handleGrammarFast", in: app) ?? ""
         #expect(handle.contains("cycled(forward: !k.shift"), "Tab / ⇧Tab cycle the engine")
         #expect(!handle.contains("grammarFocusRequest"), "Tab no longer swaps the pane focus")
-        #expect(palette.contains("info.circle") && palette.contains("grammarShowFMInfo"), "the ⓘ next to Apple FM")
-        #expect(app.contains("model.grammarShowFMInfo = false"), "Esc / hide close the ⓘ card")
-        #expect(QuickText.appleFMChecks.contains("SystemLanguageModel.default.availability"))
+        #expect(!palette.contains("grammarShowFMInfo") && !app.contains("grammarShowFMInfo") && !palette.contains("AppleFMInfoCard"), "the Apple FM ⓘ card is gone")
     }
 
     @Test func raycastUIPrinciplesStayEnforced() {
         let palette = UIConsistencyGuardTests.read("Sources/Lens/UI/Palette.swift")
         let recent = UIConsistencyGuardTests.read("Sources/Lens/App/LensApp+Recent.swift")
-        let localAI = UIConsistencyGuardTests.read("Sources/Lens/Core/LocalAI.swift")
         let raycastDoc = UIConsistencyGuardTests.read("docs/RAYCAST-UI-PRINCIPLES.md")
         #expect(raycastDoc.contains("Quiet, Scannable Footers") && raycastDoc.contains("Never Hijack the User's Input"))
-        // Quiet Grammar fast… footer (no ⌘1–⌘3 / ⌘P / ⌘H / ⌘N / ⌘E wall)
+        // Quiet Grammar fast… footer (no ⌘1 / ⌘2 / ⌘P / ⌘H / ⌘N / ⌘E wall)
         #expect(!GrammarFast.footer.contains("⌘1") && !GrammarFast.footer.contains("⌘P") && !GrammarFast.footer.contains("⌘H") && !GrammarFast.footer.contains("⌘E"))
         // Prompt preview is a floating overlay, never replacing grammarEditor
         #expect(palette.contains("grammarPromptOverlay") && !palette.contains("if model.grammarShowPrompt { grammarPrompt } else { grammarEditor }"))
-        // Unified prompt rules across Apple FM, Haiku, and Sonnet
-        #expect(localAI.contains("GrammarFast.sharedRules"))
+        // one prompt for Sonnet and Haiku: the bundled grammar-agent/CLAUDE.md (or your grammar-prompt.md)
+        #expect(UIConsistencyGuardTests.read("Resources/grammar-agent/CLAUDE.md").contains("Markdown only when the text needs it"))
         // Space in Recent marks AND advances selection to the next row
         #expect(recent.contains("if model.selected + 1 < rows.count, !rows[model.selected + 1].isSearch { model.selected += 1 }"))
     }

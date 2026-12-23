@@ -25,7 +25,9 @@ final class AppButton {
     var onClick: (() -> Void)?
     var onOpenReview: (() -> Void)?
     var onShowKeys: (() -> Void)?
-    var onFixGrammar: (() -> Void)?
+    var onFixWriting: (() -> Void)?
+    /// the orb shows a Grammar fast outcome (working / ✓ / ✕): a click opens that entry in the window
+    var onOpenGrammar: (() -> Void)?
     var onGrammarFast: (() -> Void)?
     var onStripFormatting: (() -> Void)?
     var onApplySingleIssue: ((WritingIssue, String, WritingTargetSnapshot) -> Void)?
@@ -34,8 +36,6 @@ final class AppButton {
     var onVisibilityChanged: (() -> Void)?
     var isSuppressed: () -> Bool = { false }
     var configProvider: () -> Config = { Config.load() }
-    /// Whether Apple FM can run now (set by the app from `LocalAI.status`); greys out the orb's grammar row.
-    var fmUsableProvider: () -> Bool = { false }
 
     /// Apps the widget can appear in: menu title + bundle id (Chrome only on Outlook Web / Gmail).
     static let apps: [(name: String, id: String)] = [
@@ -152,7 +152,10 @@ final class AppButton {
         panel.onClick = { [weak self] in
             guard let self else { return }
             self.popover.hide()
-            if !self.currentIssues.isEmpty, self.activeTarget != nil {
+            if self.grammarOrb != nil {
+                Log.info("button", "clicked -> open the Grammar fast entry")
+                self.onOpenGrammar?()
+            } else if !self.currentIssues.isEmpty, self.activeTarget != nil {
                 Log.info("button", "clicked -> open review drawer (\(self.currentIssues.count) issues)")
                 self.onOpenReview?()
             } else {
@@ -353,7 +356,6 @@ final class AppButton {
         let isEmailCtx = DefaultActions.isEmailContext(bundleID: id, url: url)
         if isWritingApp, let focused = ContextCapture.resolveComposeTextArea(from: rawFocused, window: win, isEmail: isEmailCtx) {
             inComposeEmail = isEmailCtx
-            LocalAI.prewarmIfAvailable(config: cfg, webex: id == "Cisco-Systems.Spark")
             if !cfg.grammarBadge || paused {
                 state = paused ? .paused : .dormant
                 currentIssues = []
@@ -595,9 +597,7 @@ final class AppButton {
             add("Open Lens (\(HotkeyFormat.display(cfg.hotkey)))", #selector(ctxOpen))
         }
         if inComposeEmail || currentBundleID == "Cisco-Systems.Spark" {
-            let fm = fmUsableProvider()
-            add(fm ? "Fix Grammar & Spelling · Apple FM" : "Fix Grammar & Spelling · Apple FM — Unavailable",
-                #selector(ctxFixGrammar), enabled: fm)
+            add(GrammarFast.fixWritingTitle, #selector(ctxFixWriting))
         }
         if inComposeEmail {
             add("Strip Formatting", #selector(ctxStripFormatting))
@@ -625,7 +625,7 @@ final class AppButton {
     @objc private func ctxOpenReview() { onOpenReview?() }
     @objc private func ctxOpen() { onClick?() }
     @objc private func ctxShowKeys() { onShowKeys?() }
-    @objc private func ctxFixGrammar() { onFixGrammar?() }
+    @objc private func ctxFixWriting() { onFixWriting?() }
     @objc private func ctxGrammarFast() { onGrammarFast?() }
     @objc private func ctxStripFormatting() { onStripFormatting?() }
     @objc private func ctxPauseChecking() { pauseChecking(minutes: 60) }

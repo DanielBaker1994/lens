@@ -117,33 +117,3 @@ struct Keycaps: View {
         }
     }
 }
-
-/// The ⓘ card beside Apple FM in Grammar fast…: why it can't run, and where Lens looks.
-struct AppleFMInfoCard: View {
-    let reason: String
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: "info.circle").foregroundStyle(LensInk.warning)
-                Text("Apple FM isn't available").font(.system(size: 13, weight: .semibold))
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                Text("STATUS").font(.system(size: 10, weight: .semibold)).tracking(0.6).foregroundStyle(LensInk.dim)
-                Text(reason).font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                Text("WHERE LENS CHECKS").font(.system(size: 10, weight: .semibold)).tracking(0.6).foregroundStyle(LensInk.dim)
-                Text(QuickText.appleFMChecks).font(.system(size: 12)).foregroundStyle(LensInk.dim).fixedSize(horizontal: false, vertical: true)
-            }
-            Text("Esc or a click closes this").font(.system(size: 10.5)).foregroundStyle(LensInk.dim.opacity(0.8))
-        }
-        .padding(12)
-        .frame(width: 320, alignment: .leading)
-        .background(LensInk.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.white.opacity(0.16), lineWidth: 0.75))
-        .shadow(color: .black.opacity(0.45), radius: 14, y: 6)
-        .foregroundStyle(LensInk.text)
-        .environment(\.colorScheme, .dark)
-        .accessibilityElement(children: .combine)
-    }
-}

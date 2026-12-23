@@ -259,7 +259,7 @@ import Testing
     // MARK: Lens doctor
 
     @Test func doctorCountsRunAndSSHAndListsRefusedWords() {
-        var r = DoctorReport(accessibility: true, ai: .init(usable: true, status: "ok", benchmark: nil), mdgenPath: "/m", rexPath: "/h",
+        var r = DoctorReport(accessibility: true, mdgenPath: "/m", rexPath: "/h",
                              settings: .init(exists: true, actionCount: 1), dictionaryWords: 0,
                              ssh: .init(iniExists: true, iniHosts: 1, iniFolders: 0, sshConfigHosts: 0, runRules: 2, sshRules: 1),
                              hotkey: "hyper+space")

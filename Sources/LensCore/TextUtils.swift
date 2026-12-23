@@ -270,7 +270,7 @@ public enum MarkdownDetect {
         options: [.anchorsMatchLines]
     )
     private static let inlineCode = try! NSRegularExpression(
-        pattern: #"(?<!`)`[^`\n]+`(?!`)"#
+        pattern: #"(?<![\w`])`[^`\n]+`(?![\w`])"#
     )
     private static let blockquote = try! NSRegularExpression(
         pattern: #"^[ \t]{0,3}>[ \t]+\S"#,

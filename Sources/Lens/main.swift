@@ -9,8 +9,7 @@ import LensCore
 //   Lens jobs [--json]                                         background jobs and recent activity (history)
 //   Lens activity                                              open the running app's Activity panel
 //   Lens keys [--json]                                         every Lens key, as the ⌘/ and Hyper+/ sheets list them
-//   Lens doctor [--bench] [--json]                             check permissions, Apple FM, tools, settings & SSH
-//   Lens check-ai [--bench]                                    is Apple FM usable (exit 0/1); --bench adds warm latency
+//   Lens doctor [--json]                                       check permissions, Claude, tools, settings & SSH
 //   Lens servers                                               hosts from ~/.ssh/config (MRU first)
 //   Lens sets [open NAME | attach NAME | zip NAME [--folders] [--to FILE] | upload NAME --to HOST:/path]  file sets: list, window, palette, zip, upload
 //   Lens ssh-space HOST [PANES] [--run "CMD | CMD"] [--password]  SSH to server…: a Rex session, PANES blocks stacked, then run
@@ -27,10 +26,9 @@ Lens: app-aware popup. No arguments = the menu bar app.
   Lens jobs [--json]                                     (background jobs + recent activity)
   Lens activity                                          (open the Activity panel of the running app)
   Lens keys [--json]                                     (every Lens key, as the ⌘/ and Hyper+/ sheets list them)
-  Lens doctor [--bench] [--json]                         (diagnostics: permissions, Apple FM, tools, config, SSH)
+  Lens doctor [--json]                                    (diagnostics: permissions, Claude, tools, config, SSH)
   Lens servers                                           (hosts from ~/.ssh/config, MRU first)
   Lens sets [open NAME | attach NAME | zip NAME [--folders] [--to FILE] | upload NAME --to HOST:/path]  (file sets: list, window, palette over the front app, zip, upload; a [pam] password from stdin)
-  Lens check-ai [--bench]                                (report Apple on-device Foundation Models status)
   Lens ssh-space HOST [PANES] [--run "CMD | CMD"] [--password]  (SSH to server…: Rex session HOST, PANES blocks stacked, 1–8, default 2;
                                                           a [pam] server's password (any server's with --password) is read from stdin, no echo; --run is typed
                                                           into the panes once the prompt shows, ` | ` = per pane, "" = nothing;
@@ -227,12 +225,11 @@ case "permissions":
     exit(0)
 case "doctor":
     args.removeFirst()
-    let bench = flag("--bench")
     let json = flag("--json")
     // Accessibility, Screen Recording, Automation and Full Disk Access are the running app's, not this terminal's
     let running = PermissionsCLI.appRunning()
     let perms = running ? await PermissionsCLI.ask(LensApp.permissionsStateNotification, seconds: 5) : nil
-    var report = await Doctor.run(config: Config.load(), benchmarkAI: bench)
+    var report = await Doctor.run(config: Config.load())
     report.permissions = perms
     report.appRunning = running
     report.accessibility = perms?.status(.accessibility) == .granted
@@ -325,21 +322,6 @@ case "sets":
             }
         }
     }
-case "check-ai":
-    args.removeFirst()
-    let bench = flag("--bench")
-    let config = Config.load()
-    let st = LocalAI.status(config: config)
-    print(st.summary)
-    if bench {
-        if st.isUsable {
-            let b = await Doctor.benchmarkWarm(config: config)
-            print("Apple FM warm benchmark: \(String(format: "%.1f", b.seconds))s · \(b.passed ? "pass" : "FAIL") · \(b.detail)")
-        } else {
-            print("Apple FM warm benchmark: skipped (unavailable)")
-        }
-    }
-    exit(st.isUsable ? 0 : 1)
 case "dev-choose":   // test hook: pick an option / answer the ask step in the running app (LENS_DEV=1)
     DistributedNotificationCenter.default().postNotificationName(LensApp.devChooseNotification, object: nil,
         userInfo: ["text": args.dropFirst().joined(separator: " ")], deliverImmediately: true)

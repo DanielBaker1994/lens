@@ -55,20 +55,20 @@ import Testing
         #expect(QuickRowKind.of(run: PasteTool.createFile.run, id: "tool-create-file") == .other)
     }
     @Test func sshScpRowOffersTheThreeModesAndTheConfigs() {
-        let a = QuickCatalog.toolsRow(kind: .sshScp, title: "SSH & SCP", appleFMReason: nil)
+        let a = QuickCatalog.toolsRow(kind: .sshScp, title: "SSH & SCP")
         #expect(ids(a) == ["open", "ssh.connect", "ssh.download", "ssh.upload", "ssh.servers", "ssh.config"])
         #expect(shortcut(a, "open") == "⏎" && shortcut(a, "ssh.connect") == nil && shortcut(a, "ssh.download") == nil && shortcut(a, "ssh.upload") == nil)
         #expect(a.contains { $0.title == "Edit Servers & Folders…" && $0.section == "Config" } && a.contains { $0.title == "Edit SSH Config…" })
     }
-    @Test func grammarRowDimsAppleFMWithItsReason() {
-        let a = QuickCatalog.toolsRow(kind: .grammar, title: "Grammar fast…", appleFMReason: "Apple Intelligence is turned off")
-        #expect(a.first { $0.id == "grammar.open.appleFM" }?.disabledReason == "Apple Intelligence is turned off")
-        #expect(a.first { $0.id == "grammar.open.haiku" }?.isEnabled == true)
-        #expect(QuickCatalog.toolsRow(kind: .grammar, title: "Grammar fast…", appleFMReason: nil).allSatisfy { $0.isEnabled })
-        #expect(a.contains { $0.title == "Edit Grammar Prompt…" })
+    @Test func grammarRowOffersSonnetAndHaikuOnly() {
+        let a = QuickCatalog.toolsRow(kind: .grammar, title: "Grammar fast…")
+        #expect(a.first { $0.id == "grammar.open.haiku" }?.isEnabled == true && a.first { $0.id == "grammar.open.sonnet" }?.isEnabled == true)
+        #expect(!a.contains { $0.id.contains("appleFM") || $0.title.contains("Apple") })
+        #expect(a.allSatisfy { $0.isEnabled })
     }
+
     @Test func formatTextRowHasTheFiveModes() {
-        let a = QuickCatalog.toolsRow(kind: .formatText, title: "Format Text", appleFMReason: nil)
+        let a = QuickCatalog.toolsRow(kind: .formatText, title: "Format Text")
         #expect(a.prefix(5).map(\.title) == ["Pretty Print", "Text to Table", "To Grep", "To SQL", "Timestamp"])
         #expect(a.prefix(5).compactMap(\.shortcut).isEmpty, "no ⌘1–⌘5 clutter on mode rows")
     }
@@ -84,28 +84,31 @@ import Testing
         #expect(sections == ["Mode", "Result", "File", "Preview", "Lens"] && Set(sections).count == sections.count)
     }
     @Test func otherRowsRunTheRowAndPathRowsCopy() {
-        let plain = QuickCatalog.toolsRow(kind: .other, title: "Create File", appleFMReason: nil)
+        let plain = QuickCatalog.toolsRow(kind: .other, title: "Create File")
         #expect(plain.first?.title == "Run Create File" && plain.first?.shortcut == "⏎")
         #expect(shortcut(plain, "keys") == "⌘/" && !plain.contains { $0.id == "settings" })
         #expect(!ids(plain).contains("path.copy"))
-        let remote = QuickCatalog.toolsRow(kind: .other, title: "Open /x", appleFMReason: nil, path: true, localPath: false)
+        let remote = QuickCatalog.toolsRow(kind: .other, title: "Open /x", path: true, localPath: false)
         #expect(shortcut(remote, "path.copy") == "⌃C" && !ids(remote).contains("path.reveal"))
-        #expect(ids(QuickCatalog.toolsRow(kind: .other, title: "Open /x", appleFMReason: nil, path: true, localPath: true)).contains("path.reveal"))
+        #expect(ids(QuickCatalog.toolsRow(kind: .other, title: "Open /x", path: true, localPath: true)).contains("path.reveal"))
     }
     @Test func grammarPanelRows() {
-        let fresh = QuickCatalog.grammar(engine: .haiku, appleFMReason: "off", hasOutput: false, hasHistory: false, showPrompt: false, showHistory: false, busy: false)
-        #expect(!ids(fresh).contains("grammar.copy") && !ids(fresh).contains("grammar.clear-history"))
+        let fresh = QuickCatalog.grammar(engine: .haiku, copyButtons: [], hasHistory: false, showPrompt: false, showHistory: false, busy: false)
+        #expect(!ids(fresh).contains { $0.hasPrefix("grammar.copy") } && !ids(fresh).contains("grammar.clear-history"))
         #expect(shortcut(fresh, "grammar.polish") == "⌘⏎")
         #expect(fresh.first { $0.id == "grammar.polish" }?.section == "Polish")
-        #expect(shortcut(fresh, "grammar.engine.haiku") == nil && shortcut(fresh, "grammar.engine.sonnet") == nil && shortcut(fresh, "grammar.engine.appleFM") == nil, "no ⌘1–⌘3 clutter on engines")
-        #expect(fresh.first { $0.id == "grammar.engine.appleFM" }?.disabledReason == "off")
+        #expect(shortcut(fresh, "grammar.engine.haiku") == nil && shortcut(fresh, "grammar.engine.sonnet") == nil, "no ⌘1 / ⌘2 clutter on engines")
+        #expect(ids(fresh).filter { $0.hasPrefix("grammar.engine.") } == ["grammar.engine.sonnet", "grammar.engine.haiku"])
         #expect(fresh.first { $0.id == "grammar.prompt" }?.section == "View & History")
         #expect(fresh.first { $0.id == "grammar.edit-prompt" }?.section == "Prompt & Data")
-        let full = QuickCatalog.grammar(engine: .sonnet, appleFMReason: nil, hasOutput: true, hasHistory: true, showPrompt: true, showHistory: true, busy: false)
-        #expect(ids(full).contains("grammar.copy") && ids(full).contains("grammar.clear-history"))
+        let full = QuickCatalog.grammar(engine: .sonnet, copyButtons: [.email, .webex, .markdown], hasHistory: true, showPrompt: true, showHistory: true, busy: false)
+        #expect(ids(full).contains("grammar.copy.email") && ids(full).contains("grammar.copy.webex") && ids(full).contains("grammar.copy.markdown") && ids(full).contains("grammar.clear-history"))
+        #expect(full.first { $0.id == "grammar.copy.email" }?.title == "Copy for Email" && full.first { $0.id == "grammar.copy.webex" }?.title == "Copy for Webex")
         #expect(full.first { $0.id == "grammar.prompt" }?.title == "Close Prompt Preview" && full.first { $0.id == "grammar.history" }?.title == "Hide History Rail")
-        #expect(shortcut(full, "grammar.copy") == "⌃C" && shortcut(full, "grammar.new") == nil && shortcut(full, "grammar.outlook") == nil)
-        #expect(QuickCatalog.grammar(engine: .haiku, appleFMReason: nil, hasOutput: false, hasHistory: false, showPrompt: false, showHistory: false, busy: true)
+        #expect(shortcut(full, "grammar.copy.email") == "⌃C" && shortcut(full, "grammar.new") == nil && shortcut(full, "grammar.outlook") == nil)
+        let plain = QuickCatalog.grammar(engine: .sonnet, copyButtons: [.plain], hasHistory: false, showPrompt: false, showHistory: false, busy: false)
+        #expect(ids(plain).filter { $0.hasPrefix("grammar.copy") } == ["grammar.copy.plain"] && plain.first { $0.id == "grammar.copy.plain" }?.title == "Copy")
+        #expect(QuickCatalog.grammar(engine: .haiku, copyButtons: [], hasHistory: false, showPrompt: false, showHistory: false, busy: true)
             .first { $0.id == "grammar.polish" }?.disabledReason != nil)
     }
     @Test func sshPanelRowsFollowTheMode() {
@@ -150,21 +153,10 @@ import Testing
 }
 
 @Suite struct GrammarEngineCycleTests {
-    @Test func tabCyclesAllThreeWhenAppleFMRuns() {
-        #expect(GrammarEngine.sonnet.cycled(forward: true, appleFMAvailable: true) == .haiku)
-        #expect(GrammarEngine.haiku.cycled(forward: true, appleFMAvailable: true) == .appleFM)
-        #expect(GrammarEngine.appleFM.cycled(forward: true, appleFMAvailable: true) == .sonnet)
-    }
-    @Test func shiftTabGoesBackwards() {
-        #expect(GrammarEngine.sonnet.cycled(forward: false, appleFMAvailable: true) == .appleFM)
-        #expect(GrammarEngine.appleFM.cycled(forward: false, appleFMAvailable: true) == .haiku)
-        #expect(GrammarEngine.haiku.cycled(forward: false, appleFMAvailable: true) == .sonnet)
-    }
-    @Test func withoutAppleFMOnlySonnetAndHaiku() {
-        #expect(GrammarEngine.sonnet.cycled(forward: true, appleFMAvailable: false) == .haiku)
-        #expect(GrammarEngine.haiku.cycled(forward: true, appleFMAvailable: false) == .sonnet)
-        #expect(GrammarEngine.sonnet.cycled(forward: false, appleFMAvailable: false) == .haiku)
-        #expect(GrammarEngine.appleFM.cycled(forward: true, appleFMAvailable: false) == .sonnet, "a remembered Apple FM that can't run is left")
-        #expect(GrammarEngine.appleFM.cycled(forward: false, appleFMAvailable: false) == .haiku)
+    @Test func tabTogglesSonnetAndHaiku() {
+        #expect(GrammarEngine.sonnet.cycled(forward: true) == .haiku)
+        #expect(GrammarEngine.haiku.cycled(forward: true) == .sonnet)
+        #expect(GrammarEngine.sonnet.cycled(forward: false) == .haiku)
+        #expect(GrammarEngine.haiku.cycled(forward: false) == .sonnet)
     }
 }

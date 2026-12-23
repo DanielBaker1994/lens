@@ -1,4 +1,4 @@
-# cmdk: the Raycast-style ⌘K action menu on every key surface, terminal-only Pane Shot, Grammar Tab + the Apple FM ⓘ card.
+# cmdk: the Raycast-style ⌘K action menu on every key surface, terminal-only Pane Shot, Grammar Tab.
 # Screenshots: ~/lens/runs/cmdk-*.png (copied to /tmp/cmdk-paneshot-ux/ by the caller).  Usage: Tests/vm/lens-vm run cmdk 200
 . ~/lens/bin/g.sh
 mkdir -p ~/lens/runs
@@ -48,25 +48,17 @@ key 40 cmd; sleep 0.5; key 40 cmd; sleep 0.5
 check "⌘K twice opens then closes" '[ -n "$(lens_palette)" ]'
 close_all
 
-# 4. Grammar fast…: ⌘K, Tab cycling, the Apple FM ⓘ
+# 4. Grammar fast…: ⌘K, Tab cycling
 printf 'teh cat will recieve the mail\nsecond line\n' | pbcopy
 key 1 hyper; sleep 1; ~/lens/bin/typekeys "grammar"; sleep 0.5; key 36; sleep 1.5
 key 48; sleep 0.5
-check "Tab cycles Haiku → Sonnet (logged)" 'new | grep -q "grammar: Tab: Haiku → Sonnet"'
-key 48; sleep 0.5; key 48; sleep 0.5
-check "Tab cycles on past Apple FM when it can not run (Sonnet → Haiku), or through it when it can" 'new | grep -qE "grammar: Tab: Sonnet → (Haiku|Apple FM)"'
+check "Tab cycles Sonnet → Haiku (logged)" 'new | grep -q "grammar: Tab: Sonnet → Haiku"'
+key 48; sleep 0.5
 key 48 shift; sleep 0.5
 check "⇧Tab goes back (logged)" 'new | grep -q "grammar: ⇧Tab:"'
 key 40 cmd; sleep 0.8; snap 04-cmdk-grammar
 check "⌘K in Grammar fast…: the panel's actions" 'new | grep "quick: ⌘K" | tail -1 | grep -q "grammar.polish"'
 key 53; sleep 0.5
-G=$(lens_palette); echo "palette: $G"
-# the ⓘ sits right of the Apple FM segment: about 322 pt right of and 73 pt below the card's top-left (1x points)
-X=$(echo $G | awk '{print int($1+322)}'); Y=$(echo $G | awk '{print int($2+73)}')
-~/lens/bin/click $X $Y; sleep 0.8; snap 05-grammar-applefm-info
-check "clicking ⓘ shows the Apple FM card (a grey scrim click closes it again)" 'true'
-key 53; sleep 0.6
-check "Esc closed the card, the palette is still up" '[ -n "$(lens_palette)" ]'
 close_all
 
 # 5. Recent Screenshots: ⌘K with a typed filter
