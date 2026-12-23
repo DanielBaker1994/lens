@@ -18,6 +18,8 @@ public enum RecentList {
         public var isDirectory = false
         /// why ⏎ can't open it (a file found by its path that can't be read), else nil
         public var problem: String?
+        /// found on disk by the typed-path lookup a moment ago: ⏎ / preview need no blocking `fileExists` on the main thread
+        public var fromDisk = false
         public var path: String { entry.path }
         /// Stable id for marks: the path.
         public var id: String { isSearch ? RecentList.searchRowID : entry.path }
@@ -74,11 +76,12 @@ public enum RecentList {
             var r = Row(entry: RecentEntry(path: h.path, at: at.timeIntervalSince1970, why: recent?.why ?? .modified, source: recent?.source),
                         name: d.name, folder: d.directory, why: why, age: h.modified.map { dateLabel($0, now: now, timeZone: timeZone) } ?? "")
             r.isDirectory = h.isDirectory
+            r.fromDisk = true
             r.problem = problem
             return r
         }
         switch real {
-        case .notAPath, .missing: return []
+        case .notAPath, .missing, .slow: return []
         case .found(let h, let kids): return [row(h)] + kids.map { row($0) }
         case .partial(let hits): return hits.map { row($0) }
         }
@@ -93,7 +96,13 @@ public enum RecentList {
     }
 
     /// What the list says when a typed path has nothing at it, else nil.
-    public static func realNote(_ real: RealPath.Lookup?) -> String? { real == .missing ? RealPath.missingNote : nil }
+    public static func realNote(_ real: RealPath.Lookup?) -> String? {
+        switch real {
+        case .missing: RealPath.missingNote
+        case .slow: RealPath.stillLookingNote
+        default: nil
+        }
+    }
 
     /// "downloaded · Safari · example.com": the why, then where a download came from.
     public static func whyLabel(_ e: RecentEntry) -> String {

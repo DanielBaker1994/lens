@@ -625,7 +625,7 @@ struct UIConsistencyGuardTests {
         #expect(!Self.read("Sources/LensCore/RecentPill.swift").contains("recentsGrid"), "the overlay's grid is not a Recent key any more: \(section)")
         let enter = Self.body(of: "recentEnter", in: recentApp) ?? ""
         #expect(enter.contains("recentOpen()") && enter.contains("recentUseHere()"), "⏎ opens in Lens's viewer, or attaches / pastes where the app takes a file: \(section)")
-        let openFn = Self.body(of: "recentOpen", in: recentApp) ?? ""
+        let openFn = (Self.body(of: "recentOpen", in: recentApp) ?? "") + (Self.body(of: "finishOpen", in: recentApp) ?? "")   // finishOpen: after the off-main kind read
         #expect(openFn.contains("RecentList.openPlan(") && openFn.contains("recentPreview(") && openFn.contains("shotRequest(") && openFn.contains("TextPreviewWindow.shared.show"), "Open: picture → floating preview, 2+ → Screenshot Editor, text → TextPreviewWindow, else the default app: \(section)")
         let open = Self.body(of: "recentRun", in: recentApp) ?? ""
         #expect(!recentApp.contains("qlmanage") && !recentApp.contains("RecentQuickLook"), "Quick Look is gone: ⏎ opens Lens's own viewer: \(section)")
