@@ -20,7 +20,7 @@ final class ChangeToast {
     /// `warning`: nothing was done (SSH to server…'s "Didn't see a prompt on HOST: nothing typed"): the orange
     /// triangle instead of the green check, never an Undo.
     func show(title: String, subtitle: String? = nil, changes: [ChangeDiff.Pair],
-              anchorPill: NSRect?, windowFrame: CGRect?, targetPID: pid_t, canUndo: Bool, warning: Bool = false) {
+              anchorPill: NSRect?, windowFrame: CGRect?, targetPID: pid_t, canUndo: Bool, warning: Bool = false, onOpen: (() -> Void)? = nil) {
         hide()
         PhotoStore.shared.panelOpened()
         self.targetPID = targetPID
@@ -34,7 +34,8 @@ final class ChangeToast {
                 self?.onUndo?()
                 self?.hide()
             },
-            onClose: { [weak self] in self?.hide() }
+            onClose: { [weak self] in self?.hide() },
+            onOpen: onOpen.map { open in { [weak self] in self?.hide(); open() } }
         )
         let width: CGFloat = 316
         let listHeight: CGFloat = changes.isEmpty ? (subtitle != nil ? 26 : 0) : min(CGFloat(changes.count) * 26 + 8, 168)
@@ -196,6 +197,8 @@ private struct ChangeToastView: View {
     var warning = false
     let onUndo: () -> Void
     let onClose: () -> Void
+    /// the toast opens something (a Grammar fast entry): a click on it
+    var onOpen: (() -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -279,5 +282,7 @@ private struct ChangeToastView: View {
         .shadow(color: .black.opacity(0.16), radius: 5.5, y: 2)
         .padding(14)
         .background(Color.clear)
+        .contentShape(Rectangle())
+        .onTapGesture { onOpen?() }
     }
 }

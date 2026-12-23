@@ -31,8 +31,6 @@ enum Executor {
         /// paste as plain text using Paste and Match Style (⌥⇧⌘V) and clear enclosing styled spans first (Strip formatting)
         var matchStyle = false
         var clearFirst = false
-        /// grammar fixes: change only these words in place (last first), so the app keeps its paragraphs, fonts and links
-        var edits: [InPlaceEdits.Edit]?
     }
 
     enum Outcome: Sendable {
@@ -73,10 +71,6 @@ enum Executor {
 
     /// Human-readable reason an action should be greyed out in UI, or nil when available.
     static func unavailableReason(for action: Action, config: Config) -> String? {
-        if action.run == "lens:apple-fm-grammar" {
-            let st = LocalAI.status(config: config)
-            return st.isUsable ? nil : st.summary
-        }
         if action.run.contains("mdgen polish") {
             return missingDependency(for: action.run, htmlRun: nil)
         }
@@ -227,7 +221,7 @@ enum Executor {
             Log.info("run", "\(a.id) your message: \(parts.mineLength) chars; signature untouched: \(sigLen) chars; quoted thread untouched: \(restLen) chars; uncertain=\(parts.uncertain)")
         }
         // web editors report each typed line as one "\n": make them paragraphs so the agent and Markdown keep them
-        if a.output == .replace && a.mineOnly && !a.keepLines { text = EmailText.paragraphs(text) }
+        if a.output == .replace && a.mineOnly { text = EmailText.paragraphs(text) }
         Log.info("run", "\(a.id) input: \(a.input.rawValue), \(text.count) chars\(selectAll ? " (whole field)" : "")\(files.isEmpty ? "" : ", \(files.count) files")")
         if a.input != .none && text.isEmpty { return .failed("Nothing to work on: no selection or text found in \(ctx.appName).") }
         if a.run.hasPrefix("lens:") {
@@ -311,13 +305,6 @@ enum Executor {
                           original: text, fieldSnapshot: fieldSnapshot, focusedRole: ctx.focusedRole,
                           selectionRange: (!selectAll && mineRange == nil) ? ctx.selectionRange : nil)
                 : nil
-            // a grammar fix on your part / the whole field: word edits in place instead of replacing the block
-            if a.keepLines, html == nil, replace != nil, selectAll || mineRange != nil,
-               let fs = fieldSnapshot, fs.hasPrefix(text),
-               let edits = InPlaceEdits.edits(original: text, revised: produced), !edits.isEmpty {
-                replace?.edits = edits
-                Log.info("run", "\(a.id) \(edits.count) word edits in place")
-            }
             return .result(text: produced, note: summaryNotes.joined(separator: "\n"),
                            safetyWarning: safetyNote.isEmpty ? nil : safetyNote,
                            original: text, html: html, replace: replace)
@@ -348,23 +335,34 @@ enum Executor {
     private static func outlookHTML(_ markdown: String, run: String, id: String, env: [String: String]) async -> String? {
         let dir = cache.appendingPathComponent("html", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let slug = "\(id)-\(UUID().uuidString.prefix(8))"
-        let md = dir.appendingPathComponent("\(slug).md"), base = dir.appendingPathComponent(slug).path
-        defer {
-            try? FileManager.default.removeItem(at: md)
-            try? FileManager.default.removeItem(atPath: base + ".email.html")
-        }
-        try? FileManager.default.removeItem(atPath: base + ".email.html")
+        let md = dir.appendingPathComponent("\(id)-\(UUID().uuidString.prefix(8)).md")
+        defer { try? FileManager.default.removeItem(at: md) }
         guard (try? markdown.write(to: md, atomically: true, encoding: .utf8)) != nil else { return nil }
-        let cmd = Template.expand(run, ["file": md.path, "base": base])
+        return await outlookHTML(file: md, run: run, id: id, env: env).html
+    }
+
+    /// The Outlook HTML of a Markdown FILE (mdgen email, `DefaultActions.emailHTMLRun`); `error` says why there is none. Grammar's
+    /// "Copy for Email" uses it on the saved result file. Nothing else is touched: no clipboard, no app.
+    static func outlookHTML(file: URL, run: String = DefaultActions.emailHTMLRun, id: String, env: [String: String]) async -> (html: String?, error: String?) {
+        if findExecutable("mdgen") == nil { return (nil, "mdgen is not installed on PATH (~/.local/bin or Homebrew)") }
+        let dir = cache.appendingPathComponent("html", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let base = dir.appendingPathComponent("\(id)-\(UUID().uuidString.prefix(8))").path
+        defer { try? FileManager.default.removeItem(atPath: base + ".email.html") }
+        try? FileManager.default.removeItem(atPath: base + ".email.html")
+        let cmd = Template.expand(run, ["file": file.path, "base": base])
         let started = Date()
         Log.info("run", "\(id) html $ \(cmd)")
         let r = await Runner.run(cmd, env: env, timeout: 60)
-        if r.cancelled || Task.isCancelled { return nil }
+        if r.cancelled || Task.isCancelled { return (nil, "cancelled") }
         let html = try? String(contentsOfFile: base + ".email.html", encoding: .utf8)
         Log.info("run", "\(id) html exit \(r.status) after \(String(format: "%.1f", Date().timeIntervalSince(started)))s, \(html?.count ?? 0) chars")
-        if r.status != 0 { Log.error("run", "\(id) html: \(AppContext.short(r.stderr, 400))") }
-        return r.status == 0 ? html : nil
+        if r.status != 0 {
+            Log.error("run", "\(id) html: \(AppContext.short(r.stderr, 400))")
+            return (nil, "mdgen exit \(r.status)\(r.timedOut ? " (timed out)" : "")")
+        }
+        guard let html, !html.isEmpty else { return (nil, "mdgen made no HTML") }
+        return (html, nil)
     }
 
     /// The focused field's text: live Accessibility value or capture-time snapshot when available, else brief ⌘A ⌘C.
@@ -392,35 +390,6 @@ enum Executor {
                                 selectAll: Bool, mineRange: NSRange?, untouched: Int, isReply: Bool,
                                 allowReplace: Bool, safetyNote: String, config: Config) async -> Outcome {
         switch name {
-        case "apple-fm-grammar":
-            let isWebex = ctx.bundleID == "Cisco-Systems.Spark"
-            switch await LocalAI.fixGrammar(text, webex: isWebex, config: config) {
-            case .failure(let err):
-                if case .cancelled = err { return .done(nil) }
-                return .failed(err.message)
-            case .success(let modelRevised):
-                if Task.isCancelled { return .done(nil) }
-                // names, @mentions, emails, links, code, Markdown and identifiers stay exactly as written
-                let localRevised = ProtectedText.restore(original: text, revised: modelRevised, context: fieldSnapshot ?? "")   // the quoted thread knows the names
-                if localRevised != modelRevised { Log.info("run", "\(item.action.id): put back changes the model made to protected text (names, mentions, Markdown, identifiers)") }
-                if localRevised == text { return .done("No spelling or grammar issues found.") }
-                var replace: Replace? = allowReplace
-                    ? Replace(selectAll: selectAll, range: mineRange, html: nil, untouched: untouched, isReply: isReply,
-                              original: text, fieldSnapshot: fieldSnapshot, focusedRole: ctx.focusedRole,
-                              selectionRange: (!selectAll && mineRange == nil) ? ctx.selectionRange : nil)
-                    : nil
-                if replace != nil, selectAll || mineRange != nil,
-                   let fs = fieldSnapshot, fs.hasPrefix(text),
-                   let edits = InPlaceEdits.edits(original: text, revised: localRevised), !edits.isEmpty {
-                    replace?.edits = edits
-                    Log.info("run", "\(item.action.id) \(edits.count) word edits in place (Apple FM)")
-                }
-                let note = untouched > 0 && allowReplace
-                    ? "Apple FM (on-device) · quoted thread below (\(untouched) chars) stays untouched."
-                    : "Apple FM (on-device)."
-                return .result(text: localRevised, note: note, safetyWarning: safetyNote.isEmpty ? nil : safetyNote,
-                               original: text, html: nil, replace: replace)
-            }
         case "strip-formatting":
             let clean = PlainTextClean.normalize(text)
             guard !clean.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {

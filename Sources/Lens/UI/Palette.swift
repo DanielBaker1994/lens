@@ -332,17 +332,20 @@ final class PaletteModel {
         default: nil
         }
     }
-    /// Grammar fast…: the paste box's text (prefilled with the clipboard)
+    /// Grammar fast…: the paste box's text (prefilled with the clipboard, or the text Fix Writing… read from the app's field)
     var grammarText = ""
     /// Grammar fast…: why the last ⌘⏎ did nothing ("Nothing to polish: the box is empty"), or why a polish was refused
     var grammarError: String?
-    /// Grammar fast…: the engine (kept across openings), the polished text shown under the input (never on the clipboard
-    /// until a copy), the busy engine, the one-line summary, the transient "Copied ✓", the ⌘P prompt view, the ⌘H history rail.
+    /// Grammar fast…: the engine (kept across openings), the result shown under the input (never on the clipboard until a copy button),
+    /// the engine of the run going on now (a run outlives the window), the one-line summary, the button that shows "Copied ✓",
+    /// the ⌘P prompt view, the ⌘H history rail.
     var grammarEngine = GrammarEngine.stored()
     var grammarOutput: String?
     var grammarBusy: GrammarEngine?
     var grammarSummary: String?
-    var grammarCopied = false
+    var grammarCopied: GrammarCopy.Format?
+    /// the app the text came from (Fix Writing…: "Outlook Web", "Webex"); nil = typed or pasted
+    var grammarSource: String?
     var grammarShowPrompt = false
     var grammarShowHistory = false
     var grammarHistory = GrammarHistory.load()
@@ -350,11 +353,11 @@ final class PaletteModel {
     /// which pane has the keyboard (⌘C copies the result when it is the output); `grammarFocusRequest` moves it (Tab)
     var grammarOutputFocused = false
     var grammarFocusRequest: GrammarPane?
-    /// Apple FM's status when the window opened (dimmed with the reason when it can't run)
-    var grammarFMReason: String?
     enum GrammarPane { case input, output }
-    /// The Apple FM ⓘ card (why it can't run, where Lens looks) is up: Esc or a click anywhere else closes it.
-    var grammarShowFMInfo = false
+    /// the window shows the entry that is running now (the result pane says "Polishing…")
+    var grammarViewingRun: Bool { grammarCurrentEntry.flatMap { grammarHistory.entry($0) }?.isRunning == true }
+    /// the copy buttons of the shown result (plain prose → one Copy; Markdown → Email · Webex · Markdown)
+    var grammarCopyButtons: [GrammarCopy.Format] { grammarOutput.map(GrammarCopy.buttons(forResult:)) ?? [] }
     /// Outlook only: the email thread captured when Grammar fast opened (nil = none), whether ⌘T has it on (default on), and the read-only
     /// preview of exactly what is sent (shown in the same overlay as the prompt)
     var grammarThread: ThreadContext?
@@ -367,7 +370,7 @@ final class PaletteModel {
         guard grammarThread != nil else { return }
         grammarUseThread.toggle()
         grammarError = nil
-        Log.info("grammar", "thread context: \(grammarUseThread ? "on" : "off")\(grammarUseThread && grammarEngine == .appleFM ? " (Apple FM: Sonnet is used for the run)" : "")")
+        Log.info("grammar", "thread context: \(grammarUseThread ? "on" : "off")")
     }
     /// the status line's click: show / hide what is sent
     func toggleGrammarThreadPreview() {
@@ -393,7 +396,7 @@ final class PaletteModel {
     func closeQuick() { quickActions = nil; quickParent = nil; quickRow = nil; quickQuery = ""; quickSelected = 0 }
     func moveQuick(_ delta: Int) { if let i = QuickActionCursor.move(quickShown, from: quickSelected, delta: delta) { quickSelected = i } }
 
-    /// ⌘1–⌘3 / a click: the engine for the next polish, remembered. Apple FM that can't run says why (strip + hover), never silently.
+    /// ⌘1 / ⌘2 / a click: the engine for the next polish, remembered.
     func setGrammarEngine(_ e: GrammarEngine) {
         grammarEngine = e
         e.store()
@@ -416,8 +419,9 @@ final class PaletteModel {
         }
     }
 
-    /// Removes any history or draft entry immediately with zero confirmation prompt.
+    /// Removes any history or draft entry immediately with zero confirmation prompt (a running one is cancelled by Activity, not here).
     func removeGrammarEntry(_ id: String) {
+        guard grammarHistory.entry(id)?.isRunning != true else { return }
         grammarHistory.remove(id: id)
         grammarHistory.save()
         if grammarCurrentEntry == id { grammarCurrentEntry = nil }
@@ -431,33 +435,23 @@ final class PaletteModel {
         grammarShowPrompt = false; grammarShowThread = false
         grammarFocusRequest = .input
     }
-    /// A history or draft entry: recalls its original (and result if polished) + engine.
+    /// A history entry: shows its original, and its result (done), its running state, or why it failed (the text stays in the box).
     func recallGrammar(_ e: GrammarHistory.Entry) {
-        if e.isDraft {
-            grammarText = e.original; grammarOutput = nil; grammarSummary = nil; grammarEngine = e.engine; e.engine.store()
-            grammarCurrentEntry = e.id; grammarError = nil; grammarShowPrompt = false
+        grammarText = e.original; grammarEngine = e.engine; if e.legacyEngine == nil { e.engine.store() }
+        grammarCurrentEntry = e.id; grammarShowPrompt = false; grammarShowThread = false
+        grammarOutput = nil; grammarSummary = nil; grammarError = nil
+        if e.isRunning {
+            Log.info("grammar", "history: showing the running polish, \(e.original.count) chars")
+        } else if e.isDraft {
+            grammarError = e.error
             grammarFocusRequest = .input
             Log.info("grammar", "history: recalled draft, \(e.original.count) chars")
-            return
+        } else {
+            grammarOutput = e.polished
+            grammarSummary = GrammarFast.summary(seconds: e.durationSeconds, engineTitle: e.engineTitle, changes: GrammarFast.changeCount(original: e.original, polished: e.polished))
+                .replacingOccurrences(of: "Polished", with: e.usedThread ? "From history · with thread" : "From history")
+            Log.info("grammar", "history: recalled \(e.engineTitle), \(e.original.count) chars")
         }
-        grammarText = e.original; grammarOutput = e.polished; grammarEngine = e.engine; e.engine.store()
-        grammarCurrentEntry = e.id; grammarError = nil; grammarShowPrompt = false
-        grammarSummary = GrammarFast.summary(seconds: e.durationSeconds, engine: e.engine, changes: GrammarFast.changeCount(original: e.original, polished: e.polished))
-            .replacingOccurrences(of: "Polished", with: e.usedThread ? "From history · with thread" : "From history")
-        Log.info("grammar", "history: recalled \(e.engine.title), \(e.original.count) chars")
-    }
-    /// ⌃C / ⌘⇧C / the Copy button: the polished text goes to the clipboard, only now. Returns false when there is none.
-    @discardableResult
-    func copyGrammarOutput() -> Bool {
-        guard let out = grammarOutput, !out.isEmpty else {
-            grammarError = grammarBusy != nil ? "Still polishing: copy when the result appears" : "Nothing to copy yet: ⌘⏎ polishes the text first"
-            return false
-        }
-        TextIO.setClipboard(out)
-        grammarCopied = true
-        Log.info("grammar", "copied the polished text (\(out.count) chars)")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { [weak self] in self?.grammarCopied = false }
-        return true
     }
 
     /// The text of a part (Send shows its label).
@@ -1069,6 +1063,8 @@ struct PaletteView: View {
     var selectChrome: (ChromeItem) -> Void = { _ in }
     var switchChromeScope: (ChromeScope) -> Void = { _ in }
     var searchChromeWeb: (String) -> Void = { _ in }
+    /// a Grammar fast copy button (the app makes the clipboard content from the result file)
+    var copyGrammar: ((GrammarCopy.Format) -> Void)?
 
     @FocusState private var searchFocused: Bool
     @FocusState private var sshFocus: PaletteModel.SSHField?
@@ -1103,7 +1099,7 @@ struct PaletteView: View {
         .onChange(of: model.scp.part) { _, p in if case .scpLine = model.mode { scpFocus = p.isText ? p : nil } }
     }
 
-    /// ⌘K: the action card at the bottom right above the footer; a click anywhere else closes it. Same layer: the Apple FM ⓘ card.
+    /// ⌘K: the action card at the bottom right above the footer; a click anywhere else closes it.
     @ViewBuilder private var quickLayer: some View {
         if model.quickOpen {
             ZStack(alignment: .bottomTrailing) {
@@ -1111,11 +1107,6 @@ struct PaletteView: View {
                 QuickMenuCard(model: model, run: runQuick).padding(.trailing, 12).padding(.bottom, 40)
             }
             .transition(.opacity)
-        } else if model.grammarShowFMInfo, let reason = model.grammarFMReason {
-            ZStack(alignment: .topLeading) {
-                Color.black.opacity(0.22).contentShape(Rectangle()).onTapGesture { model.grammarShowFMInfo = false }
-                AppleFMInfoCard(reason: reason).padding(.leading, 120).padding(.top, 118)
-            }
         }
     }
 
@@ -1882,8 +1873,6 @@ struct PaletteView: View {
             Group {
                 if let e = model.grammarError {
                     Label(e, systemImage: "exclamationmark.triangle").font(.system(size: 12)).foregroundStyle(.orange).lineLimit(1)
-                } else if let reason = model.grammarFMReason, model.grammarEngine == .appleFM {
-                    Label(reason, systemImage: "info.circle").font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
                 } else { Text(GrammarFast.hint).font(.system(size: 12)).foregroundStyle(.tertiary) }
             }
             .frame(maxWidth: .infinity, alignment: .leading).frame(height: 18)
@@ -1904,7 +1893,7 @@ struct PaletteView: View {
         }
     }
 
-    /// `[clock]  Sonnet ⌘1 · Haiku ⌘2 · Apple FM ⌘3 ………… Prompt ⌘P`
+    /// `[clock]  Sonnet ⌘1 · Haiku ⌘2 ………… Prompt ⌘P`
     private var grammarToolbar: some View {
         HStack(spacing: 8) {
             Button { model.grammarShowHistory.toggle() } label: {
@@ -1917,30 +1906,17 @@ struct PaletteView: View {
             HStack(spacing: 2) {
                 ForEach(GrammarEngine.allCases, id: \.self) { e in
                     let on = e == model.grammarEngine
-                    let dim = e == .appleFM && model.grammarFMReason != nil
-                    HStack(spacing: 0) {
-                    Button { if dim { model.grammarShowFMInfo = true } else { model.setGrammarEngine(e) } } label: {
+                    Button { model.setGrammarEngine(e) } label: {
                         Text(e.title).font(.system(size: 12, weight: on ? .semibold : .medium))
                         .foregroundStyle(on ? AnyShapeStyle(LensInk.onPill) : AnyShapeStyle(LensInk.dim))
-                        .opacity(dim && !on ? 0.55 : 1)
                         .padding(.horizontal, 12).padding(.vertical, 4)
                         .lensPill(on)
                         .contentShape(Capsule())
                     }
                     .buttonStyle(.plain).focusable(false).focusEffectDisabled()
-                    .help(dim ? "\(e.title): \(model.grammarFMReason ?? "")" : "\(e.title) (Tab to switch)")
+                    .help("\(e.title) (Tab to switch)")
                     .accessibilityLabel("\(e.title) engine")
                     .accessibilityAddTraits(on ? .isSelected : [])
-                    if dim {   // Apple FM can't run: a small ⓘ says why (click it, or the greyed segment)
-                        Button { model.grammarShowFMInfo.toggle() } label: {
-                            Image(systemName: "info.circle").font(.system(size: 12))
-                                .foregroundStyle(model.grammarShowFMInfo ? LensInk.accent : LensInk.warning)
-                                .frame(width: 22, height: 22).contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain).focusable(false).focusEffectDisabled()
-                        .help("Why Apple FM isn't available").accessibilityLabel("Why Apple FM isn't available")
-                    }
-                    }
                 }
             }
             .padding(3)
@@ -1963,10 +1939,9 @@ struct PaletteView: View {
         .frame(height: 30)
     }
 
-    /// `Thread context ⌘T`: on by default whenever a thread was captured; Apple FM can't use it (dimmed + tip, the run uses Sonnet)
+    /// `Thread context ⌘T`: on by default whenever a thread was captured
     private func grammarThreadChip(_ thread: ThreadContext) -> some View {
         let on = model.grammarUseThread
-        let fm = model.grammarEngine == .appleFM
         return Button { model.toggleGrammarThread() } label: {
             HStack(spacing: 5) {
                 Image(systemName: on ? "checkmark.square.fill" : "square").font(.system(size: 11))
@@ -1974,13 +1949,12 @@ struct PaletteView: View {
                 Text("⌘T").font(.system(size: 10)).opacity(0.55)
             }
             .foregroundStyle(on ? AnyShapeStyle(LensInk.onPill) : AnyShapeStyle(LensInk.dim))
-            .opacity(fm ? 0.55 : 1)
             .padding(.horizontal, 11).padding(.vertical, 5)
             .lensPill(on, off: Color.primary.opacity(0.06))
             .contentShape(Capsule())
         }
         .buttonStyle(.plain).focusable(false).focusEffectDisabled()
-        .help(fm ? ThreadContext.tip : "Send the email thread with your text (⌘T)")
+        .help("Send the email thread with your text (⌘T)")
         .accessibilityLabel("Thread context").accessibilityValue(on ? "on" : "off")
     }
 
@@ -2020,7 +1994,7 @@ struct PaletteView: View {
             .buttonStyle(.plain).focusable(false).focusEffectDisabled()
             .help("Start a new polish").accessibilityLabel("New polish")
             if model.grammarHistory.entries.isEmpty {
-                Text("Polishes and drafts\nappear here").font(.system(size: 11)).foregroundStyle(.tertiary).padding(.top, 8).padding(.horizontal, 4)
+                Text("Polishes, runs and drafts\nappear here").font(.system(size: 11)).foregroundStyle(.tertiary).padding(.top, 8).padding(.horizontal, 4)
                 Spacer(minLength: 0)
             } else {
                 ScrollView {
@@ -2032,10 +2006,13 @@ struct PaletteView: View {
                                     VStack(alignment: .leading, spacing: 1) {
                                         Text(e.title).font(.system(size: 12)).lineLimit(1).foregroundStyle(on ? Color.primary : Color.primary.opacity(0.85))
                                         HStack(spacing: 4) {
-                                            if e.isDraft {
-                                                Text("Draft").font(.system(size: 9.5, weight: .semibold)).foregroundStyle(LensInk.warning)
+                                            if e.isDraft && !e.isRunning {
+                                                Text(e.error == nil ? "Draft" : "Not polished").font(.system(size: 9.5, weight: .semibold)).foregroundStyle(LensInk.warning)
+                                            } else if e.isRunning {
+                                                ProgressView().controlSize(.mini).scaleEffect(0.7).frame(width: 10, height: 10)
+                                                Text("Running").font(.system(size: 9.5, weight: .semibold)).foregroundStyle(LensInk.accent)
                                             } else {
-                                                Text(e.engine.title).font(.system(size: 10)).foregroundStyle(.tertiary)
+                                                Text(e.engineTitle).font(.system(size: 10)).foregroundStyle(.tertiary)
                                             }
                                             Text("· \(RecentFiles.age(e.createdAt, now: Date()))").font(.system(size: 10)).foregroundStyle(.tertiary)
                                         }
@@ -2045,14 +2022,14 @@ struct PaletteView: View {
                                 }
                                 .buttonStyle(.plain).focusable(false).focusEffectDisabled()
                                 .accessibilityLabel(e.isDraft ? "Draft: \(e.title)" : "History: \(e.title)")
-                                Button { model.removeGrammarEntry(e.id) } label: {
+                                if !e.isRunning { Button { model.removeGrammarEntry(e.id) } label: {
                                     Image(systemName: "xmark").font(.system(size: 9.5, weight: .semibold))
                                         .foregroundStyle(LensInk.dim.opacity(0.75))
                                         .frame(width: 18, height: 18)
                                         .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain).focusable(false).focusEffectDisabled()
-                                .help("Remove from history").accessibilityLabel("Remove \(e.title)")
+                                .help("Remove from history").accessibilityLabel("Remove \(e.title)") }
                             }
                             .padding(.leading, 8).padding(.trailing, 4).padding(.vertical, 5)
                             .background(on ? LensInk.accent.opacity(0.22) : .clear, in: RoundedRectangle(cornerRadius: 7))
@@ -2067,7 +2044,7 @@ struct PaletteView: View {
         .overlay(alignment: .trailing) { Rectangle().fill(Color.white.opacity(0.07)).frame(width: 1) }
     }
 
-    private var grammarHasResult: Bool { model.grammarOutput != nil || model.grammarBusy != nil }
+    private var grammarHasResult: Bool { model.grammarOutput != nil || model.grammarViewingRun }
 
     /// Input; once a polish is running or done, the result sits under it with its summary and the Copy button.
     private var grammarEditor: some View {
@@ -2093,31 +2070,14 @@ struct PaletteView: View {
     private var grammarResult: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                if let busy = model.grammarBusy {
+                if model.grammarViewingRun, let busy = model.grammarBusy {
                     ProgressView().controlSize(.small)
                     Text("Polishing with \(busy.title)…").font(.system(size: 12)).foregroundStyle(.secondary)
                 } else {
                     Text(model.grammarSummary ?? "Polished").font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer()
-                if model.grammarCopied {
-                    Label(GrammarFast.copiedMessage, systemImage: "checkmark").labelStyle(.titleOnly)
-                        .font(.system(size: 12, weight: .semibold)).foregroundStyle(LensInk.accent)
-                }
-                Button { model.copyGrammarOutput() } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "doc.on.doc").font(.system(size: 11))
-                        Text("Copy").font(.system(size: 12, weight: .medium))
-                        Text("⌃C").font(.system(size: 10)).opacity(0.55)
-                    }
-                    .foregroundStyle(model.grammarOutput == nil ? AnyShapeStyle(LensInk.dim) : AnyShapeStyle(LensInk.onPill))
-                    .padding(.horizontal, 11).padding(.vertical, 4)
-                    .lensPill(model.grammarOutput != nil, off: Color.primary.opacity(0.06))
-                    .contentShape(Capsule())
-                }
-                .buttonStyle(.plain).focusable(false).focusEffectDisabled()
-                .disabled(model.grammarOutput == nil)
-                .help("Copy the polished text to the clipboard (⌃C)").accessibilityLabel("Copy polished text")
+                ForEach(model.grammarCopyButtons, id: \.self) { f in grammarCopyButton(f) }
             }
             .frame(height: 24)
             Group {
@@ -2136,6 +2096,32 @@ struct PaletteView: View {
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(LensInk.accent.opacity(0.25)))
         }
         .frame(maxHeight: .infinity)
+    }
+
+    /// One copy button: `Copy` (plain prose) or `Copy for Email` · `Copy for Webex` · `Copy Markdown`; the one used says `Copied ✓`.
+    /// The default one (⌃C / ⌘⇧C) carries the shortcut hint: it follows the app the window was opened over.
+    private func grammarCopyButton(_ f: GrammarCopy.Format) -> some View {
+        let done = model.grammarCopied == f
+        let isDefault = model.grammarOutput.map { out in
+            GrammarCopy.defaultFormat(target: model.grammarCurrentEntry.flatMap { model.grammarHistory.entry($0) }?.target, result: out) == f
+        } ?? false
+        return Button { copyGrammar?(f) } label: {
+            HStack(spacing: 5) {
+                Image(systemName: done ? "checkmark" : "doc.on.doc").font(.system(size: 11))
+                Text(done ? GrammarFast.copiedMessage : f.title).font(.system(size: 12, weight: .medium))
+                if isDefault && !done { Text("⌃C").font(.system(size: 10)).opacity(0.55) }
+            }
+            .foregroundStyle(AnyShapeStyle(LensInk.onPill))
+            .padding(.horizontal, 11).padding(.vertical, 4)
+            .lensPill(true)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain).focusable(false).focusEffectDisabled()
+        .help(f == .email ? "Rich text for an email body (HTML), made from the saved result file"
+              : f == .webex ? "Markdown the way Webex takes it (tables become a code block)"
+              : f == .markdown ? "The result as Markdown, as saved"
+              : "Copy the polished text to the clipboard")
+        .accessibilityLabel(f.title)
     }
 
     /// Floating read-only Prompt Preview overlay: never replaces or hijacks the user's text editor underneath.

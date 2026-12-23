@@ -4,8 +4,8 @@ import Testing
 
 @Suite struct DoctorTests {
     func report(ax: Bool = true, mdgen: String? = "/bin/mdgen", rex: String? = "/bin/rex",
-                bench: DoctorReport.Benchmark? = nil, errors: [String] = [], settings: Bool = true) -> DoctorReport {
-        DoctorReport(accessibility: ax, ai: .init(usable: true, status: "available", benchmark: bench),
+                errors: [String] = [], settings: Bool = true) -> DoctorReport {
+        DoctorReport(accessibility: ax,
                      mdgenPath: mdgen, rexPath: rex,
                      settings: .init(exists: settings, actionCount: 12, errors: errors),
                      dictionaryWords: 3, ssh: .init(iniExists: true, iniHosts: 2, iniFolders: 5, sshConfigHosts: 7),
@@ -20,7 +20,7 @@ import Testing
         #expect(t.contains("3 words"))
         #expect(t.contains("2 ssh.ini host(s), 5 folder(s), 7 in ~/.ssh/config"))
         #expect(t.contains("⌃⌥⇧⌘Space"))
-        #expect(!t.contains("AI benchmark"))
+        #expect(!t.contains("Apple AI") && !t.contains("benchmark"))
     }
 
     /// The Rex line: found + server answering, found + server down, not found.
@@ -59,13 +59,6 @@ import Testing
         let none = DoctorReport.formatText(report(settings: false))
         #expect(!none.contains("settings.toml") && !none.contains("Settings") && !none.contains("Config file"))
         #expect(DoctorReport.formatText(report(settings: true)).contains("Config file"))
-    }
-
-    @Test func benchmarkLines() {
-        let pass = DoctorReport.formatText(report(bench: .init(seconds: 0.42, passed: true, detail: "fixed")))
-        #expect(pass.contains("0.42s, pass"))
-        let fail = DoctorReport.formatText(report(bench: .init(seconds: 1.5, passed: false, detail: "output unchanged")))
-        #expect(fail.contains("FAIL"))
     }
 
     @Test func encodesToJSON() throws {
@@ -120,7 +113,7 @@ import Testing
     }
 
     @Test func doctorUsesTheAppsState() {
-        var r = DoctorReport(accessibility: false, ai: .init(usable: true, status: ""), mdgenPath: nil, rexPath: nil,
+        var r = DoctorReport(accessibility: false, mdgenPath: nil, rexPath: nil,
                              settings: .init(exists: true, actionCount: 1, errors: []), dictionaryWords: 0,
                              ssh: .init(iniExists: true, iniHosts: 0, iniFolders: 0, sshConfigHosts: 0), hotkey: "")
         r.appRunning = false

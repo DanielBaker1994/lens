@@ -11,8 +11,7 @@ final class ReviewDrawerModel {
     var appName: String = ""
     var isApplying: Bool = false
     var isEmail: Bool = true
-    var appleFMDisabledReason: String?
-    var haikuDisabledReason: String?
+    var fixWritingDisabledReason: String?
 
     var selectedIssue: WritingIssue? {
         guard !issues.isEmpty else { return nil }
@@ -52,7 +51,7 @@ final class ReviewDrawerModel {
 
 /// Anchored Liquid Glass Review Drawer that opens directly beneath the floating Lens orb.
 /// Supports instant 1-click local fixes, batch "Fix all safe issues", Dismiss, Add to Dictionary,
-/// explicit Apple FM / Haiku / Strip formatting triggers (greyed out when unavailable),
+/// an explicit Fix Writing… (opens the Grammar fast window) / Strip formatting trigger (greyed out when unavailable),
 /// switching to the full Actions palette (Tab), and keyboard navigation (↑/↓/⌃N/⌃P/J/K, ⌥↑/⌥↓ pages, ⌘↑/⌘↓ ends,
 /// ⌘1–⌘9, ⏎/⇧⏎/⌫/D/A/Tab, ⌘K ⚙ menu, Esc).
 @MainActor
@@ -61,8 +60,7 @@ final class ReviewDrawer {
     var onFixAllSafe: (([WritingIssue]) -> Void)?
     var onDismiss: ((WritingIssue) -> Void)?
     var onAddToDictionary: ((WritingIssue) -> Void)?
-    var onRunAppleFM: (() -> Void)?
-    var onRunHaiku: (() -> Void)?
+    var onFixWriting: (() -> Void)?
     var onStripFormatting: (() -> Void)?
     var onSwitchToActions: (() -> Void)?
     var onOpenDictionary: (() -> Void)?
@@ -87,8 +85,7 @@ final class ReviewDrawer {
         issues: [WritingIssue],
         appName: String,
         isEmail: Bool,
-        appleFMDisabledReason: String?,
-        haikuDisabledReason: String?,
+        fixWritingDisabledReason: String?,
         anchorPill: NSRect?,
         windowFrame: CGRect?,
         targetPID: pid_t
@@ -101,8 +98,7 @@ final class ReviewDrawer {
         model.issues = issues
         model.appName = appName
         model.isEmail = isEmail
-        model.appleFMDisabledReason = appleFMDisabledReason
-        model.haikuDisabledReason = haikuDisabledReason
+        model.fixWritingDisabledReason = fixWritingDisabledReason
         model.selectedIndex = 0
         model.isApplying = false
 
@@ -123,8 +119,7 @@ final class ReviewDrawer {
                 },
                 onDismiss: { [weak self] issue in self?.onDismiss?(issue) },
                 onAddDict: { [weak self] issue in self?.onAddToDictionary?(issue) },
-                onAppleFM: { [weak self] in self?.onRunAppleFM?() },
-                onHaiku: { [weak self] in self?.onRunHaiku?() },
+                onFixWriting: { [weak self] in self?.onFixWriting?() },
                 onStrip: { [weak self] in self?.onStripFormatting?() },
                 onSwitchActions: { [weak self] in self?.onSwitchToActions?() },
                 onSettings: { [weak self] in self?.onOpenSettingsMenu?(nil) },
@@ -325,8 +320,7 @@ private struct ReviewDrawerView: View {
     let onFixAll: () -> Void
     let onDismiss: (WritingIssue) -> Void
     let onAddDict: (WritingIssue) -> Void
-    let onAppleFM: () -> Void
-    let onHaiku: () -> Void
+    let onFixWriting: () -> Void
     let onStrip: () -> Void
     let onSwitchActions: () -> Void
     let onSettings: () -> Void
@@ -468,21 +462,14 @@ private struct ReviewDrawerView: View {
 
             Divider().opacity(0.30)
 
-            // Engine bar: AI engines & Strip formatting (unavailable engines visibly greyed out).
+            // Action bar: Fix Writing… & Strip formatting (unavailable engines visibly greyed out).
             HStack(spacing: 6) {
                 engineChip(
-                    title: "Apple FM",
-                    symbol: "cpu",
-                    disabledReason: model.appleFMDisabledReason,
-                    tooltip: "Fast on-device grammar & spelling fix (before/after diff)",
-                    action: onAppleFM
-                )
-                engineChip(
-                    title: "Haiku",
-                    symbol: "sparkles",
-                    disabledReason: model.haikuDisabledReason,
-                    tooltip: "Flexible grammar & writing polish via Haiku (before/after diff)",
-                    action: onHaiku
+                    title: GrammarFast.fixWritingTitle,
+                    symbol: "wand.and.sparkles",
+                    disabledReason: model.fixWritingDisabledReason,
+                    tooltip: "Polish with Sonnet in the Grammar fast window (the text is copied from there, never typed into the app)",
+                    action: onFixWriting
                 )
                 if model.isEmail {
                     engineChip(

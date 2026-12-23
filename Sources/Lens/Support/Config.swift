@@ -34,8 +34,6 @@ struct Config: Sendable {
     var hasRetiredHotkeyLine: Bool { settings["hotkey"] != nil || hotkeyTable["here"] != nil }
     /// Proactive live checking + status indicator in email/Webex compose fields (on by default unless the file sets `grammar_badge = false`).
     var grammarBadge: Bool { settings["grammar_badge"]?.bool ?? true }
-    /// Use Apple's on-device Foundation Models for fast offline grammar fixes when available (on by default unless the file sets `apple_ai = false`).
-    var appleAI: Bool { settings["apple_ai"]?.bool ?? true }
 
     /// Every top-level string setting as LENS_<KEY> for action commands.
     var environment: [String: String] {

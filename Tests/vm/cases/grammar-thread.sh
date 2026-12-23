@@ -2,7 +2,7 @@
 # in last-request.txt and the context file in last-context.md of the agent folder). #thread = reply with rough notes above a 4-message
 # quoted chain (Anna Lee, Daniel Baker = the owner, Raj Patel, Anna Lee); #pane = reading pane with 3 messages, compose empty.
 # Checks: the thread is read when the window opens (log: source / messages), the chip + status line (screenshots), ⌘⏎ sends
-# `with context CTXFILE` and the file holds the thread, ⌘T off sends none, Apple FM falls back to Sonnet, a copied thread is refused,
+# `with context CTXFILE` and the file holds the thread, ⌘T off sends none, a copied thread is refused,
 # the history keeps usedThread but no thread text. Screenshots: ~/lens/runs/grammar-thread-*.png.  Usage: Tests/vm/lens-vm run grammar-thread 240
 . ~/lens/bin/g.sh
 mkdir -p ~/lens/runs
@@ -55,18 +55,9 @@ key 36 cmd; wait_polished 2
 check "…the request has no context" '! grep -q "with context" "$AG/last-request.txt" && [ ! -e "$AG/last-context.md" ]'
 check "…the history entry has usedThread false" 'last_json | grep -q "\"usedThread\": false"'
 
-# 4. Apple FM with the thread on: Sonnet runs and says so
-key 17 cmd; key 20 cmd; sleep 0.4; snap 4-applefm-chip
-key 45 cmd; printf 'say yes' | pbcopy; key 9 cmd; sleep 0.3
-key 36 cmd; wait_polished 3; sleep 0.3; snap 4b-applefm-fallback
-check "…Apple FM falls back to Sonnet" 'new | grep -q "grammar: started (Sonnet).*Apple FM can.t use the thread"'
-check "…and the request carried the context" 'grep -q "with context" "$AG/last-request.txt"'
-check "…the entry's engine is sonnet" 'last_json | grep -q "\"engine\": \"sonnet\""'
-key 18 cmd
-
 # 5. an empty box with the thread drafts a reply
-key 45 cmd; sleep 0.3; key 36 cmd; wait_polished 4
-check "an empty box + thread polishes (drafts)" 'new | grep -c "grammar: started" | grep -q 4 && new | grep -q "started (Sonnet): 0 chars, with thread"'
+key 45 cmd; sleep 0.3; key 36 cmd; wait_polished 3
+check "an empty box + thread polishes (drafts)" 'new | grep -c "grammar: started" | grep -q 3 && new | grep -q "started (Sonnet): 0 chars, with thread"'
 
 # 6. a reply that copies the thread is refused
 close_palette

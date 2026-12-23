@@ -46,6 +46,9 @@ leap when the intent is clear.
 - The writer's voice, tone, person and tense. Casual stays casual, blunt stays blunt.
 - The spelling variety used (British or American). Never translate.
 - The Markdown structure: lists stay lists, headings stay headings, tables and code blocks stay as they are.
+- Markdown only when the text needs it: if it clearly has structure (several items, steps, a table, sections), you MAY
+  return it as Markdown (a list, a table, short headings). An ordinary message stays plain prose, with no bullets,
+  bold or headings added. Never add structure for its own sake.
 - Roughly the length: don't change it much beyond what the improvements need. Don't summarise.
 
 If the text is already fine, leave the file unchanged and reply `done`.

@@ -44,22 +44,6 @@ public struct ShotHistoryStatus: Encodable, Sendable, Equatable {
 }
 
 public struct DoctorReport: Encodable, Sendable, Equatable {
-    public struct Benchmark: Encodable, Sendable, Equatable {
-        public var seconds: Double
-        public var passed: Bool
-        public var detail: String
-        public init(seconds: Double, passed: Bool, detail: String) {
-            self.seconds = seconds; self.passed = passed; self.detail = detail
-        }
-    }
-    public struct AI: Encodable, Sendable, Equatable {
-        public var usable: Bool
-        public var status: String
-        public var benchmark: Benchmark?
-        public init(usable: Bool, status: String, benchmark: Benchmark? = nil) {
-            self.usable = usable; self.status = status; self.benchmark = benchmark
-        }
-    }
     public struct Settings: Encodable, Sendable, Equatable {
         public var exists: Bool
         public var actionCount: Int
@@ -104,7 +88,6 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
     public var permissions: PermissionSnapshot?
     /// false = `Lens doctor` found no running Lens, so no permission state is known (the terminal's own grants are not Lens's).
     public var appRunning: Bool = true
-    public var ai: AI
     public var mdgenPath: String?
     public var rexPath: String?
     /// the Rex server answered `rex whoami` (nil = not checked, or Rex not found)
@@ -149,9 +132,9 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
         return ("!!", "needs claude on PATH")
     }
 
-    public init(accessibility: Bool, ai: AI, mdgenPath: String?, rexPath: String?, settings: Settings,
+    public init(accessibility: Bool, mdgenPath: String?, rexPath: String?, settings: Settings,
                 dictionaryWords: Int, ssh: SSH, hotkey: String) {
-        self.accessibility = accessibility; self.ai = ai; self.mdgenPath = mdgenPath; self.rexPath = rexPath
+        self.accessibility = accessibility; self.mdgenPath = mdgenPath; self.rexPath = rexPath
         self.settings = settings; self.dictionaryWords = dictionaryWords; self.ssh = ssh; self.hotkey = hotkey
     }
 
@@ -169,10 +152,6 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
             line("!!", "Permissions", PermissionWalk.notRunningDoctor)
         } else {
             line(r.accessibility ? "ok" : "!!", "Accessibility", r.accessibility ? "granted" : "not granted (run: Lens permissions)")
-        }
-        line(r.ai.usable ? "ok" : "--", "Apple AI", r.ai.status)
-        if let b = r.ai.benchmark {
-            line(b.passed ? "ok" : "!!", "AI benchmark", String(format: "%.2fs, %@: %@", b.seconds, b.passed ? "pass" : "FAIL", b.detail))
         }
         if r.haikuReady {
             line("ok", "Haiku", "mdgen \(r.mdgenPath ?? "") + rex \(r.rexPath ?? "")")
@@ -216,6 +195,7 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
             + (scpPam ? "; [pam] servers need sshpass on PATH" : ""))
         let g = r.grammarWay
         line(g.mark, "Grammar fast", g.text)
+        line("ok", "Grammar results", "each result is saved as <timestamp>.md (0600) in ~/Library/Application Support/lens/grammar-results/ and kept with the history (30 newest); Copy for Email / Webex / Markdown are made from that file; grammar never writes into another app")
         line("ok", "Grammar thread", "Outlook / Outlook Web: Thread context reads the quoted chain or the reading pane (⌘T; Sonnet · Haiku; never attachments); desktop Outlook untested")
         line("ok", "Grammar prompt", r.grammarPromptFile.map { "\($0) (your copy; delete it to restore the built-in default)" } ?? "built-in default (Edit Grammar Prompt… makes your own copy)")
         line(r.hotkey == "none" ? "--" : "ok", "Hotkeys", r.hotkey)

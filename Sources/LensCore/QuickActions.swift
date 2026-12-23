@@ -104,8 +104,8 @@ public enum QuickCatalog {
     static let serversRow = QuickAction(id: "ssh.servers", title: "Edit Servers & Folders…", subtitle: "~/external/lens/ssh.ini", symbol: "server.rack", section: "Config", keywords: ["ssh.ini", "hosts", "folders"])
     static let configRow = QuickAction(id: "ssh.config", title: "Edit SSH Config…", subtitle: "~/.ssh/config", symbol: "doc.text", keywords: ["ssh_config", "hosts"])
 
-    /// Tools list, the highlighted row. `appleFMReason` non-nil = Apple FM can't run; `path`/`localPath` for a path row.
-    public static func toolsRow(kind: QuickRowKind, title: String, appleFMReason: String?, path: Bool = false, localPath: Bool = false) -> [QuickAction] {
+    /// Tools list, the highlighted row. `path`/`localPath` for a path row.
+    public static func toolsRow(kind: QuickRowKind, title: String, path: Bool = false, localPath: Bool = false) -> [QuickAction] {
         switch kind {
         case .sshScp:
             return [QuickAction(id: "open", title: "Open SSH & SCP", symbol: "terminal", shortcut: "⏎")]
@@ -114,8 +114,6 @@ public enum QuickCatalog {
             return [QuickAction(id: "open", title: "Open \(title)", symbol: "wand.and.sparkles", shortcut: "⏎"),
                     QuickAction(id: "grammar.open.sonnet", title: "Open with Sonnet", symbol: "sparkle", keywords: ["engine", "model"]),
                     QuickAction(id: "grammar.open.haiku", title: "Open with Haiku", symbol: "bolt", keywords: ["engine", "model", "fast"]),
-                    QuickAction(id: "grammar.open.appleFM", title: "Open with Apple FM", subtitle: appleFMReason, symbol: "apple.intelligence", disabledReason: appleFMReason,
-                                keywords: ["engine", "model", "on-device", "apple intelligence"]),
                     QuickAction(id: "grammar.edit-prompt", title: "Edit Grammar Prompt…", symbol: "pencil", keywords: ["claude.md", "instructions"]),
                     keysRow, logsRow]
         case .formatText:
@@ -130,15 +128,17 @@ public enum QuickCatalog {
         }
     }
 
-    /// Inside `Grammar fast…` (Raycast-grouped: Polish + Engines together, then View & History, then Prompt & Data; no ⌘1–⌘3 clutter).
-    public static func grammar(engine: GrammarEngine, appleFMReason: String?, hasOutput: Bool, hasHistory: Bool, showPrompt: Bool, showHistory: Bool, busy: Bool) -> [QuickAction] {
+    /// Inside `Grammar fast…` (Raycast-grouped: Polish + Copy + Engines together, then View & History, then Prompt & Data; no ⌘1 / ⌘2 clutter).
+    public static func grammar(engine: GrammarEngine, copyButtons: [GrammarCopy.Format], hasHistory: Bool, showPrompt: Bool, showHistory: Bool, busy: Bool) -> [QuickAction] {
         var out = [QuickAction(id: "grammar.polish", title: "Polish Now", symbol: "wand.and.sparkles", shortcut: "⌘⏎", section: "Polish",
                                disabledReason: busy ? "A polish is running" : nil, keywords: ["run", "fix"])]
-        if hasOutput { out.append(QuickAction(id: "grammar.copy", title: "Copy Polished Result", symbol: "doc.on.doc", shortcut: "⌃C", keywords: ["clipboard"])) }
+        // the same buttons as the result screen: one Copy for plain prose; Email · Webex · Markdown for a Markdown result
+        for (i, f) in copyButtons.enumerated() {
+            out.append(QuickAction(id: "grammar.copy.\(f.rawValue)", title: f.title, symbol: "doc.on.doc", shortcut: i == 0 ? "⌃C" : nil, keywords: ["clipboard", "copy", "paste"]))
+        }
         for e in GrammarEngine.allCases {
-            let off = e == .appleFM ? appleFMReason : nil
-            out.append(QuickAction(id: "grammar.engine.\(e.rawValue)", title: "Use \(e.title)", subtitle: e == engine ? "In use" : off,
-                                   symbol: e == engine ? "checkmark.circle" : "cpu", disabledReason: off, keywords: ["engine", "model"]))
+            out.append(QuickAction(id: "grammar.engine.\(e.rawValue)", title: "Use \(e.title)", subtitle: e == engine ? "In use" : nil,
+                                   symbol: e == engine ? "checkmark.circle" : "cpu", keywords: ["engine", "model"]))
         }
         out += [QuickAction(id: "grammar.prompt", title: showPrompt ? "Close Prompt Preview" : "Preview Prompt", symbol: "doc.text",
                             section: "View & History", keywords: ["instructions", "markdown"]),
@@ -322,10 +322,8 @@ public struct OpenWithApp: Equatable, Sendable {
     }
 }
 
-/// The footer cue and the words of the Apple FM ⓘ popover.
+/// The footer cue and the search placeholder of the ⌘K menu.
 public enum QuickText {
     public static let footerCue = "⌘K Actions"
     public static let searchPlaceholder = "Search actions…"
-    /// where Lens looks (shown under the status in the Apple FM ⓘ popover)
-    public static let appleFMChecks = "Lens checks macOS SystemLanguageModel.default.availability (Apple Intelligence, macOS 26+)."
 }
