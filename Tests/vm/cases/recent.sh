@@ -63,7 +63,7 @@ H_PDF=$(palette_h)
 check "a Lens glob (*.pdf) narrows the list but the palette keeps its size (one fixed size on every tab)" '[ -n "$H_ALL" ] && [ "$H_PDF" = "$H_ALL" ]'
 check "…and its whole frame (x y w h) is unchanged" '[ "$(lens_palette)" = "$G_ALL" ]'
 ~/lens/bin/keytap 36; sleep 1.5
-check "⏎ on report.pdf (not text, not a picture) opens it in its default app" 'new | grep -q "recent: open: 1 file(s) → system"'
+check "⏎ on report.pdf (not text, not a picture) opens it in its default app" 'new | grep -q "recent: open: 1 file(s) → text 0, system 1"'
 pkill -x Preview
 check "the palette closed" '[ -z "$(lens_palette)" ]'
 sleep 3; snap 3-toast
@@ -74,7 +74,7 @@ hyper 15
 ~/lens/bin/keytap 49; sleep 0.3; ~/lens/bin/keytap 125; sleep 0.3; ~/lens/bin/keytap 49; sleep 0.3   # mark row 0, down, mark row 1
 snap 4-marked
 ~/lens/bin/keytap 36; sleep 1.5
-check "two marked rows → both open in their default apps, never the viewer" 'new | grep -q "recent: open: 2 file(s) → system"'
+check "two marked rows → both open in their default apps, never the viewer" 'new | grep -q "recent: open: 2 file(s) → text 0, system 2"'
 pkill -x Preview
 
 # 3b. Tab on Recent Files = the next tab (Recent Screenshots), in one press, with rows marked and with a filter typed; ↑↓ give the list the keyboard (Space marks)
@@ -138,6 +138,7 @@ term_setup
 hyper 15
 check "Terminal: the verb is Paste path" 'new | grep "recent: palette:" | tail -1 | grep -q "app verb Paste path"'
 snap 10-terminal
+~/lens/bin/typekeys "marktest.command"; sleep 1   # this case's own screenshots are the newest rows (pictures open, never paste): pick the script
 ~/lens/bin/keytap 36; sleep 3
 snap 10b-terminal-pasted   # the path is on the prompt line (read it in the screenshot: no Automation prompt for Terminal)
 check "⏎ in Terminal pasted the path at the prompt (logged)" 'new | grep -q "recent: pasted 1 path(s) at the prompt: done"'

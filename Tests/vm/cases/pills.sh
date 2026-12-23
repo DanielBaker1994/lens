@@ -26,7 +26,7 @@ centred() { local g; g=$(lens_palette); [ -n "$g" ] || return 1
 # 1. Hyper+S opens on Tools: rows 1–5 (Create File, Grammar fast…, SSH & SCP, Format Text, Find Window; Pane Shot only under IN TERMINAL; no Recent Files, no Screenshot, no Screenshot Recents)
 hyper 1                                       # S
 check "Hyper+S opens the palette on Tools" 'new | grep -q "pill: opened on tools" && [ -n "$(lens_palette)" ]'
-check "Tools lists Create File, Grammar fast…, SSH & SCP, Format Text, Find Window in order, never Pane Shot, no Recent / Screenshot rows" 'new | grep "show:" | tail -1 | grep -qE "→ tool-create-file grammar-fast tool-ssh-scp tool-format-text tool-find-window( |$)" && ! new | grep "show:" | tail -1 | grep -qE "recent|shot-screenshot|shot-pane-shot"'
+check "Tools lists Create File, Grammar fast…, Chrome Tabs & Bookmarks, SSH & SCP, File Sets, Format Text, Find Window in order, never Pane Shot, no Recent / Screenshot rows" 'new | grep "show:" | tail -1 | grep -qE "→ tool-create-file grammar-fast tool-chrome-bookmarks tool-ssh-scp tool-file-sets tool-format-text tool-find-window( |$)" && ! new | grep "show:" | tail -1 | grep -qE "recent|shot-screenshot|shot-pane-shot"'
 GT=$(lens_palette); echo "Tools: $GT (visible centre $SCREEN)"
 snap 1-tools
 check "the palette is centred on the screen" 'centred'

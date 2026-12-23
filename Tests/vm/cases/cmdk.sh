@@ -24,7 +24,7 @@ if [ -d "/Applications/Google Chrome.app" ]; then BROWSER="Google Chrome"; open 
 else BROWSER="Safari"; open -a Safari; fi
 sleep 5; open -a "$BROWSER"; sleep 1
 key 1 hyper; sleep 1; snap 01-tools-chrome-no-paneshot
-check "$BROWSER in front: Tools lists the five global rows, no Pane Shot" 'new | grep "show:" | tail -1 | grep -qE "→ tool-create-file grammar-fast tool-ssh-scp tool-format-text tool-find-window( |$)" && ! new | grep "show:" | tail -1 | grep -q shot-pane-shot'
+check "$BROWSER in front: Tools lists the seven global rows, no Pane Shot" 'new | grep "show:" | tail -1 | grep -qE "→ tool-create-file grammar-fast tool-chrome-bookmarks tool-ssh-scp tool-file-sets tool-format-text tool-find-window( |$)" && ! new | grep "show:" | tail -1 | grep -q shot-pane-shot'
 close_all; pkill -x "$BROWSER"
 open -a Finder; sleep 1
 key 1 hyper; sleep 1

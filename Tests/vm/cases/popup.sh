@@ -35,7 +35,7 @@ read px py pw ph <<< "$(lens 1)"; shot popup-list
 echo "list $px,$py ${pw}x$ph, $n rows"
 check "list opens via Tab from review drawer" '[ -n "$px" ] && [ $n -ge 4 ]'
 check "list fits its rows (${ph} pt for $n)" '[ $ph -le $((120 + n * 33 + 4)) ]'
-check "list anchored below the pill" '[ $py -ge $((by + bh - 14)) ] && [ $py -le $((by + bh + 40)) ]'
+check "list is centred over the app (LensPanel.place centres every open)" '[ $(( (px + pw / 2) - (wx + ww / 2) )) -ge -40 ] && [ $(( (px + pw / 2) - (wx + ww / 2) )) -le 40 ] && [ $(( (py + ph / 2) - (wy + wh / 2) )) -ge -60 ] && [ $(( (py + ph / 2) - (wy + wh / 2) )) -le 60 ]'
 check "list over the app" '[ $px -ge $wx ] && [ $py -ge $wy ] && [ $((px + pw)) -le $((wx + ww)) ] && [ $((py + ph)) -le $((wy + wh)) ]'
 check "list covers under a third of the window" '[ $((pw * ph * 3)) -le $((ww * wh)) ]'
 check "list has its search field" '[ $(~/lens/bin/axcount $(pgrep -x Lens) AXTextField) -ge 1 ]'

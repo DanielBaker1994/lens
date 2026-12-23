@@ -23,7 +23,7 @@ html_on_clipboard() { osascript -e 'clipboard info' | grep -q "HTML"; }
 
 # 0. the rows are on the Tools tab and nothing says Needs Bansho (no stub is running)
 ~/lens/bin/keytap 1 hyper; sleep 1; snap 0-tools
-check "Hyper+S opens on the Tools tab: Create File, Grammar fast…, SSH & SCP, Format Text, Find Window (exactly 5, never Pane Shot), no Recent Files / Screenshot rows" 'new | grep "show:" | tail -1 | grep -qE "→ tool-create-file grammar-fast tool-ssh-scp tool-format-text tool-find-window( |$)" && ! new | grep "show:" | tail -1 | grep -qE "recent|shot-screenshot|shot-pane-shot"'
+check "Hyper+S opens on the Tools tab: Create File, Grammar fast…, SSH & SCP, Format Text, Find Window (exactly 7, never Pane Shot), no Recent Files / Screenshot rows" 'new | grep "show:" | tail -1 | grep -qE "→ tool-create-file grammar-fast tool-chrome-bookmarks tool-ssh-scp tool-file-sets tool-format-text tool-find-window( |$)" && ! new | grep "show:" | tail -1 | grep -qE "recent|shot-screenshot|shot-pane-shot"'
 close_palette
 
 # 1. Create File: name + box, ⏎ in the name saves, the path is copied
@@ -111,10 +111,10 @@ key 48; snap 6c-format-grep
 SZ2=$(lens_palette)
 key 48; snap 6d-format-sql
 SZ3=$(lens_palette)
-check "Tab walks Pretty Print → Table → To Grep → To SQL" 'new | grep "format-text: mode" | tail -3 | tr "\n" " " | grep -q "mode table.*mode to-grep.*mode to-sql"'
+check "Tab walks Pretty Print → Table → To Grep → To SQL (→ Timestamp)" 'new | grep "format-text: mode" | tail -3 | tr "\n" " " | grep -q "mode table.*mode to-grep.*mode to-sql"'
 check "…at one fixed size in all four modes" '[ -n "$SZ0" ] && [ "$SZ0" = "$SZ1" ] && [ "$SZ1" = "$SZ2" ] && [ "$SZ2" = "$SZ3" ]'
-key 48; check "Tab wraps back to Pretty Print" 'new | grep "format-text: mode" | tail -1 | grep -q "mode pretty-print"'
-key 48 shift; check "⇧Tab goes back (To SQL)" 'new | grep "format-text: mode" | tail -1 | grep -q "mode to-sql"'
+key 48; key 48; check "Tab goes on to Timestamp and wraps back to Pretty Print" 'new | grep "format-text: mode" | tail -1 | grep -q "mode pretty-print"'
+key 48 shift; check "⇧Tab goes back (Timestamp, the last mode)" 'new | grep "format-text: mode" | tail -1 | grep -q "mode timestamp"'
 key 20 cmd; check "⌘3 jumps to To Grep" 'new | grep "format-text: mode" | tail -1 | grep -q "mode to-grep"'
 key 36 cmd; sleep 1
 check "To Grep ⌘⏎ copies grep -E, deduped" '[ "$(pbpaste)" = "grep -E '"'"'alpha|beta|gamma'"'"'" ]'

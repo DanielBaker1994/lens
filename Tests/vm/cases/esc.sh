@@ -1,5 +1,5 @@
 # esc: one Esc rule (UI audit F2/F3). Drawer → Tab → palette shows "Review › Actions" and Esc goes back to the drawer;
-# a Haiku preview left with Esc goes back one step and its result waits in Activity as ready.
+# Fix Writing… opens the Grammar window, Esc closes it and the finished run waits in Activity as done.
 # Usage: Tests/vm/lens-vm run esc 120
 . ~/lens/bin/g.sh
 relaunch; serve; owa reply; focusbody
@@ -25,17 +25,19 @@ check "Esc on the palette goes back to the drawer" 'new | grep -q "nav: Esc: bac
 shot esc-2-back-to-drawer
 ~/lens/bin/keytap 53; sleep 1                 # Esc: drawer closes
 
-# 2. Polish or rewrite… → ⏎ (polish) → preview → Esc: back to the note step, the result is ready in Activity
-focusbody
-L dev-run fix-writing-email; sleep 1.5
-~/lens/bin/keytap 36                          # ⏎ on the empty note: polish
-for i in $(seq 1 30); do sleep 1; [ -n "$(lens_palette)" ] && new | grep -q "mdgen\|polish\|run:" && break; done
-sleep 4
-shot esc-3-preview
-~/lens/bin/keytap 53; sleep 1.2               # Esc: back one step
-check "preview left with Esc → ready in Activity" 'new | grep -q "preview left with Esc: ready in Activity"'
-check "Lens jobs lists the ready result" 'L jobs | grep -qi "ready"'
-shot esc-4-back-to-note
+# 2. Fix Writing… (claude stub) opens the one Grammar window and polishes in it; Esc closes it (it was opened from the app), and the
+# finished run waits in Activity as done (grammar never writes into the app: no preview, no Replace)
+export LENS_GRAMMAR_AGENT=stub LENS_GRAMMAR_HISTORY=/tmp/lens-esc-history.json LENS_GRAMMAR_RESULTS=/tmp/lens-esc-results; rm -rf $LENS_GRAMMAR_HISTORY $LENS_GRAMMAR_RESULTS
+pkill -x Lens; relaunch; focusbody
+START=$(wc -l < $LOG)
+L dev-run fix-writing-email >/dev/null 2>&1; waitlog "grammar: polished in" 25; sleep 1
+shot esc-3-grammar-window
+check "the Grammar window is open over the app" '[ -n "$(lens_palette)" ]'
+~/lens/bin/keytap 53; sleep 1.2               # Esc: back one step (the Tools list it was opened over), Esc again: closed
+~/lens/bin/keytap 53; sleep 1.2
+shot esc-4-closed
+check "Esc, Esc closed the Grammar window" '[ -z "$(lens_palette)" ]'
+check "Lens jobs lists the finished Grammar fast run" 'L jobs | grep -q "^done .*Grammar fast"'
 ~/lens/bin/keytap 53; sleep 0.6
 
 [ $fails = 0 ] && echo PASS || echo "FAIL ($fails)"

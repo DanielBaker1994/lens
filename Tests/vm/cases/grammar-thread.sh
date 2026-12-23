@@ -13,7 +13,7 @@ key() { ~/lens/bin/keytap "$@"; sleep 0.5; }
 H=/tmp/lens-grammar-thread-history.json; rm -f $H
 AG=~/Library/Application\ Support/Lens/grammar-agent
 export LENS_GRAMMAR_AGENT=stub LENS_GRAMMAR_HISTORY=$H LENS_OWNER_NAME="Daniel Baker"
-defaults delete dev.danielbaker.lens grammarFastEngine 2>/dev/null
+defaults delete dev.danielbaker.lens grammarEngineV2 2>/dev/null; defaults delete dev.danielbaker.lens lens.palette.lastPill 2>/dev/null
 rm -f "$AG/last-request.txt" "$AG/last-context.md"
 relaunch; reset_desktop; serve
 START=$(wc -l < $LOG)
@@ -55,8 +55,8 @@ key 36 cmd; wait_polished 2
 check "…the request has no context" '! grep -q "with context" "$AG/last-request.txt" && [ ! -e "$AG/last-context.md" ]'
 check "…the history entry has usedThread false" 'last_json | grep -q "\"usedThread\": false"'
 
-# 5. an empty box with the thread drafts a reply
-key 45 cmd; sleep 0.3; key 36 cmd; wait_polished 3
+# 5. an empty box with the thread drafts a reply (⌘T was switched off in step 3: switch it on again, ⌘N keeps the setting)
+key 17 cmd; key 45 cmd; sleep 0.3; key 36 cmd; wait_polished 3
 check "an empty box + thread polishes (drafts)" 'new | grep -c "grammar: started" | grep -q 3 && new | grep -q "started (Sonnet): 0 chars, with thread"'
 
 # 6. a reply that copies the thread is refused

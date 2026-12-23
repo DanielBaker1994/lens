@@ -52,7 +52,7 @@ sys.exit(0 if len(e)==1 and e[0][\"engine\"]==\"sonnet\" and e[0][\"polished\"].
 
 # 5. ⌃C copies the polished text, even with the cursor in the input
 ~/lens/bin/keytap 8 ctrl; sleep 0.6; snap 3b-copied
-check "⌃C copied the polished text" 'new | grep -q "grammar: copied the polished text" && [ "$(pbpaste | head -1)" = "the cat will receive the mail" ]'
+check "⌃C copied the polished text" 'new | grep -q "grammar: copied plain from" && [ "$(pbpaste | head -1)" = "the cat will receive the mail" ]'
 printf 'something else\n' | pbcopy
 ~/lens/bin/keytap 8 cmd+shift; sleep 0.5
 check "⌘⇧C copies it too" '[ "$(pbpaste | head -1)" = "the cat will receive the mail" ]'

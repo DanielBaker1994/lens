@@ -21,7 +21,7 @@ close_palette() { key 53; key 53; key 53; key 53; }
 mkdir -p /tmp/ssh-panel-src; echo hi > /tmp/ssh-panel-src/a.txt
 osascript -e 'tell application "Finder" to activate' -e 'tell application "Finder" to reveal POSIX file "/tmp/ssh-panel-src/a.txt"'; sleep 1.5
 hyper 1; snap 1-tools-finder
-check "Tools over Finder: rows 1–5 first" 'shows | grep -qE "→ tool-create-file grammar-fast tool-ssh-scp tool-format-text tool-find-window( |$)"'
+check "Tools over Finder: rows 1–7 first" 'shows | grep -qE "→ tool-create-file grammar-fast tool-chrome-bookmarks tool-ssh-scp tool-file-sets tool-format-text tool-find-window( |$)"'
 check "…Grammar fast… is listed once" '[ "$(shows | tr " " "\n" | grep -c "^grammar-fast$")" = 1 ]'
 check "…Finder's own rows follow (after the six)" '[ "$(shows | sed -E "s/.*→ //" | wc -w)" -ge 7 ]'
 GT=$(lens_palette)
@@ -30,7 +30,7 @@ close_palette
 # 2. Tools over Terminal: rows 1–6, then the terminal rows (IN TERMINAL)
 open -a Terminal; sleep 1.2; ~/lens/bin/typekeys $'clear && ls -1 /tmp/ssh-panel-src\n'; sleep 1.5
 hyper 1; snap 2-tools-terminal
-check "Tools over Terminal: rows 1–5 first, then terminal-mark-files, shot-pane-shot" 'shows | grep -qE "tool-find-window .*terminal-mark-files shot-pane-shot"'
+check "Tools over Terminal: rows 1–7 first, then terminal-mark-files, shot-pane-shot" 'shows | grep -qE "tool-find-window .*terminal-mark-files shot-pane-shot"'
 check "…the palette keeps the fixed size on every app" '[ "$(lens_palette)" = "$GT" ]'
 # the bare digit of SSH & SCP (3) on an empty filter opens SSH & SCP in SSH mode (no Rex / server needed to open the form)
 SIX=$(shows | sed -E 's/.*→ //' | tr ' ' '\n' | grep -n "^tool-ssh-scp$" | cut -d: -f1)
