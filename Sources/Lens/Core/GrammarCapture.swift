@@ -1,7 +1,7 @@
 import AppKit
 import LensCore
 
-/// Reads the text Fix Writing… polishes from the app in front: the selection, else the field. Accessibility only, nothing is typed,
+/// Reads the text Grammar fast… polishes from the app in front: the selection, else the field. Accessibility only, nothing is typed,
 /// pasted or selected in that app. Only when Accessibility gives nothing, `readByCopy` falls back to ⌘A ⌘C (a read; the old clipboard comes
 /// back); that is the one keystroke grammar can still post, and it never changes the app's text: after ⌘A ⌘C a → collapses the selection so the next key
 /// the user types does not replace the draft; the clipboard is restored on every exit (`TextIO.copy`).

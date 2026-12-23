@@ -25,7 +25,6 @@ final class AppButton {
     var onClick: (() -> Void)?
     var onOpenReview: (() -> Void)?
     var onShowKeys: (() -> Void)?
-    var onFixWriting: (() -> Void)?
     /// the orb shows a Grammar fast outcome (working / ✓ / ✕): a click opens that entry in the window
     var onOpenGrammar: (() -> Void)?
     var onGrammarFast: (() -> Void)?
@@ -596,14 +595,11 @@ final class AppButton {
         } else {
             add("Open Lens (\(HotkeyFormat.display(cfg.hotkey)))", #selector(ctxOpen))
         }
-        if inComposeEmail || currentBundleID == "Cisco-Systems.Spark" {
-            add(GrammarFast.fixWritingTitle, #selector(ctxFixWriting))
-        }
         if inComposeEmail {
             add("Strip Formatting", #selector(ctxStripFormatting))
         }
         if GrammarFast.isOffered(bundleID: currentBundleID) {
-            add(GrammarFast.menuTitle, #selector(ctxGrammarFast))
+            add(GrammarFast.title, #selector(ctxGrammarFast))
         }
         m.addItem(.separator())
         if isCheckingPaused {
@@ -625,7 +621,6 @@ final class AppButton {
     @objc private func ctxOpenReview() { onOpenReview?() }
     @objc private func ctxOpen() { onClick?() }
     @objc private func ctxShowKeys() { onShowKeys?() }
-    @objc private func ctxFixWriting() { onFixWriting?() }
     @objc private func ctxGrammarFast() { onGrammarFast?() }
     @objc private func ctxStripFormatting() { onStripFormatting?() }
     @objc private func ctxPauseChecking() { pauseChecking(minutes: 60) }

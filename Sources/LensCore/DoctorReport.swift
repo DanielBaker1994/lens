@@ -111,7 +111,7 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
     /// `[theme] photo` as set, and why it is not used (nil = fine; `PhotoBackgrounds.problem`)
     public var photoSetting: String?
     public var photoProblem: String?
-    /// Create File / Format Text / Find Window: which helpers are on this Mac (`jq`, `xmllint`)
+    /// Create File / Format Text / Quit a Stuck App: which helpers are on this Mac (`jq`, `xmllint`)
     public var toolJQ: Bool?
     public var toolXmllint: Bool?
     /// the Screenshot helper (lens-shot) as the CLI sees it (nil = not checked)
@@ -211,7 +211,7 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
             line(d.mark, "Screenshot helper", d.text)
         }
         if let jq = r.toolJQ, let xmllint = r.toolXmllint {
-            line(xmllint ? "ok" : "--", "Tools", "Create File, Format Text (Pretty Print · Table · To Grep · To SQL), Find Window are built in; Pretty Print uses \(jq ? "jq" : "Foundation (jq not found)") for JSON and \(xmllint ? "xmllint" : "nothing (xmllint not found)") for XML")
+            line(xmllint ? "ok" : "--", "Tools", "Create File, Format Text (Pretty Print · Table · To Grep · To SQL), Quit a Stuck App are built in; Pretty Print uses \(jq ? "jq" : "Foundation (jq not found)") for JSON and \(xmllint ? "xmllint" : "nothing (xmllint not found)") for XML")
         }
         return out.joined(separator: "\n")
     }

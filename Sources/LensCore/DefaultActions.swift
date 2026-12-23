@@ -62,18 +62,6 @@ public enum DefaultActions {
     run = "lens:review-issues"
 
     [[action]]
-    id = "fix-writing-email"
-    title = "\(GrammarFast.fixWritingTitle)"
-    icon = "wand.and.sparkles"
-    keywords = ["grammar", "spell", "spelling", "typo", "proofread", "polish", "rewrite", "fix", "writing", "sonnet", "outlook", "email"]
-    apps = \(emailApps)
-    url = "\(webmailURLTOML)"
-    input = "selection-or-field"
-    role = "AXTextArea"
-    preview = false
-    run = "\(GrammarFast.fixWritingRun)"
-
-    [[action]]
     id = "paste-md-outlook"
     title = "Paste Markdown as formatted email"
     icon = "doc.on.clipboard"
@@ -144,16 +132,6 @@ public enum DefaultActions {
     # ---- Webex ----
 
     [[action]]
-    id = "fix-writing-webex"
-    title = "\(GrammarFast.fixWritingTitle)"
-    icon = "wand.and.sparkles"
-    keywords = ["grammar", "spell", "spelling", "typo", "proofread", "polish", "rewrite", "fix", "writing", "sonnet", "webex"]
-    apps = ["Cisco-Systems.Spark"]
-    input = "selection-or-field"
-    preview = false
-    run = "\(GrammarFast.fixWritingRun)"
-
-    [[action]]
     id = "webex-attach"
     title = "Attach recent file to this chat…"
     icon = "paperclip"
@@ -196,13 +174,13 @@ public enum DefaultActions {
     input = "files"
     run = "lens:file-set-add"
 
-    # ---- Grammar fast…: paste a block, Sonnet / Haiku polishes it in the window, you copy the result ----
+    # ---- Grammar fast…: your draft (Outlook, Outlook Web, Gmail, Webex) or the clipboard, Sonnet / Haiku polishes it in the window, you copy the result ----
 
     [[action]]
     id = "\(GrammarFast.actionID)"
     title = "\(GrammarFast.title)"
     icon = "wand.and.sparkles"
-    keywords = ["grammar", "fast", "polish", "fix", "spelling", "paste", "clipboard", "haiku", "sonnet"]
+    keywords = ["grammar", "fast", "polish", "fix", "writing", "proofread", "rewrite", "spell", "spelling", "typo", "paste", "clipboard", "draft", "email", "haiku", "sonnet"]
     apps = \(grammarFastApps)
     run = "\(GrammarFast.run)"
     """

@@ -16,7 +16,7 @@ struct FormatSnapshot: Equatable {
     var sqlOut = ""
     var tsOut = ""
     var table = TextTable.Table.empty
-    var saveDir = "/tmp"
+    var saveDir = FileFast.datedDir(root: FileFast.downloadsRoot)
 
     /// what copies and saves
     var output: String {
@@ -191,7 +191,7 @@ struct FormatResultView: View {
     }
 
     private func placeholder(_ s: String) -> some View {
-        Text(s).foregroundStyle(.tertiary).font(.system(size: 13)).padding(8).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        Text(s).foregroundStyle(LensInk.dim).font(.system(size: 13)).padding(8).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }
 
@@ -279,7 +279,7 @@ private struct FormatFindTable: View {
     var body: some View {
         let t = snapshot.table
         if t.isEmpty {
-            Text("Table preview").foregroundStyle(.tertiary).font(.system(size: 13)).frame(maxWidth: .infinity, maxHeight: .infinity)
+            Text("Table preview").foregroundStyle(LensInk.dim).font(.system(size: 13)).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             let num = t.numericColumns
             let cells = snapshot.cells
@@ -435,13 +435,13 @@ struct FormatSaveBar: View {
                 RenameField(initial: bar.text, stem: RecentRename.stemRange(bar.text), label: "File name") { state.saveBar?.text = $0; state.saveBar?.error = nil }
                     .frame(height: 24)
                 Text("Saves to \(FormatSaveName.tilde((state.snapshot.saveDir as NSString).expandingTildeInPath))")
-                    .font(.system(size: 11)).foregroundStyle(LensInk.dim).lineLimit(1).truncationMode(.head).frame(maxWidth: 230, alignment: .trailing)
+                    .font(.system(size: 12)).foregroundStyle(LensInk.dim).lineLimit(1).truncationMode(.middle).frame(maxWidth: 320, alignment: .trailing).help(state.snapshot.saveDir)
             }
             .padding(.horizontal, 8).padding(.vertical, 3)
             .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 7))
             .overlay(RoundedRectangle(cornerRadius: 7).stroke(bar.error == nil ? LensInk.accent.opacity(0.6) : Color.orange, lineWidth: 1))
             Text(bar.error ?? "⏎ Save with this name · type another to override · Esc Cancel")
-                .font(.system(size: 11.5)).foregroundStyle(bar.error == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color.orange)).lineLimit(1)
+                .font(.system(size: 11.5)).foregroundStyle(bar.error == nil ? AnyShapeStyle(LensInk.dim) : AnyShapeStyle(Color.orange)).lineLimit(1)
         }
     }
 }

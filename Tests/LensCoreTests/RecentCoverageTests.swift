@@ -191,7 +191,7 @@ import Foundation
 
     @Test func toolsRowsAreOneNumberedList() {
         let a = ToolRows.actions(for: .tools, rex: true)
-        #expect(a.map(\.title) == ["Create File", "Grammar fast…", "Chrome Tabs & Bookmarks", "SSH & SCP", "File Sets", "Format Text", "Find Window"])
+        #expect(a.map(\.title) == ["Create File", "Grammar fast…", "Chrome Tabs & Bookmarks", "SSH & SCP", "File Sets", "Format Text", "Quit a Stuck App"])
         #expect(ToolRows.actions(for: .tools, rex: false).map(\.title) == a.map(\.title), "rex or not: the same seven global rows")
         #expect(!a.contains { ["Recent Files", "Screenshot", "Screenshot Recents"].contains($0.title) }, "Hyper+X and the two Recent tabs replace them")
         #expect(a.allSatisfy { !ToolRows.detail(id: $0.id).isEmpty }, "every row has a one-line detail")
@@ -231,6 +231,6 @@ import Foundation
         #expect(LensKeys.rows(for: .tools).count >= 2 && all.contains("Next / previous tab"))
         #expect(KeyScope.tools.sheet == [.tools, .palette, .global])
         let plan = HotkeyPlan.resolve(top: [:], table: [:])
-        #expect(LensKeys.globalRows(plan: plan).first { $0.keys.lowercased().contains("s") && $0.does.hasPrefix("Open Lens on the tab") } != nil)
+        #expect(LensKeys.globalRows(plan: plan).first { $0.keys.lowercased().contains("s") && $0.does.hasPrefix("Open Lens on Tools") } != nil)
     }
 }

@@ -59,7 +59,7 @@ struct TOMLTests {
     @Test func defaultsParseCleanly() {
         let l = ActionConfig.load(user: nil)
         #expect(l.errors.isEmpty)
-        #expect(l.actions.contains { $0.id == "fix-writing-email" })
+        #expect(l.actions.contains { $0.id == GrammarFast.actionID })
         #expect(!l.actions.contains { $0.id == "press-download" })
     }
 
@@ -70,13 +70,10 @@ struct TOMLTests {
             #expect(!a.title.contains("("), "Parenthetical instruction in title: \(a.id) -> \(a.title)")
             #expect(!a.title.lowercased().contains("sending"), "Misleading 'sending' copy: \(a.id) -> \(a.title)")
         }
-        for id in GrammarFast.fixWritingIDs {
-            let a = actions.first { $0.id == id }
-            #expect(a?.title == "Fix Writing…" && a?.run == "lens:fix-writing" && a?.input == .selectionOrField, "\(id): one Fix Writing… row that opens the Grammar fast window")
-            #expect(a?.output != .replace && a?.mineOnly == false && a?.htmlRun == nil && a?.preview == false, "\(id) never writes into the app")
-            #expect(a?.keywords.contains("polish") == true && a?.keywords.contains("sonnet") == true)
-        }
-        #expect(actions.first { $0.id == "fix-writing-email" }?.role == "AXTextArea")
+        #expect(!actions.contains { $0.title.contains("Fix Writing") || $0.run == "lens:fix-writing" }, "Fix Writing… is gone: Grammar fast… is the one way into the window")
+        let gf = actions.first { $0.id == GrammarFast.actionID }
+        #expect(gf?.title == "Grammar fast…" && gf?.run == GrammarFast.run && gf?.output != .replace, "Grammar fast… never writes into the app")
+        #expect(gf?.keywords.contains("polish") == true && gf?.keywords.contains("sonnet") == true)
 
         let pasteMD = actions.first { $0.id == "paste-md-outlook" }
         #expect(pasteMD?.input == .clipboard)
@@ -129,7 +126,7 @@ struct MatcherTests {
         ] {
             let c = ctx { $0.bundleID = "com.google.Chrome"; $0.url = url; $0.focusedEditable = true; $0.focusedRole = "AXTextArea"; $0.selectionReliable = true }
             let items = ActionMatcher.items(actions, for: c)
-            #expect(items.map(\.action.id) == ["fix-writing-email", "strip-formatting", "grammar-fast"], "URL failed: \(url)")
+            #expect(items.map(\.action.id) == ["strip-formatting", "grammar-fast"], "URL failed: \(url)")
         }
     }
 
@@ -173,14 +170,14 @@ struct MatcherTests {
 
     @Test func webexTokenFreeActions() {
         let c = ctx { $0.bundleID = "Cisco-Systems.Spark" }
-        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["fix-writing-webex", "webex-attach", "grammar-fast"])
+        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["webex-attach", "grammar-fast"])
     }
 
     @Test func polishQueryFindsRewrite() {
         let c = ctx { $0.bundleID = "com.google.Chrome"; $0.url = "https://outlook.office.com/mail/0/"; $0.focusedEditable = true; $0.focusedRole = "AXTextArea"; $0.selectionReliable = true }
         let items = ActionMatcher.items(actions, for: c)
         let filtered = ActionMatcher.filter(items, query: "polish")
-        #expect(filtered.map(\.action.id).contains("fix-writing-email"), "Fix Writing… answers to \"polish\"")
+        #expect(filtered.map(\.action.id).contains("grammar-fast"), "Grammar fast… answers to \"polish\"")
     }
 
     @Test func localPathOffersUploadNotDownload() {
@@ -246,11 +243,12 @@ struct MatcherTests {
                      "scp-down", "path-scp-down", "terminal-scp-down-saved", "path-outlook", "finder-outlook", "webex-files", "webex-connect", "path-webex", "finder-webex", "terminal-webex-code",
                      "terminal-scp-down", "terminal-scp-up", "terminal-ssh-space", "finder-scp",   // the SSH tab's rows (SSHRows)
                      "fix-grammar-email-desktop", "rewrite-email-desktop", "paste-md-outlook-desktop",
-                     "fix-grammar-email", "rewrite-email", "webex-fix-grammar", "webex-rewrite"] {   // one Fix Writing… row per app now
+                     "fix-grammar-email", "rewrite-email", "webex-fix-grammar", "webex-rewrite",
+                     "fix-writing-email", "fix-writing-webex"] {   // Grammar fast… is the one grammar row
             #expect(!ids.contains(gone), "Pruned action still present: \(gone)")
         }
-        #expect(ids == Set(["fix-writing-email", "paste-md-outlook", "paste-table-outlook", "strip-formatting",
-                            "fix-writing-webex", "webex-attach",
+        #expect(ids == Set(["paste-md-outlook", "paste-table-outlook", "strip-formatting",
+                            "webex-attach",
                             "finder-eml",
                             "terminal-mark-files", "finder-add-to-set", "email-file-set", "review-issues",
                             "browser-file-set", "grammar-fast"]))
@@ -273,7 +271,7 @@ struct MatcherTests {
 
     @Test func nothingGenericInAnEmail() {
         let c = ctx { $0.bundleID = "com.google.Chrome"; $0.url = "https://outlook.live.com/mail/0/"; $0.focusedEditable = true; $0.focusedRole = "AXTextArea"; $0.selectionReliable = true }
-        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["fix-writing-email", "strip-formatting", "grammar-fast"])
+        #expect(ActionMatcher.items(actions, for: c).map(\.action.id) == ["strip-formatting", "grammar-fast"])
     }
 
     @Test func searchBoxIsNotWriting() {
@@ -329,7 +327,7 @@ struct MatcherTests {
                 $0.selectionReliable = true
                 $0.hasQuotedThread = EmailSplit.hasQuotedThread(replyBody)
             }
-            #expect(ActionMatcher.items(actions, for: replyCtx).map(\.action.id) == ["fix-writing-email", "strip-formatting", "grammar-fast"], "Reply URL failed: \(url)")
+            #expect(ActionMatcher.items(actions, for: replyCtx).map(\.action.id) == ["strip-formatting", "grammar-fast"], "Reply URL failed: \(url)")
 
             let newCtx = ctx {
                 $0.bundleID = "com.google.Chrome"
@@ -339,7 +337,7 @@ struct MatcherTests {
                 $0.selectionReliable = true
                 $0.hasQuotedThread = EmailSplit.hasQuotedThread(newBody)
             }
-            #expect(ActionMatcher.items(actions, for: newCtx).map(\.action.id) == ["fix-writing-email", "strip-formatting", "grammar-fast"], "New URL failed: \(url)")
+            #expect(ActionMatcher.items(actions, for: newCtx).map(\.action.id) == ["strip-formatting", "grammar-fast"], "New URL failed: \(url)")
         }
 
         // Outlook desktop: single unified email rows (no -desktop duplicates)
@@ -351,7 +349,7 @@ struct MatcherTests {
                 $0.selectionReliable = true
                 $0.hasQuotedThread = true
             }
-            #expect(ActionMatcher.items(actions, for: replyCtx).map(\.action.id) == ["fix-writing-email", "strip-formatting", "grammar-fast"])
+            #expect(ActionMatcher.items(actions, for: replyCtx).map(\.action.id) == ["strip-formatting", "grammar-fast"])
 
             let newCtx = ctx {
                 $0.bundleID = app
@@ -360,7 +358,7 @@ struct MatcherTests {
                 $0.selectionReliable = true
                 $0.hasQuotedThread = false
             }
-            #expect(ActionMatcher.items(actions, for: newCtx).map(\.action.id) == ["fix-writing-email", "strip-formatting", "grammar-fast"])
+            #expect(ActionMatcher.items(actions, for: newCtx).map(\.action.id) == ["strip-formatting", "grammar-fast"])
         }
 
         // Subject / search box (AXTextField) or non-webmail page never gets the writing rows even if hasQuotedThread is true
@@ -372,7 +370,7 @@ struct MatcherTests {
             $0.selectionReliable = true
             $0.hasQuotedThread = true
         }
-        #expect(!ActionMatcher.items(actions, for: subjectBox).map(\.action.id).contains("fix-writing-email"))
+        #expect(!ActionMatcher.items(actions, for: subjectBox).map(\.action.id).contains("strip-formatting"))
 
         let otherSite = ctx {
             $0.bundleID = "com.google.Chrome"
@@ -382,7 +380,7 @@ struct MatcherTests {
             $0.selectionReliable = true
             $0.hasQuotedThread = true
         }
-        #expect(!ActionMatcher.items(actions, for: otherSite).map(\.action.id).contains("fix-writing-email"))
+        #expect(!ActionMatcher.items(actions, for: otherSite).map(\.action.id).contains("strip-formatting"))
     }
 
     @Test func rewriteGatedLikePolish() {
@@ -393,7 +391,7 @@ struct MatcherTests {
             $0.focusedRole = "AXTextField"
             $0.selectionReliable = true
         }
-        #expect(!ActionMatcher.items(actions, for: subjectBox).map(\.action.id).contains("fix-writing-email"))
+        #expect(!ActionMatcher.items(actions, for: subjectBox).map(\.action.id).contains("strip-formatting"))
 
         let otherSite = ctx {
             $0.bundleID = "com.google.Chrome"
@@ -402,7 +400,7 @@ struct MatcherTests {
             $0.focusedRole = "AXTextArea"
             $0.selectionReliable = true
         }
-        #expect(!ActionMatcher.items(actions, for: otherSite).map(\.action.id).contains("fix-writing-email"))
+        #expect(!ActionMatcher.items(actions, for: otherSite).map(\.action.id).contains("strip-formatting"))
 
         let ghostty = ctx {
             $0.bundleID = "com.mitchellh.ghostty"
@@ -411,8 +409,7 @@ struct MatcherTests {
             $0.selectionReliable = true
         }
         let ghosttyIDs = ActionMatcher.items(actions, for: ghostty).map(\.action.id)
-        #expect(!ghosttyIDs.contains("fix-writing-email"))
-        #expect(!ghosttyIDs.contains("fix-writing-webex"))
+        #expect(!ghosttyIDs.contains("strip-formatting"))
     }
 
     @Test func pasteTableOutlookGatedToOutlookComposeAndTableClipboard() {
@@ -1186,12 +1183,12 @@ struct ReplySplitTests {
 }
 
 @Suite struct InstantGrammarTests {
-    @Test func fixWritingRowsOpenTheWindowAndNeverReplace() {
+    @Test func grammarFastRowOpensTheWindowAndNeverReplaces() {
         let a = ActionConfig.load(user: nil).actions
-        for id in GrammarFast.fixWritingIDs {
-            #expect(a.first { $0.id == id }?.preview == false)
-            #expect(a.first { $0.id == id }?.instantUnlessReply == false)
-            #expect(a.first { $0.id == id }?.askOptional == false)
-        }
+        let g = a.first { $0.id == GrammarFast.actionID }
+        #expect(g?.output != .replace)
+        #expect(g?.instantUnlessReply == false)
+        #expect(g?.askOptional == false)
+        #expect(g?.output != .replace)
     }
 }

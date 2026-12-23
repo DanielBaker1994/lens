@@ -5,7 +5,7 @@ import LensCore
 
 /// State and engine of one Tools-tab step: Create File, Format Text (Pretty Print · Table · To Grep · To SQL), Find Window.
 /// Pure rules are in `LensCore/PasteTools.swift` and `TextTable.swift`; this file runs processes and reads windows.
-/// Usage: `let s = ToolSession(.formatText, text: clipboard, saveDir: "/tmp", mode: .table)`; the palette shows it (`PasteToolsView`), `LensApp+Tools` handles keys.
+/// Usage: `let s = ToolSession(.formatText, text: clipboard, saveDir: "~/Downloads/Lens", mode: .table)`; the palette shows it (`PasteToolsView`), `LensApp+Tools` handles keys.
 @MainActor
 @Observable
 final class ToolSession {
@@ -66,8 +66,8 @@ final class ToolSession {
         guard tool == .findWindow else { return tool.footer }
         switch phase {
         case .countdown: return "Esc Back"
-        case .list: return candidates.isEmpty ? "Esc Back" : "↑↓ Select   ⏎ Kill…   ⌘R Again   Esc Back"
-        case .confirm: return "⏎ Kill   Esc Back"
+        case .list: return candidates.isEmpty ? "Esc Back" : "↑↓ Select   ⏎ Quit…   ⌘R Again   Esc Back"
+        case .confirm: return "⏎ Quit app   Esc Back"
         default: return "Esc Back"
         }
     }
@@ -231,7 +231,7 @@ enum WindowSnapshot {
         return found
     }
 
-    /// SIGTERM, then SIGKILL after 1.5 s if the process is still there. Returns false when the pid is refused or gone.
+    /// Quits the whole process: SIGTERM, then SIGKILL after 1.5 s if the process is still there. Returns false when the pid is refused or gone.
     static func kill(_ pid: Int32) async -> Bool {
         if let why = FindWindow.refusal(pid: pid, own: getpid()) { Log.error("findwindow", "kill \(pid) refused: \(why)"); return false }
         guard Darwin.kill(pid, SIGTERM) == 0 else { return false }

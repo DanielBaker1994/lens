@@ -332,7 +332,7 @@ final class PaletteModel {
         default: nil
         }
     }
-    /// Grammar fast…: the paste box's text (prefilled with the clipboard, or the text Fix Writing… read from the app's field)
+    /// Grammar fast…: the paste box's text (prefilled with the clipboard, or the draft text read from the app in front)
     var grammarText = ""
     /// Grammar fast…: why the last ⌘⏎ did nothing ("Nothing to polish: the box is empty"), or why a polish was refused
     var grammarError: String?
@@ -344,8 +344,32 @@ final class PaletteModel {
     var grammarBusy: GrammarEngine?
     var grammarSummary: String?
     var grammarCopied: GrammarCopy.Format?
-    /// the app the text came from (Fix Writing…: "Outlook Web", "Webex"); nil = typed or pasted
+    /// the app the text came from ("Outlook Web", "Webex"); nil = the clipboard, typed or pasted
     var grammarSource: String?
+    /// "From your Outlook draft" / "From the clipboard", said under the box while the box still holds exactly that text (`grammarOriginText`)
+    var grammarOrigin: String?
+    var grammarOriginText = ""
+    var grammarOriginShown: String? { grammarOrigin.flatMap { grammarText == grammarOriginText && !grammarText.isEmpty ? $0 : nil } }
+    /// a note that stays until the next polish or ⌘N (the draft was not loaded because a result is shown); `grammarError` clears on typing
+    var grammarNotice: String?
+    /// the result pane shows your original (changed words marked) instead of the polished text; the copy buttons still copy the polished one
+    var grammarShowOriginal = false
+    /// what changed in the shown result (nil: no result): `GrammarChanges`, from the entry's own original
+    var grammarChanges: GrammarChanges.Result? {
+        guard let out = grammarOutput, let e = grammarCurrentEntry.flatMap({ grammarHistory.entry($0) }), !e.isDraft else { return nil }
+        let key = "\(e.id)|\(e.original.utf16.count)|\(out.utf16.count)"
+        if let m = changesMemo, m.key == key { return m.value }
+        let r = GrammarChanges.analyse(original: e.original, polished: out)
+        changesMemo = (key, r)
+        return r
+    }
+    @ObservationIgnored private var changesMemo: (key: String, value: GrammarChanges.Result)?
+    /// ⌘D / the toggle
+    func toggleGrammarOriginal() {
+        guard grammarOutput != nil else { return }
+        grammarShowOriginal.toggle()
+        Log.info("grammar", "result pane: \(grammarShowOriginal ? "your original" : "the polished text")")
+    }
     var grammarShowPrompt = false
     var grammarShowHistory = false
     var grammarHistory = GrammarHistory.load()
@@ -432,6 +456,7 @@ final class PaletteModel {
     func newGrammar() {
         saveGrammarDraftIfNeeded()
         grammarText = ""; grammarOutput = nil; grammarSummary = nil; grammarError = nil; grammarCurrentEntry = nil
+        grammarNotice = nil; grammarOrigin = nil; grammarShowOriginal = false
         grammarShowPrompt = false; grammarShowThread = false
         grammarFocusRequest = .input
     }
@@ -441,6 +466,7 @@ final class PaletteModel {
         grammarCurrentEntry = e.id; grammarShowPrompt = false; grammarShowThread = false
         if e.unseen { grammarHistory.setUnseen(id: e.id, false); grammarHistory.save() }   // looked at now
         grammarOutput = nil; grammarSummary = nil; grammarError = nil
+        grammarNotice = nil; grammarOrigin = nil; grammarShowOriginal = false
         if e.isRunning {
             Log.info("grammar", "history: showing the running polish, \(e.original.count) chars")
         } else if e.isDraft {
@@ -1071,7 +1097,6 @@ struct PaletteView: View {
     @FocusState private var sshFocus: PaletteModel.SSHField?
     @FocusState private var scpFocus: SCPPart?
     @FocusState private var grammarFocused: Bool
-    @FocusState private var grammarOutFocused: Bool
     private let colorScheme = ColorScheme.dark   // cards are always dark (lensCard)
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -1152,7 +1177,7 @@ struct PaletteView: View {
                 } label: {
                     Text(p.title)
                         .font(.system(size: 12, weight: on ? .semibold : .medium))
-                        .foregroundStyle(on ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                        .foregroundStyle(on ? AnyShapeStyle(.primary) : AnyShapeStyle(LensInk.dim))
                         .padding(.horizontal, 9).padding(.vertical, 3)
                         .background(on ? Color.primary.opacity(0.12) : .clear, in: Capsule())
                         .contentShape(Capsule())
@@ -1172,7 +1197,7 @@ struct PaletteView: View {
                 if let icon = appIcon { Image(nsImage: icon).resizable().frame(width: 18, height: 18) }
                 if showsPills { pillStrip }
                 if !showsPills {
-                    Text(headerTitle).font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary).lineLimit(1)
+                    Text(headerTitle).font(.system(size: 12, weight: .medium)).foregroundStyle(LensInk.dim).lineLimit(1)
                 }
                 Spacer()
                 if case .mark = model.mode, model.markedCount > 0 {
@@ -1186,7 +1211,7 @@ struct PaletteView: View {
                             ProgressView().controlSize(.mini).scaleEffect(0.6).frame(width: 10, height: 10)
                             Text("\(running) running").font(.system(size: 11, weight: .medium))
                         }
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(LensInk.dim)
                         .padding(.horizontal, 7).padding(.vertical, 2)
                         .background(Color.primary.opacity(0.07), in: Capsule())
                     }
@@ -1297,7 +1322,7 @@ struct PaletteView: View {
                             let msg = all.isEmpty
                                 ? PickSources.emptyMessage(for: spec)
                                 : "No match for \"\(model.query)\""
-                            Text(msg).foregroundStyle(.secondary).padding(10)
+                            Text(msg).foregroundStyle(LensInk.dim).padding(10)
                         }
                     }
                     .padding(8)
@@ -1309,14 +1334,14 @@ struct PaletteView: View {
                 Text(prompt).font(.system(size: 13)).foregroundStyle(.primary)
                 if !suggestions.isEmpty {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Recent").font(.system(size: 11, weight: .medium)).foregroundStyle(.tertiary).padding(.top, 4)
+                        Text("Recent").font(.system(size: 11, weight: .medium)).foregroundStyle(LensInk.dim).padding(.top, 4)
                         let shown = Array(suggestions.prefix(5))
                         ForEach(shown.indices, id: \.self) { i in
                             let s = shown[i], on = model.askSelectedSuggestion == i
                             Button { submitAsk(s) } label: {
                                 HStack(spacing: 8) {
                                     Image(systemName: "clock.arrow.circlepath").font(.system(size: 11))
-                                        .foregroundStyle(on ? AnyShapeStyle(LensInk.text) : AnyShapeStyle(.secondary))
+                                        .foregroundStyle(on ? AnyShapeStyle(LensInk.text) : AnyShapeStyle(LensInk.dim))
                                     Text(s).font(.system(size: 13)).lineLimit(1)
                                     Spacer()
                                 }
@@ -1352,8 +1377,8 @@ struct PaletteView: View {
         case .running(let title):
             VStack(spacing: 12) {
                 ProgressView()
-                Text(title).foregroundStyle(.secondary)
-                Text("You can close this: it keeps running in Activity (⌘Y).").font(.system(size: 11)).foregroundStyle(.tertiary)
+                Text(title).foregroundStyle(LensInk.dim)
+                Text("You can close this: it keeps running in Activity (⌘Y).").font(.system(size: 11)).foregroundStyle(LensInk.dim)
             }
         case .result(let text, let note, let safetyWarning, let original, let html, let replaceInfo):
             let replace = replaceInfo != nil
@@ -1370,7 +1395,7 @@ struct PaletteView: View {
                 }
                 HStack(alignment: .center, spacing: 8) {
                     if !note.isEmpty {
-                        Text(note).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(2)
+                        Text(note).font(.system(size: 12)).foregroundStyle(LensInk.dim).lineLimit(2)
                     }
                     if html != nil {
                         Text("Formatted")
@@ -1434,14 +1459,14 @@ struct PaletteView: View {
                 Image(systemName: "hand.raised.slash").font(.system(size: 24)).foregroundStyle(.orange)
                 Text("Accessibility permission is off").font(.system(size: 14, weight: .medium))
                 Text("Lens needs Accessibility to read the active field, selection, and text under the mouse.")
-                    .font(.system(size: 12)).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 420)
+                    .font(.system(size: 12)).foregroundStyle(LensInk.dim).multilineTextAlignment(.center).frame(maxWidth: 420)
                 Button("Grant Permissions", action: requestPermissions).buttonStyle(.borderedProminent)
             } else if !model.query.trimmingCharacters(in: .whitespaces).isEmpty {
-                Text("No actions match \"\(model.query)\"").foregroundStyle(.secondary)
+                Text("No actions match \"\(model.query)\"").foregroundStyle(LensInk.dim)
             } else {
                 let (headline, detail) = appEmptyMessage
-                Text(headline).font(.system(size: 14, weight: .medium)).foregroundStyle(.secondary)
-                Text(detail).font(.system(size: 12)).foregroundStyle(.tertiary).multilineTextAlignment(.center).frame(maxWidth: 440)
+                Text(headline).font(.system(size: 14, weight: .medium)).foregroundStyle(LensInk.dim)
+                Text(detail).font(.system(size: 12)).foregroundStyle(LensInk.dim).multilineTextAlignment(.center).frame(maxWidth: 440)
             }
         }
         .padding(.top, 36)
@@ -1471,7 +1496,7 @@ struct PaletteView: View {
         return HStack(spacing: 6) {
             Text("\(kept) of \(total) edits kept")
                 .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(LensInk.dim)
                 .monospacedDigit()
             HStack(spacing: 0) {
                 hunkBulkButton("All", active: kept == total) { model.setAllHunks(true) }
@@ -1486,7 +1511,7 @@ struct PaletteView: View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: 10.5, weight: .medium))
-                .foregroundStyle(active ? .primary : .secondary)
+                .foregroundStyle(active ? .primary : LensInk.dim)
                 .padding(.horizontal, 8).padding(.vertical, 2)
                 .background(active ? Color.primary.opacity(0.10) : .clear, in: Capsule())
                 // ≥ 24 pt hit area (text + 2×2 pt padding is ~17 pt) without moving anything around it
@@ -1505,7 +1530,7 @@ struct PaletteView: View {
                 } else if !hunk.original.allSatisfy(\.isWhitespace) {
                     Text(Self.trimmedNewlines(hunk.original))
                         .font(.system(size: 13))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(LensInk.dim)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 10)
@@ -1611,7 +1636,7 @@ struct PaletteView: View {
         return HStack(spacing: 10) {
             Image(systemName: icon)
                 .frame(width: 18)
-                .foregroundStyle(isError ? .orange : (selected ? LensInk.text : .secondary))
+                .foregroundStyle(isError ? .orange : (selected ? LensInk.text : LensInk.dim))
             Text(option.title).lineLimit(1).truncationMode(.middle)
             Spacer()
         }
@@ -1636,7 +1661,7 @@ struct PaletteView: View {
         Text(title.uppercased())
             .font(.system(size: 10.5, weight: .semibold))
             .tracking(0.6)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(LensInk.dim)
             .lineLimit(1)
             .padding(.horizontal, 10).padding(.bottom, 3)
             .frame(maxWidth: .infinity, minHeight: Self.sectionHeaderStep - 2, maxHeight: Self.sectionHeaderStep - 2, alignment: .bottomLeading)
@@ -1652,7 +1677,7 @@ struct PaletteView: View {
                 if !path.directory.isEmpty {
                     Text(path.directory)
                         .font(.system(size: 12.5))
-                        .foregroundStyle(disabled ? AnyShapeStyle(.tertiary) : selected ? AnyShapeStyle(LensInk.dim) : AnyShapeStyle(.secondary))
+                        .foregroundStyle(disabled ? AnyShapeStyle(.tertiary) : selected ? AnyShapeStyle(LensInk.dim) : AnyShapeStyle(LensInk.dim))
                         .lineLimit(1).truncationMode(.head)
                 }
             }
@@ -1661,7 +1686,7 @@ struct PaletteView: View {
                 Text(item.title).lineLimit(1).truncationMode(.middle).layoutPriority(1)
                 Text(model.toolDetail(item))
                     .font(.system(size: 12.5))
-                    .foregroundStyle(disabled ? AnyShapeStyle(.tertiary) : selected ? AnyShapeStyle(LensInk.dim) : AnyShapeStyle(.secondary))
+                    .foregroundStyle(disabled ? AnyShapeStyle(.tertiary) : selected ? AnyShapeStyle(LensInk.dim) : AnyShapeStyle(LensInk.dim))
                     .lineLimit(1).truncationMode(.tail)
             }
         } else {
@@ -1677,33 +1702,33 @@ struct PaletteView: View {
             if model.pill.isNumbered && !model.fromDrawer {
                 Text(number.map { $0 <= 9 ? "\($0)" : "" } ?? "")
                     .font(.system(size: 11, weight: .semibold, design: .rounded))
-                    .foregroundStyle(selected ? LensInk.text : .secondary)
+                    .foregroundStyle(selected ? LensInk.text : LensInk.dim)
                     .frame(width: 20, height: 20)
                     .background(number.map { $0 <= 9 } == true ? (selected ? Color.white.opacity(0.18) : Color.primary.opacity(0.08)) : .clear, in: RoundedRectangle(cornerRadius: 5))
                     .accessibilityLabel(number.map { $0 <= 9 ? "Row \($0)" : "" } ?? "")
             }
             Image(systemName: symbol(item)).frame(width: 18)
-                .foregroundStyle(disabled ? AnyShapeStyle(.tertiary) : (selected ? AnyShapeStyle(LensInk.text) : AnyShapeStyle(.secondary)))
+                .foregroundStyle(disabled ? AnyShapeStyle(.tertiary) : (selected ? AnyShapeStyle(LensInk.text) : AnyShapeStyle(LensInk.dim)))
             rowLabel(item, selected: selected, disabled: disabled, grouped: grouped)
             Spacer(minLength: 8)
             if let reason = disabledReason {
                 let short = reason.hasPrefix("Needs ") ? reason : reason.lowercased().contains("not installed") ? "Not set up" : "Unavailable"
                 Text(short)
                     .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(LensInk.dim)
                     .padding(.horizontal, 6).padding(.vertical, 2)
                     .background(Color.primary.opacity(0.06), in: Capsule())
             } else if let badge = rowBadge(item) {
                 Text(badge)
                     .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(selected ? LensInk.dim : .secondary)
+                    .foregroundStyle(selected ? LensInk.dim : LensInk.dim)
                     .padding(.horizontal, 6).padding(.vertical, 2)
                     .background((selected ? Color.white.opacity(0.18) : Color.primary.opacity(0.06)), in: Capsule())
             }
         }
         .font(.system(size: 14))
         // one dimming step only (secondary ink), so a disabled row reads as disabled without vanishing
-        .foregroundStyle(disabled ? AnyShapeStyle(.secondary) : (selected ? AnyShapeStyle(LensInk.text) : AnyShapeStyle(.primary)))
+        .foregroundStyle(disabled ? AnyShapeStyle(LensInk.dim) : (selected ? AnyShapeStyle(LensInk.text) : AnyShapeStyle(.primary)))
         .padding(.horizontal, 10).padding(.vertical, 7)
         .lensRowBackground(!disabled && selected, radius: 7)
         .contentShape(Rectangle())
@@ -1748,7 +1773,7 @@ struct PaletteView: View {
                     LensIrisIcon(size: 11)
                     Text("Lens").font(.system(size: 11, weight: .semibold))
                 }
-                .foregroundStyle(.secondary)
+                .foregroundStyle(LensInk.dim)
             }
         }
         .padding(.horizontal, 16).padding(.vertical, 8)
@@ -1770,7 +1795,7 @@ struct PaletteView: View {
                 out.append(AttributedString(group.replacingOccurrences(of: " ", with: "\u{00A0}")))
             }
         }
-        return Text(out).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(model.isDragOutStep ? 2 : 1)
+        return Text(out).font(.system(size: 11)).foregroundStyle(LensInk.dim).lineLimit(model.isDragOutStep ? 2 : 1)
             .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -1873,10 +1898,18 @@ struct PaletteView: View {
             }
             Group {
                 if let e = model.grammarError {
-                    Label(e, systemImage: "exclamationmark.triangle").font(.system(size: 12)).foregroundStyle(.orange).lineLimit(1)
-                } else { Text(GrammarFast.hint).font(.system(size: 12)).foregroundStyle(.tertiary) }
+                    Label(e, systemImage: "exclamationmark.triangle").font(.system(size: 12)).foregroundStyle(.orange).lineLimit(2)
+                } else if let n = model.grammarNotice {
+                    Label(n, systemImage: "info.circle").font(.system(size: 12)).foregroundStyle(LensInk.warning).lineLimit(2)
+                } else {
+                    HStack(spacing: 6) {
+                        if let o = model.grammarOriginShown { Text(o).fontWeight(.medium); Text("·") }
+                        Text(GrammarFast.hint)
+                    }
+                    .font(.system(size: 12)).foregroundStyle(LensInk.dim).lineLimit(1)
+                }
             }
-            .frame(maxWidth: .infinity, alignment: .leading).frame(height: 18)
+            .frame(maxWidth: .infinity, alignment: .leading).frame(minHeight: 18)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .padding(16)
@@ -1884,13 +1917,11 @@ struct PaletteView: View {
             if model.grammarShowPrompt || model.grammarShowThread { grammarPromptOverlay }
         }
         .onChange(of: model.grammarText) { model.grammarError = nil }
-        .onChange(of: model.grammarOutputFocused) { _, on in if on != grammarOutFocused { grammarOutFocused = on } }
-        .onChange(of: grammarOutFocused) { model.grammarOutputFocused = grammarOutFocused }
         .onChange(of: model.grammarFocusRequest) { _, want in
             guard let want else { return }
             model.grammarFocusRequest = nil
             grammarFocused = want == .input
-            grammarOutFocused = want == .output
+            model.grammarOutputFocused = want == .output
         }
     }
 
@@ -1966,10 +1997,10 @@ struct PaletteView: View {
                 HStack(spacing: 5) {
                     Image(systemName: "envelope.open").font(.system(size: 11))
                     Text(model.grammarThread?.statusLine ?? "").font(.system(size: 12)).lineLimit(1)
-                    Text("· click to see what is sent").font(.system(size: 11)).foregroundStyle(.tertiary)
-                    if model.grammarThread != nil && !model.grammarUseThread { Text("· off").font(.system(size: 11)).foregroundStyle(.tertiary) }
+                    Text("· click to see what is sent").font(.system(size: 11)).foregroundStyle(LensInk.dim)
+                    if model.grammarThread != nil && !model.grammarUseThread { Text("· off").font(.system(size: 11)).foregroundStyle(LensInk.dim) }
                 }
-                .foregroundStyle(model.grammarUseThread ? LensInk.dim : Color.secondary.opacity(0.7))
+                .foregroundStyle(model.grammarUseThread ? LensInk.dim : LensInk.dim)
                 .frame(maxWidth: .infinity, alignment: .leading).frame(height: 22)
                 .contentShape(Rectangle())
             }
@@ -1995,7 +2026,7 @@ struct PaletteView: View {
             .buttonStyle(.plain).focusable(false).focusEffectDisabled()
             .help("Start a new polish").accessibilityLabel("New polish")
             if model.grammarHistory.entries.isEmpty {
-                Text("Polishes, runs and drafts\nappear here").font(.system(size: 11)).foregroundStyle(.tertiary).padding(.top, 8).padding(.horizontal, 4)
+                Text("Polishes, runs and drafts\nappear here").font(.system(size: 11)).foregroundStyle(LensInk.dim).padding(.top, 8).padding(.horizontal, 4)
                 Spacer(minLength: 0)
             } else {
                 ScrollView {
@@ -2014,9 +2045,9 @@ struct PaletteView: View {
                                                 ProgressView().controlSize(.mini).scaleEffect(0.7).frame(width: 10, height: 10)
                                                 Text("Running").font(.system(size: 9.5, weight: .semibold)).foregroundStyle(LensInk.accent)
                                             } else {
-                                                Text(e.engineTitle).font(.system(size: 10)).foregroundStyle(.tertiary)
+                                                Text(e.engineTitle).font(.system(size: 10)).foregroundStyle(LensInk.dim)
                                             }
-                                            Text("· \(RecentFiles.age(e.createdAt, now: Date()))").font(.system(size: 10)).foregroundStyle(.tertiary)
+                                            Text("· \(RecentFiles.age(e.createdAt, now: Date()))").font(.system(size: 10)).foregroundStyle(LensInk.dim)
                                         }
                                     }
                                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -2061,7 +2092,7 @@ struct PaletteView: View {
                 .overlay(alignment: .topLeading) {
                     if model.grammarText.isEmpty {
                         // Align with macOS NSTextView's 5 pt horizontal lineFragmentPadding + 0 pt top inset inside `.padding(8)`
-                        Text("Paste or type the text to polish").foregroundStyle(.tertiary).font(.system(size: 14))
+                        Text("Paste or type the text to polish").foregroundStyle(LensInk.dim).font(.system(size: 14))
                             .padding(.top, 8).padding(.leading, 13).allowsHitTesting(false)
                     }
                 }
@@ -2070,25 +2101,37 @@ struct PaletteView: View {
     }
 
     private var grammarResult: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        let changes = model.grammarChanges
+        let original = model.grammarCurrentEntry.flatMap { model.grammarHistory.entry($0) }?.original ?? ""
+        let showingOriginal = model.grammarShowOriginal && model.grammarOutput != nil
+        let marks: [NSRange] = {
+            guard case .words(let changed, let removed)? = changes else { return [] }
+            return showingOriginal ? removed : changed
+        }()
+        return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 if model.grammarViewingRun, let busy = model.grammarBusy {
                     ProgressView().controlSize(.small)
-                    Text("Polishing with \(busy.title)…").font(.system(size: 12)).foregroundStyle(.secondary)
+                    Text("Polishing with \(busy.title)…").font(.system(size: 12)).foregroundStyle(LensInk.dim)
                 } else {
-                    Text(model.grammarSummary ?? "Polished").font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                    Text(showingOriginal ? GrammarChanges.originalNote : (model.grammarSummary ?? "Polished")).font(.system(size: 12)).foregroundStyle(LensInk.dim).lineLimit(1)
+                    if changes == .rewritten && !showingOriginal {
+                        Text(GrammarChanges.rewrittenLabel).font(.system(size: 11, weight: .semibold)).foregroundStyle(LensInk.text)
+                            .padding(.horizontal, 8).padding(.vertical, 2)
+                            .background(Color.white.opacity(0.16), in: Capsule())
+                            .overlay(Capsule().strokeBorder(Color.white.opacity(0.5), lineWidth: 1))
+                            .help(GrammarChanges.rewrittenHelp).accessibilityLabel(GrammarChanges.rewrittenLabel)
+                    }
                 }
                 Spacer()
+                if model.grammarOutput != nil, changes != .unchanged { grammarOriginalToggle(on: showingOriginal) }
                 ForEach(model.grammarCopyButtons, id: \.self) { f in grammarCopyButton(f) }
             }
             .frame(height: 24)
             Group {
                 if let out = model.grammarOutput {
-                    TextEditor(text: .constant(out))   // read-only: edits are discarded, selecting works
-                        .font(.system(size: 14))
-                        .scrollContentBackground(.hidden)
-                        .focused($grammarOutFocused)
-                        .padding(8)
+                    GrammarResultText(text: showingOriginal ? original : out, marks: marks, focused: model.grammarOutputFocused) { model.grammarOutputFocused = $0 }
+                        .padding(.horizontal, 5).padding(.vertical, 0)
                 } else {
                     Color.clear
                 }
@@ -2098,6 +2141,24 @@ struct PaletteView: View {
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(LensInk.accent.opacity(0.25)))
         }
         .frame(maxHeight: .infinity)
+    }
+
+    /// `Show original` ⌘D: the pane shows your text, its removed words marked; the polished result and the copy buttons are not touched.
+    private func grammarOriginalToggle(on: Bool) -> some View {
+        Button { model.toggleGrammarOriginal() } label: {
+            HStack(spacing: 5) {
+                Image(systemName: on ? "arrow.uturn.forward" : "arrow.uturn.backward").font(.system(size: 11))
+                Text(on ? GrammarChanges.showPolished : GrammarChanges.showOriginal).font(.system(size: 12, weight: .medium))
+                Text("⌘D").font(.system(size: 10)).opacity(0.7)
+            }
+            .foregroundStyle(on ? AnyShapeStyle(LensInk.onPill) : AnyShapeStyle(LensInk.text))
+            .padding(.horizontal, 11).padding(.vertical, 4)
+            .lensPill(on, off: Color.primary.opacity(0.10))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain).focusable(false).focusEffectDisabled()
+        .help(on ? "Back to the polished text" : "Your text again, with the words that were removed marked (⌘D). Changed words in the result are underlined.")
+        .accessibilityLabel(on ? GrammarChanges.showPolished : GrammarChanges.showOriginal)
     }
 
     /// One copy button: `Copy` (plain prose) or `Copy for Email` · `Copy for Webex` · `Copy Markdown`; the one used says `Copied ✓`.
@@ -2192,7 +2253,7 @@ struct PaletteView: View {
           if !model.ssh.transfer { sshPanelStrip }
           if model.ssh.transfer {
             sshBox("Server", hint: "logs in with a password ([pam] in ssh.ini)") {
-                Text(model.ssh.host).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                Text(model.ssh.host).foregroundStyle(LensInk.dim).frame(maxWidth: .infinity, alignment: .leading)
             }
           } else {
             sshBox("Server", hint: "type to filter · ⌃N / ↓ list") {
@@ -2210,7 +2271,7 @@ struct PaletteView: View {
                             if model.ssh.rules.isPAM(suggestions[i]) { Text("password").font(.system(size: 10, weight: .medium)).opacity(0.7) }
                             Spacer()
                         }
-                        .foregroundStyle(on ? AnyShapeStyle(LensInk.text) : AnyShapeStyle(.secondary))
+                        .foregroundStyle(on ? AnyShapeStyle(LensInk.text) : AnyShapeStyle(LensInk.dim))
                         .padding(.horizontal, 8).frame(height: 26)
                         .lensRowBackground(on, radius: 6)
                         .contentShape(Rectangle())
@@ -2312,11 +2373,11 @@ struct PaletteView: View {
     private var sshPasswordToggle: some View {
         let on = model.ssh.usePassword, focused = model.ssh.field == .usePassword
         return HStack(spacing: 10) {
-            Text("Login").font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary).frame(width: 78, alignment: .trailing)
+            Text("Login").font(.system(size: 13, weight: .medium)).foregroundStyle(LensInk.dim).frame(width: 78, alignment: .trailing)
             Button { model.sshSetUsePassword(!model.ssh.usePassword) } label: {
                 HStack(spacing: 8) {
                     Image(systemName: on ? "checkmark.square.fill" : "square").font(.system(size: 17))
-                        .foregroundStyle(on ? AnyShapeStyle(LensInk.accent) : AnyShapeStyle(.secondary))
+                        .foregroundStyle(on ? AnyShapeStyle(LensInk.accent) : AnyShapeStyle(LensInk.dim))
                     Text("Log in with a password").font(.system(size: 15))
                 }
                 .padding(.horizontal, 8).frame(minHeight: 28)
@@ -2326,7 +2387,7 @@ struct PaletteView: View {
             .buttonStyle(.plain).focusable(false)
             .accessibilityLabel("Log in with a password").accessibilityValue(on ? "on" : "off")
             .accessibilityIdentifier("ssh-use-password")
-            Text("no key · typed every time, never stored").font(.system(size: 11)).foregroundStyle(.tertiary).lineLimit(1)
+            Text("no key · typed every time, never stored").font(.system(size: 11)).foregroundStyle(LensInk.dim).lineLimit(1)
             Spacer(minLength: 0)
         }
         .frame(minHeight: 38)
@@ -2334,14 +2395,14 @@ struct PaletteView: View {
 
     private func sshBox<Field: View>(_ label: String, hint: String, chip: AnyView? = nil, @ViewBuilder field: () -> Field) -> some View {
         HStack(spacing: 10) {
-            Text(label).font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary).frame(width: 78, alignment: .trailing)
+            Text(label).font(.system(size: 13, weight: .medium)).foregroundStyle(LensInk.dim).frame(width: 78, alignment: .trailing)
             field()
                 .textFieldStyle(.plain)
                 .font(.system(size: 15))
                 .padding(.horizontal, 8).padding(.vertical, 6)
                 .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 7))
             if let chip { chip }
-            Text(hint).font(.system(size: 11)).foregroundStyle(.tertiary).lineLimit(1)
+            Text(hint).font(.system(size: 11)).foregroundStyle(LensInk.dim).lineLimit(1)
             Spacer(minLength: 0)
         }
         .frame(minHeight: 38)
@@ -2366,7 +2427,7 @@ struct PaletteView: View {
                     if i > 0 {
                         // scp's own punctuation: host:path, source → destination
                         let colon = parts[i] == .remotePath
-                        Text(colon ? ":" : "→").font(.system(size: colon ? 18 : 15, weight: .semibold)).foregroundStyle(.secondary)
+                        Text(colon ? ":" : "→").font(.system(size: colon ? 18 : 15, weight: .semibold)).foregroundStyle(LensInk.dim)
                             .frame(width: Self.scpJoinWidth, height: 34)
                     }
                     scpPartBox(parts[i])
@@ -2378,7 +2439,7 @@ struct PaletteView: View {
                 Text(model.scpPreview).font(.system(size: 11, design: .monospaced)).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 0)
             }
-            .foregroundStyle(.tertiary)
+            .foregroundStyle(LensInk.dim)
             if let note = model.scp.note {
                 Label(note, systemImage: "info.circle").font(.system(size: 12)).foregroundStyle(.orange)
             }
@@ -2466,7 +2527,7 @@ struct PaletteView: View {
         VStack(alignment: .leading, spacing: 1) {
             if rows.isEmpty {
                 Text(model.scp.part == .remotePath ? "Nothing copied with \(model.scp.server.isEmpty ? "this server" : model.scp.server) yet · type a path" : "No matches")
-                    .font(.system(size: 12)).foregroundStyle(.tertiary).padding(.horizontal, 8).frame(height: Self.scpRowHeight)
+                    .font(.system(size: 12)).foregroundStyle(LensInk.dim).padding(.horizontal, 8).frame(height: Self.scpRowHeight)
             }
             ScrollViewReader { proxy in
                 ScrollView {
@@ -2479,7 +2540,7 @@ struct PaletteView: View {
                                 if let b = r.badge { Text(b).font(.system(size: 10, weight: .medium)).opacity(0.75) }
                                 Spacer(minLength: 12)
                                 Text(r.meta).font(.system(size: 11)).lineLimit(1)
-                                    .foregroundStyle(on ? AnyShapeStyle(LensInk.dim) : AnyShapeStyle(.tertiary))
+                                    .foregroundStyle(AnyShapeStyle(LensInk.dim))
                             }
                             .foregroundStyle(on ? AnyShapeStyle(LensInk.text) : AnyShapeStyle(.primary))
                             .padding(.horizontal, 8).frame(height: Self.scpRowHeight)
@@ -2547,12 +2608,12 @@ struct PaletteView: View {
                     Image(systemName: "folder").foregroundStyle(.orange)
                     Text(name).fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
                     let all = FileSetLibrary.shared.set(named: name)?.items ?? []
-                    Text("· \(total) \(FileSetMenu.noun(all, plural: total != 1).lowercased())").foregroundStyle(.secondary)
+                    Text("· \(total) \(FileSetMenu.noun(all, plural: total != 1).lowercased())").foregroundStyle(LensInk.dim)
                     Spacer()
                 }
                 let n = model.setSelection.count
                 Text(model.fileSetNote ?? (n > 0 ? "\(n) marked · drag one of them to take all \(n)" : "Drag a row \(model.dropTargetPhrase)"))
-                    .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    .foregroundStyle(LensInk.dim).lineLimit(1).truncationMode(.middle)
             }
             .font(.system(size: 11.5))
             .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 4)
@@ -2587,7 +2648,7 @@ struct PaletteView: View {
                         if items.isEmpty {
                             Text(total == 0 ? "This set is empty: mark files in a terminal or add them from Finder."
                                             : "Nothing matches “\(model.query)”.")
-                                .foregroundStyle(.secondary).padding(12)
+                                .foregroundStyle(LensInk.dim).padding(12)
                         }
                     }
                     .padding(.horizontal, 8).padding(.bottom, 6)
@@ -2601,7 +2662,7 @@ struct PaletteView: View {
 
     private func fileRow(_ item: FileSetItem, present: Bool, cursor: Bool, picked: Bool, home: String) -> some View {
         let ink: AnyShapeStyle = cursor ? AnyShapeStyle(LensInk.text) : AnyShapeStyle(.primary)
-        let dim: AnyShapeStyle = cursor ? AnyShapeStyle(LensInk.dim) : AnyShapeStyle(.secondary)
+        let dim: AnyShapeStyle = cursor ? AnyShapeStyle(LensInk.dim) : AnyShapeStyle(LensInk.dim)
         return HStack(spacing: 10) {
             Image(systemName: picked ? "checkmark.square.fill" : "square")   // one grammar: the marking list's square checkbox
                 .font(.system(size: 14))
@@ -2685,13 +2746,13 @@ struct PaletteView: View {
         let full = !r.isNew && r.new == 0
         return HStack(spacing: 10) {
             Image(systemName: first ? (r.isNew ? "plus.circle.fill" : "arrow.turn.down.right") : "folder")
-                .foregroundStyle(selected ? AnyShapeStyle(LensInk.text) : AnyShapeStyle(first ? LensInk.accent : .secondary))
+                .foregroundStyle(selected ? AnyShapeStyle(LensInk.text) : AnyShapeStyle(first ? LensInk.accent : LensInk.dim))
                 .frame(width: 18)
             Text(label).fontWeight(first ? .semibold : .regular).lineLimit(1).truncationMode(.middle)
-            if !first { Text("\(r.total) files").font(.system(size: 12)).foregroundStyle(selected ? AnyShapeStyle(LensInk.dim) : AnyShapeStyle(.secondary)) }
+            if !first { Text("\(r.total) files").font(.system(size: 12)).foregroundStyle(selected ? AnyShapeStyle(LensInk.dim) : AnyShapeStyle(LensInk.dim)) }
             Spacer(minLength: 8)
             Text(pill).font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(selected ? AnyShapeStyle(LensInk.text) : r.new > 0 && !r.isNew ? AnyShapeStyle(LensInk.success) : AnyShapeStyle(.secondary))
+                .foregroundStyle(selected ? AnyShapeStyle(LensInk.text) : r.new > 0 && !r.isNew ? AnyShapeStyle(LensInk.success) : AnyShapeStyle(LensInk.dim))
                 .padding(.horizontal, 7).padding(.vertical, 2)
                 .background(selected ? Color.white.opacity(0.2) : Color.primary.opacity(0.06), in: Capsule())
         }
@@ -2711,7 +2772,7 @@ struct PaletteView: View {
                 Image(systemName: "checkmark.circle.fill").font(.system(size: 26)).foregroundStyle(.green)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.system(size: 15, weight: .semibold))
-                    Text(detail).font(.system(size: 12.5)).foregroundStyle(.secondary).lineLimit(2)
+                    Text(detail).font(.system(size: 12.5)).foregroundStyle(LensInk.dim).lineLimit(2)
                 }
             }
             .padding(16)
@@ -2750,15 +2811,15 @@ struct PaletteView: View {
             VStack(alignment: .leading, spacing: 3) {   // compact (UI audit F1): the folder, then the counts
               HStack(spacing: 6) {
                 if let f = model.markFolder {
-                    Text("Folder").foregroundStyle(.secondary)
+                    Text("Folder").foregroundStyle(LensInk.dim)
                     Text(PathDisplay(f.path, home: NSHomeDirectory()).full).font(.system(size: 11.5, design: .monospaced)).lineLimit(1).truncationMode(.head)
-                    Text("· \(f.source)").foregroundStyle(.secondary).lineLimit(1)
+                    Text("· \(f.source)").foregroundStyle(LensInk.dim).lineLimit(1)
                 }
                 Spacer()
               }
                 let hidden = m.hiddenMarkedCount
                 Text("\(model.markedCount) marked" + (model.markLevels.isEmpty ? "" : " in all") + (model.marksRestored != nil ? " · kept from before · ⌃A clears" : "") + (hidden > 0 ? " · \(hidden) hidden by the filter" : "") + " · \(m.shown.count) of \(m.files.count) shown")
-                    .foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+                    .foregroundStyle(LensInk.dim).lineLimit(1).truncationMode(.tail)
             }
             .font(.system(size: 11.5))
             .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 4)
@@ -2781,7 +2842,7 @@ struct PaletteView: View {
                         if m.shown.isEmpty {
                             Text(m.files.isEmpty ? "No files on this screen. Run ls (or anything that prints names) and try again."
                                                  : "Nothing matches “\(model.query)”. Marks you made stay.")
-                                .foregroundStyle(.secondary).padding(12)
+                                .foregroundStyle(LensInk.dim).padding(12)
                         }
                     }
                     .padding(.horizontal, 8).padding(.bottom, 6)
@@ -2792,7 +2853,7 @@ struct PaletteView: View {
             }
             Divider().opacity(0.4)
             HStack(spacing: 6) {
-                Text("Full path:").foregroundStyle(.secondary)
+                Text("Full path:").foregroundStyle(LensInk.dim)
                 Text(m.current.map { $0.host.map { h in "\(h):" } ?? "" }.map { $0 + (m.current?.path ?? "") } ?? "—")
                     .font(.system(size: 11.5, design: .monospaced)).lineLimit(1).truncationMode(.head)
                     .textSelection(.enabled)
@@ -2822,7 +2883,7 @@ struct PaletteView: View {
                 .frame(width: 18)
                 .accessibilityHidden(true)
             Image(systemName: f.fileSet != nil ? "tray.full" : f.isFolder ? "folder" : "doc")
-                .foregroundStyle(selected ? AnyShapeStyle(LensInk.text) : AnyShapeStyle(.secondary)).frame(width: 16)
+                .foregroundStyle(selected ? AnyShapeStyle(LensInk.text) : AnyShapeStyle(LensInk.dim)).frame(width: 16)
             Text(f.display).font(.system(size: 13, design: .monospaced)).lineLimit(1).truncationMode(.middle)
                 .strikethrough(state == .missing).opacity(state == .missing ? 0.55 : 1)
             Spacer(minLength: 8)
@@ -2830,15 +2891,15 @@ struct PaletteView: View {
                 let files = model.setFiles(set)
                 let gone = files.filter(\.missing).count
                 Text("\(files.count) file\(files.count == 1 ? "" : "s")" + (gone > 0 ? " · \(gone) missing" : "") + "  →")
-                    .font(.system(size: 10.5)).foregroundStyle(selected ? LensInk.dim : .secondary)
+                    .font(.system(size: 10.5)).foregroundStyle(selected ? LensInk.dim : LensInk.dim)
             } else if state == .missing {
-                Text("missing · left out").font(.system(size: 10.5)).foregroundStyle(selected ? LensInk.dim : .secondary)
+                Text("missing · left out").font(.system(size: 10.5)).foregroundStyle(selected ? LensInk.dim : LensInk.dim)
             } else if f.isFolder && model.markUpload && model.markLevels.isEmpty && f.host == nil {
-                Text("→").font(.system(size: 10.5)).foregroundStyle(selected ? LensInk.dim : .secondary)
+                Text("→").font(.system(size: 10.5)).foregroundStyle(selected ? LensInk.dim : LensInk.dim)
             }
             if let inSet {
                 Text("in \(inSet)").font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(selected ? LensInk.dim : .secondary)
+                    .foregroundStyle(selected ? LensInk.dim : LensInk.dim)
                     .padding(.horizontal, 6).padding(.vertical, 2)
                     .background((selected ? Color.white.opacity(0.18) : Color.primary.opacity(0.06)), in: Capsule())
             }

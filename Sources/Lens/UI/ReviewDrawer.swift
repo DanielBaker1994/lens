@@ -11,7 +11,7 @@ final class ReviewDrawerModel {
     var appName: String = ""
     var isApplying: Bool = false
     var isEmail: Bool = true
-    var fixWritingDisabledReason: String?
+    var grammarDisabledReason: String?
 
     var selectedIssue: WritingIssue? {
         guard !issues.isEmpty else { return nil }
@@ -51,7 +51,7 @@ final class ReviewDrawerModel {
 
 /// Anchored Liquid Glass Review Drawer that opens directly beneath the floating Lens orb.
 /// Supports instant 1-click local fixes, batch "Fix all safe issues", Dismiss, Add to Dictionary,
-/// an explicit Fix Writing… (opens the Grammar fast window) / Strip formatting trigger (greyed out when unavailable),
+/// an explicit Grammar fast… (opens the Grammar fast window) / Strip formatting trigger (greyed out when unavailable),
 /// switching to the full Actions palette (Tab), and keyboard navigation (↑/↓/⌃N/⌃P/J/K, ⌥↑/⌥↓ pages, ⌘↑/⌘↓ ends,
 /// ⌘1–⌘9, ⏎/⇧⏎/⌫/D/A/Tab, ⌘K ⚙ menu, Esc).
 @MainActor
@@ -60,7 +60,7 @@ final class ReviewDrawer {
     var onFixAllSafe: (([WritingIssue]) -> Void)?
     var onDismiss: ((WritingIssue) -> Void)?
     var onAddToDictionary: ((WritingIssue) -> Void)?
-    var onFixWriting: (() -> Void)?
+    var onGrammarFast: (() -> Void)?
     var onStripFormatting: (() -> Void)?
     var onSwitchToActions: (() -> Void)?
     var onOpenDictionary: (() -> Void)?
@@ -85,7 +85,7 @@ final class ReviewDrawer {
         issues: [WritingIssue],
         appName: String,
         isEmail: Bool,
-        fixWritingDisabledReason: String?,
+        grammarDisabledReason: String?,
         anchorPill: NSRect?,
         windowFrame: CGRect?,
         targetPID: pid_t
@@ -98,7 +98,7 @@ final class ReviewDrawer {
         model.issues = issues
         model.appName = appName
         model.isEmail = isEmail
-        model.fixWritingDisabledReason = fixWritingDisabledReason
+        model.grammarDisabledReason = grammarDisabledReason
         model.selectedIndex = 0
         model.isApplying = false
 
@@ -119,7 +119,7 @@ final class ReviewDrawer {
                 },
                 onDismiss: { [weak self] issue in self?.onDismiss?(issue) },
                 onAddDict: { [weak self] issue in self?.onAddToDictionary?(issue) },
-                onFixWriting: { [weak self] in self?.onFixWriting?() },
+                onGrammarFast: { [weak self] in self?.onGrammarFast?() },
                 onStrip: { [weak self] in self?.onStripFormatting?() },
                 onSwitchActions: { [weak self] in self?.onSwitchToActions?() },
                 onSettings: { [weak self] in self?.onOpenSettingsMenu?(nil) },
@@ -320,7 +320,7 @@ private struct ReviewDrawerView: View {
     let onFixAll: () -> Void
     let onDismiss: (WritingIssue) -> Void
     let onAddDict: (WritingIssue) -> Void
-    let onFixWriting: () -> Void
+    let onGrammarFast: () -> Void
     let onStrip: () -> Void
     let onSwitchActions: () -> Void
     let onSettings: () -> Void
@@ -356,7 +356,7 @@ private struct ReviewDrawerView: View {
                         Text("Actions")
                             .font(.system(size: 11, weight: .medium))
                     }
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(LensInk.dim)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
                     .background(LensGlass.chipFill, in: Capsule())
@@ -462,14 +462,14 @@ private struct ReviewDrawerView: View {
 
             Divider().opacity(0.30)
 
-            // Action bar: Fix Writing… & Strip formatting (unavailable engines visibly greyed out).
+            // Action bar: Grammar fast… & Strip formatting (unavailable engines visibly greyed out).
             HStack(spacing: 6) {
                 engineChip(
-                    title: GrammarFast.fixWritingTitle,
+                    title: GrammarFast.title,
                     symbol: "wand.and.sparkles",
-                    disabledReason: model.fixWritingDisabledReason,
+                    disabledReason: model.grammarDisabledReason,
                     tooltip: "Polish with Sonnet in the Grammar fast window (the text is copied from there, never typed into the app)",
-                    action: onFixWriting
+                    action: onGrammarFast
                 )
                 if model.isEmail {
                     engineChip(
@@ -485,12 +485,12 @@ private struct ReviewDrawerView: View {
             HStack(spacing: 8) {
                 Text("↑↓ Select  ⏎ Fix  ⌫ Dismiss  A Dict  Tab Actions")
                     .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(LensInk.dim)
                     .lineLimit(1)
                 Spacer()
                 Text("Esc")
                     .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(LensInk.dim)
             }
         }
         .padding(.horizontal, 12)
@@ -565,13 +565,13 @@ private struct IssueCardRow: View {
                     .frame(width: 7, height: 7)
                 Text(issue.title)
                     .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(LensInk.dim)
                 Spacer()
                 if issue.category == .spelling {
                     Button(action: onAddDict) {
                         Text("+ Dict")
                             .font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(LensInk.dim)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
                             .background(Color.primary.opacity(0.07), in: Capsule())
@@ -584,7 +584,7 @@ private struct IssueCardRow: View {
                 Button(action: onDismiss) {
                     Text("Dismiss")
                         .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(LensInk.dim)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
                         .background(Color.primary.opacity(0.07), in: Capsule())
@@ -605,7 +605,7 @@ private struct IssueCardRow: View {
                 if !issue.suggestions.isEmpty {
                     Image(systemName: "arrow.right")
                         .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(LensInk.dim)
 
                     ForEach(Array(issue.suggestions.prefix(3).enumerated()), id: \.offset) { idx, suggestion in
                         Button(action: { onFix(suggestion) }) {
@@ -629,7 +629,7 @@ private struct IssueCardRow: View {
                 } else {
                     Text(issue.detail)
                         .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(LensInk.dim)
                         .lineLimit(1)
                 }
                 Spacer(minLength: 0)

@@ -1,4 +1,4 @@
-# tools: the Tools-tab steps that were Bansho's (Phase 3c / 3d): Create File, Format Text (Pretty Print · Table · To Grep · To SQL), Find Window.
+# tools: the Tools-tab steps that were Bansho's (Phase 3c / 3d): Create File, Format Text (Pretty Print · Table · To Grep · To SQL), Quit a Stuck App.
 # Each one end to end through the real palette: Hyper+S → → → (Tools) → type the row's name → ⏎ → keys → clipboard / file out.
 # The clipboard goes in with pbcopy (the steps prefill from it); settings.toml gets [filefast] / [prettyprint] / [text-table] save-dirs under /tmp/lens-tools.
 # Screenshots: ~/lens/runs/tools-*.png.  Usage: Tests/vm/lens-vm run tools 200
@@ -23,7 +23,7 @@ html_on_clipboard() { osascript -e 'clipboard info' | grep -q "HTML"; }
 
 # 0. the rows are on the Tools tab and nothing says Needs Bansho (no stub is running)
 ~/lens/bin/keytap 1 hyper; sleep 1; snap 0-tools
-check "Hyper+S opens on the Tools tab: Create File, Grammar fast…, SSH & SCP, Format Text, Find Window (exactly 7, never Pane Shot), no Recent Files / Screenshot rows" 'new | grep "show:" | tail -1 | grep -qE "→ tool-create-file grammar-fast tool-chrome-bookmarks tool-ssh-scp tool-file-sets tool-format-text tool-find-window( |$)" && ! new | grep "show:" | tail -1 | grep -qE "recent|shot-screenshot|shot-pane-shot"'
+check "Hyper+S opens on the Tools tab: Create File, Grammar fast…, SSH & SCP, Format Text, Quit a Stuck App (exactly 7, never Pane Shot), no Recent Files / Screenshot rows" 'new | grep "show:" | tail -1 | grep -qE "→ tool-create-file grammar-fast tool-chrome-bookmarks tool-ssh-scp tool-file-sets tool-format-text tool-find-window( |$)" && ! new | grep "show:" | tail -1 | grep -qE "recent|shot-screenshot|shot-pane-shot"'
 close_palette
 
 # 1. Create File: name + box, ⏎ in the name saves, the path is copied
@@ -175,16 +175,16 @@ else
   echo "SKIP Outlook Web row: no Chrome in this VM (unit-tested: pasteTableOutlookGatedToOutlookComposeAndTableClipboard)"
 fi
 
-# 5. Find Window: countdown, then the candidates; ⏎ asks; Esc backs out without killing
+# 5. Quit a Stuck App: countdown, then the candidates; ⏎ asks; Esc backs out without killing
 osascript -e 'tell application "Finder" to activate'; sleep 1
 sleep 300 & SLEEPER=$!
 open_tool "find window"; sleep 0.8; snap 5-find-countdown
 sleep 3.5; snap 5b-find-list
-check "Find Window listed candidates after the countdown" 'new | grep -q "findwindow: [1-9][0-9]* candidates"'
+check "Quit a Stuck App listed candidates after the countdown" 'new | grep -q "findwindow: [1-9][0-9]* candidates"'
 key 36; sleep 0.8; snap 5c-find-confirm
 check "⏎ asks before killing" 'kill -0 $SLEEPER 2>/dev/null'
 key 53; sleep 0.5
-check "Esc backs out: the list is still there, nothing killed" '[ -n "$(lens_palette)" ] && ! new | grep -q "find-window: kill"'
+check "Esc backs out: the list is still there, nothing killed" '[ -n "$(lens_palette)" ] && ! new | grep -q "find-window: quit"'
 close_palette; kill $SLEEPER 2>/dev/null
 
 # 5b. the kill itself: a throwaway helper app owning a small window; the pointer is over it

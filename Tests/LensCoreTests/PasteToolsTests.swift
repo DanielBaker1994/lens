@@ -20,8 +20,25 @@ import Foundation
     @Test func saveDirSetting() {
         let t: [String: [String: TOMLValue]] = ["filefast": ["save-dir": .string("~/notes")], "text-table": ["save-dir": .string("  ")]]
         #expect(PasteTool.createFile.saveDir(t) == NSHomeDirectory() + "/notes")
-        #expect(PasteTool.createFile.saveDir([:]) == "/tmp/filefast")
-        #expect(PasteTool.formatText.saveDir(t) == "/tmp", "Format Text saves per mode: FormatTextMode.saveDir")
+        #expect(PasteTool.createFile.saveDir([:]) == NSHomeDirectory() + "/Downloads/Lens", "Create File: ~/Downloads/Lens/<date>, never /tmp (macOS clears it)")
+        #expect(PasteTool.formatText.saveDir(t) == FileFast.datedDir(root: NSHomeDirectory() + "/Downloads/Lens"), "Format Text saves per mode: FormatTextMode.saveDir")
+    }
+
+    @Test func defaultSaveFolderIsDownloadsLensDatedNotTmpDocumentsOrDesktop() throws {
+        let d = date(2026, 12, 22)
+        let dir = FileFast.datedDir(root: FileFast.downloadsRoot, date: d)
+        #expect(dir == NSHomeDirectory() + "/Downloads/Lens/2026_12_22")
+        for bad in ["/tmp", "/Documents", "/Desktop"] { #expect(!FileFast.downloadsRoot.contains(bad)) }
+        for m in FormatTextMode.allCases {
+            #expect(m.saveDir([:]).hasPrefix(NSHomeDirectory() + "/Downloads/Lens/"), "\(m): default folder")
+        }
+        // the folder is created when needed, under a root that does not exist yet
+        let root = tmp() + "/Downloads/Lens"
+        let p = try FileFast.save(name: "a.txt", contents: "x", root: root, date: d)
+        #expect(p == root + "/2026_12_22/a.txt" && FileManager.default.fileExists(atPath: p))
+        let pp = try PrettyPrint.save("{}", dir: root + "/2026_12_22/new", date: d)
+        #expect(FileManager.default.fileExists(atPath: pp))
+        #expect(TextTable.savePath(dir: "", stamp: "1") == FileFast.datedDir(root: FileFast.downloadsRoot) + "/table-1.md")
     }
 
     @Test func createFileDatedFolderAndNames() throws {
@@ -93,6 +110,17 @@ import Foundation
         let ws = [W(pid: 40, owner: "Clock", layer: 25, y: 5, width: 60, height: 20)]
         #expect(FindWindow.candidates(windows: ws, mouse: (900, 900), focused: nil, front: nil, exclude: 1).isEmpty)
     }
+    @Test func theRowSaysItQuitsTheWholeApp() {
+        #expect(FindWindow.title == "Quit a Stuck App" && PasteTool.findWindow.title == "Quit a Stuck App")
+        #expect(FindWindow.detail == "point at its window; quits the whole app")
+        let row = ToolRows.rows[6]
+        #expect(row.title == "Quit a Stuck App" && row.detail == FindWindow.detail && row.tool == .findWindow, "still Tools row 7")
+        #expect(row.keywords.contains("find window") && row.keywords.contains("kill"))
+        #expect(ToolRows.detail(id: "tool-find-window") == FindWindow.detail)
+        let c = FindWindow.Candidate(kind: .underPointer, pid: 7, app: "Pages", title: "", size: "", note: "")
+        #expect(FindWindow.confirm(c) == "Quit all of Pages (pid 7)?")
+        #expect(!PasteTool.findWindow.footer.contains("Kill") && PasteTool.findWindow.footer.contains("Quit"))
+    }
     @Test func refusals() {
         #expect(FindWindow.refusal(pid: 1, own: 9) != nil && FindWindow.refusal(pid: 9, own: 9) != nil && FindWindow.refusal(pid: 10, own: 9) == nil)
         #expect(FindWindow.countdown(2) == "Point at the window: 2 s")
@@ -142,7 +170,7 @@ import Foundation
         #expect(LensKeys.rows(for: .grammarFast).map(\.keys).contains("Tab  ⇧Tab"))
         #expect(LensKeys.rows(for: .grammarFast).map(\.keys).contains("⌃C  ⌘⇧C") && LensKeys.rows(for: .grammarFast).map(\.keys).contains("⌘P"))
         let tools = LensKeys.rows(for: .tools).map(\.does).joined()
-        #expect(tools.contains("3 Chrome Tabs & Bookmarks") && tools.contains("5 File Sets") && tools.contains("7 Find Window") && tools.contains("Pane Shot") && !tools.contains("7 Pane Shot"))
+        #expect(tools.contains("3 Chrome Tabs & Bookmarks") && tools.contains("5 File Sets") && tools.contains("7 Quit a Stuck App") && tools.contains("Pane Shot") && !tools.contains("7 Pane Shot"))
     }
 
     @Test func filterPicksTheMode() {
@@ -192,8 +220,9 @@ import Foundation
         #expect(FormatTextMode.prettyPrint.saveDir(t) == NSHomeDirectory() + "/pp")
         #expect(FormatTextMode.toGrep.saveDir(t) == NSHomeDirectory() + "/pp" && FormatTextMode.toSQL.saveDir(t) == NSHomeDirectory() + "/pp")
         #expect(FormatTextMode.table.saveDir(t) == "/var/tt")
-        #expect(FormatTextMode.prettyPrint.saveDir([:]) == "/tmp" && FormatTextMode.toGrep.saveDir([:]) == "/tmp")
-        #expect(FormatTextMode.table.saveDir([:]) == "/tmp/text-table")
+        let dated = FileFast.datedDir(root: NSHomeDirectory() + "/Downloads/Lens")
+        #expect(FormatTextMode.prettyPrint.saveDir([:]) == dated && FormatTextMode.toGrep.saveDir([:]) == dated)
+        #expect(FormatTextMode.table.saveDir([:]) == dated)
         let d = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 13, hour: 9, minute: 5, second: 7))!
         #expect(FormatTextMode.toGrep.listSavePath(dir: "/tmp/", date: d) == "/tmp/to-grep-20261213-090507.txt")
         #expect(FormatTextMode.toSQL.listSavePath(dir: "/tmp", date: d) == "/tmp/to-sql-20261213-090507.sql")

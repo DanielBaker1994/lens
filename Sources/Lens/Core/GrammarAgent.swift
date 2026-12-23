@@ -3,7 +3,7 @@ import LensCore
 
 /// Grammar fast's engines: Sonnet / Haiku (headless `claude -p` following the prompt file, see `GrammarPrompt`) (`Contents/Resources/grammar-agent/`), run in
 /// `~/Library/Application Support/Lens/grammar-agent/`. Runs `claude -p` headless (there is no warm agent any more). Every grammar entry point
-/// (Grammar fast…, Fix Writing…, the orb, the Review Drawer) comes through `polish`; if claude is missing or fails the caller says so and keeps the text.
+/// (Grammar fast…, the orb, the Review Drawer) comes through `polish`; if claude is missing or fails the caller says so and keeps the text.
 /// Contract: write the text to a new file there, ask the agent to `polish FILE`, read the file back; the chat reply is ignored.
 /// Test stub: `LENS_GRAMMAR_AGENT=stub` fixes "teh" → "the"; `stub-preface` writes a preface (the guard must refuse it); `stub-md` answers with a
 /// Markdown list and a heading (a result that needs the three copy buttons); `stub-fail` fails like an offline claude.

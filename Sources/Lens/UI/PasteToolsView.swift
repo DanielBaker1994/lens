@@ -69,14 +69,14 @@ struct PasteToolsView: View {
             .frame(maxWidth: width == nil ? .infinity : nil)
             .lensSearchBox()
             .overlay(alignment: .topLeading) {
-                if session.text.isEmpty { Text(placeholder).foregroundStyle(.tertiary).font(.system(size: 13)).padding(.top, 8).padding(.leading, 13).allowsHitTesting(false) }
+                if session.text.isEmpty { Text(placeholder).foregroundStyle(LensInk.dim).font(.system(size: 13)).padding(.top, 8).padding(.leading, 13).allowsHitTesting(false) }
             }
     }
 
     @ViewBuilder private var statusLine: some View {
         if let s = session.status {
             Label(s, systemImage: session.statusIsError ? "exclamationmark.triangle" : "checkmark.circle")
-                .font(.system(size: 12)).foregroundStyle(session.statusIsError ? .orange : .secondary).lineLimit(1)
+                .font(.system(size: 12)).foregroundStyle(session.statusIsError ? .orange : LensInk.dim).lineLimit(1)
         }
     }
 
@@ -86,7 +86,7 @@ struct PasteToolsView: View {
         @Bindable var s = session
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Text("Name").font(.system(size: 12)).foregroundStyle(.secondary).frame(width: 44, alignment: .leading)
+                Text("Name").font(.system(size: 12)).foregroundStyle(LensInk.dim).frame(width: 44, alignment: .leading)
                 TextField(FileFast.defaultName(), text: $s.name)
                     .textFieldStyle(.plain).font(.system(size: 14))
                     .focused($focus, equals: .name)
@@ -95,7 +95,7 @@ struct PasteToolsView: View {
             }
             box(height: CGFloat(PasteTool.boxLines) * 20 + 16, placeholder: "Paste or type the file's contents")
             HStack {
-                Text("Saves to \(FileFast.datedDir(root: session.saveDir))").font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                Text("Saves to \(FormatSaveName.tilde(FileFast.datedDir(root: session.saveDir)))").font(.system(size: 12)).foregroundStyle(LensInk.dim).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
                 Spacer()
                 statusLine
             }
@@ -150,7 +150,7 @@ struct PasteToolsView: View {
                     statusLine
                 }
                 .frame(height: 24)
-                Text(infoLine).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                Text(infoLine).font(.system(size: 11)).foregroundStyle(LensInk.dim).lineLimit(1).truncationMode(.middle)
                     .frame(height: 16, alignment: .leading)
             }
         }
@@ -286,16 +286,16 @@ struct PasteToolsView: View {
         case .countdown(let n):
             VStack(spacing: 10) {
                 Text("\(n)").font(.system(size: 54, weight: .semibold, design: .rounded)).monospacedDigit()
-                Text(FindWindow.countdown(n)).font(.system(size: 14)).foregroundStyle(.secondary)
-                Text("Move the pointer over the stuck window; this list is built when the count ends.").font(.system(size: 11)).foregroundStyle(.tertiary)
+                Text(FindWindow.countdown(n)).font(.system(size: 14)).foregroundStyle(LensInk.dim)
+                Text("Point at the stuck app's window; this list is built when the count ends.").font(.system(size: 11)).foregroundStyle(LensInk.dim)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .confirm(let pid):
             let c = session.candidates.first { $0.pid == pid }
             VStack(spacing: 10) {
                 Image(systemName: "xmark.octagon").font(.system(size: 32)).foregroundStyle(.red)
-                Text(c.map(FindWindow.confirm) ?? "Kill pid \(pid)?").font(.system(size: 15, weight: .medium))
-                Text("Unsaved work in it is lost. ⏎ kills it, Esc goes back.").font(.system(size: 12)).foregroundStyle(.secondary)
+                Text(c.map(FindWindow.confirm) ?? "Quit pid \(pid)?").font(.system(size: 15, weight: .medium))
+                Text("Quits the whole app, every window of it, by force if needed. Unsaved work is lost. ⏎ quits it, Esc goes back.").font(.system(size: 12)).foregroundStyle(LensInk.dim)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .killing:
@@ -304,7 +304,7 @@ struct PasteToolsView: View {
             if session.candidates.isEmpty {
                 VStack(spacing: 8) {
                     Text("No window found").font(.system(size: 14, weight: .medium))
-                    Text("Nothing was under the pointer. ⌘R tries again.").font(.system(size: 12)).foregroundStyle(.secondary)
+                    Text("Nothing was under the pointer. ⌘R tries again.").font(.system(size: 12)).foregroundStyle(LensInk.dim)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 VStack(spacing: 2) {

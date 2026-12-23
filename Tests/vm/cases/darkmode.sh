@@ -85,15 +85,15 @@ read dx dy dw dh <<< "$(big)"
 check "click opens the Review Drawer in Dark Mode" '[ -n "$dx" ] && [ $dw -ge 340 ] && [ $dw -le 430 ]'
 shot dark-03-review
 
-# 5. Tab → the list (the app's rows: Fix Writing…, no Apple FM / Haiku polish rows any more)
+# 5. Tab → the list (the app's rows: Grammar fast…, no Apple FM / Haiku polish rows any more)
 ~/lens/bin/keytap 48; sleep 1.5
 read px py pw ph <<< "$(big)"
 check "palette opens in Dark Mode" '[ -n "$px" ] && since "show: "'
 shot dark-04-palette
 
-# 6. Fix Writing… → the Grammar fast window polishes in place (claude stub); it never writes into the app
+# 6. Grammar fast… → the Grammar fast window polishes in place (claude stub); it never writes into the app
 ~/lens/bin/typekeys "fix writing"; sleep 0.5; ~/lens/bin/keytap 36; waitlog "grammar: polished in" 25; sleep 1.5
-check "Fix Writing… polished in Dark Mode" 'since "grammar: polished in"'
+check "Grammar fast… polished in Dark Mode" 'since "grammar: polished in"'
 read vx vy vw vh <<< "$(big)"
 check "the Grammar window is open in Dark Mode" '[ -n "$vx" ] && [ $vw -ge 500 ]'
 check "nothing was pasted into the app" '! since "paste: done"'

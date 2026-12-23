@@ -99,7 +99,7 @@ struct GrammarEngineTests {
         #expect(GrammarFast.summary(seconds: 0.5, engine: .sonnet, changes: 0).hasSuffix("no changes"))
     }
     @Test func rowDetailNamesTheEngines() {
-        #expect(ToolRows.detail(id: GrammarFast.actionID) == "polish text · Sonnet · Haiku")
+        #expect(ToolRows.detail(id: GrammarFast.actionID) == GrammarFast.detail)
     }
 
     func entry(_ n: Int, _ e: GrammarEngine = .haiku) -> GrammarHistory.Entry {

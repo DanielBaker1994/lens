@@ -164,14 +164,11 @@ struct UIConsistencyGuardTests {
         }
     }
 
-    // MARK: 3. One Fix Writing… row per app, on every surface that offers it
+    // MARK: 3. One way into grammar: Grammar fast…, on every surface; Fix Writing… is gone
 
-    @Test func paletteOffersOneFixWritingRowForEmailAndWebex() {
+    @Test func paletteOffersNoFixWritingRowAndOneGrammarFastRow() {
         let actions = ActionConfig.load(user: nil).actions
-        for (name, bundleID, id) in [
-            ("Palette · Email (Outlook)", "com.microsoft.Outlook", "fix-writing-email"),
-            ("Palette · Webex", ActionSettingsScope.webexID, "fix-writing-webex"),
-        ] {
+        for (name, bundleID) in [("Palette · Email (Outlook)", "com.microsoft.Outlook"), ("Palette · Webex", ActionSettingsScope.webexID)] {
             var c = AppContext()
             c.bundleID = bundleID
             c.focusedEditable = true
@@ -179,16 +176,28 @@ struct UIConsistencyGuardTests {
             c.selectionReliable = true
             c.refreshEntities()
             let rows = ActionMatcher.items(actions, for: c).map(\.action.id)
-            #expect(rows.filter { $0.hasPrefix("fix-writing") } == [id], "\(name): exactly one Fix Writing… row (the old Fix grammar / Fix & polish rows are gone)")
+            #expect(!rows.contains { $0.hasPrefix("fix-writing") }, "\(name): no Fix Writing… row")
+            #expect(rows.filter { $0 == GrammarFast.actionID }.count == 1, "\(name): one Grammar fast… row")
             for gone in ["fix-grammar-email", "rewrite-email", "webex-fix-grammar", "webex-rewrite"] { #expect(!rows.contains(gone)) }
         }
+    }
+
+    @Test func fixWritingIsNamedNowhere() {
+        for f in ["Sources/Lens/App/LensApp.swift", "Sources/Lens/UI/ReviewDrawer.swift", "Sources/Lens/UI/AppButton.swift", "Sources/Lens/UI/Palette.swift",
+                  "Sources/LensCore/DefaultActions.swift", "Sources/LensCore/GrammarFast.swift", "Sources/LensCore/LensKeys.swift", "docs/UI-SURFACES.md", "README.md"] {
+            let text = Self.read(f)
+            #expect(!text.contains("Fix Writing…") && !text.contains("fixWriting") && !text.contains("fix-writing"), "\(f) still names Fix Writing…")
+        }
+        // the orb and the Review Drawer keep ONE entry, named Grammar fast…
+        #expect(Self.read("Sources/Lens/UI/AppButton.swift").contains("add(GrammarFast.title, #selector(ctxGrammarFast))"))
+        #expect(Self.read("Sources/Lens/UI/ReviewDrawer.swift").contains("title: GrammarFast.title"))
     }
 
     /// 2026-12-23: grammar never writes into another app. No Replace, no paste, no typing, no diff-accept, no Undo toast for a grammar result;
     /// the only key grammar may post is a ⌘C read, and only when Accessibility returned nothing.
     @Test func noGrammarActionWritesIntoAnotherApp() {
         let app = Self.lensApp
-        let grammarFns = ["startFixWriting", "openGrammarFast", "openGrammarEntry", "polishGrammar", "runGrammar", "copyGrammar", "handleGrammarFast"]
+        let grammarFns = ["startGrammar", "openGrammarFast", "openGrammarEntry", "polishGrammar", "runGrammar", "copyGrammar", "handleGrammarFast"]
         let writers = ["TextIO.paste", "TextIO.type", "ContextCapture.select", "restoreSelection", "accept()", "Replace(", "AXUIElementSetAttributeValue", "CGEvent", "abortPasteToClipboard", "showAppliedToast"]
         for fn in grammarFns {
             let body = Self.body(of: fn, in: app) ?? ""
@@ -201,13 +210,12 @@ struct UIConsistencyGuardTests {
         }
         #expect(Self.read("Sources/Lens/Core/GrammarCapture.swift").contains("TextIO.copy"), "the ⌘C read fallback is the one key grammar can post")
         // the rows: no replace output, no mine-only paste, no Outlook HTML paste, no ask step
-        for a in ActionConfig.load(user: nil).actions where GrammarFast.fixWritingIDs.contains(a.id) || a.id == GrammarFast.actionID {
+        for a in ActionConfig.load(user: nil).actions where a.id == GrammarFast.actionID {
             #expect(a.output != .replace && !a.mineOnly && a.htmlRun == nil && a.ask == nil, "\(a.id) must not write into an app")
-            #expect(GrammarFast.fixWritingIDs.contains(a.id) ? !a.preview : true, "\(a.id): no diff preview to accept")
-            #expect(a.run == GrammarFast.run || a.run == GrammarFast.fixWritingRun, "\(a.id) opens the Grammar fast window")
+            #expect(a.run == GrammarFast.run, "\(a.id) opens the Grammar fast window")
         }
-        // the surfaces that start grammar all go through the same two rows
-        #expect(app.contains("button.onFixWriting") && app.contains("reviewDrawer.onFixWriting") && app.contains("GrammarFast.fixWritingIDs"))
+        // the surfaces that start grammar all go through the one row
+        #expect(app.contains("button.onGrammarFast") && app.contains("reviewDrawer.onGrammarFast") && app.contains("startGrammar()"))
         for gone in ["Replace in Outlook", "Replace in Webex", "apple-fm-grammar", "onRunAppleFM", "onRunHaiku", "fix-grammar-email", "rewrite-email", "webex-rewrite"] {
             for f in ["Sources/Lens/App/LensApp.swift", "Sources/Lens/UI/ReviewDrawer.swift", "Sources/Lens/UI/AppButton.swift", "Sources/Lens/UI/Palette.swift", "Sources/Lens/Core/Executor.swift", "Sources/LensCore/DefaultActions.swift"] {
                 #expect(!Self.read(f).contains(gone), "\(f) still has `\(gone)`")
@@ -647,7 +655,7 @@ struct UIConsistencyGuardTests {
         #expect(Pill.allCases.map(\.rawValue) == ["tools", "recent", "screenshots"], "Tab order: \(section)")
         #expect(Pill.allCases.map(\.title) == ["Tools", "Recent Files", "Recent Screenshots"], "one name per tab: \(section)")
         #expect(!HotkeySlot.allCases.map(\.rawValue).contains("shots"), "no `shots` hotkey slot (an old line is ignored): \(section)")
-        #expect(ToolRows.rows.map(\.title) == ["Create File", "Grammar fast…", "Chrome Tabs & Bookmarks", "SSH & SCP", "File Sets", "Format Text", "Find Window"], "Tools rows 1–7, Pane Shot only under IN <TERMINAL>: \(section)")
+        #expect(ToolRows.rows.map(\.title) == ["Create File", "Grammar fast…", "Chrome Tabs & Bookmarks", "SSH & SCP", "File Sets", "Format Text", "Quit a Stuck App"], "Tools rows 1–7, Pane Shot only under IN <TERMINAL>: \(section)")
         #expect(ToolRows.rows.allSatisfy { !["shot-screenshot", "shot-screenshot-recents", "tools-recent-files"].contains($0.id) }, "no Screenshot / Recent rows in Tools: \(section)")
         for k in ["case .edit", "case .copyText", "case .copyMarkdown", "case .open", "case .openWith"] {
             #expect(recentApp.contains(k), "LensApp+Recent.swift does not handle `\(k)`: \(section)")

@@ -2,7 +2,7 @@
 
 ```bash
 Tests/vm/lens-vm sync                     # make app, copy Lens.app + fixtures + stubs into the VM (boots it headless)
-Tests/vm/lens-vm ssh '. ~/lens/bin/g.sh; relaunch; serve; owa reply; focusbody; L dev-run fix-writing-email; waitlog "grammar: polished in"; shot r1'
+Tests/vm/lens-vm ssh '. ~/lens/bin/g.sh; relaunch; serve; owa reply; focusbody; L dev-run grammar-fast; waitlog "grammar: polished in"; shot r1'
 Tests/vm/lens-vm pull /Users/admin/lens/shots/r1.png /tmp/r1.png
 ```
 
@@ -45,7 +45,7 @@ Tests/vm/lens-vm job-fetch NAME              # fetch each clone's main into its 
      then the full test + usability pass (VM cases, screenshots, flows) on that build. Rebuild only to fix what the tests
      found. No compile after each small edit: compiling is the bottleneck here, testing is what matters.
 2. **Always reset the VM desktop before driving GUI tests.**
-   - `cleanup` in `~/lens/bin/g.sh` calls `reset_desktop` (closes stray Finder/Terminal windows and dismisses notification banners) so stacked windows never trip `Find Window`, `scp-line`, or screenshots. Call `reset_desktop` before ad-hoc interactive GUI runs too.
+   - `cleanup` in `~/lens/bin/g.sh` calls `reset_desktop` (closes stray Finder/Terminal windows and dismisses notification banners) so stacked windows never trip `Quit a Stuck App`, `scp-line`, or screenshots. Call `reset_desktop` before ad-hoc interactive GUI runs too.
 3. **Isolate test state.**
    - Pass temporary paths (`LENS_RECENT=/tmp/recent-test.json`, `LENS_SETS=/tmp/sets-test.json`, `LENS_CONFIG=/tmp/test.toml`) in new VM cases so test fixtures never pollute the VM's persistent ledgers across runs.
 4. **Keep VM disk tidy & respect GUI concurrency.**
@@ -63,7 +63,7 @@ Tests/vm/lens-vm job-fetch NAME              # fetch each clone's main into its 
   `lens-shot`. `Tests/vm/lens-vm run shots 240`; screenshots in `~/lens/runs/shots-*.png`.
 - `open-pictures.sh`: Open on pictures is never Preview.app: one → popup, 2+ marked → Screenshot Editor, mixed → editor + text viewer, helper killed → restarted. `OPC_APP=path` runs a private build copy. `Tests/vm/lens-vm run open-pictures 300`.
 - `preview.sh`: the right-hand `filename | preview` pane of Recent Files / Recent Screenshots (JSON, long text, image, PDF, folder, binary; `⌘⇧P` hides / shows it with the card keeping `x y w h`; arrows keep working). Uses `LENS_RECENT=/tmp/recent-preview.json`; `keytap 35 cmd+shift` is the two-modifier syntax. `Tests/vm/lens-vm run preview 240`; screenshots in `~/lens/runs/preview-*.png`.
-- `smooth.sh`: the Hyper+X smoothness pass: Tools → Create File / Grammar fast / Format Text / Find Window / SSH & SCP / SCP line keep the exact palette `x y w h` (800 × 592),
+- `smooth.sh`: the Hyper+X smoothness pass: Tools → Create File / Grammar fast / Format Text / Quit a Stuck App / SSH & SCP / SCP line keep the exact palette `x y w h` (800 × 592),
   Format Text auto-detect (numbers → To SQL, ids → To Grep, prose → Pretty Print), `⇧Space` on a picture = floating preview (palette stays up), inline `⌘R` rename
   (stem selected, existing name refused in the box, Esc cancels, no dialog). `Tests/vm/lens-vm run smooth 240`; screenshots in `~/lens/runs/smooth-*.png`.
 - `grammar-thread.sh`: Grammar fast's Thread context over the Outlook Web fixtures `#thread` (compose quote, 4 messages) and `#pane` (reading pane, 3 messages) with the stub agent (`last-request.txt`, `last-context.md` in the agent folder); `LENS_OWNER_NAME="Daniel Baker"` makes the owner "you". Needs Chrome (`owa`). `Tests/vm/lens-vm run grammar-thread 300`; screenshots in `~/lens/runs/grammar-thread-*.png`. Run 2026-12-23 on the Chrome VM: passes. Cases that read the palette's remembered tab or the grammar engine (`lens.palette.lastPill`, `grammarEngineV2`) depend on the case before them: reset both (`defaults delete dev.danielbaker.lens …`) before a run.

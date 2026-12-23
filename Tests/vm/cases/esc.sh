@@ -1,5 +1,5 @@
 # esc: one Esc rule (UI audit F2/F3). Drawer → Tab → palette shows "Review › Actions" and Esc goes back to the drawer;
-# Fix Writing… opens the Grammar window, Esc closes it and the finished run waits in Activity as done.
+# Grammar fast… opens the Grammar window, Esc closes it and the finished run waits in Activity as done.
 # Usage: Tests/vm/lens-vm run esc 120
 . ~/lens/bin/g.sh
 relaunch; serve; owa reply; focusbody

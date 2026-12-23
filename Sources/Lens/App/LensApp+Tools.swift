@@ -176,7 +176,7 @@ extension LensApp {
             NotificationCenter.default.post(name: .lensRecentAdd, object: nil, userInfo: ["path": path, "why": "filefast"])
             Log.info("tool", "create-file saved \(path)")
             hide()
-            announce("Saved \((path as NSString).lastPathComponent)", "Path copied · \((path as NSString).deletingLastPathComponent)")
+            announce("Saved \((path as NSString).lastPathComponent)", "Path copied · \(FormatSaveName.tilde((path as NSString).deletingLastPathComponent))")
         } catch {
             say(s, "Could not save: \(error.localizedDescription)", error: true)
         }
@@ -264,7 +264,7 @@ extension LensApp {
             try Data(md.utf8).write(to: URL(fileURLWithPath: path), options: .atomic)
             TextIO.setClipboard(md)
             NotificationCenter.default.post(name: .lensRecentAdd, object: nil, userInfo: ["path": path, "why": "filefast"])
-            say(s, "Saved, Markdown copied: \(path)")
+            say(s, "Saved, Markdown copied: \(FormatSaveName.tilde(path))")
         } catch { say(s, "Could not save: \(error.localizedDescription)", error: true) }
     }
 
@@ -273,9 +273,9 @@ extension LensApp {
         s.phase = .killing
         Task { @MainActor in
             let ok = await WindowSnapshot.kill(pid)
-            Log.info("tool", "find-window: kill \(name) (\(pid)) \(ok ? "done" : "failed")")
+            Log.info("tool", "find-window: quit \(name) (\(pid)) \(ok ? "done" : "failed")")
             hide()
-            announce(ok ? "Killed \(name)" : "Could not kill \(name)", "pid \(pid)")
+            announce(ok ? "Quit \(name)" : "Could not quit \(name)", "pid \(pid)")
         }
     }
 
@@ -297,7 +297,7 @@ extension LensApp {
             }
             copyFormatted(s, close: true)
         case .findWindow:
-            Log.error("dev", "dev-choose: Find Window has nothing to type; use the keys")
+            Log.error("dev", "dev-choose: Quit a Stuck App has nothing to type; use the keys")
         }
     }
 }
