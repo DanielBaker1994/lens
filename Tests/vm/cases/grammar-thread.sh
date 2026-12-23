@@ -57,7 +57,7 @@ check "…the history entry has usedThread false" 'last_json | grep -q "\"usedTh
 
 # 5. an empty box with the thread drafts a reply (⌘T was switched off in step 3: switch it on again, ⌘N keeps the setting)
 key 17 cmd; key 45 cmd; sleep 0.3; key 36 cmd; wait_polished 3
-check "an empty box + thread polishes (drafts)" 'new | grep -c "grammar: started" | grep -q 3 && new | grep -q "started (Sonnet): 0 chars, with thread"'
+check "an empty box + thread polishes (drafts)" 'new | grep "grammar: started" | tail -1 | grep -q "started (Sonnet): 0 chars, with thread"'   # (opening on the draft now polishes at once: one start more than before, so the LAST start is the one to check)
 
 # 6. a reply that copies the thread is refused
 close_palette

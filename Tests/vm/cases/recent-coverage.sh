@@ -58,7 +58,7 @@ check "…and the log has no iCloud line (OneDrive is named, iCloud is not)" '! 
 osascript -e 'tell application "Finder" to activate'; sleep 1
 ~/lens/bin/keytap 15 hyper; sleep 1.5; snap 1-recent
 check "Hyper+R opens Recent with the replayed rows" 'new | grep "recent: palette:" | tail -1 | grep -qE "palette: [0-9]+ rows"'
-sleep 1; ~/lens/bin/typetext "out"; sleep 0.8; snap 2-filtered
+sleep 1; ~/lens/bin/typekeys "out"; sleep 0.8; snap 2-filtered
 ~/lens/bin/keytap 3 cmd; sleep 2; snap 3-spotlight
 check "⌘F runs the Spotlight name search (any date)" 'new | grep -q "recent: ⌘F: Spotlight name search for"'
 ~/lens/bin/keytap 53; sleep 0.5; ~/lens/bin/keytap 53; sleep 0.5; ~/lens/bin/keytap 53; sleep 0.5

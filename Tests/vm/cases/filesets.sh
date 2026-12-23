@@ -141,7 +141,7 @@ echo "palette $px,$py ${pw}x$ph"
 shot filesets-10-palette
 check "set opens in the palette, not a window (${pw}x${ph})" '[ -n "$px" ] && [ "$pw" -le 700 ]'
 # drop on the folder's empty content area, right of Finder's sidebar (the palette sits beside Finder since F1)
-~/lens/bin/drag $((px + 120)) $((py + 140)) $((fx + 300)) $((fy + 160)); sleep 2.5
+~/lens/bin/drag $((px + 120)) $((py + 140)) $((fx + 300)) $((fy + 100)); sleep 2.5   # high in the Finder window: the File Sets window covers its lower left
 shot filesets-11-palette-drop
 ls -la $DROP
 check "a palette row dragged into Finder (one real file copied)" '[ "$(ls $DROP | wc -l | tr -d " ")" = 1 ]'
