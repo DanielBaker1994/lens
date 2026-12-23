@@ -1,7 +1,7 @@
 import AppKit
 import LensCore
 
-/// Reads the text Grammar fast… polishes from the app in front: the selection, else the field. Accessibility only, nothing is typed,
+/// Reads the text Grammar fast… polishes from the app in front: the selection, else the message body. Accessibility only, nothing is typed,
 /// pasted or selected in that app. Only when Accessibility gives nothing, `readByCopy` falls back to ⌘A ⌘C (a read; the old clipboard comes
 /// back); that is the one keystroke grammar can still post, and it never changes the app's text: after ⌘A ⌘C a → collapses the selection so the next key
 /// the user types does not replace the draft; the clipboard is restored on every exit (`TextIO.copy`).
@@ -14,14 +14,13 @@ enum GrammarCapture {
         return parts.mine.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? text : parts.mine
     }
 
-    /// The selection or the field's text by Accessibility; nil when it can't be read.
+    /// The selection (explicit: whatever you selected), else the message body when the focus is in it, by Accessibility. Never a search box,
+    /// To, Subject, the reading pane or a stale snapshot: those are the clipboard, waiting for ⌘⏎ (`GrammarFast.isDraftBody`).
     static func read(_ ctx: AppContext) -> String? {
         if let sel = ctx.selection, !sel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return ownText(sel, ctx: ctx, wholeField: false)
         }
-        let snapshot = ContextCapture.focusedValue(pid: ctx.pid)
-            ?? (ContextCapture.lastFieldSnapshot?.pid == ctx.pid ? ContextCapture.lastFieldSnapshot?.value : nil)
-        guard let v = snapshot, !v.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        guard let v = ContextCapture.focusedDraftBody(pid: ctx.pid).value, !v.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         return ownText(v, ctx: ctx, wholeField: true)
     }
 

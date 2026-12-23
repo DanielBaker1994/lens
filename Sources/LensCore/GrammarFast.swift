@@ -39,9 +39,22 @@ public enum GrammarFast {
     public static func notLoadedWhileRunning(app: String) -> String {
         "A polish is still running: your \(app) text was not loaded. When it ends, use \(title) again."
     }
-    /// a finished result you have not seen is shown instead of the draft
-    public static func notLoadedUnseen(app: String) -> String {
-        "This is your last result. Your \(app) text was not loaded: ⌘N for a new polish, then \(title) again."
+    /// the new draft text was loaded while a finished result you have not seen waits: it stays in the history, dot and all
+    public static let lastResultInHistory = "Your last result is in the history (⌘H)"
+    /// Which text the window shows when it opens over an unseen result: that result only when nothing new came in (`draft` nil =
+    /// the clipboard) or when the new text is the very text the result was made from; any other draft text loads and polishes now.
+    public static func showsUnseenResult(draft: String?, resultOriginal: String) -> Bool {
+        guard let draft else { return true }
+        let norm = { (t: String) in t.trimmingCharacters(in: .whitespacesAndNewlines) }
+        return norm(draft) == norm(resultOriginal)
+    }
+    /// The focused element is the message body itself, the only thing `Grammar fast…` may read and send by itself: an editable,
+    /// multi-line text area. A search box, To / Cc / Subject (text fields, combo boxes, or a one-line area), the reading pane
+    /// and every non-editable element are not (the clipboard then, waiting for ⌘⏎). An unknown height is not a body.
+    public static let minBodyHeight = 50.0
+    public static func isDraftBody(role: String?, editable: Bool, height: Double?) -> Bool {
+        guard editable, role == "AXTextArea", let height else { return false }
+        return height >= minBodyHeight
     }
     /// the app has a draft box but Lens could not read it: the clipboard is in the box instead
     public static func unreadable(app: String) -> String {

@@ -62,7 +62,7 @@ struct GrammarChangesTests {
     }
     @Test func aRunningOrUnseenResultSaysTheDraftWasNotLoaded() {
         #expect(GrammarFast.notLoadedWhileRunning(app: "Outlook").contains("Outlook text was not loaded"))
-        #expect(GrammarFast.notLoadedUnseen(app: "Webex").contains("Webex text was not loaded"))
+        #expect(GrammarFast.lastResultInHistory.contains("⌘H"))
         #expect(GrammarFast.unreadable(app: "Gmail").contains("clipboard"))
     }
     @Test func hintKeepsTheClipboardPromiseAndDropsTheFooterKeys() {
@@ -126,5 +126,22 @@ struct GrammarChangesTests {
         // the extremes: a pure white pixel under the heaviest scrim, and a black one under the lightest
         #expect(Self.hintContrast(luminance: 1, scrim: LensTheme.photoScrimMax) >= 4.5, "brightest possible pixel under the heaviest scrim")
         #expect(Self.hintContrast(luminance: 0, scrim: LensTheme.photoScrimMin) >= 4.5, "darkest pixel")
+    }
+
+    @Test func unseenResultOnlyForNoDraftOrTheSameText() {
+        #expect(GrammarFast.showsUnseenResult(draft: nil, resultOriginal: "Hello"))
+        #expect(GrammarFast.showsUnseenResult(draft: "  Hello\n", resultOriginal: "Hello"))
+        #expect(!GrammarFast.showsUnseenResult(draft: "A new mail", resultOriginal: "Hello"))
+    }
+
+    @Test func onlyTheMessageBodyIsReadByItself() {
+        #expect(GrammarFast.isDraftBody(role: "AXTextArea", editable: true, height: 300), "body")
+        #expect(!GrammarFast.isDraftBody(role: "AXSearchField", editable: true, height: 300), "search box")
+        #expect(!GrammarFast.isDraftBody(role: "AXTextField", editable: true, height: 30), "Subject")
+        #expect(!GrammarFast.isDraftBody(role: "AXTextArea", editable: true, height: 28), "To: a one-line editable area")
+        #expect(!GrammarFast.isDraftBody(role: "AXComboBox", editable: true, height: 300), "To as combo box")
+        #expect(!GrammarFast.isDraftBody(role: "AXTextArea", editable: false, height: 400), "reading pane")
+        #expect(!GrammarFast.isDraftBody(role: "AXWebArea", editable: false, height: 600), "web page")
+        #expect(!GrammarFast.isDraftBody(role: "AXTextArea", editable: true, height: nil), "unknown size")
     }
 }

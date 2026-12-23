@@ -177,8 +177,36 @@ enum ContextCapture {
 
     /// Walks up from a nested web-editor child (`AXStaticText`/`AXGroup` inside RoosterJS/Outlook Web) to its
     /// enclosing `AXTextArea`, or locates the compose `AXTextArea` inside an email `AXWebArea` if Chrome focused the web area.
+    static let nonBodyInputs: Set<String> = ["AXTextField", "AXSearchField", "AXComboBox", "AXSecureTextField"]
+
+    /// The text area the focus is in (itself, or the one around a nested web-editor child); never one found by searching the page.
+    static func textAreaOfFocus(_ focused: AXUIElement?) -> AXUIElement? {
+        guard let f = focused else { return nil }
+        let role = AX.role(f) ?? ""
+        if role == "AXTextArea" { return f }
+        if nonBodyInputs.contains(role) { return nil }
+        var cur: AXUIElement? = AX.element(f, kAXParentAttribute)
+        for _ in 0..<12 {
+            guard let c = cur else { break }
+            let r = AX.role(c) ?? ""
+            if r == "AXTextArea" { return c }
+            if r == "AXWebArea" || r == "AXWindow" || nonBodyInputs.contains(r) { break }
+            cur = AX.element(c, kAXParentAttribute)
+        }
+        return nil
+    }
+
+    /// The text of the message body, only when the focus is in it right now (live Accessibility, no snapshot): `nil` element-wise = the
+    /// focus is in a search box, To, Subject, the reading pane or anything else (`GrammarFast.isDraftBody`). `isBody` with a nil value = a
+    /// body Accessibility can't read.
+    static func focusedDraftBody(pid: pid_t) -> (isBody: Bool, value: String?) {
+        guard let area = textAreaOfFocus(AX.element(AX.app(pid), kAXFocusedUIElementAttribute)) else { return (false, nil) }
+        let editable = AX.isSettable(area, kAXValueAttribute) || AX.copy(area, "AXEditableAncestor") != nil || AX.editableRoles.contains(AX.role(area) ?? "")
+        guard GrammarFast.isDraftBody(role: AX.role(area), editable: editable, height: AX.frame(area).map { Double($0.height) }) else { return (false, nil) }
+        return (true, AX.string(area, kAXValueAttribute))
+    }
+
     static func resolveComposeTextArea(from focused: AXUIElement?, window: AXUIElement?, isEmail: Bool) -> AXUIElement? {
-        let nonBodyInputs: Set<String> = ["AXTextField", "AXSearchField", "AXComboBox", "AXSecureTextField"]
         if let f = focused {
             let role = AX.role(f) ?? ""
             if role == "AXTextArea" { return f }

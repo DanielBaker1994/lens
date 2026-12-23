@@ -1261,8 +1261,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// The one window every grammar entry point opens. `text` = what was read from the draft in the app in front (nil = the clipboard, all
     /// selected, ⌘⏎ polishes); `source` = that app's name; `autorun` starts the polish at once. A run that is going on is what the window
-    /// shows, whoever opened it (it survives closing the window); a result you have not seen yet is shown the same way. Either one never
-    /// hides new draft text silently: the window says the text was not loaded (`grammarNotice`).
+    /// shows, whoever opened it (it survives closing the window); a result you have not seen yet is shown only when no new text came in (or
+    /// it is the text that result was made from). New draft text beats an old result: it loads and polishes at once, the notice points to the history.
     func openGrammarFast(text: String? = nil, source: String? = nil, autorun: Bool = false, selection: Bool = false) {
         if case .grammarFast = model.mode {} else { navStack.append((model.mode, model.query)) }
         model.grammarError = nil
@@ -1272,15 +1272,15 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.grammarEngine = GrammarEngine.stored()
         let running = model.grammarHistory.running
         let unseen = model.grammarHistory.unseenResult
+        var loadedNew = false
         if let running {   // the run going on: its text, engine and spinner, whoever opened the window
             model.recallGrammar(running)
             if text != nil { model.grammarNotice = GrammarFast.notLoadedWhileRunning(app: source ?? "app") }
             Log.info("grammar", "opened: showing the running polish\(text != nil ? " (the \(source ?? "app") text was not loaded)" : "")")
-        } else if let unseen {   // the last result that ended while the window was closed
+        } else if let unseen, GrammarFast.showsUnseenResult(draft: text, resultOriginal: unseen.original) {   // nothing new, or the same text
             model.recallGrammar(unseen)
-            if text != nil { model.grammarNotice = GrammarFast.notLoadedUnseen(app: source ?? "app") }
-            Log.info("grammar", "opened: showing the unseen result (\(unseen.isDraft ? "not polished" : "polished"))\(text != nil ? " (the \(source ?? "app") text was not loaded)" : "")")
-        } else {   // the draft text, or the clipboard
+            Log.info("grammar", "opened: showing the unseen result (\(unseen.isDraft ? "not polished" : "polished"))")
+        } else {   // the draft text, or the clipboard; an unseen result older than this text keeps its dot in the history
             let loaded = text ?? NSPasteboard.general.string(forType: .string) ?? ""
             model.grammarText = loaded
             model.grammarOutput = nil; model.grammarSummary = nil; model.grammarCurrentEntry = nil
@@ -1288,13 +1288,15 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             model.grammarSource = text != nil ? source : nil
             model.grammarOrigin = GrammarFast.originLine(app: text != nil ? source : nil, selection: selection)
             model.grammarOriginText = loaded
+            if unseen != nil { model.grammarNotice = GrammarFast.lastResultInHistory; Log.info("grammar", "opened: new \(source ?? "app") text loaded, the unseen result stays in the history") }
             captureGrammarThread()   // Outlook in front: the email thread, read now (before the panel takes focus)
+            loadedNew = true
         }
         model.query = ""
         model.mode = .grammarFast
         model.focusTick += 1
-        if autorun, running == nil, unseen == nil, text != nil { polishGrammar() }
-        else if text == nil, running == nil, let u = unseen, !u.isDraft { model.grammarFocusRequest = .output }
+        if autorun, loadedNew, text != nil { polishGrammar() }
+        else if text == nil, running == nil, !loadedNew, let u = unseen, !u.isDraft { model.grammarFocusRequest = .output }
         else if text == nil { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil) } }
     }
 
@@ -1308,9 +1310,9 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let hasSelection = !(ctx.selection ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         Log.info("grammar", "Grammar fast… from \(name)")
         if let text = GrammarCapture.read(ctx) { openGrammarFast(text: text, source: name, autorun: true, selection: hasSelection); return }
-        // Accessibility gave nothing. Only a focused draft box may be read by ⌘A ⌘C (never an inbox, a list or a page), and only when no
-        // run or unseen result would take the window anyway.
-        guard ctx.focusedEditable, model.grammarHistory.running == nil, model.grammarHistory.unseenResult == nil else { return openGrammarFast() }
+        // Accessibility gave nothing. Only the focused message body may be read by ⌘A ⌘C (never an inbox, a list, a page, a search box,
+        // To or Subject), and only when no run would take the window anyway.
+        guard ContextCapture.focusedDraftBody(pid: ctx.pid).isBody, model.grammarHistory.running == nil else { return openGrammarFast() }
         Task { @MainActor [weak self] in
             guard let self else { return }
             let text = await GrammarCapture.readByCopy(ctx, withTargetFocused: { body in await self.withTargetFocused(body) })
