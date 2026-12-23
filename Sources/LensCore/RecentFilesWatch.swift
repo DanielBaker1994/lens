@@ -12,8 +12,10 @@ public struct RecentEntry: Codable, Sendable, Equatable {
     public var at: Double
     public var why: RecentWhy
     public var source: String?
-    public init(path: String, at: Double, why: RecentWhy, source: String? = nil) {
-        self.path = path; self.at = at; self.why = why; self.source = source
+    /// A bulk drop shown as one row: `path` is its folder, `count` the files inside (nil = an ordinary file).
+    public var count: Int?
+    public init(path: String, at: Double, why: RecentWhy, source: String? = nil, count: Int? = nil) {
+        self.path = path; self.at = at; self.why = why; self.source = source; self.count = count
     }
     public var date: Date { Date(timeIntervalSince1970: at) }
 }
@@ -63,6 +65,57 @@ public struct RecentIgnore: Sendable, Equatable {
             }
         }
         return false
+    }
+}
+
+/// A bulk drop (unzip, checkout, build output) kept as ONE row for its folder: "2,100 files in …/folder".
+/// A burst is `minFiles` or more new or changed files (never downloads, screenshots or Lens's own files) whose dates chain with
+/// gaps of at most `gap` seconds, under one folder; files saved one by one never reach it.
+public struct RecentBurst: Codable, Equatable, Sendable {
+    public static let minFiles = 25
+    public static let gap = 5.0
+    /// a later batch of the same folder joins a burst up to this long after its newest file (a slow unzip pauses)
+    public static let joinGap = 30.0
+    static let eligible: Set<RecentWhy> = [.created, .modified, .copied]
+
+    public var folder: String
+    public var count: Int
+    public var since: Double
+    public var at: Double
+    public var why: RecentWhy
+
+    /// Is `path` one more file of this drop?
+    func covers(_ path: String, at t: Double) -> Bool {
+        RecentLedger.under(path, folder) && path != folder && t >= since - Self.gap && t <= at + Self.joinGap
+    }
+
+    /// The deepest folder (below `home`) holding at least 80% of the most any folder holds; nil when none holds `minFiles`.
+    static func folder(of paths: [String], home: String) -> String? {
+        var n: [String: Int] = [:]
+        for p in paths {
+            var dir = (p as NSString).deletingLastPathComponent
+            while dir.count > 1, dir != home, dir != "/private/tmp", dir.hasPrefix("/") { n[dir, default: 0] += 1; dir = (dir as NSString).deletingLastPathComponent }
+        }
+        guard let most = n.values.max(), most >= minFiles else { return nil }
+        // the deepest folder that still holds (nearly) all of them: the unzip's own folder, not the Downloads above it
+        return n.filter { Double($0.value) >= Double(most) * 0.8 && $0.value >= minFiles }.max { $0.key.count < $1.key.count }?.key
+    }
+}
+
+/// The pure half of ⌘F: which of Spotlight's paths are shown, and in what order.
+public enum RecentSearch {
+    /// Kept by the ledger's search rules and by the filter, newest first (ties by path), at most `searchCap`; `total` = how many matched.
+    /// `entry` reads a file from disk (nil = not a regular file). At most 5,000 candidates are looked at.
+    static func rank(_ paths: [String], filter f: FileFilter, ledger l: RecentLedger, entry: (String) -> RecentEntry?) -> (top: [RecentEntry], total: Int) {
+        var seen = Set<String>(), found: [RecentEntry] = []
+        for p in paths {
+            let r = RecentLedger.real(p)
+            guard seen.insert(r).inserted, l.searchKeep(r), f.isEmpty || f.matches(PathDisplay(r, home: l.home).full) else { continue }
+            if let e = entry(r) { found.append(e) }
+            if found.count >= 5000 { break }
+        }
+        found.sort { $0.at != $1.at ? $0.at > $1.at : $0.path < $1.path }
+        return (Array(found.prefix(RecentFilesWatch.searchCap)), found.count)
     }
 }
 
@@ -118,6 +171,10 @@ public struct RecentLedger: Sendable {
     public var gap: RecentGap?
     public var volume: String?
     var forgotten: [String] = []
+    /// Bulk drops (unzip, checkout, build output) kept as one row each: the files are not in `items`.
+    var bursts: [RecentBurst] = []
+    /// Files that were in the list and were pushed out (cap or burst): the Spotlight cross-check never brings them back.
+    var evicted: Set<String> = []
     var items: [String: Item] = [:]
     var departed: [UInt64: Departed] = [:]
 
@@ -177,7 +234,7 @@ public struct RecentLedger: Sendable {
 
     /// In scope, no hidden folder (unless it is a git repo, listed in `[recent] include`, or inside one that is), no noise folder,
     /// not a package, not an editor temp file, not a cloud provider's scratch file, `$TMPDIR` only for documents, not in the
-    /// ignore list (`ignored: false` skips that last rule: Spotlight search "everything changed today").
+    /// ignore list (`ignored: false` skips that last rule: ⌘F name search).
     public func keep(_ p: String, ignored: Bool = true) -> Bool {
         guard inScope(p) else { return false }
         let comps = (p as NSString).pathComponents
@@ -209,6 +266,15 @@ public struct RecentLedger: Sendable {
             if ["com.apple", "claude", "tmp", "ws-", "bansho", "lens", "jira-poll"].contains(where: top.hasPrefix) { return false }
         }
         return !ignored || !ignore.ignores(p)
+    }
+
+    /// ⌘F's rules: `keep` without the ignore list, and no hidden folder or file below `~`, no build / dist / vendor-style folder.
+    public func searchKeep(_ p: String) -> Bool {
+        guard keep(p, ignored: false) else { return false }
+        let skip = Set(RecentIgnore.defaults.filter { $0.hasSuffix("/") && !$0.hasPrefix("/") }.map { String($0.dropLast()) })
+        let rel = p.hasPrefix(home + "/") ? String(p.dropFirst(home.count + 1)) : p
+        let parts = (rel as NSString).pathComponents
+        return !parts.contains { $0.hasPrefix(".") } && !parts.dropLast().contains { skip.contains($0) }
     }
 
     /// `/tmp/x` → `/private/tmp/x` (FSEvents reports the short form).
@@ -307,25 +373,35 @@ public struct RecentLedger: Sendable {
     public mutating func forget(_ path: String) {
         let p = Self.real(path)
         _ = take(p)
+        bursts.removeAll { $0.folder == p }
         forgotten.append(p)
         if forgotten.count > 300 { forgotten.removeFirst(forgotten.count - 300) }
     }
 
     /// Files Spotlight found that the ledger does not have (the cross-check, a gap fill). Returns the paths that were new
-    /// (not forgotten, kept by the rules, not yet known); known ones only take a newer date.
+    /// (not forgotten, kept by the rules, never seen, not older than the oldest kept entry of a full list, not part of a burst);
+    /// known ones only take a newer date.
     @discardableResult
     public mutating func addFound(_ found: [RecentEntry]) -> [RecentEntry] {
         var added: [RecentEntry] = []
+        let floor = fullListFloor()
         for e in found where keep(e.path) && !forgotten.contains(e.path) {
             if let have = items[e.path] {
                 if e.at > have.at { items[e.path]?.at = e.at }
                 continue
             }
+            if evicted.contains(e.path) || (floor.map { e.at < $0 } ?? false) || bursts.contains(where: { $0.covers(e.path, at: e.at) }) { continue }
             items[e.path] = Item(at: e.at, why: e.why, source: e.source)
             added.append(e)
         }
         if !added.isEmpty { trim() }
         return added
+    }
+
+    /// The date of the oldest entry the list keeps once it is full (nil while it has room): older files are never added again.
+    func fullListFloor() -> Double? {
+        guard items.count >= limit else { return nil }
+        return items.values.map(\.at).sorted(by: >)[limit - 1]
     }
 
     mutating func take(_ p: String) -> [String: Item] {
@@ -341,8 +417,51 @@ public struct RecentLedger: Sendable {
     }
 
     mutating func trim() {
+        collapseBursts()
         guard items.count > limit * 2 else { return }
-        items = Dictionary(uniqueKeysWithValues: items.sorted { $0.value.at > $1.value.at }.prefix(limit * 2).map { ($0.key, $0.value) })
+        let sorted = items.sorted { $0.value.at > $1.value.at }
+        for (k, _) in sorted.dropFirst(limit * 2) { evicted.insert(k) }
+        if evicted.count > 20_000 { evicted = Set(sorted.dropFirst(limit * 2).map(\.key)) }
+        items = Dictionary(uniqueKeysWithValues: sorted.prefix(limit * 2).map { ($0.key, $0.value) })
+    }
+
+    /// Moves every bulk drop out of `items` into `bursts` (see `RecentBurst`), so it never pushes the owner's own files out.
+    mutating func collapseBursts() {
+        let eligible = items.filter { RecentBurst.eligible.contains($0.value.why) }
+        guard !eligible.isEmpty else { return }
+        var moved: [String] = []
+        // 1. files that belong to a burst already known (a long unzip arrives in several batches)
+        var rest: [(path: String, at: Double)] = []
+        for (p, it) in eligible {
+            if let i = bursts.firstIndex(where: { $0.covers(p, at: it.at) }) {
+                if !evicted.contains(p) { bursts[i].count += 1 }   // a file already counted that changed again is not counted twice
+                bursts[i].since = min(bursts[i].since, it.at); bursts[i].at = max(bursts[i].at, it.at)
+                moved.append(p)
+            } else { rest.append((p, it.at)) }
+        }
+        // 2. new clusters: files within `RecentBurst.gap` seconds of each other, `minFiles` or more, under one folder
+        rest.sort { $0.at < $1.at }
+        var cluster: [(path: String, at: Double)] = []
+        func flush() {
+            defer { cluster = [] }
+            guard cluster.count >= RecentBurst.minFiles, let folder = RecentBurst.folder(of: cluster.map(\.path), home: home) else { return }
+            let members = cluster.filter { Self.under($0.path, folder) }
+            guard members.count >= RecentBurst.minFiles else { return }
+            let why: RecentWhy = members.contains { items[$0.path]?.why == .created } ? .created : (items[members[0].path]?.why ?? .modified)
+            let b = RecentBurst(folder: folder, count: members.count, since: members.first!.at, at: members.last!.at, why: why)
+            if let i = bursts.firstIndex(where: { $0.folder == folder && $0.at >= b.since - RecentBurst.joinGap }) {
+                bursts[i].count += b.count; bursts[i].since = min(bursts[i].since, b.since); bursts[i].at = max(bursts[i].at, b.at)
+            } else { bursts.append(b) }
+            moved += members.map(\.path)
+        }
+        for r in rest {
+            if let last = cluster.last, r.at - last.at > RecentBurst.gap { flush() }
+            cluster.append(r)
+        }
+        flush()
+        guard !moved.isEmpty else { return }
+        for p in moved { items[p] = nil; evicted.insert(p) }
+        if bursts.count > 20 { bursts = Array(bursts.sorted { $0.at > $1.at }.prefix(20)) }
     }
 
     /// Adds files found by the start-up scan: newer wins, an existing why is kept.
@@ -359,9 +478,11 @@ public struct RecentLedger: Sendable {
     /// Newest first, still on disk (exact spelling), kept by the rules, within `days`, at most `limit`.
     public func entries(now: Double, days: Int = 14, exists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }) -> [RecentEntry] {
         let since = now - Double(max(1, days)) * 86400
-        return items.filter { $0.value.at >= since && keep($0.key) && exists($0.key) }
-            .sorted { $0.value.at != $1.value.at ? $0.value.at > $1.value.at : $0.key < $1.key }
-            .prefix(limit).map { RecentEntry(path: $0.key, at: $0.value.at, why: $0.value.why, source: $0.value.source) }
+        let files = items.filter { $0.value.at >= since && keep($0.key) && exists($0.key) }
+            .map { RecentEntry(path: $0.key, at: $0.value.at, why: $0.value.why, source: $0.value.source) }
+        let drops = bursts.filter { $0.at >= since && inScope($0.folder) && exists($0.folder) }
+            .map { RecentEntry(path: $0.folder, at: $0.at, why: $0.why, count: $0.count) }
+        return (files + drops).sorted { $0.at != $1.at ? $0.at > $1.at : $0.path < $1.path }.prefix(limit).map { $0 }
     }
 
     public var all: [RecentEntry] { items.map { RecentEntry(path: $0.key, at: $0.value.at, why: $0.value.why, source: $0.value.source) } }
@@ -377,6 +498,7 @@ public struct RecentLedger: Sendable {
         var gap: RecentGap?
         var volume: String?
         var forgotten: [String]?
+        var bursts: [RecentBurst]?
     }
 
     public func encoded() -> Data? {
@@ -384,14 +506,15 @@ public struct RecentLedger: Sendable {
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
         return try? enc.encode(Stored(entries: Array(top), lastEventId: lastEventId, aliveAt: aliveAt, lastCheck: lastCheck, misses: misses,
-                                      coverageSince: coverageSince, gap: gap, volume: volume, forgotten: forgotten))
+                                      coverageSince: coverageSince, gap: gap, volume: volume, forgotten: forgotten,
+                                      bursts: bursts.sorted { $0.at > $1.at }))
     }
 
     /// Loads what `encoded()` wrote; entries older than `days` or no longer kept are dropped; unknown whys become `modified`.
     public mutating func load(_ data: Data, now: Double, days: Int = 14) {
         guard let s = try? JSONDecoder().decode(Stored.self, from: data) else { return }
         lastEventId = s.lastEventId; aliveAt = s.aliveAt; lastCheck = s.lastCheck; misses = s.misses ?? 0
-        coverageSince = s.coverageSince; gap = s.gap; volume = s.volume; forgotten = s.forgotten ?? []
+        coverageSince = s.coverageSince; gap = s.gap; volume = s.volume; forgotten = s.forgotten ?? []; bursts = s.bursts ?? []
         let since = now - Double(max(1, days)) * 86400
         for e in s.entries where e.at >= since {
             let p = Self.real(e.path)
@@ -417,6 +540,7 @@ public final class RecentFilesWatch: @unchecked Sendable {
     private let store: URL
     private let env: RecentEnv
     private let spotlight: @Sendable (Date, [String]) -> [String]
+    private let nameSearch: @Sendable (FileFilter, [String]) -> [String]
     private var days: Int
     /// `~/Library/Mobile Documents/` (what the stream callback compares paths with, off the queue: set once at init)
     let iCloudPrefix: String
@@ -432,18 +556,19 @@ public final class RecentFilesWatch: @unchecked Sendable {
     private var missCount = 0
     /// Called on the main queue (debounced 0.3 s) when the list changed.
     public var onChange: (@Sendable () -> Void)?
-    /// Called (on the watcher's queue) with the path of every file the Spotlight cross-check found that the watcher had missed.
-    public var onMiss: (@Sendable (String) -> Void)?
+    /// Called (on the watcher's queue) once per cross-check that found files the watcher had missed: how many, and in which folders.
+    public var onMiss: (@Sendable (Int, [String]) -> Void)?
     /// Called (on the watcher's queue) with a line for the log.
     public var onLog: (@Sendable (String) -> Void)?
 
     public init(home: String = NSHomeDirectory(), store: URL = RecentFilesWatch.defaultStore, ignore: RecentIgnore = RecentIgnore(),
                 screenshotDirs: [String] = [], days: Int = 14, limit: Int = 200, include: [String] = [], tmpDir: String? = nil,
                 env: RecentEnv = .live,
-                spotlight: @escaping @Sendable (Date, [String]) -> [String] = { RecentSpotlight.find(since: $0, roots: $1) }) {
+                spotlight: @escaping @Sendable (Date, [String]) -> [String] = { RecentSpotlight.find(since: $0, roots: $1) },
+                nameSearch: @escaping @Sendable (FileFilter, [String]) -> [String] = { RecentSpotlight.byName($0, roots: $1) }) {
         ledger = RecentLedger(home: home, ignore: ignore, screenshotDirs: screenshotDirs, limit: limit, tmpDir: tmpDir)
         ledger.includeDirs = Self.expand(include)
-        self.store = store; self.iCloudPrefix = home + "/Library/Mobile Documents/"; self.days = max(1, days); self.env = env; self.spotlight = spotlight
+        self.store = store; self.iCloudPrefix = home + "/Library/Mobile Documents/"; self.days = max(1, days); self.env = env; self.spotlight = spotlight; self.nameSearch = nameSearch
     }
 
     static func expand(_ dirs: [String]) -> [String] {
@@ -611,10 +736,17 @@ public final class RecentFilesWatch: @unchecked Sendable {
         let added = ledger.addFound(found)
         if asMiss, !added.isEmpty {
             ledger.misses += added.count
-            for e in added { onMiss?(e.path) }
+            onMiss?(added.count, Self.folders(of: added.map(\.path), home: ledger.home))
         }
         lock.lock(); missCount = ledger.misses; lock.unlock()
         if !added.isEmpty { publish() }
+    }
+
+    /// The folders of `paths`, most files first, at most 3, `~`-abbreviated (the one log line of a cross-check).
+    static func folders(of paths: [String], home: String) -> [String] {
+        var n: [String: Int] = [:]
+        for p in paths { n[PathDisplay.abbreviateHome(((p as NSString).deletingLastPathComponent), home: home), default: 0] += 1 }
+        return n.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.prefix(3).map(\.key)
     }
 
     /// The 5-minute Spotlight cross-check: files changed since the last check (10 minutes of overlap, Spotlight indexes late)
@@ -626,19 +758,17 @@ public final class RecentFilesWatch: @unchecked Sendable {
         fill(since: Date(timeIntervalSince1970: since), asMiss: true)
     }
 
-    /// ⌘F "Search all files changed today": Spotlight with the same filter text; the results come back newest first (at most 200) on the main queue.
-    public func searchToday(query: String, completion: @escaping @Sendable ([RecentEntry]) -> Void) {
-        let (l, roots, spotlight, env) = queue.sync { (ledger, self.roots, self.spotlight, self.env) }
+    /// ⌘F "Search all files (⌘F)": Spotlight by file NAME, files of any date, newest first, at most `searchCap` (the total found is
+    /// reported too). System, hidden and noise folders stay out (`RecentLedger.searchKeep`). Runs off the watcher's queue and the main
+    /// thread; `completion` runs on the main queue.
+    public static let searchCap = 200
+    public func searchAll(query: String, completion: @escaping @Sendable (_ top: [RecentEntry], _ total: Int) -> Void) {
+        let (l, roots, search, env) = queue.sync { (ledger, self.roots, self.nameSearch, self.env) }
         DispatchQueue.global(qos: .userInitiated).async {
             let f = FileFilter.parse(query)
-            let paths = spotlight(RecentSpotlight.startOfDay(Date()), roots)
-            let found = paths.compactMap { p -> RecentEntry? in
-                let r = RecentLedger.real(p)
-                guard l.keep(r, ignored: false), f.isEmpty || f.matches(PathDisplay(r, home: l.home).full) else { return nil }
-                return Self.entry(for: r, env: env)
-            }
-            let top = Array(found.sorted { $0.at != $1.at ? $0.at > $1.at : $0.path < $1.path }.prefix(200))
-            DispatchQueue.main.async { completion(top) }
+            let paths = search(f, roots)
+            let found = RecentSearch.rank(paths, filter: f, ledger: l, entry: { Self.entry(for: $0, env: env) })
+            DispatchQueue.main.async { completion(found.top, found.total) }
         }
     }
 

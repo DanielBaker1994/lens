@@ -12,7 +12,7 @@ public enum RecentList {
         /// "downloaded · Safari · example.com", "screenshot", "created"
         public let why: String
         public let age: String
-        /// the last row of a filtered list: `Not here? Search all files changed today (⌘F)`
+        /// the last row of a filtered list: `Search all files (⌘F)`
         public var isSearch = false
         /// a folder found by typing its path (⏎ opens it in Finder)
         public var isDirectory = false
@@ -25,8 +25,25 @@ public enum RecentList {
         public var id: String { isSearch ? RecentList.searchRowID : entry.path }
     }
 
+    /// "2,100 files in …/folder": the one row of a bulk drop (unzip, checkout, build output).
+    public static func burstTitle(count: Int, folder: String) -> String {
+        let f = NumberFormatter()
+        f.numberStyle = .decimal; f.locale = Locale(identifier: "en_US"); f.groupingSeparator = ","; f.usesGroupingSeparator = true
+        return "\(f.string(from: NSNumber(value: count)) ?? String(count)) files in …/\(folder)"
+    }
+
+    /// The line while ⌘F runs, and when it is over (`found` = nil: not asked). Honest about what it did: by name, any date, newest first, at most 200.
+    public static func searchLine(query: String, searching: Bool, found: [RecentEntry]?, total: Int) -> String? {
+        if searching { return "Searching all files for “\(query)” by name, any date… keep typing, the list stays usable" }
+        guard let found else { return nil }
+        if found.isEmpty { return "No file with “\(query)” in its name found (all dates searched; system, hidden and build folders are skipped)" }
+        let n = found.count
+        return total > n ? "Search: the newest \(n) of \(total) files matching “\(query)”, any date"
+                         : "Search: \(n) file\(n == 1 ? "" : "s") matching “\(query)”, any date, newest first"
+    }
+
     public static let searchRowID = "lens:search-all"
-    public static let searchTitle = "Not here? Search all files changed today (⌘F)"
+    public static let searchTitle = "Search all files (⌘F)"
 
     /// Newest first, the Lens filter on the path as shown (`~/Downloads/a.png`): words, globs (`*.png`, `**.pdf`), `!reject`.
     /// - found: what the Spotlight search of today found (merged in by date, rows of the ledger win); nil = not searched yet.
@@ -47,7 +64,10 @@ public enum RecentList {
             if shownPaths.contains(e.path.lowercased()) { return nil }   // already shown once, as the real path
             let d = PathDisplay(e.path, home: home)
             if !f.isEmpty, !f.matches(d.full) { return nil }
-            return Row(entry: e, name: d.name, folder: d.directory, why: whyLabel(e), age: RecentFiles.age(e.date, now: now))
+            var r = Row(entry: e, name: e.count.map { burstTitle(count: $0, folder: d.name) } ?? d.name, folder: d.directory, why: whyLabel(e),
+                        age: RecentFiles.age(e.date, now: now))
+            r.isDirectory = e.count != nil   // a bulk drop is one row for its folder: ⏎ opens the folder
+            return r
         }
         if offerSearch, found == nil, !f.isEmpty {
             var r = Row(entry: RecentEntry(path: "", at: now.timeIntervalSince1970, why: .modified), name: searchTitle, folder: "", why: "", age: "")
@@ -180,6 +200,33 @@ public enum RecentList {
     }
 }
 
+/// Opening, attaching, pasting the paths of or forgetting MORE THAN `limit` files asks first, inline in the list (no system dialog):
+/// "Open 181 files? ⏎ again to open, Esc to cancel". The question belongs to one state of the list: changing the marks, the filter or
+/// the tab drops it (`signature`).
+/// Usage: `RecentConfirm.needsAsk(181)` → true; `RecentConfirm.Action.open.question(count: 181)`.
+public enum RecentConfirm {
+    public static let limit = 10
+    public static func needsAsk(_ count: Int) -> Bool { count > limit }
+
+    public enum Action: String, Equatable, Sendable {
+        case open, attach, paste, forget
+        public func question(count: Int) -> String {
+            let (ask, again): (String, String) = switch self {
+            case .open: ("Open \(count) files", "open")
+            case .attach: ("Attach \(count) files", "attach")
+            case .paste: ("Paste the paths of \(count) files", "paste")
+            case .forget: ("Forget \(count) files", "forget")
+            }
+            return "\(ask)? ⏎ again to \(again), Esc to cancel"
+        }
+    }
+
+    /// What the question is about: the tab, the filter and the files an action would take. A different value = the question is gone.
+    public static func signature(pill: String, query: String, paths: [String]) -> String {
+        ([pill, query] + paths).joined(separator: "\u{1F}")
+    }
+}
+
 /// What ⏎ on a Recent row does for the app in front, and the footer verb that says so (§4.3). Only the apps that take a file
 /// (mail, a chat, a terminal prompt) keep their own verb; everywhere else ⏎ is Open (Lens's viewer).
 public enum RecentEnter: Equatable, Sendable {
@@ -233,7 +280,7 @@ public enum RecentKey: Equatable, Sendable {
     case mark, markAll, menu, copyFile, copyPath, open, reveal, rename, forget
     /// Pictures (§4.2): ⌘E editor (also ⌘M, kept silently for muscle memory: the editor stacks 2+ pictures), ⌘T Copy Text, ⌘⇧M Copy as Markdown
     case edit, copyText, copyMarkdown
-    /// ⌘F: Spotlight for every file changed today, with the filter typed
+    /// ⌘F: Spotlight for files of any date whose NAME matches the filter
     case searchAll
     /// ⌘⇧P: show / hide the right-hand preview pane
     case togglePreview
@@ -261,7 +308,6 @@ public enum RecentKey: Equatable, Sendable {
             if NavigationKey.key(k, "t", 17) { return .copyText }
             if NavigationKey.key(k, "f", 3) { return .searchAll }
             if let d = NavigationKey.digit(k) { return .row(d) }
-            if queryEmpty, NavigationKey.key(k, "a", 0) { return .markAll }
             if queryEmpty, NavigationKey.key(k, "c", 8) { return .copyPath }
         }
         if k.cmd && k.shift && !k.ctrl && !k.opt {

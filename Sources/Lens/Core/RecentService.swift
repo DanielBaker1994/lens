@@ -39,8 +39,8 @@ final class RecentService {
         }
         let w = RecentFilesWatch(store: Self.storeURL, ignore: s.ignoreRules, screenshotDirs: dirs, days: s.days, limit: s.limit, include: s.include)
         w.onChange = { [weak self] in MainActor.assumeIsolated { self?.onChange?() } }
-        // a file Spotlight knew and the watcher did not: logged as a miss (`Lens doctor` counts them)
-        w.onMiss = { path in Log.info("recent", "MISS: the Spotlight cross-check found \(path), the watcher had not: added") }
+        // files Spotlight knew and the watcher did not: ONE log line per cross-check (`Lens doctor` counts them)
+        w.onMiss = { n, folders in Log.info("recent", "MISS: the Spotlight cross-check added \(n) file(s) the watcher had not seen, in \(folders.joined(separator: ", "))") }
         w.onLog = { line in Log.info("recent", line) }
         w.start()
         watch = w

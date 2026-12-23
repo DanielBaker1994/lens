@@ -53,7 +53,7 @@ public enum LensKeys {
     /// Global keys come from the user's `[hotkeys]` (a key turned off is not listed).
     public static func globalRows(plan: HotkeyPlan) -> [KeyRow] {
         let what: [HotkeySlot: String] = [
-            .palette: "Open Lens on the tab you last ran something from, Tools at first (again: next tab)", .screenshot: "Screenshot (Hyper+X again stops a recording)",
+            .palette: "Open Lens on Tools (again: next tab)", .screenshot: "Screenshot (Hyper+X again stops a recording)",
             .recent: "Open Lens on Recent Files", .tools: "Open Lens on Tools", .keys: "Every Lens key (this sheet)",
             .chrome: "Chrome Tabs & Bookmarks (All; Tab narrows)",
         ]
@@ -64,15 +64,15 @@ public enum LensKeys {
         r(.palette, "↑ ↓  ⌃N ⌃P", "Move"), r(.palette, "Tab  ⇧Tab", "Next / previous tab, wrapping: Tools → Recent Files → Recent Screenshots → Tools (in forms and steps: next / previous box)"), r(.palette, "⌘↑ ⌘↓  Home End", "First / last row"),
         r(.palette, "⏎", "Run the row"), r(.palette, "⌘1–⌘9", "Run row 1–9 (also with a filter typed; Tools and the Recent lists)"), r(.palette, "1–9", "Run row 1–9 while the filter is empty"),
         r(.palette, "Esc", "Clear the filter, then back one step, then close"), r(.palette, "⌘W", "Close at once"),
-        r(.palette, "⌘K", "Search the actions of the highlighted row or panel (Raycast style: type to filter, ↑↓ ⌃N ⌃P move, ⏎ runs, Esc closes); the ⚙ chip is the settings menu"), r(.palette, "⌘,", "Open settings.toml"), r(.palette, "⌘L", "Focus the filter"),
+        r(.palette, "⌘K", "Search the actions of the highlighted row or panel (Raycast style: type to filter, ↑↓ ⌃N ⌃P move, ⏎ runs, Esc closes); the ⚙ chip is the settings menu"), r(.palette, "⌘L", "Focus the filter"),
         r(.palette, "⌃Tab  ⌃⇧Tab  ← →", "Switch tab too (← → while the filter is empty)"), r(.palette, "⌘/", "The keys of this step"),
         r(.palette, "⌘C ⌘X ⌘V ⌘A ⌘Z ⇧⌘Z", "Edit keys, in every field"), r(.palette, "⌃W", "Delete the word before the cursor"),
         r(.tools, "⏎", "Run the row"),
         r(.tools, "1–9  ⌘1–⌘9", "Run row 1–9 at once: 1 Create File, 2 Grammar fast…, 3 Chrome Tabs & Bookmarks, 4 SSH & SCP, 5 File Sets, 6 Format Text, 7 Find Window; 8, 9… are this app's rows under “IN <APP>” (in a terminal with Rex that includes Pane Shot; the filter finds both)"),
         r(.tools, "⌘Y", "Activity"), r(.tools, "⌃C  ⌘C", "Copy the full path of a path row (⌘C with an empty filter)"),
         r(.here, "⌘Y", "Activity"), r(.here, "⌃C  ⌘C", "Copy the full path of a path row (⌘C with an empty filter)"),
-        r(.recent, "Space", "Mark the row (with a filter typed: press ↑ ↓ first to give the list the keyboard)"), r(.recent, "⌃A", "Mark every row shown"),
-        r(.recent, "⌘F", "Not here? Search all files changed today (Spotlight, same filter, same rows)"),
+        r(.recent, "Space", "Mark the row (with a filter typed: press ↑ ↓ first to give the list the keyboard)"), r(.recent, "⌃A", "Mark every row shown (⌘A only selects the filter's text); more than 10 files to open, attach, paste or forget ask first: ⏎ again, Esc cancels"),
+        r(.recent, "⌘F", "Search all files by name, any date (Spotlight, newest first, 200 at most; same filter, same rows)"),
         r(.recent, "⏎  ⌘O  double-click", "Open: one picture → the floating preview (Esc comes back to this list), 2+ pictures marked → the Screenshot Editor (stacked and numbered; never the Preview app), one text file → the text viewer (j k gg G / n N, Esc Esc closes), anything else → its default app. In mail and Webex: Attach (⌘O still opens); in a terminal: Paste path for non-picture files (pictures always open)"),
         r(.recent, "⌘K  right-click", "Actions: Open · Open With… (⌘K, then type an app: `textedit`) · Reveal in Finder · Copy · Pictures · Organize"), r(.recent, "⌘⇧R", "Reveal in Finder"), r(.recent, "⌘R", "Rename… in place: the name without its extension is selected; ⏎ renames, Esc cancels"),
         r(.recent, "⌘E  ⌘T", "On picture(s) (lens-shot running): Screenshot Editor (2+ stacked and numbered; ⌘M does the same) · Copy Text"),

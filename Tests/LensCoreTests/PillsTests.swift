@@ -360,22 +360,13 @@ struct RecentFooterTests {
         #expect(PaletteSections.reselect(0, previous: [], next: []) == 0)
     }
 
-    @Test func lastPillDecodesAndRecords() {
-        #expect(LastPill.pill(from: nil) == .tools)
-        #expect(LastPill.pill(from: "nonsense") == .tools)
-        for p in Pill.allCases { #expect(LastPill.pill(from: p.rawValue) == p) }
-        #expect(LastPill.recorded(.recent, fromDrawer: false) == .recent)
-        #expect(LastPill.recorded(.recent, fromDrawer: true) == nil, "the drawer's palette has no tabs")
-    }
-
-    @Test func hyperSOpensOnTheLastPillAndOthersKeepTheirOwn() {
-        #expect(PillKeys.press(.palette, open: false, current: .tools, last: .recent) == .open(.recent))
-        #expect(PillKeys.press(.tools, open: false, current: .tools, last: .recent) == .open(.tools), "[hotkeys] tools is fixed")
-        #expect(PillKeys.press(.recent, open: false, current: .tools, last: .screenshots) == .open(.recent), "[hotkeys] recent is fixed")
-        #expect(PillKeys.press(.palette, open: false, current: .tools) == .open(.tools), "nothing run yet = Tools")
-        // while open nothing changes: Hyper+S cycles
-        #expect(PillKeys.press(.palette, open: true, current: .recent, last: .recent) == .switchTo(.screenshots))
-        #expect(HotkeySlot.palette.followsLastPill && !HotkeySlot.recent.followsLastPill && !HotkeySlot.tools.followsLastPill)
+    @Test func hyperSAlwaysOpensToolsAndOthersKeepTheirOwn() {
+        #expect(PillKeys.press(.palette, open: false, current: .recent) == .open(.tools), "no last-run memory")
+        #expect(PillKeys.press(.tools, open: false, current: .tools) == .open(.tools))
+        #expect(PillKeys.press(.recent, open: false, current: .tools) == .open(.recent), "[hotkeys] recent is fixed")
+        // while open Hyper+S cycles
+        #expect(PillKeys.press(.palette, open: true, current: .recent) == .switchTo(.screenshots))
+        #expect(PillKeys.press(.palette, open: true, current: .screenshots) == .switchTo(.tools))
         // a fresh open: filter + selection 0 on that pill
         var s = PillState(); s.open(on: .recent)
         #expect(s.current == .recent && s.remembered(.recent) == PillState.Memory())

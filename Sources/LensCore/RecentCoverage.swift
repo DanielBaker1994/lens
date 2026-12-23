@@ -95,9 +95,13 @@ public enum RecentSpotlight {
 
     /// Runs mdfind (off the main thread: the caller's queue blocks); a hung search is killed after `timeout`. Failure = [].
     public static func find(since: Date, roots: [String], timeout: TimeInterval = 25) -> [String] {
+        run(arguments(since: since, roots: roots.filter { FileManager.default.fileExists(atPath: $0) }), timeout: timeout)
+    }
+
+    static func run(_ arguments: [String], timeout: TimeInterval) -> [String] {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/mdfind")
-        p.arguments = arguments(since: since, roots: roots.filter { FileManager.default.fileExists(atPath: $0) })
+        p.arguments = arguments
         let out = Pipe()
         p.standardOutput = out
         p.standardError = FileHandle.nullDevice
@@ -108,6 +112,25 @@ public enum RecentSpotlight {
         p.waitUntilExit()
         killer.cancel()
         return String(decoding: data, as: UTF8.self).split(separator: "\n").map(String.init)
+    }
+
+    /// ⌘F: `kMDItemFSName` for what the filter says about the NAME (any date): its first plain word as `*word*`, else its first
+    /// name glob (`*.png`; `**` counts as `*`). nil = the filter names no file name (empty, only `!words`, only path globs).
+    public static func nameQuery(_ f: FileFilter) -> String? {
+        func esc(_ s: String) -> String { s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") }
+        for t in f.include { if case .contains(let w) = t { return "kMDItemFSName == \"*\(esc(w))*\"cd" } }
+        for t in f.include {
+            if case .glob(let p, let whole, let foldersOnly) = t, !whole, !foldersOnly {
+                return "kMDItemFSName == \"\(esc(p.replacingOccurrences(of: "**", with: "*")))\"cd"
+            }
+        }
+        return nil
+    }
+
+    /// Runs mdfind for `nameQuery(f)` in `roots` (the caller's queue blocks; killed after `timeout`; failure = []).
+    public static func byName(_ f: FileFilter, roots: [String], timeout: TimeInterval = 20) -> [String] {
+        guard let q = nameQuery(f) else { return [] }
+        return run(roots.flatMap { ["-onlyin", $0] } + [q], timeout: timeout)
     }
 
     public static func startOfDay(_ now: Date, calendar: Calendar = .current) -> Date { calendar.startOfDay(for: now) }

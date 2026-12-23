@@ -5,7 +5,6 @@ import LensCore
 extension LensApp {
     func wireRecent() {
         model.recent.enter = { [weak self] in self?.recentEnter() }
-        model.recent.ran = { [weak self] in self?.noteRan() }
         model.recent.menu = { [weak self] in self?.recentMenu() }
         RecentService.shared.onChange = { [weak self] in self?.model.recent.tick += 1 }
     }
@@ -19,6 +18,13 @@ extension LensApp {
         if let r = model.recent.rename { return handleRename(k, r) }
         let empty = model.query.isEmpty
         let rows = model.recentRows
+        if let a = model.recentAsk {   // "Open 181 files? ⏎ again to open, Esc to cancel": ⏎ does it, Esc drops the question, any other key goes on
+            switch NavigationKey.classify(k, isQueryEmpty: empty) {
+            case .accept: perform(a.action); return true
+            case .escape: model.recent.ask = nil; return true
+            default: break
+            }
+        }
         if let key = RecentKey.classify(k, queryEmpty: empty, shots: model.showsShots, listFocus: model.listFocus == .list) {
             switch key {
             case .mark:
@@ -27,7 +33,7 @@ extension LensApp {
                     if model.selected + 1 < rows.count, !rows[model.selected + 1].isSearch { model.selected += 1 }
                     model.recent.note = nil
                 }
-            case .searchAll: searchAllToday()
+            case .searchAll: searchAllFiles()
             case .togglePreview: model.recent.showPreview.toggle(); Log.info("recent", "preview pane: \(model.recent.showPreview ? "on" : "off")")
             case .markAll: model.recent.marks = RecentList.toggleAll(rows, marked: model.recent.marks); model.recent.note = nil
             case .menu: toggleQuickMenu()
@@ -70,30 +76,61 @@ extension LensApp {
 
     // MARK: ⏎ (what the app in front needs)
 
-    /// ⌘F (or ⏎ on the last row of a filtered list): Spotlight for every file changed today that matches the filter, shown in the same rows.
-    func searchAllToday() {
+    /// ⌘F (or ⏎ on the last row of a filtered list): Spotlight for files of ANY date whose name matches the filter, newest first, at most 200,
+    /// shown in the same rows. Runs off the main thread (typing never waits); an answer for an older filter text is dropped.
+    func searchAllFiles() {
         guard let w = RecentService.shared.watch, model.pill == .recent else { return }   // Recent Files only: the screenshot folder is not searched
         let q = model.query
-        model.recent.note = "Searching Spotlight for files changed today…"
-        Log.info("recent", "⌘F: Spotlight search of today for “\(q)”")
-        w.searchToday(query: q) { [weak self] found in
+        guard !q.isEmpty, RecentSpotlight.nameQuery(FileFilter.parse(q)) != nil else {
+            model.recent.note = "Type part of a file name, then ⌘F searches all files by name"
+            return
+        }
+        guard model.recent.searching != q else { return }   // already on it
+        model.recent.note = nil
+        model.recent.searching = q
+        model.recent.found = nil
+        model.recent.foundQuery = ""
+        Log.info("recent", "⌘F: Spotlight name search for “\(q)”")
+        w.searchAll(query: q) { [weak self] found, total in
             MainActor.assumeIsolated {
-                guard let self, self.model.query == q else { return }
+                guard let self, self.model.recent.searching == q else { return }   // a newer search or text: this answer is stale
+                self.model.recent.searching = nil
+                guard self.model.query == q else { return }
                 self.model.recent.found = found
                 self.model.recent.foundQuery = q
-                self.model.recent.note = found.isEmpty ? "Spotlight found nothing changed today for “\(q)”" : "Spotlight: \(found.count) file\(found.count == 1 ? "" : "s") changed today"
-                Log.info("recent", "⌘F: \(found.count) result(s)")
+                self.model.recent.foundTotal = total
+                Log.info("recent", "⌘F: \(found.count) of \(total) result(s)")
                 self.model.recent.tick += 1
                 self.model.onLayout?()
             }
         }
     }
 
+    /// More than `RecentConfirm.limit` files: the first call asks (inline, in the list) and returns false; the same action again, with
+    /// the same marks, filter and tab, goes ahead.
+    func confirmMany(_ action: RecentConfirm.Action, count: Int) -> Bool {
+        guard RecentConfirm.needsAsk(count) else { return true }
+        if let a = model.recentAsk, a.action == action { model.recent.ask = nil; return true }
+        model.recent.note = nil
+        model.recent.ask = .init(action: action, count: count, signature: model.recentSignature)
+        Log.info("recent", "asked before \(action.rawValue) of \(count) files")
+        return false
+    }
+
+    /// ⏎ on the question: the action it asked about, once more.
+    private func perform(_ a: RecentConfirm.Action) {
+        switch a {
+        case .open: recentOpen()
+        case .attach, .paste: recentUseHere()
+        case .forget: recentRun(.forget)
+        }
+    }
+
     /// ⏎ and a double click: where the app in front takes a file (mail, Webex, a terminal prompt) → attach / paste the path
     /// (`recentUseHere`); anywhere else → Open in Lens's own viewer (`recentOpen`).
     func recentEnter() {
-        noteRan()
-        if model.pill == .recent, model.recentRows.indices.contains(model.selected), model.recentRows[model.selected].isSearch { searchAllToday(); return }
+        if model.pill == .recent, model.recentRows.indices.contains(model.selected), model.recentRows[model.selected].isSearch { searchAllFiles(); return }
+        if model.recentTargets.contains(where: { $0.entry.count != nil }) { recentOpen(); return }   // a bulk drop's row: ⏎ opens its folder, never attaches it
         if model.recentEnter == .open { recentOpen() } else { recentUseHere() }
     }
 
@@ -106,6 +143,7 @@ extension LensApp {
         // Rows the typed-path lookup just found were checked off the main thread: no blocking stat here (a hung mount would freeze Lens).
         let paths = rows.filter { $0.fromDisk || FileManager.default.fileExists(atPath: $0.path) }.map(\.path)
         guard !paths.isEmpty else { model.recent.note = "Those files are gone"; return }
+        guard confirmMany(.open, count: paths.count) else { return }
         let kinds = rows.filter { $0.fromDisk || FileManager.default.fileExists(atPath: $0.path) }
         if kinds.contains(where: { $0.fromDisk && !$0.isDirectory }) {
             // reading a file's first bytes can hang on a dead mount: do it on the lookup queue, give up after RealPath.slowAfter
@@ -158,9 +196,9 @@ extension LensApp {
 
     /// ⌘K › Open With… › an app (or Other…): every target in that app.
     func recentOpenWith(appPath: String?) {
-        noteRan()
         let urls = model.recentTargets.filter { $0.fromDisk || FileManager.default.fileExists(atPath: $0.path) }.map { URL(fileURLWithPath: $0.path) }
         guard !urls.isEmpty else { model.recent.note = "Those files are gone"; return }
+        guard confirmMany(.open, count: urls.count) else { return }
         hide(restoreFocus: false)
         if let appPath { OpenWith.open(urls, with: appPath) } else { OpenWith.chooseOther(for: urls) }
     }
@@ -229,6 +267,7 @@ extension LensApp {
         guard !t.isEmpty else { model.recent.note = "Those files are gone"; return }
         let ctx = model.ctx
         let how = model.recentEnter
+        if how != .open, !confirmMany(how == .pastePath ? .paste : .attach, count: t.count) { return }
         Log.info("recent", "⏎ \(how.verb): \(t.count) file(s) in \(ctx.bundleID)")
         switch how {
         case .attach, .attachWebex:
@@ -331,7 +370,6 @@ extension LensApp {
         let rows = model.recentTargets
         let paths = rows.map(\.path)
         guard !paths.isEmpty else { return }
-        noteRan()
         let urls = paths.map { URL(fileURLWithPath: $0) }
         let pid = model.ctx.pid
         switch c {
@@ -389,6 +427,7 @@ extension LensApp {
             guard let row = rows.first else { return }
             renameRecent(row.path)
         case .forget:
+            guard confirmMany(.forget, count: paths.count) else { return }
             for p in paths { RecentService.shared.watch?.forget(p) }
             RecentService.shared.watch?.flush()
             model.recent.marks.subtract(paths)
