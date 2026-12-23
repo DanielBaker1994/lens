@@ -19,7 +19,7 @@ import LensCore
 //   Lens version                                               version and commit (also --version, -v)
 
 let usage = """
-Lens: app-aware popup (~/external/lens/settings.toml). No arguments = the menu bar app.
+Lens: app-aware popup. No arguments = the menu bar app.
   Lens probe [--delay N] [--no-mouse] [--at X,Y] [--app BUNDLE_ID] [--json]
   Lens items [--delay N]
   Lens run ID [--entity V] [--pick V] [--input V] [--delay N] [--apply] [--live]

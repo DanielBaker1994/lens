@@ -9,7 +9,7 @@ public enum ActionSettingsScope: Sendable, Equatable {
     case writing
     /// Grammar fast… panel: Apple Intelligence toggle, prompt Markdown, personal dictionary, history (never SSH/SCP).
     case grammar
-    /// Anything else: settings.toml.
+    /// Anything else: ssh.ini (servers & folders).
     case general
 
     public static let webexID = "Cisco-Systems.Spark"

@@ -6,7 +6,7 @@ import SwiftUI
 /// for review, edits applied in place). Running jobs show progress, live output and Cancel; finished ones Reveal,
 /// Open result, Retry, Undo, Copy output. Opened from the orb's activity segment, the menu bar, or ⌘Y in the popup.
 /// Keys: ↑↓ ⌃N⌃P j k Tab move, ⌥↑↓ / PageUp/Down page, ⌘↑↓ / Home/End ends, ⌘1–⌘9 pick, ⏎ primary action,
-/// ⌘. cancel, ⌘C copy output, ⌘R retry, ⌘Z undo, ⌘, settings, Esc close.
+/// ⌘. cancel, ⌘C copy output, ⌘R retry, ⌘Z undo, Esc close.
 /// Usage: `activity.show(selecting: id, near: orbFrame)`
 @MainActor
 final class ActivityPanel {
@@ -16,8 +16,6 @@ final class ActivityPanel {
     var isKey: Bool { panel.isKeyWindow }
     /// called after the panel closed (focus goes back to the app that was in front)
     var onHide: (() -> Void)?
-    /// ⌘,: settings.toml
-    var onOpenSettings: (() -> Void)?
     private var previousApp: NSRunningApplication?
     private var keyMonitor: Any?
 
@@ -120,10 +118,6 @@ final class ActivityPanel {
             return true
         case .accept:
             if let r = record { primaryAction(r, center: c) }
-            return true
-        case .openSettings:
-            hide(restoreFocus: false)
-            onOpenSettings?()
             return true
         case .quickSelect(let n):
             if list.indices.contains(n) { state.selected = list[n].id }

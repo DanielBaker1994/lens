@@ -1,5 +1,4 @@
-# Lens settings for the VM tests (LENS_CONFIG): OCR off, the rest default.
-ocr = false
+# Lens config for the VM tests (LENS_CONFIG): defaults only.
 
 # Activity tests (Tests/vm/cases/activity.sh): a slow background command with a percentage, and a slow foreground one
 [[action]]

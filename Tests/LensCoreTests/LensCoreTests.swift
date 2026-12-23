@@ -34,7 +34,7 @@ struct TOMLTests {
     @Test func parsesTablesArraysAndEscapes() throws {
         let doc = try MiniTOML.parse(#"""
         hotkey = "hyper+space"  # comment
-        ocr = true
+        grammar_badge = true
         [[action]]
         id = 'a'
         apps = [
@@ -45,7 +45,7 @@ struct TOMLTests {
         ok_exit = [0, 4]
         """#)
         #expect(doc.top["hotkey"]?.string == "hyper+space")
-        #expect(doc.top["ocr"]?.bool == true)
+        #expect(doc.top["grammar_badge"]?.bool == true)
         let a = try #require(doc.tables["action"]?.first)
         #expect(a["apps"]?.strings == ["x", "y"])
         #expect(a["run"]?.string == "echo \"hi\"\n")
@@ -115,7 +115,7 @@ struct TOMLTests {
 
     @Test func userOverridesAndDisables() {
         let l = ActionConfig.load(user: """
-        jira_url = "https://j"
+        grammar_badge = false
         [[action]]
         id = "path-copy"
         title = "x"
@@ -128,7 +128,7 @@ struct TOMLTests {
         #expect(l.errors.isEmpty)
         #expect(!l.actions.contains { $0.id == "path-copy" })
         #expect(l.actions.last?.id == "mine")
-        #expect(l.settings["jira_url"]?.string == "https://j")
+        #expect(l.settings["grammar_badge"]?.bool == false)
     }
 }
 
@@ -238,14 +238,9 @@ struct MatcherTests {
         #expect(pathIDs.isEmpty)
     }
 
-    @Test func jiraOpenGatedOnJiraURL() {
-        let noURL = ctx { $0.bundleID = "com.mitchellh.ghostty"; $0.underMouse = "working on PAY-123" }
-        let noIDs = ActionMatcher.items(actions, for: noURL).map(\.action.id)
-        #expect(!noIDs.contains("jira-open"))
-
-        let withURL = ctx { $0.bundleID = "com.mitchellh.ghostty"; $0.capabilities = ["jira_url"]; $0.underMouse = "working on PAY-123" }
-        let yesIDs = ActionMatcher.items(actions, for: withURL).map(\.action.id)
-        #expect(yesIDs.contains("jira-open"))
+    @Test func jiraOpenIsGone() {
+        let c = ctx { $0.bundleID = "com.mitchellh.ghostty"; $0.underMouse = "working on PAY-123" }
+        #expect(!ActionMatcher.items(actions, for: c).map(\.action.id).contains("jira-open"))
     }
 
     @Test func finderEmlOnlyForMarkdown() {
@@ -279,7 +274,7 @@ struct MatcherTests {
         }
         #expect(ids == Set(["fix-grammar-email", "rewrite-email", "paste-md-outlook", "paste-table-outlook", "strip-formatting",
                             "webex-fix-grammar", "webex-rewrite", "webex-attach",
-                            "finder-eml", "jira-open",
+                            "finder-eml",
                             "terminal-mark-files", "finder-add-to-set", "email-file-set", "review-issues",
                             "browser-file-set", "grammar-fast"]))
     }

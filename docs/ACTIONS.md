@@ -42,7 +42,6 @@ Goal: **draft and fix text in place, and handle app-specific file chores without
 
 | When | Row | Does | Output |
 |---|---|---|---|
-| Jira key selected or under mouse (`jira_url` set) | **Open Jira `{entity}`** | Opens `$LENS_JIRA_URL/browse/{entity}` | Default browser |
 
 ## grammar-fast (Grammar fast…)
 

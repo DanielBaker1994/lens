@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 
 /// An entry in the palette: shown when its app/url/input/entity conditions fit the context.
-/// Defined as `[[action]]` tables (defaults below, overridden by id in ~/external/lens/settings.toml).
+/// Defined as `[[action]]` tables (defaults below, overridden by id from an optional config file).
 public struct Action: Sendable, Equatable, Identifiable {
     public enum Input: String, Sendable {
         case none, selection, field, clipboard, entity
@@ -70,7 +70,7 @@ public struct Action: Sendable, Equatable, Identifiable {
     public var clipboardTable = false
     /// after the text is produced: a command that turns {file} (markdown) into Outlook HTML at {base}.email.html
     public var htmlRun: String?
-    /// shown only when the capability is there ("webex", "jira_url"), or only when it is missing ("!webex")
+    /// shown only when the capability is there ("webex"), or only when it is missing ("!webex")
     public var needs: String?
     /// path entity gating: "local" (exists on disk), "remote" (not on disk), "openable" (local or UNC)
     public var pathScope: PathScope?
@@ -163,7 +163,7 @@ public enum ActionConfig {
                     if let i = actions.firstIndex(where: { $0.id == a.id }) { actions[i] = a } else { actions.append(a) }
                 }
             } catch {
-                errors.append("settings.toml \(error)")
+                errors.append("config file: \(error)")
             }
         }
         return Loaded(actions: actions.filter(\.enabled), settings: settings, errors: errors, hotkeys: hotkeys, shot: shot, recent: recent, theme: theme)

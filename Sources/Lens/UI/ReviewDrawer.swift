@@ -54,7 +54,7 @@ final class ReviewDrawerModel {
 /// Supports instant 1-click local fixes, batch "Fix all safe issues", Dismiss, Add to Dictionary,
 /// explicit Apple FM / Haiku / Strip formatting triggers (greyed out when unavailable),
 /// switching to the full Actions palette (Tab), and keyboard navigation (↑/↓/⌃N/⌃P/J/K, ⌥↑/⌥↓ pages, ⌘↑/⌘↓ ends,
-/// ⌘1–⌘9, ⏎/⇧⏎/⌫/D/A/Tab, ⌘K ⚙ menu, ⌘, settings, Esc).
+/// ⌘1–⌘9, ⏎/⇧⏎/⌫/D/A/Tab, ⌘K ⚙ menu, Esc).
 @MainActor
 final class ReviewDrawer {
     var onFixSingle: ((WritingIssue, String) -> Void)?
@@ -68,8 +68,6 @@ final class ReviewDrawer {
     var onOpenDictionary: (() -> Void)?
     /// ⚙ menu: nil = at the mouse (a click), a point = under the chip (⌘K).
     var onOpenSettingsMenu: ((NSPoint?) -> Void)?
-    /// ⌘,: settings.toml
-    var onOpenSettingsFile: (() -> Void)?
     var onClose: (() -> Void)?
     /// True while Lens shows a menu or alert over the drawer: losing key then must not close it, and keys go to the alert.
     var isPresentingMenu = false
@@ -277,9 +275,6 @@ final class ReviewDrawer {
                 guard let self, self.isVisible else { return }
                 self.onOpenSettingsMenu?(at)
             }
-            return true
-        case .openSettings:
-            onOpenSettingsFile?()
             return true
         case .quickSelect(let n):
             model.navigate(.quickSelect(n))

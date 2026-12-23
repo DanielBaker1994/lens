@@ -17,7 +17,7 @@ Identify every category your change touches:
 - **Built-in Action** (adding, renaming, removing, or changing availability/scope in `DefaultActions.swift`)
 - **Menu / Context Menu** (Top Menu Bar, Orb Right-Click Menu, Header `⚙` Menu)
 - **Keyboard / Navigation Event** (`NavigationKey.swift`, panel key monitors, hotkeys)
-- **Setting / Toggle** (`settings.toml`, `Config.swift`, `PersonalDictionary`, `ssh.ini`)
+- **Setting / Toggle** (`Config.swift`, `PersonalDictionary`, `ssh.ini`)
 - **Floating Panel Chrome / Layout** (glass material, dragging, Reduce Motion, ≥ 24 pt targets, VM hit-test coordinates)
 
 ## 2. Walk the Parity Matrix in `docs/UI-SURFACES.md`
