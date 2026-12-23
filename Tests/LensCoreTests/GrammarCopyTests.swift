@@ -173,11 +173,7 @@ struct ToolsRowsStayTests {
         let flat = PaletteSections.tools(tools, appItems: app, appName: "App", query: "").flatMap(\.items).map(\.action.id)
         #expect(Array(flat.prefix(7)) == Self.rowIDs, "rows 1–7 in \(bundleID)")
         #expect(!flat.dropFirst(7).contains { Self.rowIDs.contains($0) }, "the app's rows only come after row 7, and Grammar fast… is never doubled")
-        if DefaultActions.mailAppIDs.contains(bundleID) || url != nil && DefaultActions.isEmailContext(bundleID: bundleID, url: url) {
-            #expect(flat.dropFirst(7).contains("fix-writing-email"), "Fix Writing… is an app row (8+) in mail")
-        }
-        if bundleID == "Cisco-Systems.Spark" { #expect(flat.dropFirst(7).contains("fix-writing-webex")) }
-        if bundleID == "com.apple.finder" || bundleID == "com.apple.Terminal" { #expect(!flat.contains { $0.hasPrefix("fix-writing") }) }
+        #expect(!flat.contains { $0.hasPrefix("fix-writing") }, "Fix Writing… is gone: Grammar fast… (row 2) is the one way in")
     }
 }
 

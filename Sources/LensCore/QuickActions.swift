@@ -129,7 +129,7 @@ public enum QuickCatalog {
     }
 
     /// Inside `Grammar fast…` (Raycast-grouped: Polish + Copy + Engines together, then View & History, then Prompt & Data; no ⌘1 / ⌘2 clutter).
-    public static func grammar(engine: GrammarEngine, copyButtons: [GrammarCopy.Format], hasHistory: Bool, showPrompt: Bool, showHistory: Bool, busy: Bool) -> [QuickAction] {
+    public static func grammar(engine: GrammarEngine, copyButtons: [GrammarCopy.Format], hasHistory: Bool, showPrompt: Bool, showHistory: Bool, busy: Bool, showingOriginal: Bool? = nil) -> [QuickAction] {
         var out = [QuickAction(id: "grammar.polish", title: "Polish Now", symbol: "wand.and.sparkles", shortcut: "⌘⏎", section: "Polish",
                                disabledReason: busy ? "A polish is running" : nil, keywords: ["run", "fix"])]
         // the same buttons as the result screen: one Copy for plain prose; Email · Webex · Markdown for a Markdown result
@@ -141,8 +141,13 @@ public enum QuickCatalog {
                                    symbol: e == engine ? "checkmark.circle" : "cpu", keywords: ["engine", "model"]))
         }
         out += [QuickAction(id: "grammar.prompt", title: showPrompt ? "Close Prompt Preview" : "Preview Prompt", symbol: "doc.text",
-                            section: "View & History", keywords: ["instructions", "markdown"]),
-                QuickAction(id: "grammar.history", title: showHistory ? "Hide History Rail" : "Show History Rail", symbol: "sidebar.left", keywords: ["past", "polishes"]),
+                            section: "View & History", keywords: ["instructions", "markdown"])]
+        // only while a result is shown (`showingOriginal` nil = none)
+        if let showingOriginal {
+            out.append(QuickAction(id: "grammar.original", title: showingOriginal ? GrammarChanges.showPolished : GrammarChanges.showOriginal, symbol: "arrow.uturn.backward",
+                                   shortcut: "⌘D", keywords: ["diff", "changes", "changed", "before", "compare"]))
+        }
+        out += [QuickAction(id: "grammar.history", title: showHistory ? "Hide History Rail" : "Show History Rail", symbol: "sidebar.left", keywords: ["past", "polishes"]),
                 QuickAction(id: "grammar.new", title: "New Polish", symbol: "plus", keywords: ["clear", "empty"]),
                 QuickAction(id: "grammar.outlook", title: "Open as Outlook Draft", symbol: "envelope", keywords: ["email", "mail"]),
                 QuickAction(id: "grammar.edit-prompt", title: "Edit Grammar Prompt…", symbol: "pencil", section: "Prompt & Data", keywords: ["claude.md", "instructions"])]

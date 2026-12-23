@@ -1,6 +1,6 @@
 import Foundation
 
-/// "Grammar fast…" / "Fix Writing…": paste a block (or start from an app's text field), Sonnet or Haiku polishes it in the window; the result is a file and the
+/// "Grammar fast…": paste a block (or start from the draft in Outlook / Outlook Web / Gmail / Webex), Sonnet or Haiku polishes it in the window; the result is a file and the
 /// copy buttons (`GrammarCopy`) put it on the clipboard. Pure rules: which apps show the row, the guard on the agent's file, the orb's phase,
 /// the agent's settings. The app side is `GrammarAgent`.
 public enum GrammarFast {
@@ -15,19 +15,38 @@ public enum GrammarFast {
     public static let title = "Grammar fast…"
     public static let menuTitle = "Grammar Fast…"
     /// the Tools row's one-line detail
-    public static let detail = "polish text · Sonnet · Haiku"
+    public static let detail = "polish your draft or the clipboard · Sonnet · Haiku"
     public static let footer = "⌘⏎ Polish   ⌃C Copy   Tab Engine"
     public static let promptFooter = "Esc Close preview"
     /// the footer while a thread was captured (Outlook): `⌘T` switches the thread context
     public static let threadFooter = footer + "   ⌘T Thread"
-    /// the clipboard is untouched until a copy: said under the box
-    public static let hint = "⌘⏎ polishes here · the clipboard stays as it is until you copy (⌃C)"
-    /// the row in the app in front (Outlook, Outlook Web, Gmail, Webex): reads the text, opens the Grammar fast window and polishes
-    public static let fixWritingTitle = "Fix Writing…"
-    public static let fixWritingRun = "lens:fix-writing"
-    public static let fixWritingIDs = ["fix-writing-email", "fix-writing-webex"]
-    /// the window text when Lens could not read the text of the app's field (nothing is typed or copied in that app)
-    public static let unreadableMessage = "Lens couldn't read the text in that app: paste it here (⌘V) and press ⌘⏎"
+    /// the clipboard is untouched until a copy: said under the box (the keys are in the footer, not here)
+    public static let hint = "The clipboard is not touched until you copy"
+
+    // MARK: one way in
+
+    /// `Grammar fast…` is the one way into the window. With Outlook, Outlook Web, Gmail or Webex in front and text in the draft (or
+    /// selected) it takes that text and polishes at once; otherwise the box holds the clipboard and waits for ⌘⏎.
+    public static func readsDraft(bundleID: String, url: String?) -> Bool {
+        DefaultActions.isEmailContext(bundleID: bundleID, url: url) || bundleID == "Cisco-Systems.Spark"
+    }
+    /// Where the text in the box came from, said above it: `From your Outlook draft`, `From your Webex selection`, `From the clipboard`.
+    public static func originLine(app: String?, selection: Bool = false) -> String {
+        guard let app, !app.isEmpty else { return "From the clipboard" }
+        return "From your \(app) \(selection ? "selection" : "draft")"
+    }
+    /// a polish is going on: the new draft text was not loaded (never silently dropped)
+    public static func notLoadedWhileRunning(app: String) -> String {
+        "A polish is still running: your \(app) text was not loaded. When it ends, use \(title) again."
+    }
+    /// a finished result you have not seen is shown instead of the draft
+    public static func notLoadedUnseen(app: String) -> String {
+        "This is your last result. Your \(app) text was not loaded: ⌘N for a new polish, then \(title) again."
+    }
+    /// the app has a draft box but Lens could not read it: the clipboard is in the box instead
+    public static func unreadable(app: String) -> String {
+        "Lens couldn't read your \(app) text: this is the clipboard. Paste your text (⌘V) if that is not it."
+    }
     /// no claude on this Mac / the run failed: the text stays in the box, nothing else runs instead
     public static func claudeMissing(_ engine: GrammarEngine) -> String { "Not polished: \(engine.title) needs the claude command (not found on PATH). Your text is kept." }
     public static let copiedMessage = "Copied ✓"
@@ -223,7 +242,7 @@ public enum GrammarEngine: String, CaseIterable, Codable, Sendable {
 
 /// The polishes you made, running and failed ones included: newest first, at most 30, kept in
 /// `~/Library/Application Support/lens/grammar-history.json` (tests: `LENS_GRAMMAR_HISTORY=/tmp/x.json`). Every entry point (Grammar fast…,
-/// Fix Writing…, the orb, the Review Drawer, Activity) lands here. Each finished result is also a file (`GrammarResults`), named in `resultFile`.
+/// the orb, the Review Drawer, Activity) lands here. Each finished result is also a file (`GrammarResults`), named in `resultFile`.
 /// Unpolished drafts auto-expire after 48 hours (`draftTTL`) and can be removed with one click (no save prompt).
 /// Old files load: an entry made by Apple FM (removed) keeps its text and shows "Apple FM" (`engineTitle`).
 public struct GrammarHistory: Codable, Equatable, Sendable {

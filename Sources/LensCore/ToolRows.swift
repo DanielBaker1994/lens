@@ -46,7 +46,8 @@ public enum ToolRows {
             keywords: ["sets", "marked", "files", "lists", "screen", "saved", "recent"]),
         Row(pill: .tools, id: "tool-format-text", title: "Format Text", command: "format-text", icon: "text.alignleft", detail: FormatTextMode.stripTitle, tool: .formatText,
             keywords: ["format", "pretty", "print", "json", "xml", "table", "grep", "sql", "in", "text", "list", "csv", "timestamp", "trunc", "interval", "between", "time"]),
-        Row(pill: .tools, id: "bansho-find-window", title: "Find Window", command: "find-window", icon: "macwindow", detail: "point at a window, then close it", tool: .findWindow),
+        Row(pill: .tools, id: "bansho-find-window", title: FindWindow.title, command: "find-window", icon: "macwindow", detail: FindWindow.detail, tool: .findWindow,
+            keywords: FindWindow.keywords),
     ]
 
     /// Pane Shot is not a global Tools row: it is offered only under `IN <APP>` while a terminal is in front (`paneShotAction`).

@@ -203,7 +203,7 @@ struct ActivityView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Image(systemName: "clock.arrow.circlepath").foregroundStyle(.secondary)
+                Image(systemName: "clock.arrow.circlepath").foregroundStyle(LensInk.dim)
                 Text("Activity").font(.system(size: 13, weight: .semibold))
                 let n = records.filter { $0.state.isActive }.count
                 if n > 0 {
@@ -220,7 +220,7 @@ struct ActivityView: View {
                         center.clearFinished()
                         if selectedRecord == nil { state.selected = records.first?.id }
                     }
-                    .buttonStyle(.plain).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+                    .buttonStyle(.plain).font(.system(size: 11, weight: .medium)).foregroundStyle(LensInk.dim)
                     .padding(.horizontal, 8).padding(.vertical, 3)
                     .background(LensGlass.chipFill, in: Capsule())
                     .focusable(false).focusEffectDisabled()
@@ -234,10 +234,10 @@ struct ActivityView: View {
             Divider().opacity(0.4)
             if records.isEmpty {
                 VStack(spacing: 8) {
-                    Image(systemName: "tray").font(.system(size: 26)).foregroundStyle(.tertiary)
-                    Text("Nothing yet").font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
+                    Image(systemName: "tray").font(.system(size: 26)).foregroundStyle(LensInk.dim)
+                    Text("Nothing yet").font(.system(size: 13, weight: .medium)).foregroundStyle(LensInk.dim)
                     Text("Uploads, downloads, background commands and fixes you apply show up here.")
-                        .font(.system(size: 12)).foregroundStyle(.tertiary)
+                        .font(.system(size: 12)).foregroundStyle(LensInk.dim)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -266,7 +266,7 @@ struct ActivityView: View {
                         if let r = selectedRecord {
                             JobDetail(center: center, record: r)
                         } else {
-                            Text("Select a job").foregroundStyle(.tertiary).frame(maxWidth: .infinity, maxHeight: .infinity)
+                            Text("Select a job").foregroundStyle(LensInk.dim).frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -318,7 +318,7 @@ struct JobRow: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(JobTitles.clip(record.title, 40)).font(.system(size: 12.5, weight: .medium)).lineLimit(1).truncationMode(.tail)
                         .help(record.title)
-                    Text(subtitle(now: ctx.date)).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+                    Text(subtitle(now: ctx.date)).font(.system(size: 11)).foregroundStyle(LensInk.dim).lineLimit(1).truncationMode(.tail)
                     if record.state == .running {
                         if let f = record.progress?.fraction {
                             ProgressView(value: f).controlSize(.small)
@@ -380,13 +380,13 @@ struct JobDetail: View {
                 Text(record.title).font(.system(size: 14, weight: .semibold)).lineLimit(2).truncationMode(.middle)
             }
             TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                Text(meta(now: ctx.date)).font(.system(size: 11)).foregroundStyle(.secondary)
+                Text(meta(now: ctx.date)).font(.system(size: 11)).foregroundStyle(LensInk.dim)
             }
             if record.state == .running {
                 VStack(alignment: .leading, spacing: 4) {
                     if let f = record.progress?.fraction { ProgressView(value: f) } else { ProgressView().progressViewStyle(.linear) }
                     if let p = record.progress, !p.summary.isEmpty {
-                        Text(p.summary).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+                        Text(p.summary).font(.system(size: 11, design: .monospaced)).foregroundStyle(LensInk.dim)
                     }
                 }
             }
@@ -398,7 +398,7 @@ struct JobDetail: View {
             actions
             if record.kind != .edit {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text("Output").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+                    Text("Output").font(.system(size: 11, weight: .medium)).foregroundStyle(LensInk.dim)
                     output
                 }
                 .padding(.top, 2)
@@ -448,7 +448,7 @@ struct JobDetail: View {
             Spacer()
             if record.state.isFinished {
                 Button { center.remove(record.id) } label: { Image(systemName: "trash").font(.system(size: 11)) }
-                    .buttonStyle(.borderless).foregroundStyle(.secondary).help("Remove from history")
+                    .buttonStyle(.borderless).foregroundStyle(LensInk.dim).help("Remove from history")
             }
         }
         .buttonStyle(.glass)
@@ -466,7 +466,7 @@ struct JobDetail: View {
                     Text(text.isEmpty ? (record.state.isActive ? "Waiting for output…" : "(no output)") : text)
                         .font(.system(size: 11, design: .monospaced))
                         .lineSpacing(2)
-                        .foregroundStyle(text.isEmpty ? .tertiary : .primary)
+                        .foregroundStyle(text.isEmpty ? LensInk.dim : .primary)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Color.clear.frame(height: 1).id("end")

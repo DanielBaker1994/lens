@@ -27,7 +27,7 @@ shot esc-2-back-to-drawer
 
 # 2. Polish or rewrite… → ⏎ (polish) → preview → Esc: back to the note step, the result is ready in Activity
 focusbody
-L dev-run fix-writing-email; sleep 1.5
+L dev-run grammar-fast; sleep 1.5
 ~/lens/bin/keytap 36                          # ⏎ on the empty note: polish
 for i in $(seq 1 30); do sleep 1; [ -n "$(lens_palette)" ] && new | grep -q "mdgen\|polish\|run:" && break; done
 sleep 4

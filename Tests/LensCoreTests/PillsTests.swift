@@ -96,7 +96,7 @@ import Foundation
     @Test func rowsPerPill() {
         func ids(_ p: Pill, rex: Bool = true) -> [String] { ToolRows.actions(for: p, rex: rex).map(\.title) }
         #expect(ids(.recent).isEmpty && ids(.screenshots).isEmpty, "the Recent tabs are native lists, no forwarded row")
-        #expect(ids(.tools) == ["Create File", "Grammar fast…", "Chrome Tabs & Bookmarks", "SSH & SCP", "File Sets", "Format Text", "Find Window"], "rows 1–7, fixed order, Pane Shot is never global")
+        #expect(ids(.tools) == ["Create File", "Grammar fast…", "Chrome Tabs & Bookmarks", "SSH & SCP", "File Sets", "Format Text", "Quit a Stuck App"], "rows 1–7, fixed order, Pane Shot is never global")
         #expect(ids(.tools, rex: false) == ids(.tools), "Rex or not, the global rows are the same seven")
         let all = ToolRows.rows.map(\.command)
         #expect(Set(all) == ["filefast", "grammar-fast", "chrome-bookmarks", "ssh-scp", "file-sets", "format-text", "find-window"])

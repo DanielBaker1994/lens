@@ -164,7 +164,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         button.onShowKeys = { [weak self] in self?.menuKeys() }
         button.onOpenReview = { [weak self] in self?.openReviewDrawer() }
         button.onGrammarFast = { [weak self] in self?.menuGrammarFast() }
-        button.onFixWriting = { [weak self] in self?.runActionDirectly(ids: GrammarFast.fixWritingIDs, fallbackTitle: GrammarFast.fixWritingTitle) }
         button.onOpenGrammar = { [weak self] in self?.openGrammarEntry(nil) }
         button.onStripFormatting = { [weak self] in self?.runActionDirectly(ids: ["strip-formatting"], fallbackTitle: "Strip formatting") }
         button.onApplySingleIssue = { [weak self] issue, rep, snap in
@@ -192,9 +191,9 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         reviewDrawer.onSwitchToActions = { [weak self] in self?.openPaletteFromDrawer() }
         reviewDrawer.onOpenDictionary = { PersonalDictionary.shared.openFile() }
         reviewDrawer.onOpenSettingsMenu = { [weak self] at in self?.showActionSettingsMenu(.writing, at: at) }
-        reviewDrawer.onFixWriting = { [weak self] in
+        reviewDrawer.onGrammarFast = { [weak self] in
             self?.leaveDrawer { anchor in
-                self?.runActionDirectly(ids: GrammarFast.fixWritingIDs, fallbackTitle: GrammarFast.fixWritingTitle, anchor: anchor)
+                self?.runActionDirectly(ids: [GrammarFast.actionID], fallbackTitle: GrammarFast.title, anchor: anchor)
             }
         }
         reviewDrawer.onStripFormatting = { [weak self] in
@@ -1248,6 +1247,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return true
         }
         if k.cmdOnly && NavigationKey.key(k, "n", 45) { model.newGrammar(); Log.info("grammar", "new polish"); return true }
+        if k.cmdOnly && NavigationKey.key(k, "d", 2), model.grammarOutput != nil { model.toggleGrammarOriginal(); return true }   // Show original ↔ Show polished
         let isC = chars == "c" || chars == "\u{03}" || k.keyCode == 8
         if isC && (k.ctrlOnly || (k.cmd && k.shift && !k.ctrl && !k.opt)) { copyGrammar(nil); return true }   // ⌃C / ⌘⇧C: always the result
         if isC && k.cmdOnly && model.grammarOutputFocused { copyGrammar(nil); return true }                  // ⌘C on the result pane
@@ -1269,12 +1269,14 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return false
     }
 
-    /// The one window every grammar entry point opens. `Grammar fast…`: the clipboard's text in the box, all selected, ⌘⏎ polishes.
-    /// `Fix Writing…` (`text` from the app's field): the box holds that text and the polish starts at once. A run that is going on is what
-    /// the window shows, whoever opened it (it survives closing the window).
-    func openGrammarFast(text: String? = nil, source: String? = nil, autorun: Bool = false) {
+    /// The one window every grammar entry point opens. `text` = what was read from the draft in the app in front (nil = the clipboard, all
+    /// selected, ⌘⏎ polishes); `source` = that app's name; `autorun` starts the polish at once. A run that is going on is what the window
+    /// shows, whoever opened it (it survives closing the window); a result you have not seen yet is shown the same way. Either one never
+    /// hides new draft text silently: the window says the text was not loaded (`grammarNotice`).
+    func openGrammarFast(text: String? = nil, source: String? = nil, autorun: Bool = false, selection: Bool = false) {
         if case .grammarFast = model.mode {} else { navStack.append((model.mode, model.query)) }
         model.grammarError = nil
+        model.grammarNotice = nil
         model.grammarShowPrompt = false
         model.grammarShowThread = false
         model.grammarEngine = GrammarEngine.stored()
@@ -1282,39 +1284,50 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let unseen = model.grammarHistory.unseenResult
         if let running {   // the run going on: its text, engine and spinner, whoever opened the window
             model.recallGrammar(running)
-            if text != nil { model.grammarError = "A polish is still running: the new text was not started. Wait for it, then use \(GrammarFast.fixWritingTitle) again." }
-            Log.info("grammar", "opened: showing the running polish")
-        } else if text == nil, let unseen {   // the last result that ended while the window was closed
+            if text != nil { model.grammarNotice = GrammarFast.notLoadedWhileRunning(app: source ?? "app") }
+            Log.info("grammar", "opened: showing the running polish\(text != nil ? " (the \(source ?? "app") text was not loaded)" : "")")
+        } else if let unseen {   // the last result that ended while the window was closed
             model.recallGrammar(unseen)
-            Log.info("grammar", "opened: showing the unseen result (\(unseen.isDraft ? "not polished" : "polished"))")
-        } else {   // new text (its own run starts, an unseen result stays marked in the rail) or the clipboard
-            model.grammarText = text ?? NSPasteboard.general.string(forType: .string) ?? ""
+            if text != nil { model.grammarNotice = GrammarFast.notLoadedUnseen(app: source ?? "app") }
+            Log.info("grammar", "opened: showing the unseen result (\(unseen.isDraft ? "not polished" : "polished"))\(text != nil ? " (the \(source ?? "app") text was not loaded)" : "")")
+        } else {   // the draft text, or the clipboard
+            let loaded = text ?? NSPasteboard.general.string(forType: .string) ?? ""
+            model.grammarText = loaded
             model.grammarOutput = nil; model.grammarSummary = nil; model.grammarCurrentEntry = nil
-            model.grammarSource = source
+            model.grammarShowOriginal = false
+            model.grammarSource = text != nil ? source : nil
+            model.grammarOrigin = GrammarFast.originLine(app: text != nil ? source : nil, selection: selection)
+            model.grammarOriginText = loaded
             captureGrammarThread()   // Outlook in front: the email thread, read now (before the panel takes focus)
         }
         model.query = ""
         model.mode = .grammarFast
         model.focusTick += 1
-        if autorun, running == nil, text != nil { polishGrammar() }
+        if autorun, running == nil, unseen == nil, text != nil { polishGrammar() }
         else if text == nil, running == nil, let u = unseen, !u.isDraft { model.grammarFocusRequest = .output }
         else if text == nil { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil) } }
     }
 
-    /// `Fix Writing…` (Outlook / Outlook Web / Gmail / Webex rows, the orb menu, the Review Drawer): reads the text of the app in front
-    /// (Accessibility; nothing is typed there) and opens the Grammar fast window on it, polishing at once.
-    func startFixWriting() {
+    /// `Grammar fast…` from every surface (Tools row 2, the orb, the Review Drawer, the menu bar). Outlook, Outlook Web, Gmail or Webex in front
+    /// with text in the draft (or selected): that text goes into the box and the polish starts at once (Accessibility; nothing is typed
+    /// there). Anything else, or a draft that can't be read: the clipboard, waiting for ⌘⏎. The box always shows what is sent.
+    func startGrammar() {
         let ctx = model.ctx
+        guard GrammarFast.readsDraft(bundleID: ctx.bundleID, url: ctx.url) else { return openGrammarFast() }
         let name = ctx.displayAppName
-        Log.info("grammar", "Fix Writing… from \(name)")
-        if let text = GrammarCapture.read(ctx) { openGrammarFast(text: text, source: name, autorun: true); return }
+        let hasSelection = !(ctx.selection ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        Log.info("grammar", "Grammar fast… from \(name)")
+        if let text = GrammarCapture.read(ctx) { openGrammarFast(text: text, source: name, autorun: true, selection: hasSelection); return }
+        // Accessibility gave nothing. Only a focused draft box may be read by ⌘A ⌘C (never an inbox, a list or a page), and only when no
+        // run or unseen result would take the window anyway.
+        guard ctx.focusedEditable, model.grammarHistory.running == nil, model.grammarHistory.unseenResult == nil else { return openGrammarFast() }
         Task { @MainActor [weak self] in
             guard let self else { return }
             let text = await GrammarCapture.readByCopy(ctx, withTargetFocused: { body in await self.withTargetFocused(body) })
-            if let text { self.openGrammarFast(text: text, source: name, autorun: true) }
+            if let text { self.openGrammarFast(text: text, source: name, autorun: true, selection: hasSelection) }
             else {
-                self.openGrammarFast(text: "", source: name)
-                self.model.grammarError = GrammarFast.unreadableMessage
+                self.openGrammarFast()   // the clipboard, said so
+                self.model.grammarNotice = GrammarFast.unreadable(app: name)
             }
             if !self.panel.isVisible { NSApp.activate(); self.panel.makeKeyAndOrderFront(nil); self.installKeyMonitor() }
         }
@@ -1371,6 +1384,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.grammarCurrentEntry = id
         lastGrammarEntry = id
         model.grammarOutput = nil; model.grammarSummary = nil; model.grammarError = nil
+        model.grammarNotice = nil; model.grammarShowOriginal = false
         model.grammarShowPrompt = false
         model.grammarShowThread = false
         model.grammarBusy = engine
@@ -2774,8 +2788,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if item.action.run == ToolRows.sshScpRun { openSSHScp(query: model.query); return }   // Tools row 4
         if item.action.run == "lens:mark-upload" { openSCPUpload(); return }
         if item.action.run == "lens:mark-download" { openSCPDownload(); return }
-        if item.action.run == GrammarFast.run { openGrammarFast(); return }
-        if item.action.run == GrammarFast.fixWritingRun { startFixWriting(); return }
+        if item.action.run == GrammarFast.run { startGrammar(); return }   // Tools row 2, the orb, the Review Drawer, the menu bar
         if item.action.run == "lens:file-set-add" { openFinderSaveTo(); return }
         if item.action.run == DefaultActions.sshSpaceRun { openSSHForm(); return }
         if item.action.run == DefaultActions.reviewIssuesRun { openReviewFromPalette(); return }
@@ -3249,12 +3262,12 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let anchor = given != nil ? (reviewDrawer.lastAnchorPill ?? button.currentFrame) : button.currentFrame
         reviewTarget = target
         button.hideForOverlay()
-        let fixWritingDisabled = Executor.findExecutable("claude") != nil || GrammarAgent.stubMode != nil ? nil : "claude is not installed on PATH"
+        let grammarDisabled = Executor.findExecutable("claude") != nil || GrammarAgent.stubMode != nil ? nil : "claude is not installed on PATH"
         reviewDrawer.show(
             issues: issues,
             appName: target.appName,
             isEmail: target.isEmail,
-            fixWritingDisabledReason: fixWritingDisabled,
+            grammarDisabledReason: grammarDisabled,
             anchorPill: anchor,
             windowFrame: target.windowFrame,
             targetPID: target.pid

@@ -26,7 +26,7 @@ public enum KeyScope: String, CaseIterable, Sendable {
         case .grammarFast: "Grammar fast"
         case .createFile: "Create File"
         case .tool: "Format Text"
-        case .findWindow: "Find Window"
+        case .findWindow: FindWindow.title
         case .textViewer: "Text viewer (Open on a text file)"
         case .review: "Review Drawer"
         case .activity: "Activity"
@@ -68,7 +68,7 @@ public enum LensKeys {
         r(.palette, "⌃Tab  ⌃⇧Tab  ← →", "Switch tab too (← → while the filter is empty)"), r(.palette, "⌘/", "The keys of this step"),
         r(.palette, "⌘C ⌘X ⌘V ⌘A ⌘Z ⇧⌘Z", "Edit keys, in every field"), r(.palette, "⌃W", "Delete the word before the cursor"),
         r(.tools, "⏎", "Run the row"),
-        r(.tools, "1–9  ⌘1–⌘9", "Run row 1–9 at once: 1 Create File, 2 Grammar fast…, 3 Chrome Tabs & Bookmarks, 4 SSH & SCP, 5 File Sets, 6 Format Text, 7 Find Window; 8, 9… are this app's rows under “IN <APP>” (in a terminal with Rex that includes Pane Shot; the filter finds both)"),
+        r(.tools, "1–9  ⌘1–⌘9", "Run row 1–9 at once: 1 Create File, 2 Grammar fast…, 3 Chrome Tabs & Bookmarks, 4 SSH & SCP, 5 File Sets, 6 Format Text, 7 Quit a Stuck App; 8, 9… are this app's rows under “IN <APP>” (in a terminal with Rex that includes Pane Shot; the filter finds both)"),
         r(.tools, "⌘Y", "Activity"), r(.tools, "⌃C  ⌘C", "Copy the full path of a path row (⌘C with an empty filter)"),
         r(.here, "⌘Y", "Activity"), r(.here, "⌃C  ⌘C", "Copy the full path of a path row (⌘C with an empty filter)"),
         r(.recent, "Space", "Mark the row (with a filter typed: press ↑ ↓ first to give the list the keyboard)"), r(.recent, "⌃A", "Mark every row shown"),
@@ -90,7 +90,7 @@ public enum LensKeys {
         r(.form, "⌫", "Forget the highlighted remembered path (SCP line)"),
         r(.grammarFast, "⌘⏎", "Polish in the window (the clipboard is not touched)"), r(.grammarFast, "⌃C  ⌘⇧C", "Copy the result with its default button: Outlook → Email, Webex → Webex, else Markdown; plain prose → Copy (⌘C too while the result has the keyboard). The other buttons are one click each"),
         r(.grammarFast, "⌘1  ⌘2", "Engine: Sonnet · Haiku"), r(.grammarFast, "⌘P", "Show / hide the prompt Markdown of the engine"),
-        r(.grammarFast, "⌘H", "Show / hide the history rail"), r(.grammarFast, "⌘N", "New polish (empty box)"),
+        r(.grammarFast, "⌘D", "Show original ↔ Show polished in the result pane (changed words are marked; the copy buttons always copy the polished text)"), r(.grammarFast, "⌘H", "Show / hide the history rail"), r(.grammarFast, "⌘N", "New polish (empty box)"),
         r(.grammarFast, "⌘E", "Open the polished text (else the box) as an Outlook draft"), r(.grammarFast, "⌘T", "Outlook: send the email thread with your text (Thread context) or not; Sonnet and Haiku"), r(.grammarFast, "⌘V", "Paste"),
         r(.grammarFast, "⏎", "New line in the box"), r(.grammarFast, "Tab  ⇧Tab", "The other engine: Sonnet ↔ Haiku; never types a tab"), r(.grammarFast, "⌘K", "Search the actions of this panel: polish, copy (Email · Webex · Markdown), engine, prompt, history, Outlook draft"), r(.grammarFast, "Esc", "Prompt view: back to the text; else back to Tools"),
         r(.createFile, "⏎", "In Name: save (new line in Text)"), r(.createFile, "⌘⏎  ⌘S", "Save the file, copy its path, close"), r(.createFile, "Tab", "Name ↔ Text"),
@@ -99,8 +99,8 @@ public enum LensKeys {
         r(.tool, "⌘⇧⏎", "Save as Markdown (Table)"), r(.tool, "⌘E", "Open as Outlook draft (Table)"), r(.tool, "Tab", "Next mode: Pretty Print → Table → To Grep → To SQL, wrapping"),
         r(.tool, "⇧Tab", "Previous mode"),
         r(.tool, "⌘G", "grep -E '…' ↔ pattern only (To Grep)"), r(.tool, "⌘I", "IN (…) ↔ (…) (To SQL)"), r(.tool, "⌘'", "Quotes: Auto → Quoted → Unquoted (To SQL; never ⌘Q, that quits)"),
-        r(.findWindow, "↑ ↓  ⌃N ⌃P", "Move in the candidates"), r(.findWindow, "⏎", "Pick the window, then ⏎ again kills its app"), r(.findWindow, "⌘R", "Look again (2 s countdown)"),
-        r(.findWindow, "Esc", "Back one step: Kill? → list → Tools"),
+        r(.findWindow, "↑ ↓  ⌃N ⌃P", "Move in the candidates"), r(.findWindow, "⏎", "Pick the window, then ⏎ again quits the whole app (force if needed)"), r(.findWindow, "⌘R", "Look again (2 s countdown)"),
+        r(.findWindow, "Esc", "Back one step: Quit? → list → Tools"),
         r(.textViewer, "j k  ↓ ↑  ⌃N ⌃P", "Move the cursor line down / up"), r(.textViewer, "h l  ← →", "Scroll long lines left / right"),
         r(.textViewer, "gg  G", "Top / bottom (the first g waits a second for its second)"), r(.textViewer, "⌃D ⌃U  Space ⇧Space ⌃B", "Half page down / up · page down / up · page up"),
         r(.textViewer, "/  ⌘F  ⌃F", "Find: ⏎ next, ⇧⏎ previous, Esc closes the bar and keeps the highlights"), r(.textViewer, "n  N", "Next / previous match (Find bar closed)"),

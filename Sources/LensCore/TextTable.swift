@@ -397,6 +397,6 @@ public enum TextTable {
     /// `<dir>/table-<stamp>.md`, the Markdown file ⌘S writes.
     public static func savePath(dir: String, stamp: String) -> String {
         let base = (dir as NSString).expandingTildeInPath.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        return "\(base.isEmpty ? "/tmp" : "/" + base)/table-\(stamp).md"
+        return "\(base.isEmpty ? FileFast.datedDir(root: FileFast.downloadsRoot) : "/" + base)/table-\(stamp).md"
     }
 }

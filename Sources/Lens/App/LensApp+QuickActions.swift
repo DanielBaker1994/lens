@@ -47,7 +47,8 @@ extension LensApp {
         case .grammarFast:
             actions = QuickCatalog.grammar(engine: model.grammarEngine, copyButtons: model.grammarCopyButtons,
                                            hasHistory: !model.grammarHistory.entries.isEmpty, showPrompt: model.grammarShowPrompt,
-                                           showHistory: model.grammarShowHistory, busy: model.grammarBusy != nil)
+                                           showHistory: model.grammarShowHistory, busy: model.grammarBusy != nil,
+                                           showingOriginal: model.grammarOutput != nil ? model.grammarShowOriginal : nil)
         case .sshForm, .scpLine:
             actions = QuickCatalog.ssh(mode: model.sshPanelMode ?? .ssh)
         case .tool(let s):
@@ -187,6 +188,7 @@ extension LensApp {
         case _ where id.hasPrefix("grammar.copy."): copyGrammar(GrammarCopy.Format(rawValue: String(id.dropFirst(13))))
         case "grammar.prompt": model.grammarShowPrompt.toggle(); Log.info("grammar", "prompt: \(model.grammarShowPrompt ? "shown" : "hidden") (⌘K)")
         case "grammar.history": model.grammarShowHistory.toggle(); Log.info("grammar", "history: \(model.grammarShowHistory ? "shown" : "hidden") (⌘K)")
+        case "grammar.original": model.toggleGrammarOriginal()
         case "grammar.new": model.newGrammar(); Log.info("grammar", "new polish (⌘K)")
         case "grammar.outlook": grammarOutlookDraft()
         case "grammar.edit-prompt": menuEditGrammarPrompt()

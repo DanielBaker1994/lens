@@ -18,7 +18,7 @@ public enum PasteTool: String, CaseIterable, Sendable {
         switch self {
         case .createFile: "Create File"
         case .formatText: "Format Text"
-        case .findWindow: "Find Window"
+        case .findWindow: FindWindow.title
         }
     }
     public var icon: String {
@@ -38,12 +38,12 @@ public enum PasteTool: String, CaseIterable, Sendable {
     }
     public var defaultSaveDir: String {
         switch self {
-        case .createFile: "/tmp/filefast"
-        case .formatText: "/tmp"
+        case .createFile: FileFast.downloadsRoot
+        case .formatText: FileFast.datedDir(root: FileFast.downloadsRoot)
         case .findWindow: ""
         }
     }
-    /// The save folder: the user's `[table] save-dir` (with `~`), else the default. A bare `/tmp/` means the default too.
+    /// The save folder: the user's `[table] save-dir` (with `~`), else the default. 
     public func saveDir(_ tables: [String: [String: TOMLValue]]) -> String {
         guard let t = settingsTable, let v = tables[t]?["save-dir"]?.string, !v.trimmingCharacters(in: .whitespaces).isEmpty else { return defaultSaveDir }
         return (v as NSString).expandingTildeInPath
@@ -52,14 +52,14 @@ public enum PasteTool: String, CaseIterable, Sendable {
         switch self {
         case .createFile: "⌘⏎ Save + copy path   ⏎ (in name) Save   Tab Name / Text   ⌘V Paste   Esc"
         case .formatText: FormatTextMode.prettyPrint.footer
-        case .findWindow: "↑↓ Select   ⏎ Kill…   Esc"
+        case .findWindow: "↑↓ Select   ⏎ Quit…   Esc"
         }
     }
     public var taskName: String {
         switch self {
         case .createFile: "Save file"
         case .formatText: "Copy formatted"
-        case .findWindow: "Kill"
+        case .findWindow: "Quit app"
         }
     }
     public static let boxWidth = 760
@@ -72,6 +72,9 @@ public enum PasteTool: String, CaseIterable, Sendable {
 // MARK: Create File
 
 public enum FileFast {
+    /// Where Create File and Format Text save unless `save-dir` says otherwise: `~/Downloads/Lens/<yyyy_MM_dd>`. Not /tmp (macOS clears it),
+    /// not Documents or Desktop (they may sync to iCloud). Created when needed.
+    public static let downloadsRoot = NSHomeDirectory() + "/Downloads/Lens"
     /// `<root>/yyyy_MM_dd`, Bansho's dated folder (local time).
     public static func datedDir(root: String, date: Date = Date()) -> String {
         let r = (root as NSString).expandingTildeInPath
@@ -244,7 +247,10 @@ public enum PrettyPrint {
 
 public enum FindWindow {
     public static let countdownSeconds = 2
-    public static let title = "Find Window"
+    /// Tools row 7. It ends the WHOLE app (SIGTERM, then SIGKILL), not one window: the name and detail say so. `find window` stays a search keyword.
+    public static let title = "Quit a Stuck App"
+    public static let detail = "point at its window; quits the whole app"
+    public static let keywords = ["find window", "kill", "force", "frozen", "hung"]
 
     /// where a candidate came from; the order is the order of the list
     public enum Kind: Int, Sendable { case underPointer = 0, focused, frontmost, small
@@ -324,13 +330,13 @@ public enum FindWindow {
         return order.compactMap { best[$0] }.enumerated().sorted { ($0.element.kind.rawValue, $0.offset) < ($1.element.kind.rawValue, $1.offset) }.map(\.element)
     }
 
-    /// Why a pid must not be killed from here, else nil.
+    /// Why a pid must not be quit from here, else nil.
     public static func refusal(pid: Int32, own: Int32) -> String? {
         if pid <= 1 { return "That is the system, not a window" }
         if pid == own { return "That is Lens itself" }
         return nil
     }
-    public static func confirm(_ c: Candidate) -> String { "Kill \(c.app) (pid \(c.pid))?" }
+    public static func confirm(_ c: Candidate) -> String { "Quit all of \(c.app) (pid \(c.pid))?" }
     public static func countdown(_ left: Int) -> String { "Point at the window: \(left) s" }
 }
 
@@ -377,7 +383,7 @@ public enum FormatTextMode: String, CaseIterable, Sendable {
     /// `settings.toml` table holding this mode's `save-dir`: the old Pretty Print / Text to Table tables keep working;
     /// To Grep / To SQL use Pretty Print's (`/tmp`).
     public var settingsTable: String { self == .table ? "text-table" : "prettyprint" }
-    public var defaultSaveDir: String { self == .table ? "/tmp/text-table" : "/tmp" }
+    public var defaultSaveDir: String { FileFast.datedDir(root: FileFast.downloadsRoot) }
     public func saveDir(_ tables: [String: [String: TOMLValue]]) -> String {
         guard let v = tables[settingsTable]?["save-dir"]?.string, !v.trimmingCharacters(in: .whitespaces).isEmpty else { return defaultSaveDir }
         return (v as NSString).expandingTildeInPath

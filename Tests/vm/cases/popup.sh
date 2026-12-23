@@ -1,6 +1,6 @@
 # popup: the unified adaptive Liquid Glass Lens pill on the window's right edge (~38% down, showing the iris icon + live
 # spelling/grammar issue count pill when typing in email; never covers left-edge Rex tabs); clicking opens the list to its
-# left sized to its rows; the list's `Fix Writing…` row (typed in the filter, ⏎) opens the one Grammar fast window over the app and
+# left sized to its rows; the list's `Grammar fast…` row (typed in the filter, ⏎) opens the one Grammar fast window over the app and
 # polishes in it (claude stub; grammar never writes into the app, so there is no diff preview and no Replace any more).
 # Usage: Tests/vm/lens-vm run popup 120
 . ~/lens/bin/g.sh
@@ -40,12 +40,12 @@ check "list over the app" '[ $px -ge $wx ] && [ $py -ge $wy ] && [ $((px + pw)) 
 check "list covers under a third of the window" '[ $((pw * ph * 3)) -le $((ww * wh)) ]'
 check "list has its search field" '[ $(~/lens/bin/axcount $(pgrep -x Lens) AXTextField) -ge 1 ]'
 
-# The app's rows sit in the list (no Apple FM, no Haiku polish, no Harper: those rows are retired); `Fix Writing…` opens the Grammar window
-check "the list has Fix Writing… and no retired grammar rows" 'grep "show: " $LOG | tail -1 | grep -q "fix-writing-email" && ! grep "show: " $LOG | tail -1 | grep -qiE "harper|rewrite-email|fix-grammar-email|apple"'
+# The app's rows sit in the list (no Apple FM, no Haiku polish, no Harper: those rows are retired); `Grammar fast…` opens the Grammar window
+check "the list has Grammar fast… and no retired grammar rows" 'grep "show: " $LOG | tail -1 | grep -q "grammar-fast" && ! grep "show: " $LOG | tail -1 | grep -qiE "harper|rewrite-email|fix-grammar-email|apple"'
 ~/lens/bin/typekeys "fix writing"; sleep 0.5; ~/lens/bin/keytap 36; waitlog "grammar: polished in" 25; sleep 1.2
 read px py pw ph <<< "$(lens 1)"; shot popup-grammar
 echo "grammar window $px,$py ${pw}x$ph"
-check "Fix Writing… polished in the Grammar window" 'tail -30 $LOG | grep -q "grammar: Fix Writing… from" && tail -30 $LOG | grep -q "grammar: polished in"'
+check "Grammar fast… polished in the Grammar window" 'tail -30 $LOG | grep -q "grammar: Grammar fast… from" && tail -30 $LOG | grep -q "grammar: polished in"'
 check "the window opens over the app, inside it" '[ -n "$px" ] && [ $pw -ge 500 ] && [ $px -ge $wx ] && [ $((px + pw)) -le $((wx + ww)) ]'
 check "grammar wrote nothing into the app (no paste)" '! tail -40 $LOG | grep -q "paste: done"'
 [ $fails = 0 ] && echo PASS || echo "FAIL ($fails)"

@@ -1,4 +1,4 @@
-# smooth: Hyper+X smoothness pass. (1) one fixed card: Tools → Create File / Grammar fast / Format Text / Find Window / SSH & SCP and back
+# smooth: Hyper+X smoothness pass. (1) one fixed card: Tools → Create File / Grammar fast / Format Text / Quit a Stuck App / SSH & SCP and back
 # keep the exact window x y w h; (2) ⌘R renames inline (stem selected, ⏎ renames, errors stay in the box, Esc cancels, no NSAlert);
 # (3) ⇧Space on one picture is the floating preview and the palette stays up; (4) Format Text opens on To SQL for numbers, To Grep for ids;
 # (5) Recent footer says "↓ Space Mark" with a filter typed.  Screenshots: ~/lens/runs/smooth-*.png.  Usage: Tests/vm/lens-vm run smooth 240

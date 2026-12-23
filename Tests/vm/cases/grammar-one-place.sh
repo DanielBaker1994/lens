@@ -1,5 +1,5 @@
 # grammar-one-place: one Grammar window, one history, copy buttons only (no Replace). Offline: claude stub.
-# plain result → one Copy; Markdown result → Copy for Email / Copy for Webex / Copy Markdown; started from Outlook Web (Fix Writing…);
+# plain result → one Copy; Markdown result → Copy for Email / Copy for Webex / Copy Markdown; started from Outlook Web (Grammar fast…);
 # closed while running and reopened from Tools; opened from Activity. Pasteboard types are read after each copy.
 # Screenshots: ~/lens/runs/grammar-one-place-*.png.  Usage: Tests/vm/lens-vm run grammar-one-place 200
 . ~/lens/bin/g.sh
@@ -37,11 +37,11 @@ done
 check "email copy has HTML on the pasteboard" 'new | grep "copied email from" | tail -1 | grep -qi "html"'
 close_palette
 
-# 3. started from Outlook Web (Fix Writing…)
+# 3. started from Outlook Web (Grammar fast…)
 export LENS_GRAMMAR_AGENT=stub; pkill -x Lens; relaunch
 START=$(wc -l < $LOG); serve; owa "new"; focusbody; sleep 2
-L dev-run fix-writing-email >/dev/null 2>&1; waitlog "grammar: polished in" 25; sleep 0.8; snap 3-from-outlook
-check "Fix Writing… from Outlook opened the same window" 'new | grep -q "Fix Writing… from" && new | grep -q "grammar: started"'
+L dev-run grammar-fast >/dev/null 2>&1; waitlog "grammar: polished in" 25; sleep 0.8; snap 3-from-outlook
+check "Grammar fast… from Outlook opened the same window" 'new | grep -q "Grammar fast… from" && new | grep -q "grammar: started"'
 check "no paste / replace by grammar" '! new | grep -q "paste: done"'
 close_palette
 

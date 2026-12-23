@@ -235,7 +235,7 @@ private struct ChangeToastView: View {
             if let subtitle, !subtitle.isEmpty {
                 Text(subtitle)
                     .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(LensInk.dim)
                     .lineLimit(1)   // the panel gives it one 26 pt row
             }
 
@@ -254,7 +254,7 @@ private struct ChangeToastView: View {
                                 }
                                 Image(systemName: "arrow.right")
                                     .font(.system(size: 9, weight: .semibold))
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(LensInk.dim)
                                 if !pair.after.isEmpty {
                                     Text(pair.after)
                                         .font(.system(size: 12, weight: colorScheme == .dark ? .semibold : .medium))
@@ -263,7 +263,7 @@ private struct ChangeToastView: View {
                                 } else {
                                     Text("removed")
                                         .font(.system(size: 10, weight: .medium))
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(LensInk.dim)
                                         .italic()
                                 }
                                 Spacer(minLength: 0)

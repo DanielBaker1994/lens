@@ -106,12 +106,22 @@ struct LensCardSurface<S: InsettableShape>: ViewModifier {
     let shape: S
     /// Toasts and popovers are small: a photo behind them is blurred harder so it stays a colour wash.
     var photoBlur: CGFloat = 7
+    /// Reduce Transparency or Increase Contrast: no blur, no photo, no aurora; the plain opaque background (text then sits on
+    /// `LensInk.backgroundSolid`, far above 4.5:1).
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var schemeContrast
+    private var plain: Bool { reduceTransparency || schemeContrast == .increased }
     func body(content: Content) -> some View {
         let base = content
             .foregroundStyle(LensInk.text)
             .tint(LensInk.accent)
             .environment(\.colorScheme, .dark)
-        if LensInk.isGlass {
+        if LensInk.isGlass && plain {
+            base
+                .background(LensInk.backgroundSolid, in: shape)
+                .overlay(shape.strokeBorder(Color.white.opacity(0.45), lineWidth: 1))
+                .clipShape(shape)
+        } else if LensInk.isGlass {
             base
                 .background { glassFill.clipShape(shape) }
                 .overlay(shape.strokeBorder(Color.white.opacity(0.20), lineWidth: 1))

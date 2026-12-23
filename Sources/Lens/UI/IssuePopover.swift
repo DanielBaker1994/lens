@@ -167,7 +167,7 @@ private struct IssuePopoverView: View {
                     .frame(width: 7, height: 7)
                 Text(issue.title)
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(LensInk.dim)
                 Spacer()
                 Text(issue.original)
                     .font(.system(size: 11))
@@ -201,7 +201,7 @@ private struct IssuePopoverView: View {
             } else {
                 Text(issue.detail)
                     .font(.system(size: 11.5))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(LensInk.dim)
                     .lineLimit(1)
             }
 
@@ -229,7 +229,7 @@ private struct IssuePopoverView: View {
     private func secondaryPill(_ title: String) -> some View {
         Text(title)
             .font(.system(size: 10.5, weight: .medium))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(LensInk.dim)
             .padding(.horizontal, 7)
             .padding(.vertical, 2)
             .background(Color.primary.opacity(colorScheme == .dark ? 0.09 : 0.06), in: Capsule())
