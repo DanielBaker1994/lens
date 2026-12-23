@@ -3583,8 +3583,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return m
     }
 
-    /// The menu bar, top to bottom: health rows (only when something is wrong), Open Lens, Screenshot, activity rows (only while jobs run
-    /// or are unseen), then Edit Grammar Prompt…, View Logs…, Quit. Everything else lives in the palette, ⌘K and the ⚙ chips.
+    /// The menu bar on a normal day: Open Lens, Screenshot, View Logs…, Quit. Only while true: `Allow Permissions…` on top (a required
+    /// permission is missing), `<key> Is Used by Another App` (a hotkey failed), activity rows (jobs run or are unseen).
     private func populate(menu m: NSMenu) {
         m.removeAllItems()
         let jobs = JobCenter.shared
@@ -3597,13 +3597,12 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         addHealth(to: m); endGroup()
         addOpenLens(to: m); addScreenshot(to: m)
         addActivity(to: m, running: running, unseen: unseen, shownRunning: shownRunning, shownUnseen: shownUnseen); endGroup()
-        addFileRow("Edit Grammar Prompt…", #selector(menuEditGrammarPrompt), path: GrammarPrompt.userURL, to: m, symbol: "text.badge.checkmark")
-        addItem("View Logs…", #selector(menuLog), to: m, symbol: "doc.plaintext", tip: Log.url.path)
+        addItem("View Logs…", #selector(menuLog), to: m, symbol: "doc.plaintext")
         endGroup()
         addItem("Quit Lens", #selector(menuQuit), to: m, key: "q")
     }
 
-    /// A row that edits a file: the file's path as its subtitle and tooltip.
+    /// A row that edits a file: the file's path as its subtitle and tooltip (Grammar fast's ⚙ menu only, never the menu bar).
     private func addFileRow(_ title: String, _ sel: Selector, path: URL, to m: NSMenu, key: String = "", symbol: String) {
         let shown = path.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")
         let i = addItem(title, sel, to: m, key: key, symbol: symbol, tip: shown)
@@ -3639,19 +3638,22 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         text.count > max ? String(text.prefix(max - 1)) + "…" : text
     }
 
-    /// Group A: only what is broken or paused; every row is clickable.
+    /// Group A: only what is broken. One clickable `Allow Permissions…` while a required permission is missing (optional ones never
+    /// show here), and one plain, unclickable line per hotkey another app holds.
     private func addHealth(to m: NSMenu) {
         let warn = "exclamationmark.triangle"
-        let missing = Permissions.missing
-        if let only = missing.first, missing.count == 1 {
-            addItem("Allow \(only.title) Access…", #selector(menuPermissions), to: m, symbol: warn)
-        } else if missing.count > 1 {
-            addItem("Allow Permissions (\(missing.count) missing)…", #selector(menuPermissions), to: m, symbol: warn,
-                    tip: missing.map(\.title).joined(separator: ", "))
+        if !Permissions.missingRequired.isEmpty {
+            addItem("Allow Permissions…", #selector(menuPermissions), to: m, symbol: warn)
         }
-        for e in hotkeyErrors {   // each failing key on its own line
-            addItem("Hotkey Not Registered: \(e.slot)", nil, to: m, symbol: warn, tip: e.message)
+        for e in hotkeyErrors {
+            addItem("\(hotkeyDisplay(e.slot)) Is Used by Another App", nil, to: m, symbol: warn)
         }
+    }
+
+    /// The key of a hotkey slot as the menu shows it (`⌃⌥⇧⌘S`); the slot's name when it has none.
+    private func hotkeyDisplay(_ slot: String) -> String {
+        guard let spec = model.config.hotkeys.entries.first(where: { $0.slot.rawValue == slot })?.spec else { return slot }
+        return HotkeyFormat.display(spec)
     }
 
     /// Group B: Open Lens with the global hotkey right-aligned.

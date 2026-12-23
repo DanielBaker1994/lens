@@ -96,6 +96,10 @@ enum Permissions {
         }
     }
 
+    /// What the menu bar nags about: only the two the app cannot work without. Chrome automation and Full Disk Access are optional
+    /// (`Lens permissions` and `Lens doctor` still list them).
+    static var missingRequired: [PermissionKind] { missing.filter { $0 == .accessibility || $0 == .screenRecording } }
+
     /// Writes the snapshot for the CLI.
     @discardableResult static func publish() async -> PermissionSnapshot {
         let s = await snapshot()

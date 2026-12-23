@@ -200,14 +200,14 @@ struct UIConsistencyGuardTests {
         }
     }
 
-    /// Menu teardown (2026-12-21): the menu bar is health rows, Open Lens, Screenshot, activity rows, Edit Grammar Prompt…,
-    /// View Logs…, Quit. No Preferences ▸, no Reload row, no front-app rows; docs/UI-SURFACES.md §1 lists every removed row.
+    /// Menu teardown (2026-12-21): the menu bar is health rows, Open Lens, Screenshot, activity rows, View Logs…, Quit
+    /// (2026-12-22: no row opens a config file, no file-path subtitles). No Preferences ▸, no Reload row, no front-app rows; docs/UI-SURFACES.md §1 lists every removed row.
     @Test func topMenuBarStaysMinimalAndCohesive() {
         let pop = Self.body(of: "populate", in: Self.lensApp) ?? ""
-        for gone in ["addFrontApp(", "addLastEdit(", "addSubmenus(", "Preferences", "Reload", "Activity…\""] {
+        for gone in ["addFrontApp(", "addLastEdit(", "addSubmenus(", "Preferences", "Reload", "Activity…\"", "Edit Grammar Prompt", "addFileRow(", "subtitle"] {
             #expect(!pop.contains(gone), "Top macOS menu bar must NOT have `\(gone)` (docs/UI-SURFACES.md §1 Menu bar teardown)")
         }
-        Self.expectOrder(["addHealth(", "addOpenLens(", "addScreenshot(", "addActivity(", "Edit Grammar Prompt…", "View Logs…", "Quit Lens"],
+        Self.expectOrder(["addHealth(", "addOpenLens(", "addScreenshot(", "addActivity(", "View Logs…", "Quit Lens"],
                          in: pop, surface: "Top menu bar (LensApp.populate)", section: "docs/UI-SURFACES.md §1 Menu bar teardown")
         for gone in ["func addSubmenus", "func buildWritingAI", "func buildSettingsFiles", "func buildDirectories", "func buildRecentHistory", "func buildFileSets",
                      "private enum FrontKind", "func addFrontApp", "func menuReload", "Reload Settings", "Open Settings…", "Edit Settings…", "func menuEdit("] {
@@ -562,7 +562,8 @@ struct UIConsistencyGuardTests {
         #expect(palette.contains("pillStrip") && palette.contains("Tab Next tab"), "Palette header / footer lost the tab strip: \(section)")
         #expect(Self.lensApp.contains("PillKeys.move") && Self.lensApp.contains("hotkeyPressed"), "palette keys / hotkeys: \(section)")
         Self.expectOrder(["addOpenLens(to: m)", "addScreenshot(to: m)"], in: Self.lensApp, surface: "Menu bar group B", section: section)
-        #expect(Body.has("Hotkey Not Registered", in: Self.body(of: "addHealth", in: Self.lensApp)), "menu bar health group lost the per-key hotkey rows: \(section)")
+        #expect(Body.has("Is Used by Another App", in: Self.body(of: "addHealth", in: Self.lensApp)), "menu bar health group lost the per-key hotkey rows: \(section)")
+        #expect(Body.has("Allow Permissions…", in: Self.body(of: "addHealth", in: Self.lensApp)) && !(Self.body(of: "addHealth", in: Self.lensApp) ?? "").contains("missing.count"), "menu bar health group: one `Allow Permissions…` row, required permissions only: \(section)")
         #expect(!Self.read("Sources/Lens/Support/Doctor.swift").contains("Bansho"), "`Lens doctor` must not ask Bansho anything: \(section)")
         #expect(DoctorReport.formatText(DoctorReport(accessibility: true, ai: .init(usable: true, status: ""), mdgenPath: nil, rexPath: nil,
                                                       settings: .init(exists: false, actionCount: 0), dictionaryWords: 0,

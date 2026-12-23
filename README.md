@@ -125,7 +125,7 @@ and `Lens doctor` names it. SCP transfers don't use `[ssh]`: they read `~/.ssh/c
 | `~/external/lens/ssh.ini` | common SSH hosts and their folders; `[rc]` (rc file per server), `[pam]` (password servers), `[run]` (typed after login) and `[ssh]` (extra ssh options) for SSH to server… (`$LENS_SSH_INI` overrides it for tests; the panes inherit it) |
 | `~/external/lens/rc/` | the rc files `[rc]` names (`prod.bashrc` …), next to ssh.ini |
 | `~/external/lens/dictionary.txt` | your personal spelling dictionary |
-| `~/external/lens/grammar-prompt.md` | the prompt Grammar fast gives Sonnet and Haiku: **Edit Grammar Prompt…** (menu bar, Grammar fast ⚙, ⌘K) creates it from the built-in prompt and opens it in TextEdit; it applies on the next polish; delete it to get the built-in prompt back (Apple FM keeps its own short built-in rules) |
+| `~/external/lens/grammar-prompt.md` | the prompt Grammar fast gives Sonnet and Haiku: **Edit Grammar Prompt…** (Grammar fast ⚙, ⌘K) creates it from the built-in prompt and opens it in TextEdit; it applies on the next polish; delete it to get the built-in prompt back (Apple FM keeps its own short built-in rules) |
 | `~/Library/Application Support/lens/recent.json` | the Recent list, the last FSEvents event id (replayed at the next start), the coverage / gap record and the Spotlight miss count (`$LENS_RECENT` overrides it for tests); `~/Library/Logs/lens/lens.log` logs every `recent: MISS` |
 | `~/.ssh/config` (+ `Include`s) | every SSH host alias (read only; created empty if you open it via Edit and it is missing) |
 | `~/Library/Caches/lens/` | `cm/%C` ssh ControlMaster sockets and transient temp files |
@@ -156,7 +156,7 @@ The palette has three tabs, in Tab order: **Tools · Recent Files · Recent Scre
 - Recent ignores iCloud Drive on purpose and does not cover sshfs (`~/Files`) or external drives (the line under the list says so); OneDrive / Dropbox / Google Drive are watched through FSEvents plus the 5-minute Spotlight cross-check, which needs Spotlight indexing on for the home folder. Spotlight does not index hidden folders, so a gap in `~/.dotfiles` is not filled (the replayed journal covers Lens being off).
 - Changelog 2026-12-12: Lens uses Rex (the `rex` CLI) instead of herdr for terminal context, SSH to server… and Pane Shot; Grammar fast no longer keeps a warm agent (`claude -p` only).
 
-- The menu bar is only Open Lens, Screenshot, running jobs, Edit Grammar Prompt…, View Logs…, Quit (teardown 2026-12-21; removed rows: `docs/UI-SURFACES.md` §1). Live checking and Apple FM are no longer menu toggles. Lens has no settings window or settings file.
+- The menu bar is only Open Lens, Screenshot, running jobs, View Logs…, Quit (plus `Allow Permissions…` while Accessibility or Screen Recording is missing, and `<key> Is Used by Another App` for a failed hotkey) (teardown 2026-12-21; removed rows: `docs/UI-SURFACES.md` §1). Live checking and Apple FM are no longer menu toggles. Lens has no settings window or settings file.
 - Desktop Outlook and WebEx are untested end to end (Outlook Web runs against `Tests/fixtures/`). Grammar fast's Thread context in desktop Outlook (the quoted chain and the reading-pane read through Accessibility) is untested too; Outlook Web's compose quote and reading pane are tested on the fixtures only, not on a live mailbox.
 - No rendered Outlook preview of Markdown text: the draft itself is the preview (accepted).
 - The VM cases (`Tests/vm/cases/`) use stand-ins for `mdgen` and Haiku; a real Haiku round trip is only checked by hand.

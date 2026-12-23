@@ -31,10 +31,10 @@
 
 Clicking the **Lens iris icon** in the top macOS menu bar opens a short native menu (torn down 2026-12-21 to what is used; the removed rows and where each lives now are in `docs/UI-SURFACES.md` §1):
 
-- **Health rows**, only when something is wrong: Allow Accessibility Access…, Hotkey Not Registered, Settings Error.
+- **Health rows**, only when something is wrong: Allow Permissions…, `<key> Is Used by Another App`.
 - **Open Lens** (`⌃⌥⇧⌘S`, Hyper+S) and **Screenshot** (`⌃⌥⇧⌘X`).
 - **Activity rows**, only while jobs run or have an unseen result: click shows the job, hold ⌥ to turn the row into **Cancel**, then **Show All Activity…** (`⌘Y`).
-- **Edit Grammar Prompt…** (opens `~/external/lens/grammar-prompt.md` in TextEdit) and **View Logs…** (the Lens Logs window: path, version, live log, filter, Copy Path / Reveal in Finder / Open in TextEdit / Copy All).
+- **View Logs…** (the Lens Logs window: path, version, live log, filter, Copy Path / Reveal in Finder / Open in TextEdit / Copy All).
 - **Quit Lens** (`⌘Q`).
 
 ![Top macOS Menu Bar](images/01-menubar.png)
