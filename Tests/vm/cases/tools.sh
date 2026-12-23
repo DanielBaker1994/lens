@@ -150,11 +150,11 @@ printf "101\n102\n102\n" | pbcopy
 open_tool "sql"; sleep 1
 key 34 cmd; key 39 cmd; sleep 0.3; snap 6g-sql-chips
 key 36 cmd; sleep 1
-check "⌘I drops IN, ⌘' makes the numbers quoted" '[ "$(pbpaste)" = "('"'"'101'"'"', '"'"'102'"'"')" ]'
+check "⌘I drops IN, ⌘' goes Quoted (the default, ff057f4) → Unquoted: numbers bare" '[ "$(pbpaste)" = "(101, 102)" ]'
 printf "101 102" | pbcopy
 open_tool "sql"; sleep 1; key 1 cmd; sleep 0.5; key 36; sleep 1
 Q=$(ls $T/pp/sql-*.sql 2>/dev/null | head -1)
-check "To SQL ⌘S saved a .sql under [prettyprint] save-dir" '[ -n "$Q" ] && grep -q "IN (101, 102)" "$Q"'
+check "To SQL ⌘S saved a .sql under [prettyprint] save-dir (default Quoted)" '[ -n "$Q" ] && grep -q "IN ('"'"'101'"'"', '"'"'102'"'"')" "$Q"'
 check "…the box stays open" '[ -n "$(lens_palette)" ]'
 close_palette
 printf '{"a":1}' | pbcopy
@@ -168,7 +168,7 @@ if [ -d "/Applications/Google Chrome.app" ]; then
   printf 'Name\tPoints\nAda\t5\nBob\t12\n' | pbcopy
   ~/lens/bin/keytap 1 hyper; sleep 1.5; snap 4-outlook-here
   ~/lens/bin/typekeys "table"; sleep 0.6; snap 4b-outlook-filtered
-  key 36; sleep 3; snap 4c-outlook-pasted
+  key 125; key 125; sleep 0.3; key 36; sleep 3; snap 4c-outlook-pasted   # filtered list: 1 Format Text, 2 Chrome Tabs, 3 Paste clipboard as table
   check "Paste clipboard as table pasted an HTML table into the mail" 'new | grep -q "paste: done"'
   close_palette
 else
@@ -193,19 +193,21 @@ import AppKit
 let app = NSApplication.shared
 app.setActivationPolicy(.regular)
 let w = NSWindow(contentRect: NSRect(x: 300, y: 300, width: 160, height: 120), styleMask: [.titled], backing: .buffered, defer: false)
-w.title = "Victim"; w.makeKeyAndOrderFront(nil)
+w.title = "Victim"; w.level = .floating; w.makeKeyAndOrderFront(nil)
 app.activate(ignoringOtherApps: true)
 app.run()
 SW
 swiftc -o /tmp/lens-victim /tmp/lens-victim.swift 2>/dev/null
 if [ -x /tmp/lens-victim ]; then
+  osascript -e 'tell application "Google Chrome" to quit' 2>/dev/null; osascript -e 'tell application "TextEdit" to quit saving no' 2>/dev/null; sleep 1.5   # nothing else may cover the victim or sit above it in the list
   (nohup /tmp/lens-victim >/dev/null 2>&1 &); sleep 2
   VP=$(pgrep -x lens-victim | head -1)
   VW=$(~/lens/bin/wins lens-victim | head -1 | awk -F'\t' '{print $4+$6/2, $5+$7/2}')
   ~/lens/bin/keytap 1 hyper; sleep 2; ~/lens/bin/typekeys "find window"; sleep 0.5; key 36
-  ~/lens/bin/mouse $VW 2>/dev/null; sleep 3.5; snap 5d-find-victim
+  ~/lens/bin/mouse ${=VW}; sleep 3.5; snap 5d-find-victim
   check "the window under the pointer is a candidate" 'new | grep "findwindow:" | tail -1 | grep -q "lens-victim $VP"'
-  key 36; sleep 0.6; key 36; sleep 2.5
+  check "the victim is the first candidate (only then ⏎ ⏎ may run)" 'new | grep "findwindow:" | tail -1 | grep -q "candidates: underPointer lens-victim $VP"'
+  if new | grep "findwindow:" | tail -1 | grep -q "candidates: underPointer lens-victim $VP"; then key 36; sleep 0.6; key 36; sleep 2.5; else kill $VP 2>/dev/null; fi
   check "⏎ then ⏎ killed it" '! kill -0 $VP 2>/dev/null'
   pkill -x lens-victim
 else
