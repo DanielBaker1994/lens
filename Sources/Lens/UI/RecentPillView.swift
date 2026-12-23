@@ -67,21 +67,37 @@ extension PaletteModel {
     /// The disk's answer for the filter, when it is still the filter (a stale answer is never shown).
     var realLookup: RealPath.Lookup? { recent.realQuery == query ? recent.real : nil }
 
-    /// Filter typed as an absolute path: stat / list it off the main thread (a hung network mount never blocks typing), drop the
-    /// answer when the filter moved on, then show it first and select it. Never adds anything to recent.json.
+    /// Filter typed as an absolute path: stat / list it on `RealPathQueue` (its own dispatch queue, a few lookups at most, newest query
+    /// wins: a hung network mount never blocks typing or Lens's other tasks), drop the answer when the filter moved on, then show it
+    /// first and select it. After `RealPath.slowAfter` s without an answer the list says the drive isn't answering. On Tools an
+    /// answer that found something moves to Recent Files with the same text. Never adds anything to recent.json.
     func lookupRealPath() {
         let q = query
-        guard RealPath.looksLikePath(q) else { recent.real = nil; recent.realQuery = ""; return }
-        Task.detached { [weak self] in
-            let r = RealPath.lookup(q, home: NSHomeDirectory(), fs: .disk)
-            await MainActor.run {
-                guard let self, self.query == q else { return }
-                self.recent.real = r
-                self.recent.realQuery = q
-                if self.listFocus == .filter { self.selected = 0 }
-                self.onLayout?()
-            }
+        guard RealPath.looksLikePath(q) else { RealPathQueue.shared.cancelPending(); recent.real = nil; recent.realQuery = ""; return }
+        RealPathQueue.shared.submit(q) { [weak self] q, r in
+            Task { @MainActor in self?.realAnswer(r, for: q) }
         }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(RealPath.slowAfter))
+            guard let self, self.query == q, self.recent.realQuery != q else { return }
+            self.recent.real = .slow
+            self.recent.realQuery = q
+            self.onLayout?()
+        }
+    }
+
+    private func realAnswer(_ r: RealPath.Lookup, for q: String) {
+        guard query == q else { return }
+        recent.real = r
+        recent.realQuery = q
+        if listFocus == .filter { selected = 0 }
+        if pills.current == .tools, !fromDrawer, case .list = mode, RealPath.shouldOpenInRecentFiles(query: q, lookup: r) {
+            switchPill(to: .recent)
+            query = q                    // the Recent Files tab's own remembered filter gives way to the path
+            recent.real = r; recent.realQuery = q
+            selected = 0; listFocus = .filter
+        }
+        onLayout?()
     }
 
     var shotFiles: [ShotList.File] { ShotsService.shared.files(config: config) }

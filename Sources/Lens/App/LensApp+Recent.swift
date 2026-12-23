@@ -103,9 +103,43 @@ extension LensApp {
     func recentOpen() {
         let rows = model.recentTargets
         if let p = rows.compactMap(\.problem).first { model.recent.note = p; return }
-        let paths = rows.map(\.path).filter { FileManager.default.fileExists(atPath: $0) }
+        // Rows the typed-path lookup just found were checked off the main thread: no blocking stat here (a hung mount would freeze Lens).
+        let paths = rows.filter { $0.fromDisk || FileManager.default.fileExists(atPath: $0.path) }.map(\.path)
         guard !paths.isEmpty else { model.recent.note = "Those files are gone"; return }
-        let plan = RecentList.openPlan(kinds: paths.map { Self.fileKind($0) })
+        let kinds = rows.filter { $0.fromDisk || FileManager.default.fileExists(atPath: $0.path) }
+        if kinds.contains(where: { $0.fromDisk && !$0.isDirectory }) {
+            // reading a file's first bytes can hang on a dead mount: do it on the lookup queue, give up after RealPath.slowAfter
+            let gate = OpenGate()
+            DispatchQueue(label: "lens.realpath.kind", qos: .userInitiated).async {
+                let k = kinds.map { $0.isDirectory ? FilePreview.Kind.folder : Self.fileKind($0.path) }
+                gate.finish(k)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + RealPath.slowAfter) { gate.finish(nil) }
+            gate.onDone = { [weak self] k in
+                guard let self else { return }
+                guard let k else { self.model.recent.note = RealPath.stillLookingNote; return }
+                self.finishOpen(paths: paths, kinds: k)
+            }
+            return
+        }
+        finishOpen(paths: paths, kinds: kinds.map { $0.isDirectory && $0.fromDisk ? .folder : Self.fileKind($0.path) })
+    }
+
+    /// First answer wins (the kinds, or nil on timeout); `onDone` runs once on the main thread.
+    private final class OpenGate: @unchecked Sendable {
+        private let lock = NSLock()
+        private var done = false
+        var onDone: (@MainActor ([FilePreview.Kind]?) -> Void)?
+        func finish(_ k: [FilePreview.Kind]?) {
+            lock.lock(); defer { lock.unlock() }
+            guard !done else { return }
+            done = true
+            DispatchQueue.main.async { MainActor.assumeIsolated { self.onDone?(k) } }
+        }
+    }
+
+    private func finishOpen(paths: [String], kinds: [FilePreview.Kind]) {
+        let plan = RecentList.openPlan(kinds: kinds)
         let pictures = plan.pictures.map { paths[$0] }
         Log.info("recent", "open: \(paths.count) file(s) → \(pictures.isEmpty ? "" : "\(pictures.count) in \(plan.picturesIn), ")text \(plan.text.map { _ in 1 } ?? 0), system \(plan.system.count)")
         if plan.text != nil || !plan.system.isEmpty { hide(restoreFocus: false) }   // the picture part waits for lens-shot, palette up
@@ -125,7 +159,7 @@ extension LensApp {
     /// ⌘K › Open With… › an app (or Other…): every target in that app.
     func recentOpenWith(appPath: String?) {
         noteRan()
-        let urls = model.recentTargets.map { URL(fileURLWithPath: $0.path) }.filter { FileManager.default.fileExists(atPath: $0.path) }
+        let urls = model.recentTargets.filter { $0.fromDisk || FileManager.default.fileExists(atPath: $0.path) }.map { URL(fileURLWithPath: $0.path) }
         guard !urls.isEmpty else { model.recent.note = "Those files are gone"; return }
         hide(restoreFocus: false)
         if let appPath { OpenWith.open(urls, with: appPath) } else { OpenWith.chooseOther(for: urls) }
@@ -191,7 +225,7 @@ extension LensApp {
     /// ⏎ where the app in front takes a file: attach it to the mail / chat, or type the quoted paths at the prompt (`RecentEnter`).
     func recentUseHere() {
         if let p = model.recentTargets.compactMap(\.problem).first { model.recent.note = p; return }
-        let t = model.recentTargets.map(\.path).filter { FileManager.default.fileExists(atPath: $0) }
+        let t = model.recentTargets.filter { $0.fromDisk || FileManager.default.fileExists(atPath: $0.path) }.map(\.path)
         guard !t.isEmpty else { model.recent.note = "Those files are gone"; return }
         let ctx = model.ctx
         let how = model.recentEnter
