@@ -19,7 +19,7 @@ enum LocalAI {
             case .available:
                 return "available (on-device Apple Intelligence enabled)"
             case .disabledByConfig:
-                return "disabled (apple_ai = false in settings.toml)"
+                return "turned off by a config file"
             case .unavailable(let reason):
                 return "unavailable (\(reason))"
             }

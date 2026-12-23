@@ -46,8 +46,6 @@ public enum NavigationIntent: Sendable, Equatable {
     case actionMenu
     /// ⌘L: the search field
     case focusSearch
-    /// ⌘,: settings.toml
-    case openSettings
     /// ⌘1–⌘9 → row 0–8
     case quickSelect(Int)
     /// → where a row opens (a file set or a folder in Upload › Pick files)
@@ -71,7 +69,7 @@ public enum NavigationKey {
         public static let down: UInt16 = 125, up: UInt16 = 126, left: UInt16 = 123, right: UInt16 = 124
         public static let pageUp: UInt16 = 116, pageDown: UInt16 = 121, home: UInt16 = 115, end: UInt16 = 119
         public static let n: UInt16 = 45, p: UInt16 = 35, j: UInt16 = 38, k: UInt16 = 40, m: UInt16 = 46
-        public static let l: UInt16 = 37, leftBracket: UInt16 = 33, comma: UInt16 = 43, w: UInt16 = 13, slash: UInt16 = 44
+        public static let l: UInt16 = 37, leftBracket: UInt16 = 33, w: UInt16 = 13, slash: UInt16 = 44
         /// ANSI keyCodes of 1…9
         public static let digits: [UInt16] = [18, 19, 20, 21, 23, 22, 26, 28, 25]
     }
@@ -125,7 +123,6 @@ public enum NavigationKey {
         if k.cmdOnly {
             if key(k, "k", Code.k) { return .actionMenu }
             if key(k, "l", Code.l) { return .focusSearch }
-            if key(k, ",", Code.comma) { return .openSettings }
             if key(k, "w", Code.w) { return .closeNow }
             if key(k, "/", Code.slash) { return .showKeys }
             if let d = digit(k) { return .quickSelect(d) }

@@ -62,7 +62,7 @@ PLIST
         ai_status="$("$APP/Contents/MacOS/Lens" check-ai 2>/dev/null || true)"
         case "$ai_status" in
             available*) ok "Apple on-device grammar: $ai_status" ;;
-            disabled*)  warn "Apple on-device grammar: $ai_status" ;;
+            "turned off"*) warn "Apple on-device grammar: $ai_status" ;;
             *)          warn "Apple on-device grammar: ${ai_status:-unavailable} (will use mdgen polish)" ;;
         esac
     fi
@@ -78,7 +78,7 @@ check() {
         ai_status="$("$APP/Contents/MacOS/Lens" check-ai 2>/dev/null || true)"
         case "$ai_status" in
             available*) ok "Apple on-device grammar: $ai_status" ;;
-            disabled*)  warn "Apple on-device grammar: $ai_status" ;;
+            "turned off"*) warn "Apple on-device grammar: $ai_status" ;;
             *)          warn "Apple on-device grammar: ${ai_status:-unavailable}" ;;
         esac
     fi
@@ -86,7 +86,7 @@ check() {
     if PATH="$check_path" command -v mdgen >/dev/null 2>&1; then ok "mdgen found (Haiku writing actions)"; else warn "mdgen not found: Haiku writing actions (AI rewrites, Markdown email) are off"; fi
     if PATH="$check_path" command -v rex >/dev/null 2>&1 || [ -x "$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex" ] || [ -x "/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex" ]; then ok "rex found (Haiku writing actions, terminal cwd/ssh, SSH to server…, Pane Shot)"; else warn "rex not found: Haiku writing actions (mdgen polish), terminal cwd/ssh inference, SSH to server… and Pane Shot are off (install Rex.app)"; fi
     local dir="$HOME/external/lens" f
-    for f in settings.toml ssh.ini dictionary.txt; do
+    for f in ssh.ini dictionary.txt; do
         if [ -f "$dir/$f" ]; then ok "~/external/lens/$f"; else warn "~/external/lens/$f not created yet (optional; Lens writes it when first used)"; fi
     done
     return "$rc"

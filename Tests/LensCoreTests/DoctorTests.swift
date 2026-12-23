@@ -56,7 +56,9 @@ import Testing
     }
 
     @Test func noSettingsFile() {
-        #expect(DoctorReport.formatText(report(settings: false)).contains("no settings.toml yet"))
+        let none = DoctorReport.formatText(report(settings: false))
+        #expect(!none.contains("settings.toml") && !none.contains("Settings") && !none.contains("Config file"))
+        #expect(DoctorReport.formatText(report(settings: true)).contains("Config file"))
     }
 
     @Test func benchmarkLines() {
@@ -71,5 +73,61 @@ import Testing
         let obj = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
         #expect(obj["hotkey"] as? String == "⌃⌥⇧⌘Space")
         #expect(obj["dictionaryWords"] as? Int == 3)
+    }
+}
+
+@Suite struct PermissionWalkTests {
+    typealias K = PermissionKind
+
+    @Test func orderIsAccessibilityScreenAutomationDisk() {
+        #expect(K.allCases == [.accessibility, .screenRecording, .automation, .fullDiskAccess])
+        #expect(PermissionWalk.queue(states: [:], chromeRunning: true) == K.allCases)
+    }
+
+    @Test func grantedAreSkipped() {
+        #expect(PermissionWalk.queue(states: [.accessibility: true, .automation: true], chromeRunning: true) == [.screenRecording, .fullDiskAccess])
+        #expect(PermissionWalk.queue(states: Dictionary(uniqueKeysWithValues: K.allCases.map { ($0, true) }), chromeRunning: true).isEmpty)
+    }
+
+    @Test func automationWaitsForChrome() {
+        #expect(PermissionWalk.queue(states: [:], chromeRunning: false) == [.accessibility, .screenRecording, .fullDiskAccess])
+    }
+
+    @Test func statuses() {
+        let s = PermissionWalk.statuses(granted: [.accessibility: true], raised: [.screenRecording], chromeRunning: false)
+        #expect(s[.accessibility] == .granted && s[.screenRecording] == .asked && s[.automation] == .notNeeded && s[.fullDiskAccess] == .missing)
+        // granted wins over everything, also Automation while Chrome is closed
+        #expect(PermissionWalk.statuses(granted: [.automation: true], raised: [.automation], chromeRunning: false)[.automation] == .granted)
+    }
+
+    @Test func textSaysGrantedAskedMissing() {
+        let snap = PermissionSnapshot(states: [.accessibility: .granted, .screenRecording: .asked, .automation: .notNeeded, .fullDiskAccess: .missing],
+                                      walking: true, current: .screenRecording)
+        let t = PermissionWalk.text(snap)
+        #expect(t.contains("Accessibility") && t.contains("granted"))
+        #expect(t.contains("Screen Recording") && t.contains("asked"))
+        #expect(t.contains("Full Disk Access") && t.contains("still missing"))
+        #expect(t.contains("Chrome is not running"))
+        #expect(t.contains("asking for Screen Recording now"))
+        #expect(!snap.allGranted)
+        #expect(PermissionWalk.text(nil).contains("Lens is not running"))
+    }
+
+    @Test func snapshotRoundTrips() {
+        let snap = PermissionSnapshot(states: [.accessibility: .granted], updated: 5, pid: 9)
+        #expect(PermissionSnapshot.decode(snap.encoded()) == snap)
+        #expect(snap.status(.fullDiskAccess) == .missing)
+    }
+
+    @Test func doctorUsesTheAppsState() {
+        var r = DoctorReport(accessibility: false, ai: .init(usable: true, status: ""), mdgenPath: nil, rexPath: nil,
+                             settings: .init(exists: true, actionCount: 1, errors: []), dictionaryWords: 0,
+                             ssh: .init(iniExists: true, iniHosts: 0, iniFolders: 0, sshConfigHosts: 0), hotkey: "")
+        r.appRunning = false
+        #expect(DoctorReport.formatText(r).contains("Lens is not running: permissions unknown"))
+        r.appRunning = true
+        r.permissions = PermissionSnapshot(states: [.accessibility: .granted, .screenRecording: .granted, .automation: .granted, .fullDiskAccess: .missing])
+        let t = DoctorReport.formatText(r)
+        #expect(t.contains("ok Accessibility") && t.contains("ok Screen Recording") && t.contains("!! Full Disk Access"))
     }
 }

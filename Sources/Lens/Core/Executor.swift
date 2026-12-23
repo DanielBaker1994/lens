@@ -274,7 +274,7 @@ enum Executor {
             let why = r.timedOut ? "timed out after 2 min" : "exit \(r.status)"
             Log.error("run", "\(a.id) \(why) after \(secs)s: \(AppContext.short(msg, 600))")
             let detail = msg.isEmpty ? "" : "\n\(AppContext.short(msg, 280))"
-            return .failed("\(a.title) failed (\(why)).\(detail)\n\nSee Open Log in the Lens menu bar for details.")
+            return .failed("\(a.title) failed (\(why)).\(detail)\n\nSee View Logs in the Lens menu bar for details.")
         }
         Log.info("run", "\(a.id) exit \(r.status) after \(secs)s, \(r.stdout.count) chars out")
         if a.askOptional, let input, !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -449,7 +449,7 @@ enum Executor {
             let htmlRun = item.action.htmlRun ?? DefaultActions.emailHTMLRun
             guard let html = await outlookHTML(text, run: htmlRun, id: item.action.id, env: config.environment) else {
                 if Task.isCancelled { return .done(nil) }
-                return .failed("Could not format Markdown as HTML. See Open Log in the Lens menu bar for details.")
+                return .failed("Could not format Markdown as HTML. See View Logs in the Lens menu bar for details.")
             }
             guard !html.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 return .failed("Formatting produced empty HTML.")
@@ -476,7 +476,7 @@ enum Executor {
             case .clipboardOnly(let reason):
                 return .done("File copied to clipboard because \(reason).\nClick the message box in Webex and press ⌘V.", persistent: true)
             }
-        case "scp-down":   // a user's per-path row (settings.toml); the built-in download is the marking picker (F14)
+        case "scp-down":   // a config-file per-path row; the built-in download is the marking picker (F14)
             guard let host = pick?.value, !host.isEmpty else { return .failed("No server chosen.") }
             let remote = (item.entity?.value ?? input ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             guard !remote.isEmpty else { return .failed("No remote path given.") }

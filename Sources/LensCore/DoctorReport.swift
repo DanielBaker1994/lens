@@ -100,6 +100,10 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
     }
 
     public var accessibility: Bool
+    /// What the running app says about all four permissions (nil = not asked, or the app is not running: see `appRunning`).
+    public var permissions: PermissionSnapshot?
+    /// false = `Lens doctor` found no running Lens, so no permission state is known (the terminal's own grants are not Lens's).
+    public var appRunning: Bool = true
     public var ai: AI
     public var mdgenPath: String?
     public var rexPath: String?
@@ -114,7 +118,7 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
     /// Lens global keys that equal a macOS shortcut (`SystemShortcuts.clashes`) and how many keys the `⌘/` sheet lists
     public var hotkeyClashes: [String] = []
     public var keyCount: Int = 0
-    /// an old `hotkey = …` / `[hotkeys] here = …` line is still in settings.toml (ignored)
+    /// an old `hotkey = …` / `[hotkeys] here = …` line is still in the config file (ignored)
     public var retiredHotkeyLine = false
     /// Lens's version and where the log is (`Lens logs` prints it too); nil = not checked
     public var version: String?
@@ -159,7 +163,13 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
         func line(_ mark: String, _ label: String, _ detail: String) { out.append("\(mark) \(label.padding(toLength: max(14, label.count), withPad: " ", startingAt: 0)) \(detail)") }
         if let v = r.version { line("ok", "Version", v) }
         if let l = r.logPath { line("ok", "Log", l + " (Lens logs; the menu bar's View Logs…)") }
-        line(r.accessibility ? "ok" : "!!", "Accessibility", r.accessibility ? "granted" : "not granted (run: Lens permissions)")
+        if let p = r.permissions {
+            for l in PermissionWalk.lines(p) { line(l.mark, l.label, l.text) }
+        } else if !r.appRunning {
+            line("!!", "Permissions", PermissionWalk.notRunningDoctor)
+        } else {
+            line(r.accessibility ? "ok" : "!!", "Accessibility", r.accessibility ? "granted" : "not granted (run: Lens permissions)")
+        }
         line(r.ai.usable ? "ok" : "--", "Apple AI", r.ai.status)
         if let b = r.ai.benchmark {
             line(b.passed ? "ok" : "!!", "AI benchmark", String(format: "%.2fs, %@: %@", b.seconds, b.passed ? "pass" : "FAIL", b.detail))
@@ -179,13 +189,13 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
             line("--", "Rex", "not found: SSH to server…, Pane Shot and the terminal's folder need Rex.app (rex on PATH or in the app)")
         }
         let s = r.settings
-        if !s.exists {
-            line("--", "Settings", "no settings.toml yet (built-in actions only)")
-        } else if s.errors.isEmpty {
-            line("ok", "Settings", "\(s.actionCount) actions")
-        } else {
-            line("!!", "Settings", "\(s.actionCount) actions, \(s.errors.count) error(s)")
-            for e in s.errors { out.append("     \(e)") }
+        if s.exists {   // a config file is optional: no file, no line
+            if s.errors.isEmpty {
+                line("ok", "Config file", "\(s.actionCount) actions")
+            } else {
+                line("!!", "Config file", "\(s.actionCount) actions, \(s.errors.count) error(s)")
+                for e in s.errors { out.append("     \(e)") }
+            }
         }
         line("ok", "Dictionary", "\(r.dictionaryWords) word\(r.dictionaryWords == 1 ? "" : "s")")
         line("ok", "SSH", "\(r.ssh.iniHosts) ssh.ini host(s), \(r.ssh.iniFolders) folder(s), \(r.ssh.sshConfigHosts) in ~/.ssh/config" + (r.ssh.iniExists ? "" : " (no ssh.ini yet)"))
@@ -211,7 +221,7 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
         line(r.hotkey == "none" ? "--" : "ok", "Hotkeys", r.hotkey)
         for p in r.hotkeyProblems { line("!!", "Hotkey", p) }
         for c in r.hotkeyClashes { line("!!", "Hotkey", c) }
-        if r.retiredHotkeyLine { line("--", "Hotkey", "no longer used: Hyper+S opens Lens; delete the line (`hotkey = …` / `here = …`) from settings.toml") }
+        if r.retiredHotkeyLine { line("--", "Hotkey", "no longer used: Hyper+S opens Lens; delete the line (`hotkey = …` / `here = …`) from your config file") }
         if let ph = r.photoSetting { line(r.photoProblem == nil ? "ok" : "!!", "Photo", r.photoProblem ?? ph) }
         if r.keyCount > 0 { line("ok", "Keys", "\(r.keyCount) keys on the ⌘/ sheet (Hyper+/: all; `Lens keys` or `Lens keys --json` prints them)") }
         if let rc = r.recent { let d = rc.doctorLine; line(d.mark, "Recent Files", d.text) }

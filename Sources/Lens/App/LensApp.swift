@@ -13,6 +13,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Test hook: `Lens dev-choose TEXT` picks the option containing TEXT, or answers the ask step with TEXT.
     static let devChooseNotification = Notification.Name("dev.danielbaker.lens.dev-choose")
     static let permissionsNotification = Notification.Name("dev.danielbaker.lens.permissions")
+    /// The CLI asks for the permission state without raising anything (`Lens doctor`).
+    static let permissionsStateNotification = Notification.Name("dev.danielbaker.lens.permissions-state")
     /// `Lens logs --open`: the View Logs window of the running app.
     static let logsNotification = Notification.Name("dev.danielbaker.lens.logs")
     /// Test hook: `Lens dev-cancel` cancels every running job.
@@ -186,7 +188,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         reviewDrawer.onSwitchToActions = { [weak self] in self?.openPaletteFromDrawer() }
         reviewDrawer.onOpenDictionary = { PersonalDictionary.shared.openFile() }
         reviewDrawer.onOpenSettingsMenu = { [weak self] at in self?.showActionSettingsMenu(.writing, at: at) }
-        reviewDrawer.onOpenSettingsFile = { [weak self] in self?.menuEdit() }
         reviewDrawer.onRunAppleFM = { [weak self] in
             self?.leaveDrawer { anchor in
                 self?.runActionDirectly(ids: ["fix-grammar-email", "webex-fix-grammar"], fallbackTitle: "Fix grammar & spelling (Apple FM)", anchor: anchor)
@@ -256,7 +257,10 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         DistributedNotificationCenter.default().addObserver(forName: Self.permissionsNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { Permissions.request(openPane: true); self?.status?.menu = self?.menu() }
         }
-        if !Permissions.accessibility { Permissions.request(openPane: false) }
+        DistributedNotificationCenter.default().addObserver(forName: Self.permissionsStateNotification, object: nil, queue: .main) { _ in
+            Task { @MainActor in await Permissions.publish() }
+        }
+        if !Permissions.accessibility { Permissions.request(openPane: false) } else { Task { await Permissions.publish() } }
     }
 
     // MARK: background jobs
@@ -275,7 +279,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         jobs.retrySpec = { [weak self] spec, from in Executor.retry(spec, config: self?.model.config ?? Config.load(), appName: from.appName, bundleID: from.bundleID) }
         jobs.showActivity = { [weak self] id in self?.showActivity(id) }
         jobs.activityVisible = { [weak self] in self?.activity.isVisible ?? false }
-        activity.onOpenSettings = { [weak self] in self?.menuEdit() }
         updateStatusIcon()
     }
 
@@ -807,11 +810,10 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    /// Keys shared by every palette step that has them: ⌘K action menu, ⌘, settings.toml, ⌘L search field.
+    /// Keys shared by every palette step that has them: ⌘K action menu, ⌘L search field.
     func handleCommon(_ intent: NavigationIntent?) -> Bool {
         switch intent {
         case .actionMenu: toggleQuickMenu(); return true
-        case .openSettings: menuEdit(); return true
         case .focusSearch: model.focusTick += 1; return true
         default: return false
         }
@@ -879,7 +881,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             if k.cmdOnly && chars == "c" { copyResult(); return true }
             if k.cmdOnly && chars == "d" && original != nil { model.showDiff.toggle(); return true }
-            if intent == .actionMenu || intent == .openSettings { return handleCommon(intent) }
+            if intent == .actionMenu { return handleCommon(intent) }
             return false
         case .running:
             if NavigationKey.classify(k) == .escape { sendToBackground(); return true }   // esc: keep going in the background
@@ -3581,8 +3583,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return m
     }
 
-    /// The menu bar, top to bottom: health rows (only when something is wrong), Open Lens, Screenshot, activity rows (only while jobs run
-    /// or are unseen), then Edit Grammar Prompt…, Edit Settings…, View Logs…, Quit. Everything else lives in the palette, ⌘K and the ⚙ chips.
+    /// The menu bar on a normal day: Open Lens, Screenshot, View Logs…, Quit. Only while true: `Allow Permissions…` on top (a required
+    /// permission is missing), `<key> Is Used by Another App` (a hotkey failed), activity rows (jobs run or are unseen).
     private func populate(menu m: NSMenu) {
         m.removeAllItems()
         let jobs = JobCenter.shared
@@ -3595,14 +3597,12 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         addHealth(to: m); endGroup()
         addOpenLens(to: m); addScreenshot(to: m)
         addActivity(to: m, running: running, unseen: unseen, shownRunning: shownRunning, shownUnseen: shownUnseen); endGroup()
-        addFileRow("Edit Grammar Prompt…", #selector(menuEditGrammarPrompt), path: GrammarPrompt.userURL, to: m, symbol: "text.badge.checkmark")
-        addFileRow("Edit Settings…", #selector(menuEdit), path: Config.url, to: m, key: ",", symbol: "gearshape")
-        addItem("View Logs…", #selector(menuLog), to: m, symbol: "doc.plaintext", tip: Log.url.path)
+        addItem("View Logs…", #selector(menuLog), to: m, symbol: "doc.plaintext")
         endGroup()
         addItem("Quit Lens", #selector(menuQuit), to: m, key: "q")
     }
 
-    /// A row that edits a file: the file's path as its subtitle and tooltip.
+    /// A row that edits a file: the file's path as its subtitle and tooltip (Grammar fast's ⚙ menu only, never the menu bar).
     private func addFileRow(_ title: String, _ sel: Selector, path: URL, to m: NSMenu, key: String = "", symbol: String) {
         let shown = path.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")
         let i = addItem(title, sel, to: m, key: key, symbol: symbol, tip: shown)
@@ -3638,25 +3638,22 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         text.count > max ? String(text.prefix(max - 1)) + "…" : text
     }
 
-    /// Group A: only what is broken or paused; every row is clickable.
+    /// Group A: only what is broken. One clickable `Allow Permissions…` while a required permission is missing (optional ones never
+    /// show here), and one plain, unclickable line per hotkey another app holds.
     private func addHealth(to m: NSMenu) {
         let warn = "exclamationmark.triangle"
-        if !Permissions.accessibility {
-            addItem("Allow Accessibility Access…", #selector(menuPermissions), to: m, symbol: warn)
+        if !Permissions.missingRequired.isEmpty {
+            addItem("Allow Permissions…", #selector(menuPermissions), to: m, symbol: warn)
         }
-        for e in hotkeyErrors {   // each failing key on its own line
-            addItem("Hotkey Not Registered: \(e.slot)", #selector(menuEdit), to: m, symbol: warn, tip: e.message)
+        for e in hotkeyErrors {
+            addItem("\(hotkeyDisplay(e.slot)) Is Used by Another App", nil, to: m, symbol: warn)
         }
-        let errors = model.config.errors
-        if errors.count == 1 {
-            addItem("Settings Error: \(Self.clip(errors[0], 33))", #selector(menuEdit), to: m, symbol: warn, tip: errors[0])
-        } else if errors.count > 1 {
-            addSubmenu("\(errors.count) Settings Errors", to: m, symbol: warn) { sub in
-                for e in errors.prefix(5) { addItem(Self.clip(e, 60), nil, to: sub, tip: e) }
-                sub.addItem(.separator())
-                addItem("Edit Settings…", #selector(menuEdit), to: sub)
-            }
-        }
+    }
+
+    /// The key of a hotkey slot as the menu shows it (`⌃⌥⇧⌘S`); the slot's name when it has none.
+    private func hotkeyDisplay(_ slot: String) -> String {
+        guard let spec = model.config.hotkeys.entries.first(where: { $0.slot.rawValue == slot })?.spec else { return slot }
+        return HotkeyFormat.display(spec)
     }
 
     /// Group B: Open Lens with the global hotkey right-aligned.
@@ -4001,7 +3998,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         TextIO.setClipboard(orig)
         Log.info("undo", "copied pre-edit text (\(orig.count) chars) to clipboard")
     }
-    @objc func menuEdit() { closeSurfaces(); Config.ensureFile(); TextFiles.open(Config.url) }
     @objc func menuServersINI() { closeSurfaces(); History.openServersINI() }
     @objc func menuLog() { closeSurfaces(); LogWindow.shared.show() }
     @objc private func menuQuit() { NSApp.terminate(nil) }

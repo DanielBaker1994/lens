@@ -40,7 +40,7 @@ Screenshots of these flows: the "Lens in action" artifact. Spec of the rows: `do
 - **× on its corner** (shown only while the mouse is over the button) hides it until you leave that app and come back (switching to another app and back brings it
   back). It is not a permanent off switch.
 - **Menu bar → Lens button in ▸** has one tick per app (Outlook, Outlook Web (Chrome), Webex, Ghostty, Finder). All
-  on by default. Stored by Lens itself (not in settings.toml). That is the only setting for the button.
+  on by default. Stored by Lens itself. That is the only setting for the button.
 - It hides while the Lens popup is open, and moves with the window (checked about twice a second).
 
 ### 1.3 The popup
@@ -63,9 +63,9 @@ Screenshots of these flows: the "Lens in action" artifact. Spec of the rows: `do
 ### 1.4 The menu bar
 
 Show Lens · Show over the app in front in 3 s · Copy last pre-edit text (Undo) (after a replace) · Lens button in ▸ ·
-Servers… · Connect Webex… / Webex (connected)… · Edit ~/external/lens/settings.toml · Reload settings (⌘R) ·
+Servers… · Connect Webex… / Webex (connected)… ·
 Permissions (Accessibility ✓/✗, Screen Recording ✓/✗) · Open log · Quit. It also lists problems: hotkey taken,
-settings errors, `mdgen` or `rex` missing.
+`mdgen` or `rex` missing.
 
 ---
 
@@ -84,7 +84,6 @@ Each row is tied to an app and a situation. Lens looks at:
 | Finder selection | Accessibility of Finder's list | Finder rows; the .eml row only for Markdown files |
 | Clipboard | pasteboard text | Paste Markdown only when the clipboard holds Markdown |
 | Webex connected | token present and not rejected | Webex file rows; otherwise Connect Webex |
-| `jira_url` set | settings | Open Jira ticket |
 
 ---
 
@@ -338,13 +337,6 @@ tested. "Copy" = the Outlook Web copy in `Tests/fixtures/` (real Outlook Web mar
 - **Tested:** produced a valid draft with bold and lists; Outlook desktop on this Mac isn't signed in, so the draft
   window itself is unchecked.
 
-### 4.5 Anywhere
-
-#### Open Jira <KEY>
-- **Offered:** a bare ticket key (PAY-1234) under the mouse or selected, in any app, when `jira_url` is set.
-  Common false positives (HTTP-2, S3-1, Q3-2026 …) are ignored.
-- **Result:** `<jira_url>/browse/<KEY>` opens in your browser.
-
 ---
 
 ### 4.5b Grammar fast… (email, Webex, browsers, Slack, Teams, Notes, TextEdit, Messages, terminals)
@@ -371,43 +363,14 @@ tested. "Copy" = the Outlook Web copy in `Tests/fixtures/` (real Outlook Web mar
   names the agent's file.
 - Test stub: `LENS_GRAMMAR_AGENT=stub` (fixes "teh") or `stub-preface` (writes a preface: the guard refuses it).
 
-## 5. Your own prompts
-
-Add an action to `~/external/lens/settings.toml` with `prompt` instead of `run`; it shows up as a row in the apps
-you list and behaves like Rewrite as… (your part only in email, preview, ⏎ replaces):
-
-```toml
-[[action]]
-id = "status-update"
-title = "Turn into a status update"
-apps = ["com.microsoft.Outlook", "com.google.Chrome"]
-prompt = "turn this into a short status update: done, next, blocked"
-```
-
-Any built-in row can be replaced by an action with the same `id`, or hidden with `enabled = false`.
-
 ---
-
-## 6. Settings (`~/external/lens/settings.toml`)
-
-| Key | Default | Does |
-|---|---|---|
-| `hotkey` | `"hyper+space"` | the shortcut |
-| `jira_url` | none | turns on Open Jira ticket |
-| `outlook_url` | `https://outlook.cloud.microsoft/mail/deeplink/compose` | where Outlook Web attach opens compose |
-| `ocr` | `true` | read text under the mouse by OCR when Accessibility has none (needs Screen Recording; macOS re-asks periodically) |
-| `grammar_badge` | `false` | Grammarly-style issue badge and underlines in email bodies |
-| `webex_api` | Webex's API | only for testing against a mock |
-| `[[action]]` | | your own rows (section 5) |
-
-Menu bar → Reload settings applies changes.
 
 ---
 
 ## 7. Permissions
 
-- **Accessibility** (read the app in front, select, paste) and **Screen Recording** (OCR only). Lens raises the
-  macOS prompts itself at launch; `Lens permissions` raises them again. It never sends you into System Settings.
+- **Accessibility** (read the app in front, select, paste) and **Screen Recording**. Lens raises the
+  macOS prompts itself at launch; `Lens permissions` walks the missing ones again (Accessibility, Screen Recording, Chrome Automation, Full Disk Access), one at a time. It never sends you into System Settings.
 
 ---
 
@@ -416,7 +379,6 @@ Menu bar → Reload settings applies changes.
 | What | Where |
 |---|---|
 | Log | `~/Library/Logs/lens/lens.log`: every popup (app, what Lens saw, rows offered), every step of an action (input size, exact command, exit code, seconds), each paste and why one was refused |
-| Settings and your actions | `~/external/lens/settings.toml` |
 | Your servers | `~/external/lens/ssh_config` (included from `~/.ssh/config`) |
 | Webex token | Keychain item `lens-webex` |
 | SSH to server… rc files | `~/external/lens/rc/` (named by ssh.ini `[rc]`) |
@@ -471,5 +433,4 @@ clipboard history, window management, Confluence.
 
 - Each AI row takes about 6–9 s.
 - Webex personal tokens expire after 12 hours.
-- With OCR on, macOS periodically re-asks for screen access ("bypass the system private window picker").
 - Chrome's web Accessibility is switched on by Lens and stays on (it can make Chrome's window animations slower).

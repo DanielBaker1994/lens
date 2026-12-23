@@ -26,7 +26,7 @@ enum Doctor {
         let dict = DictionaryFile.parse((try? String(contentsOf: PersonalDictionary.fileURL, encoding: .utf8)) ?? "")
 
         var report = Report(
-            accessibility: Permissions.accessibility,
+            accessibility: false,   // main.swift fills in the running app's answer
             ai: .init(usable: status.isUsable, status: status.summary, benchmark: benchmark),
             mdgenPath: Executor.findExecutable("mdgen"),
             rexPath: Executor.findRex(),

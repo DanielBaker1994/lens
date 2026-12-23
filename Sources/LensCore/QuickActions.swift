@@ -97,10 +97,9 @@ public enum QuickRowKind: Equatable, Sendable {
 
 /// The rows of the ⌘K menu for each place it opens (pure; `LensApp+QuickActions` runs them by `id`).
 public enum QuickCatalog {
-    public static let keysID = "keys", settingsID = "settings", logsID = "logs"
+    public static let keysID = "keys", logsID = "logs"
 
     static let keysRow = QuickAction(id: keysID, title: "Keyboard Shortcuts…", symbol: "keyboard", shortcut: "⌘/", section: "Lens", keywords: ["keys", "help"])
-    static let settingsRow = QuickAction(id: settingsID, title: "Edit Settings…", subtitle: "~/external/lens/settings.toml", symbol: "gearshape", shortcut: "⌘,", keywords: ["settings.toml", "preferences", "config", "open"])
     static let logsRow = QuickAction(id: logsID, title: "View Logs", subtitle: "~/Library/Logs/lens/lens.log", symbol: "doc.plaintext", keywords: ["log", "lens.log", "errors", "debug"])
     static let serversRow = QuickAction(id: "ssh.servers", title: "Edit Servers & Folders…", subtitle: "~/external/lens/ssh.ini", symbol: "server.rack", section: "Config", keywords: ["ssh.ini", "hosts", "folders"])
     static let configRow = QuickAction(id: "ssh.config", title: "Edit SSH Config…", subtitle: "~/.ssh/config", symbol: "doc.text", keywords: ["ssh_config", "hosts"])
@@ -118,16 +117,16 @@ public enum QuickCatalog {
                     QuickAction(id: "grammar.open.appleFM", title: "Open with Apple FM", subtitle: appleFMReason, symbol: "apple.intelligence", disabledReason: appleFMReason,
                                 keywords: ["engine", "model", "on-device", "apple intelligence"]),
                     QuickAction(id: "grammar.edit-prompt", title: "Edit Grammar Prompt…", symbol: "pencil", keywords: ["claude.md", "instructions"]),
-                    keysRow, settingsRow, logsRow]
+                    keysRow, logsRow]
         case .formatText:
-            return formatModes(section: nil) + [keysRow, settingsRow, logsRow]
+            return formatModes(section: nil) + [keysRow, logsRow]
         case .other:
             var out = [QuickAction(id: "open", title: "Run \(title)", symbol: "return", shortcut: "⏎")]
             if path {
                 out.append(QuickAction(id: "path.copy", title: "Copy Full Path", symbol: "link", shortcut: "⌃C", keywords: ["path"]))
                 if localPath { out.append(QuickAction(id: "path.reveal", title: "Reveal in Finder", symbol: "folder", keywords: ["show"])) }
             }
-            return out + [keysRow, settingsRow, logsRow]
+            return out + [keysRow, logsRow]
         }
     }
 
@@ -172,9 +171,9 @@ public enum QuickCatalog {
                 QuickAction(id: "tool.expand", title: "Expand Preview", subtitle: "bigger window to demo", symbol: "arrow.up.left.and.arrow.down.right", keywords: ["pop out", "window", "demo", "large"]),
                 keysRow]
         case .createFile:
-            return [QuickAction(id: "tool.save", title: "Save File", subtitle: "path is copied", symbol: "square.and.arrow.down", shortcut: "⌘S", keywords: ["create", "write"]), keysRow, settingsRow, logsRow]
+            return [QuickAction(id: "tool.save", title: "Save File", subtitle: "path is copied", symbol: "square.and.arrow.down", shortcut: "⌘S", keywords: ["create", "write"]), keysRow, logsRow]
         case .findWindow:
-            return [keysRow, settingsRow, logsRow]
+            return [keysRow, logsRow]
         }
     }
 
@@ -276,7 +275,7 @@ public enum QuickCatalog {
     }
 
     /// Any other step: just the two lines every step has.
-    public static func generic() -> [QuickAction] { [keysRow, settingsRow, logsRow] }
+    public static func generic() -> [QuickAction] { [keysRow, logsRow] }
 
     private static func panelModes(shortcuts: Bool, current: SSHPanelMode? = nil) -> [QuickAction] {
         let rows: [(SSHPanelMode, String, String, String)] = [
@@ -328,5 +327,5 @@ public enum QuickText {
     public static let footerCue = "⌘K Actions"
     public static let searchPlaceholder = "Search actions…"
     /// where Lens looks (shown under the status in the Apple FM ⓘ popover)
-    public static let appleFMChecks = "Lens checks macOS SystemLanguageModel.default.availability (Apple Intelligence, macOS 26+) and apple_ai in settings.toml."
+    public static let appleFMChecks = "Lens checks macOS SystemLanguageModel.default.availability (Apple Intelligence, macOS 26+)."
 }

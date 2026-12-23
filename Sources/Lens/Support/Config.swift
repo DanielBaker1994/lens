@@ -1,7 +1,8 @@
 import Foundation
 import LensCore
 
-/// ~/external/lens/settings.toml: settings (top-level keys) + your own `[[action]]` tables, over the built-in defaults.
+/// An optional TOML file (`$LENS_CONFIG`, else ~/external/lens/settings.toml): settings + `[[action]]` tables over the built-in defaults.
+/// Lens never creates or opens it; with no file the built-in defaults apply. Its folder also holds ssh.ini, dictionary.txt, grammar-prompt.md.
 /// Usage: `let c = Config.load(); c.hotkey; c.actions`
 struct Config: Sendable {
     /// $LENS_CONFIG overrides the path (tests).
@@ -31,12 +32,12 @@ struct Config: Sendable {
     var hotkey: String { hotkeys.spec(.palette) ?? "" }
     /// An old `hotkey = …` / `[hotkeys] here = …` line: ignored now, `Lens doctor` says to delete it.
     var hasRetiredHotkeyLine: Bool { settings["hotkey"] != nil || hotkeyTable["here"] != nil }
-    /// Proactive live checking + status indicator in email/Webex compose fields (on by default; `grammar_badge = false` in settings.toml).
+    /// Proactive live checking + status indicator in email/Webex compose fields (on by default unless the file sets `grammar_badge = false`).
     var grammarBadge: Bool { settings["grammar_badge"]?.bool ?? true }
-    /// Use Apple's on-device Foundation Models for fast offline grammar fixes when available (on by default; `apple_ai = false` in settings.toml).
+    /// Use Apple's on-device Foundation Models for fast offline grammar fixes when available (on by default unless the file sets `apple_ai = false`).
     var appleAI: Bool { settings["apple_ai"]?.bool ?? true }
 
-    /// Every top-level string setting as LENS_<KEY> for action commands (jira_url → $LENS_JIRA_URL).
+    /// Every top-level string setting as LENS_<KEY> for action commands.
     var environment: [String: String] {
         var env: [String: String] = [:]
         for (k, v) in settings { if let s = v.string { env["LENS_" + k.uppercased()] = s } }
@@ -55,55 +56,4 @@ struct Config: Sendable {
         ThemeStore.current = LensTheme.parse(l.theme)
         return Config(actions: l.actions, settings: l.settings, errors: l.errors, hotkeyTable: l.hotkeys, shotSections: l.shot, recentTable: l.recent, themeTable: l.theme)
     }
-
-    /// Creates ~/external/lens/settings.toml with commented examples when it does not exist yet.
-    static func ensureFile() {
-        guard !FileManager.default.fileExists(atPath: url.path) else { return }
-        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? template.write(to: url, atomically: true, encoding: .utf8)
-    }
-
-    static let template = #"""
-# ~/external/lens/settings.toml: Lens settings for this Mac (never in a repo). Read at launch and whenever this file changes.
-# Run `Lens items` to see active actions. Same id here overrides a built-in; `enabled = false` hides it.
-
-# apple_ai = true          # use Apple's on-device Foundation Models for fast offline grammar fixes when available
-# grammar_badge = true     # live spelling/grammar indicator in email/Webex compose fields (on by default)
-# jira_url = "https://yourco.atlassian.net"   # actions see it as $LENS_JIRA_URL
-
-# Global keys (modifiers: hyper cmd ctrl opt shift; keys: a-z 0-9 space return f1-f12 / , . ; ' [ ] - =). "" = off.
-[hotkeys]
-palette = "hyper+s"        # opens the palette on the tab you last ran something from (Tools at first); pressed again while open: the next tab (Tools → Recent Files → Recent Screenshots)
-screenshot = "hyper+x"     # the screenshot overlay (lens-shot, Lens's own helper)
-keys = "hyper+/"           # every Lens key on one sheet (⌘/ in a panel shows that step's keys)
-chrome = "hyper+y"         # opens Chrome Tabs & Bookmarks on All (Tab narrows to Open Tabs / Bookmarks)
-# recent = "hyper+r"       # open straight on Recent / Tools (off by default)
-# tools = ""
-# (keep top-level settings above [hotkeys]: a key below it belongs to the table)
-
-# Screenshot overlay (Hyper+X) and Pane Shot: Bansho's [screenshot] / [pane-shot] keys, only what you change (Lens passes them to
-# lens-shot on start and on Reload; the defaults are built in). Keep these tables last, before your [[action]]s.
-# [screenshot]
-# history = 30
-# history-dir = "~/Library/Application Support/Lens/screenshots"
-# text-accuracy = "auto"     # fast | accurate | auto
-# [pane-shot]
-# lines = 200
-
-# Your own writing prompt (expands to mdgen polish + preview; mine_only and Outlook HTML are added for email apps):
-# [[action]]
-# id = "status-update"
-# title = "Turn into a status update"
-# apps = ["com.microsoft.Outlook"]
-# prompt = "turn this into a status update"
-
-# Your own shell action (same fields as the built-ins):
-# [[action]]
-# id = "my-action"
-# title = "What it does"
-# apps = ["Cisco-Systems.Spark"]   # the app it belongs to (bundle id)
-# input = "selection-or-field"     # selection | field | selection-or-field | under-mouse | files | none
-# run = "some-command {file}"      # placeholders: {file} {text} {entity} {target} {url} {pick} {input}
-# output = "replace"               # replace | show | clipboard | none
-"""#
 }

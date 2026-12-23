@@ -109,7 +109,7 @@ public enum LensKeys {
         r(.review, "⏎", "Fix this issue"), r(.review, "⇧⏎", "Fix all safe issues"), r(.review, "D  ⌫", "Dismiss"), r(.review, "A", "Add the word to the dictionary"),
         r(.review, "J K  ↑ ↓", "Move"), r(.review, "Tab", "Back to the palette"),
         r(.activity, "J K  ↑ ↓", "Move"), r(.activity, "⌘.", "Cancel the job"), r(.activity, "C", "Copy the result"), r(.activity, "R", "Retry"),
-        r(.activity, "Z", "Undo"), r(.activity, "⌘,", "Settings"),
+        r(.activity, "Z", "Undo"),
         r(.toast, "⌘Z", "Undo the change"), r(.toast, "Esc", "Dismiss"),
         r(.overlay, "Esc", "Cancel the screenshot"), r(.overlay, "⌘R", "Recents grid (the overlay is its own process, so ⌘R does not clash with Rename)"),
     ]

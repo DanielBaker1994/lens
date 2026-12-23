@@ -21,6 +21,8 @@
 	<!-- menu bar agent: no Dock icon -->
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Lens lists and opens your Google Chrome tabs and bookmarks.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 </dict>

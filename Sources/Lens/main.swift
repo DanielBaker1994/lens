@@ -15,11 +15,11 @@ import LensCore
 //   Lens sets [open NAME | attach NAME | zip NAME [--folders] [--to FILE] | upload NAME --to HOST:/path]  file sets: list, window, palette, zip, upload
 //   Lens ssh-space HOST [PANES] [--run "CMD | CMD"] [--password]  SSH to server…: a Rex session, PANES blocks stacked, then run
 //   Lens ssh HOST [--handoff ID]                               what each pane runs (rc file, [pam] password via the app)
-//   Lens permissions                                           the running app asks for Accessibility
+//   Lens permissions [--wait]                                  the running app asks for every missing permission, one at a time
 //   Lens version                                               version and commit (also --version, -v)
 
 let usage = """
-Lens: app-aware popup (~/external/lens/settings.toml). No arguments = the menu bar app.
+Lens: app-aware popup. No arguments = the menu bar app.
   Lens probe [--delay N] [--no-mouse] [--at X,Y] [--app BUNDLE_ID] [--json]
   Lens items [--delay N]
   Lens run ID [--entity V] [--pick V] [--input V] [--delay N] [--apply] [--live]
@@ -37,7 +37,7 @@ Lens: app-aware popup (~/external/lens/settings.toml). No arguments = the menu b
                                                           default: the server's [run] line in ssh.ini)
   Lens ssh HOST [--handoff ID]                           (ssh with the server's [ssh] options and [rc] file; --handoff: the [pam] password from Lens)
   Lens logs [--tail N] [--open]                          (the log file path(s); --tail: the last N lines; --open: the View Logs window)
-  Lens permissions                                       (the running app asks for Accessibility)
+  Lens permissions [--wait]                              (the running app asks for Accessibility, Screen Recording, Chrome Automation, Full Disk Access, one at a time)
   Lens version                                           (also --version, -v: "Lens 1.0.N (sha)")
 """
 
@@ -207,14 +207,35 @@ case "run":
         }
     }
 case "permissions":
-    // the running app asks macOS, so the prompt and the Settings list show Lens itself (not the terminal)
-    DistributedNotificationCenter.default().postNotificationName(LensApp.permissionsNotification, object: nil, userInfo: nil, deliverImmediately: true)
-    print("Asked Lens: turn on Accessibility in the window that opens (once per Mac; kept across updates).")
+    args.removeFirst()
+    // the running app asks macOS (so the prompts and the Settings lists show Lens itself, not the terminal), one permission at a time
+    guard PermissionsCLI.appRunning() else { print(PermissionWalk.text(nil)); exit(1) }
+    guard var snap = await PermissionsCLI.ask(LensApp.permissionsNotification) else {
+        print("Lens is running but did not answer: see \(Log.url.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))"); exit(1)
+    }
+    print(PermissionWalk.text(snap))
+    if flag("--wait") {   // follow the walk until it ends
+        var shown = PermissionWalk.text(snap)
+        while snap.walking {
+            try? await Task.sleep(for: .seconds(1))
+            guard let s = PermissionsCLI.read() else { continue }
+            snap = s
+            let t = PermissionWalk.text(snap)
+            if t != shown { print("---\n" + t); shown = t }
+        }
+    }
+    exit(0)
 case "doctor":
     args.removeFirst()
     let bench = flag("--bench")
     let json = flag("--json")
-    let report = await Doctor.run(config: Config.load(), benchmarkAI: bench)
+    // Accessibility, Screen Recording, Automation and Full Disk Access are the running app's, not this terminal's
+    let running = PermissionsCLI.appRunning()
+    let perms = running ? await PermissionsCLI.ask(LensApp.permissionsStateNotification, seconds: 5) : nil
+    var report = await Doctor.run(config: Config.load(), benchmarkAI: bench)
+    report.permissions = perms
+    report.appRunning = running
+    report.accessibility = perms?.status(.accessibility) == .granted
     if json { printJSON(report) } else { print(Doctor.formatText(report)) }
     exit(report.accessibility ? 0 : 1)
 case "logs":

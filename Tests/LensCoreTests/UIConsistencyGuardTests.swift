@@ -200,23 +200,37 @@ struct UIConsistencyGuardTests {
         }
     }
 
-    /// Menu teardown (2026-12-21): the menu bar is health rows, Open Lens, Screenshot, activity rows, Edit Grammar Prompt…, Edit Settings…,
-    /// View Logs…, Quit. No Preferences ▸, no Reload row, no front-app rows; docs/UI-SURFACES.md §1 lists every removed row.
+    /// Menu teardown (2026-12-21): the menu bar is health rows, Open Lens, Screenshot, activity rows, View Logs…, Quit
+    /// (2026-12-22: no row opens a config file, no file-path subtitles). No Preferences ▸, no Reload row, no front-app rows; docs/UI-SURFACES.md §1 lists every removed row.
     @Test func topMenuBarStaysMinimalAndCohesive() {
         let pop = Self.body(of: "populate", in: Self.lensApp) ?? ""
-        for gone in ["addFrontApp(", "addLastEdit(", "addSubmenus(", "Preferences", "Reload", "Activity…\""] {
+        for gone in ["addFrontApp(", "addLastEdit(", "addSubmenus(", "Preferences", "Reload", "Activity…\"", "Edit Grammar Prompt", "addFileRow(", "subtitle"] {
             #expect(!pop.contains(gone), "Top macOS menu bar must NOT have `\(gone)` (docs/UI-SURFACES.md §1 Menu bar teardown)")
         }
-        Self.expectOrder(["addHealth(", "addOpenLens(", "addScreenshot(", "addActivity(", "Edit Grammar Prompt…", "Edit Settings…", "View Logs…", "Quit Lens"],
+        Self.expectOrder(["addHealth(", "addOpenLens(", "addScreenshot(", "addActivity(", "View Logs…", "Quit Lens"],
                          in: pop, surface: "Top menu bar (LensApp.populate)", section: "docs/UI-SURFACES.md §1 Menu bar teardown")
         for gone in ["func addSubmenus", "func buildWritingAI", "func buildSettingsFiles", "func buildDirectories", "func buildRecentHistory", "func buildFileSets",
-                     "private enum FrontKind", "func addFrontApp", "func menuReload", "Reload Settings", "Open Settings…"] {
+                     "private enum FrontKind", "func addFrontApp", "func menuReload", "Reload Settings", "Open Settings…", "Edit Settings…", "func menuEdit("] {
             #expect(!Self.lensApp.contains(gone), "LensApp.swift still has `\(gone)`: the menu teardown removed it")
         }
         for row in ["Preferences", "Reload Settings", "Floating Orb", "Folders & Paths", "Recent History", "Writing & AI", "Settings & Files"] {
             #expect(Self.doc.contains(row), "docs/UI-SURFACES.md must list the removed menu row `\(row)`")
         }
         #expect(Self.lensApp.contains("SettingsWatcher(") && Self.read("Sources/Lens/Support/SettingsWatcher.swift").contains("settings reloaded"), "settings reload on their own (no Reload row)")
+    }
+
+    /// 2026-12-22: no settings file in the UI. Lens never opens, creates or points at settings.toml; ⌘, is not a key.
+    @Test func noSettingsFileInTheUI() {
+        let fm = FileManager.default
+        let src = Self.root.appending(path: "Sources")
+        var offenders: [String] = []
+        for case let u as URL in fm.enumerator(at: src, includingPropertiesForKeys: nil)! where u.pathExtension == "swift" {
+            let text = (try? String(contentsOf: u, encoding: .utf8)) ?? ""
+            for bad in ["Edit Settings", "ensureFile", "case openSettings", "onOpenSettingsFile", "jira_url", "LENS_JIRA_URL", "\"jira-open\"", "edit ~/external/lens/settings.toml"]
+            where text.contains(bad) { offenders.append("\(u.lastPathComponent): \(bad)") }
+        }
+        #expect(offenders.isEmpty, "settings.toml feature is gone: \(offenders)")
+        #expect(!Self.doc.contains("| `Edit Settings…`") && !Self.doc.contains("⌘, openSettings"), "docs/UI-SURFACES.md still lists Edit Settings…")
     }
 
     @Test func doctorListsAppleFMBeforeHaiku() {
@@ -476,7 +490,7 @@ struct UIConsistencyGuardTests {
                         "docs/SHOWCASE.md feature matrix names “\(m.1)”, which no built-in action is called (DefaultActions.swift titles)")
             }
         }
-        #expect(named >= 14, "the guard found only \(named) action names in SHOWCASE's matrix: did its layout change?")
+        #expect(named >= 13, "the guard found only \(named) action names in SHOWCASE's matrix: did its layout change?")
     }
 
     @Test func showcaseImagesExist() {
@@ -548,7 +562,8 @@ struct UIConsistencyGuardTests {
         #expect(palette.contains("pillStrip") && palette.contains("Tab Next tab"), "Palette header / footer lost the tab strip: \(section)")
         #expect(Self.lensApp.contains("PillKeys.move") && Self.lensApp.contains("hotkeyPressed"), "palette keys / hotkeys: \(section)")
         Self.expectOrder(["addOpenLens(to: m)", "addScreenshot(to: m)"], in: Self.lensApp, surface: "Menu bar group B", section: section)
-        #expect(Body.has("Hotkey Not Registered", in: Self.body(of: "addHealth", in: Self.lensApp)), "menu bar health group lost the per-key hotkey rows: \(section)")
+        #expect(Body.has("Is Used by Another App", in: Self.body(of: "addHealth", in: Self.lensApp)), "menu bar health group lost the per-key hotkey rows: \(section)")
+        #expect(Body.has("Allow Permissions…", in: Self.body(of: "addHealth", in: Self.lensApp)) && !(Self.body(of: "addHealth", in: Self.lensApp) ?? "").contains("missing.count"), "menu bar health group: one `Allow Permissions…` row, required permissions only: \(section)")
         #expect(!Self.read("Sources/Lens/Support/Doctor.swift").contains("Bansho"), "`Lens doctor` must not ask Bansho anything: \(section)")
         #expect(DoctorReport.formatText(DoctorReport(accessibility: true, ai: .init(usable: true, status: ""), mdgenPath: nil, rexPath: nil,
                                                       settings: .init(exists: false, actionCount: 0), dictionaryWords: 0,
@@ -688,20 +703,6 @@ struct UIConsistencyGuardTests {
             return r
         }())
         #expect(line.contains("Screenshot helper "), "doctor text lost the Screenshot helper line")
-    }
-
-    /// The settings template parses: top-level keys above `[hotkeys]`, actions after it still load.
-    @Test func settingsTemplateParses() throws {
-        let src = Self.read("Sources/Lens/Support/Config.swift")
-        guard let a = src.range(of: "template = #\"\"\"\n"), let b = src.range(of: "\n\"\"\"#", range: a.upperBound..<src.endIndex) else {
-            Issue.record("Config.template not found"); return
-        }
-        // the commented examples uncommented, as a user would: the table must still end where the actions start
-        let doc = try MiniTOML.parse(String(src[a.upperBound..<b.lowerBound]) + "\n[[action]]\nid = \"x\"\ntitle = \"X\"\nrun = \"true\"\n")
-        #expect(doc.tables["action"]?.count == 1)
-        #expect(doc.tables["hotkeys"]?.first?["palette"]?.string == "hyper+s")
-        let plan = HotkeyPlan.resolve(top: doc.top, table: doc.tables["hotkeys"]?.first ?? [:])
-        #expect(plan.entries.map(\.slot) == [.palette, .screenshot, .keys, .chrome] && plan.problems.isEmpty)
     }
 }
 
@@ -855,7 +856,7 @@ struct QuickMenuGuardTests {
         #expect(!handle.contains("grammarFocusRequest"), "Tab no longer swaps the pane focus")
         #expect(palette.contains("info.circle") && palette.contains("grammarShowFMInfo"), "the ⓘ next to Apple FM")
         #expect(app.contains("model.grammarShowFMInfo = false"), "Esc / hide close the ⓘ card")
-        #expect(QuickText.appleFMChecks.contains("SystemLanguageModel.default.availability") && QuickText.appleFMChecks.contains("apple_ai"))
+        #expect(QuickText.appleFMChecks.contains("SystemLanguageModel.default.availability"))
     }
 
     @Test func raycastUIPrinciplesStayEnforced() {

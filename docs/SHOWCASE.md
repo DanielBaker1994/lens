@@ -10,7 +10,7 @@
 |---|---|---|
 | **Floating Lens Orb** | Anchored directly under the Subject line in email, or quietly on the right edge in other apps | Glancing at live issue count (`7` / ✓), clicking for email actions, or right-clicking to pause/hide |
 | **Top macOS Menu Bar** | Lens iris icon in the macOS menu bar | Opening Lens, screenshots, running jobs, editing the settings and the grammar prompt, reading the log |
-| **Global Hotkey** | `⌃⌥⇧⌘Space` (`hyper+space`, configurable) | Zero-mouse keyboard workflows across Email, Webex, Terminal, Finder, and Jira |
+| **Global Hotkey** | `⌃⌥⇧⌘Space` (`hyper+space`, configurable) | Zero-mouse keyboard workflows across Email, Webex, Terminal, Finder |
 
 ---
 
@@ -24,7 +24,6 @@
 | **Webex** *(100% token-free)* | Typing in chat / any chat | **Review N issues** *(#1 when the orb found issues)* · **Fix grammar & spelling · Apple FM** · **Fix & polish writing · Haiku** · **Attach recent file to this chat…** | Keeps valid Webex Markdown; 14-day recent file picker; never auto-sends |
 | **Terminal** *(Ghostty, Terminal, iTerm2)* | Local or remote path selected, hovered, or cwd-resolved | **Mark files on screen…** *(#1 when files are on screen)* · **SCP local → remote** · **SCP remote → local** *(ssh pane, or once server folders are known)* | One line in scp's order (`[Server] : [Remote path] → [Save to]`, `[Send] → [Server] : [Remote path]`), `⌃Y` completes (ghost text, then the list); servers from active `ssh` + `~/external/lens/ssh.ini` + MRU + `~/.ssh/config`; Remote path from the paths you copied with that server (direction + age), then `ssh.ini` folders; `ControlMaster` passphrase reuse; never overwrites downloads; `⌃C` copies the full path; in an `ssh` pane the header names the server; after the first step the header is the task's breadcrumb (**SCP local → remote › Pick files**); header `⚙` menu: **Edit Servers & Folders…** (`ssh.ini`), **Edit SSH Config…**, **Open File Sets…** (plus **Pin Local Folder…**, **Pin Server Folder…** and the Clear rows) |
 | **Finder** | One or more files selected | **SCP local → remote** · **Open Markdown as Outlook draft** *(for `.md`)* · **Add selected files to a set…** | Background `scp` upload; local `mdgen email --open` `.eml` draft |
-| **Anywhere** | Jira key (`PROJ-123`) selected or hovered | **Open Jira `{key}`** *(when `jira_url` is configured)* | Opens directly in default browser |
 
 ---
 
@@ -32,10 +31,10 @@
 
 Clicking the **Lens iris icon** in the top macOS menu bar opens a short native menu (torn down 2026-12-21 to what is used; the removed rows and where each lives now are in `docs/UI-SURFACES.md` §1):
 
-- **Health rows**, only when something is wrong: Allow Accessibility Access…, Hotkey Not Registered, Settings Error.
+- **Health rows**, only when something is wrong: Allow Permissions…, `<key> Is Used by Another App`.
 - **Open Lens** (`⌃⌥⇧⌘S`, Hyper+S) and **Screenshot** (`⌃⌥⇧⌘X`).
 - **Activity rows**, only while jobs run or have an unseen result: click shows the job, hold ⌥ to turn the row into **Cancel**, then **Show All Activity…** (`⌘Y`).
-- **Edit Grammar Prompt…** (opens `~/external/lens/grammar-prompt.md` in TextEdit), **Edit Settings…** (`⌘,`, `~/external/lens/settings.toml` in TextEdit; reloaded on every save) and **View Logs…** (the Lens Logs window: path, version, live log, filter, Copy Path / Reveal in Finder / Open in TextEdit / Copy All).
+- **View Logs…** (the Lens Logs window: path, version, live log, filter, Copy Path / Reveal in Finder / Open in TextEdit / Copy All).
 - **Quit Lens** (`⌘Q`).
 
 ![Top macOS Menu Bar](images/01-menubar.png)
@@ -325,14 +324,6 @@ background (**⌘.** cancels); your own actions can be `background = true`.
 
 ---
 
-## 7. Anywhere — Cross-App Jira Quick-Open
-
-Set `jira_url = "https://your-org.atlassian.net"` in `~/external/lens/settings.toml`. Whenever a Jira ticket key (e.g., `OPS-421`) is selected or hovered under your cursor in **any app**, Lens offers **Open Jira `OPS-421`** to jump straight to the issue in your browser.
-
-![Jira Quick-Open Anywhere](images/09-jira-anywhere.png)
-
----
-
 ## 7b. Pills: Tools · Recent Files · Recent Screenshots
 
 One palette, three tabs under the header, always the same size and centred on the screen with the mouse (`Tab` / `⇧Tab`, `⌃Tab`, or `←` `→` on an empty filter; each tab keeps its filter and selection until the palette closes). `hyper+s` and `hyper+space` open on Tools, `hyper+x` is the screenshot overlay.
@@ -369,7 +360,6 @@ panel. Text-editing keys in the search field stay native (`⌃A` `⌃E` `⌃B` `
 | Palette (pick · ask) | `⌫` on an empty field | Go back one step |
 | Palette (list · pick · ask · preview) | `⌘K` | Open the searchable action menu of the highlighted row or panel (type to filter, `↑↓`/`⌃P`/`⌃N`, `⏎` runs, `Esc` closes); the header `⚙` chip is the settings menu |
 | Palette (list · pick · ask) | `⌘L` | Focus the search / input field |
-| Palette | `⌘,` | Open `settings.toml` |
 | Action list | `⌃C` (or `⌘C` empty search) | Copy the full expanded absolute path of the selected file row |
 | Action list | `⌘Y` | Open Activity (background jobs & history) |
 | Ask step with *Recent* | `↓` / `↑` · `⌃N` / `⌃P` · `Tab` · `⌘1`–`⌘5` | Highlight a recent value (`⏎` submits it; `Esc` clears the highlight) |
@@ -401,21 +391,18 @@ panel. Text-editing keys in the search field stay native (`⌃A` `⌃E` `⌃B` `
 | Review Drawer | `⌘1` – `⌘9` | Select issue 1–9 (never fixes by itself) |
 | Review Drawer | `⏎` · `⌤` · `⌃M` · `⌃J` · `⇧⏎` | Fix selected issue in place · Fix all safe issues in batch |
 | Review Drawer | `⌫` / `⌦` / `D` · `A` | Dismiss for session · Add word to personal dictionary |
-| Review Drawer | `Tab` · `⌘K` · `⌘,` | Switch to full Actions palette (`Review › Actions`; Esc there comes back to the drawer) · `⚙` Writing & Dictionary menu · Open `settings.toml` |
+| Review Drawer | `Tab` · `⌘K` | Switch to full Actions palette (`Review › Actions`; Esc there comes back to the drawer) · `⚙` Writing & Dictionary menu |
 | Review Drawer | `Esc` · `⌃[` | Close & return focus |
 | Activity | `↑` / `↓` · `⌃P` / `⌃N` · `K` / `J` · `⇧Tab` / `Tab` | Select previous / next job |
 | Activity | `⌥↑` / `⌥↓` · `PageUp` / `PageDown` · `⌘↑` / `⌘↓` · `Home` / `End` · `⌘1`–`⌘9` | Page · First / last · Job 1–9 |
 | Activity | `⏎` · `⌤` · `⌃M` · `⌃J` | Open ready result · Show finished download in Finder · Retry failed job |
 | Activity | `⌘.` · `⌘C` · `⌘R` · `⌘Z` | Cancel running job · Copy output · Retry · Undo the latest edit |
-| Activity | `⌘,` · `Esc` / `⌃[` | Open `settings.toml` · Close |
+| Activity | `Esc` / `⌃[` | Close |
 | Diff toast (clicked) | `Esc` / `⌃[` · `⌘Z` | Dismiss diff toast · Undo the edit |
 
-### Custom Actions & Settings (`~/external/lens/settings.toml`)
+### Custom actions (an optional TOML file, developers only: see README "Development")
 
 ```toml
-hotkey = "hyper+space"
-jira_url = "https://jira.example.com"
-
 # Add custom prompt-backed or shell-backed actions:
 [[action]]
 id = "summarize-bullets"
@@ -431,7 +418,7 @@ Lens probe --delay 2          # Inspect exactly what app, field, selection, and 
 Lens probe --app com.apple.finder --no-mouse   # Read Finder's selection without bringing it forward
 Lens probe --at 1036,300      # Read "under the mouse" at a screen point (mouse not moved)
 Lens check-ai [--bench]       # Transparently report Apple Foundation Models status (--bench times warm FM)
-Lens doctor [--bench] [--json]# Full diagnostic report (permissions, Apple FM, tools, settings, SSH; --bench times both)
+Lens doctor [--bench] [--json]# Full diagnostic report (permissions, Apple FM, tools, SSH; --bench times both)
 Lens jobs                     # Background jobs + recent activity (--json); Lens activity opens the panel
 Lens run terminal-scp-up … --live # Run an action from a terminal, streaming its output (scp's meter)
 make install                  # Build, sign, and install to /Applications

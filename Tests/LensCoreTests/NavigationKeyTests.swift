@@ -61,7 +61,6 @@ struct NavigationKeyTests {
         #expect(classify(KeyStroke(keyCode: C.leftBracket, ctrl: true)) == .escape)
         #expect(classify(KeyStroke(keyCode: C.k, cmd: true)) == .actionMenu)
         #expect(classify(KeyStroke(keyCode: C.l, cmd: true)) == .focusSearch)
-        #expect(classify(KeyStroke(keyCode: C.comma, cmd: true)) == .openSettings)
     }
 
     @Test func printedCharacterWinsOverKeyCodeOnOtherLayouts() {
@@ -135,7 +134,6 @@ struct NavigationKeyTests {
     @Test func commandShortcuts() {
         #expect(classify(KeyStroke(keyCode: C.k, characters: "k", cmd: true)) == .actionMenu)
         #expect(classify(KeyStroke(keyCode: C.l, characters: "l", cmd: true)) == .focusSearch)
-        #expect(classify(KeyStroke(keyCode: C.comma, characters: ",", cmd: true)) == .openSettings)
         #expect(classify(KeyStroke(keyCode: C.k, characters: "k", cmd: true, shift: true)) == nil)
         #expect(classify(KeyStroke(keyCode: C.k, characters: "k", cmd: true, opt: true)) == nil)
     }
