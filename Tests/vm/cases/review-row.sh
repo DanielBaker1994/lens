@@ -5,7 +5,7 @@ fails=0
 check() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; fails=$((fails+1)); fi; }
 relaunch; serve; owa reply; focusbody; sleep 3
 START=$(wc -l < $LOG); new() { tail -n +$((START+1)) $LOG; }
-~/lens/bin/keytap 49 hyper; sleep 1.5
+~/lens/bin/keytap 1 hyper; sleep 1.5
 check "Review N issues is row 1 in email" 'new | grep "show:" | tail -1 | grep -q "→ review-issues "'
 shot review-row-1-palette
 ~/lens/bin/keytap 36; sleep 2

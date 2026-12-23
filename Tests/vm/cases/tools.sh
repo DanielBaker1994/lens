@@ -166,7 +166,7 @@ open_tool "format"; check "a table clipboard opens Table" 'new | grep "tool: ope
 if [ -d "/Applications/Google Chrome.app" ]; then
   serve; owa new; focusbody
   printf 'Name\tPoints\nAda\t5\nBob\t12\n' | pbcopy
-  ~/lens/bin/keytap 49 hyper; sleep 1.5; snap 4-outlook-here
+  ~/lens/bin/keytap 1 hyper; sleep 1.5; snap 4-outlook-here
   ~/lens/bin/typekeys "table"; sleep 0.6; snap 4b-outlook-filtered
   key 36; sleep 3; snap 4c-outlook-pasted
   check "Paste clipboard as table pasted an HTML table into the mail" 'new | grep -q "paste: done"'
