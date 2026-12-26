@@ -14,7 +14,7 @@ SHOT_DIR  := $(STAGE)/cargo
 SHOT      := $(SHOT_DIR)/release/lens-shot
 
 ## CommandLineTools-only Macs lack the SwiftUI macro plugin the default SDK needs: fall back to the newest
-## installed SDK where @State is still a property wrapper (same workaround as murmur).
+## installed SDK where @State is still a property wrapper (same workaround as dbVoiceAnywhere).
 SWIFT_PLUGINS := $(shell xcrun -f swift | sed 's|/bin/swift$$|/lib/swift/host/plugins|')
 SDK           := $(shell xcrun --show-sdk-path)
 ifeq ($(wildcard $(SWIFT_PLUGINS)/libSwiftUIMacros.dylib),)
