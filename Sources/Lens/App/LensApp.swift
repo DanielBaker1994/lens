@@ -850,7 +850,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if !queryEmpty { model.query = "" } else { escapeBack() }
                 return true
             case .accept:
-                if let item = model.selectedItem { run(item) }
+                acceptEnter()
                 return true
             case .quickSelect(let n):
                 let items = model.items

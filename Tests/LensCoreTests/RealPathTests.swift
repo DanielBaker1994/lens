@@ -3,6 +3,18 @@ import Foundation
 @testable import LensCore
 
 @Suite struct RealPathTests {
+    @Test func enterOpensARealPathAndClosesOnAWrongOne() {
+        let hit = RealPath.Hit(path: "/a", isDirectory: false, modified: nil, readable: true)
+        func e(_ q: String, _ l: RealPath.Lookup?, moved: Bool = false) -> RealPath.Enter { RealPath.enter(query: q, lookup: l, movedInList: moved) }
+        #expect(e("/a", .found(hit, children: [])) == .open)
+        #expect(e("/nope", .missing) == .close)
+        #expect(e("/a", .partial([hit])) == .close)
+        #expect(e("/a", .partial([hit]), moved: true) == .normal)
+        #expect(e("/a", nil) == .wait)
+        #expect(e("/a", .slow) == .wait)
+        #expect(e("report", nil) == .normal)
+    }
+
     let home = "/Users/t"
     let now = Date(timeIntervalSince1970: 1_800_000_000)
     let old = Date(timeIntervalSince1970: 1_700_000_000 - 2 * 365 * 86400)

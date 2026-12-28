@@ -6,6 +6,7 @@ extension LensApp {
     func wireRecent() {
         model.recent.enter = { [weak self] in self?.recentEnter() }
         model.recent.menu = { [weak self] in self?.recentMenu() }
+        model.recent.enterPath = { [weak self] in self?.acceptEnter() }
         RecentService.shared.onChange = { [weak self] in self?.model.recent.tick += 1 }
     }
 
@@ -61,7 +62,7 @@ extension LensApp {
         case .escape:
             if !empty { model.query = "" } else { escapeBack() }   // marks stay until ⌃A or the palette closes
             return true
-        case .accept: recentEnter(); return true
+        case .accept: acceptEnter(); return true
         case .backOnEmpty: return false
         case let i?:
             if let t = ListCursor.index(for: i, from: model.selected, count: rows.count) {
@@ -75,6 +76,25 @@ extension LensApp {
     }
 
     // MARK: ⏎ (what the app in front needs)
+
+    /// ⏎ on Tools or Recent Files. A typed absolute path (`RealPath.enter`): real → open it, wrong → just close.
+    func acceptEnter() {
+        guard panel.isVisible, case .list = model.mode, !model.fromDrawer else { return }
+        let tools = model.pill == .tools
+        let typed = model.query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if tools || model.pill == .recent, !(tools && (typed == "/" || typed == "~")) {
+            switch RealPath.enter(query: model.query, lookup: model.realLookup, movedInList: model.listFocus == .list) {
+            case .wait: model.recent.enterWaiting = model.query; return
+            case .close:
+                if tools, model.selectedItem != nil { break }   // a Tools row that matches the text still runs
+                Log.info("recent", "⏎ on a path with nothing there: closed")
+                hide()
+                return
+            case .open, .normal: break
+            }
+        }
+        if !tools { recentEnter() } else if let item = model.selectedItem { run(item) }
+    }
 
     /// ⌘F (or ⏎ on the last row of a filtered list): Spotlight for files of ANY date whose name matches the filter, newest first, at most 200,
     /// shown in the same rows. Runs off the main thread (typing never waits); an answer for an older filter text is dropped.

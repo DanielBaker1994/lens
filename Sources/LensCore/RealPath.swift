@@ -203,6 +203,21 @@ public enum RealPath {
         }
     }
 
+    /// What ⏎ does while the filter is a typed path: open a real one, close on a wrong one, wait while the disk hasn't answered.
+    public enum Enter: Equatable, Sendable { case normal, open, close, wait }
+
+    /// - lookup: the answer for this very filter (nil = none yet)
+    /// - movedInList: ↑ ↓ put the cursor on a row the user can see, so a half-typed path keeps what ⏎ does on that row
+    public static func enter(query: String, lookup: Lookup?, movedInList: Bool) -> Enter {
+        guard looksLikePath(query) else { return .normal }
+        switch lookup {
+        case nil, .slow: return .wait
+        case .found: return .open
+        case .missing, .partial: return movedInList ? .normal : .close
+        case .notAPath: return .normal
+        }
+    }
+
     /// After this long without an answer the list says `stillLookingNote`.
     public static let slowAfter: TimeInterval = 2
 

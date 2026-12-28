@@ -26,6 +26,9 @@ final class RecentPillState {
     /// The disk's answer for a filter typed as an absolute path (`RealPath`), read off the main thread; used while `realQuery` is still the filter.
     var real: RealPath.Lookup?
     var realQuery = ""
+    /// ⏎ pressed before the disk answered for this filter: `enterPath` runs when it does.
+    var enterWaiting: String?
+    @ObservationIgnored var enterPath: () -> Void = {}
     /// ⌘⇧P: the right-hand preview pane (`filename | preview`), on by default; the choice is kept across launches.
     var showPreview: Bool = UserDefaults.standard.object(forKey: RecentPillState.previewKey) as? Bool ?? true {
         didSet { UserDefaults.standard.set(showPreview, forKey: RecentPillState.previewKey) }
@@ -45,7 +48,7 @@ final class RecentPillState {
     @ObservationIgnored var enter: () -> Void = {}
     @ObservationIgnored var menu: () -> NSMenu? = { nil }
 
-    func reset() { rename = nil; ask = nil; marks = []; note = nil; found = nil; foundQuery = ""; foundTotal = 0; searching = nil; real = nil; realQuery = "" }
+    func reset() { rename = nil; ask = nil; marks = []; note = nil; found = nil; foundQuery = ""; foundTotal = 0; searching = nil; real = nil; realQuery = ""; enterWaiting = nil }
 }
 
 extension PaletteModel {
@@ -110,6 +113,7 @@ extension PaletteModel {
             selected = 0; listFocus = .filter
         }
         onLayout?()
+        if recent.enterWaiting == q { recent.enterWaiting = nil; recent.enterPath() }
     }
 
     var shotFiles: [ShotList.File] { ShotsService.shared.files(config: config) }
@@ -129,6 +133,7 @@ extension PaletteModel {
     var recentEnter: RecentEnter {
         let how = RecentEnter.resolve(bundleID: ctx.bundleID, url: ctx.url)
         let t = recentTargets
+        if !t.isEmpty, t.allSatisfy(\.fromDisk) { return .open }   // a typed path opens in every app (⌘K still attaches / pastes)
         if !t.isEmpty, t.allSatisfy(\.isDirectory) { return .open }   // a folder found by its path opens in Finder
         guard how == .pastePath else { return how }
         return !t.isEmpty && t.allSatisfy { LensApp.isImageFile($0.path) || $0.isDirectory } ? .open : how
