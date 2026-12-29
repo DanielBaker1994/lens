@@ -14,7 +14,7 @@
 
 ## Open items
 1. File-card "Download this file": detection works, AXPress fails (debug ONLY by inspecting; never press everything:
-   see memory feedback_never_bulk_press_ui). Prefer the UTM VM / a Lens-owned page.
+   see memory feedback_never_bulk_press_ui). Prefer testbox / a Lens-owned page.
 2. Webex attach landing as a compose attachment: unverified (no signed-in Webex; the user won't give an email/account).
 3. Act on the review's top findings after the user agrees.
 
@@ -22,4 +22,4 @@
 - Mock Webex API: `scratchpad/webexmock/mock.py` on 127.0.0.1:8732 (Bearer test-token);
   `LENS_CONFIG=scratchpad/webex-test.toml LENS_WEBEX_TOKEN=test-token`.
 - Test page: `scratchpad/lens-test.html` served on 127.0.0.1:8731.
-- VM: `ssh utm-ubuntu` (`utmctl start ubuntu-usb`).
+- Test server: `ssh testbox` (from the Mac; `utm` inside `lens-test`).

@@ -42,7 +42,7 @@ verify on the live app. The user is asleep: never ask questions, decide and keep
 cd ~/src/lens && . Tests/live/cap.sh && build && serve && relaunch   # helpers, Outlook Web copy on :8733, Lens with LENS_DEV=1
 nav reply; focusbody; $L dev-run fix-grammar-email; waitlog "html exit"; shot preview; $L dev-accept; waitlog "paste: done"
 python3 Tests/live/webexmock/mock.py &                                # mock Webex API (127.0.0.1:8732, token test-token)
-ssh utm-ubuntu true                                                   # UTM test VM for scp (utmctl start ubuntu-usb)
+ssh testbox true                                                      # test server for scp
 ```
 
 - **macOS screen-capture dialog** ("Lens is requesting to bypass the system private window picker…", Allow / Open

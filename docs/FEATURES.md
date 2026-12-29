@@ -290,7 +290,7 @@ tested. "Copy" = the Outlook Web copy in `Tests/fixtures/` (real Outlook Web mar
 #### Download a file via scp…
 - **Offered:** anywhere in the terminal.
 - **You:** pick the server → type the path on the server. **Result:** as above.
-- **Tested:** against the UTM test VM: second copy became " (2)", unreachable host failed after 10 s.
+- **Tested:** against the test server: second copy became " (2)", unreachable host failed after 10 s.
 
 #### SSH to server… (added 2026-12-09)
 - **Offered:** in every terminal (Ghostty, Terminal, iTerm, Rex). Typing `ssh` or a server's name finds
@@ -315,8 +315,7 @@ tested. "Copy" = the Outlook Web copy in `Tests/fixtures/` (real Outlook Web mar
 - **SCP to or from a `[pam]` server:** after ⏎ on the SCP line, the same Password box once (skipped while a
   shared connection is open); the connection opens with it through `Lens pam-run` (sshpass), the copy reuses it.
 - **CLI:** `Lens ssh-space SERVER [PANES]` (password from stdin, no echo).
-- **Tested:** `Tests/vm/cases/ssh-space.sh` against utm-ubuntu (CLI and palette, rc file, a password-only user with a
-  random password full of shell characters, wrong password).
+- **Tested:** `Tests/vm/cases/ssh-space.sh` against testbox (CLI and palette, rc file). The password paths have unit tests only.
 
 ### 4.4 Finder (files selected)
 
@@ -425,7 +424,7 @@ clipboard history, window management, Confluence.
 | Grammar fast Thread context (Outlook Web fixtures) | tested in the VM (compose quote, reading pane, stub agent); desktop Outlook untested; a real Sonnet round trip checked by hand only |
 | Real Outlook Web (signed in), Outlook desktop | untested |
 | Webex rows | mock API only; refusal path on the real (signed-out) app |
-| scp | tested against the UTM VM; passphrase panel + shared connection: `Tests/vm/cases/scp-reuse.sh` (3 runs in a row) |
+| scp | tested against the test server; passphrase panel + shared connection: `Tests/vm/cases/scp-reuse.sh` (3 runs in a row) |
 | Lens button, popup size / place | `Tests/vm/cases/popup.sh` over the Outlook Web copy: edge, 42 % down, × on hover, list beside it, preview; Finder: click, ×, comes back |
 | Work Mac (fresh install from the release) | untested |
 

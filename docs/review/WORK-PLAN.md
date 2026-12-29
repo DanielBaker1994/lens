@@ -14,7 +14,7 @@ cat docs/review/WORK-PLAN.md      # this file: what I do, what is done, what I n
    its own log, and is killed when its time is up. You never need to press Stop.
 4. **Nothing touches your Mac's screen or keychain:** VM builds go to `~/Library/Caches/LensBuild/vm/stage`, signed
    ad-hoc. Your `Lens.app`, its permissions and your keychain are never touched. All GUI tests run in the Tart VM
-   `lens-test`; scp tests use `utm-ubuntu`.
+   `lens-test`; scp tests use `testbox` (alias `utm` in the VM; older log entries below name the retired `utm-ubuntu`).
 5. **Dialogs inside the VM stay in the VM:** consent dialogs are killed (`UserNotificationCenter`), the Lens passphrase
    dialog is answered by typing. Never escalated to you.
 

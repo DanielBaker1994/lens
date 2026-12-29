@@ -13,7 +13,7 @@
 #   Tests/vm/lens-vm job-status NAME              one-shot status: running/done, recent commits, dirty files, VM disk free
 #   Tests/vm/lens-vm job-fetch NAME               fetch each clone's main into its host repo as branch vm/NAME, then delete the clean clone in the VM
 # The VM (lens-test) is the one shared VM, also used by bansho (macOS 26, login admin/admin, sshd has
-# Accessibility + Screen Recording). scp tests use the UTM VM (utm-ubuntu), never real hosts.
+# Accessibility + Screen Recording). scp tests use testbox (alias utm in the VM), never real hosts.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd -P)

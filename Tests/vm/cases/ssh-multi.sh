@@ -1,5 +1,5 @@
 # ssh-multi: "SSH to server…" and the terminal context with SEVERAL Rex sessions open, against `selftest` only
-# (the VM's own sshd, Tests/vm/README.md), in sessions it makes and kills itself. ssh-space.sh needs the utm VM; this one does not.
+# (the VM's own sshd, Tests/vm/README.md), in sessions it makes and kills itself. ssh-space.sh needs testbox; this one does not.
 #   1. two decoy sessions (dirA, dirB, other folders) exist; `Lens ssh-space selftest 3 --run "echo PANE1 | echo PANE2"` run
 #      from INSIDE a decoy block ($REX_BLOCK set) still makes one session "selftest", 3 blocks stacked, every block logged in,
 #      PANE1 / PANE2 typed in the first two blocks of THAT session (never in a decoy), the decoys untouched

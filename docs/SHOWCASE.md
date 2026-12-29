@@ -460,7 +460,7 @@ This roadmap tracks what is **already shipped** versus the remaining milestones 
 
 | Area | Idea | Notes |
 |---|---|---|
-| **Live SSH Pane VM Integration** | Add automated VM test against `utm-ubuntu` for live SSH remote path download | Unit-tested today via real `rex` JSON fixtures |
+| **Live SSH Pane VM Integration** | Add automated VM test against `testbox` for live SSH remote path download | Unit-tested today via real `rex` JSON fixtures |
 
 ---
 

@@ -1,5 +1,5 @@
 # upload-sets: Upload files › Pick files jumps into file sets and folders; marks from every source make one upload.
-# Against utm-ubuntu only (192.168.64.1:2222, Tests/vm/README.md).
+# Against testbox only (alias utm, Tests/vm/README.md).
 #   1. CLI: `Lens sets upload shots --to utm:DIR/cli`: the folder is made, the 2 present files land, the missing one not
 #   2. palette: the FILE SETS section shows (count logged); → opens "shots" (all marked), Space drops one, ← back;
 #      → opens the folder `sub/` on screen, ⌃A marks its 2 files, ← back; ⏎ → utm → DIR/mix: exactly those 3 land
@@ -22,7 +22,7 @@ printf '#!/bin/sh\necho %s\n' "${UTM_PASSPHRASE:-lens-pass}" > $T/ap.sh; chmod 7
 SSH_ASKPASS=$T/ap.sh SSH_ASKPASS_REQUIRE=force DISPLAY=:0 ssh-add ~/.ssh/utm_pass </dev/null 2>/dev/null
 rm -f $T/ap.sh
 if ! ssh -o BatchMode=yes -o ConnectTimeout=8 utm true 2>/dev/null; then
-  echo "FAIL utm-ubuntu not reachable (192.168.64.1:2222)"; echo "FAIL (1)"; exit 1
+  echo "FAIL testbox (alias utm) not reachable"; echo "FAIL (1)"; exit 1
 fi
 
 for f in s1.png s2.png d1.txt d2.txt; do echo "$f $TAG" > $T/files/$f; done

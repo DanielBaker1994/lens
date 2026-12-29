@@ -14,8 +14,7 @@ review them, and land them on `main` in `~/src/lens`. Read first: `docs/review/W
 
 - Never ask the owner anything while they're away; decide, log the decision in `WORK-PLAN.md` §4, keep going.
 - Never run GUI tests or drive apps on the Mac's own screen; never ssh to the owner's real hosts. GUI tests: VM.
-  scp tests: `utm` inside the VM (= `utm-ubuntu` through the host port forward 192.168.64.1:2222, passphrase key,
-  passphrase `lens-pass`).
+  scp tests: `utm` inside the VM (= `testbox`, see `Tests/vm/README.md`).
 - Run everything on the Mac through `Tests/vm/lens-vm` (allowed in `.claude/settings.local.json`: no approval prompts).
 - A blocker: lead with the complete fix; dialogs inside the VM are killed (`pkill -x UserNotificationCenter`) or typed
   into, never escalated. Short, plain reports; commit locally, never push.
