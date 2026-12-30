@@ -1976,6 +1976,9 @@ pub struct ShotState {
     pub grid_size: i64,
     #[serde(default)]
     pub grid: bool,
+    /// The merge style last picked on the strip (else `[screenshot] merge-style`).
+    #[serde(default, skip_serializing_if = "Option::is_none", rename = "mergeStyle")]
+    pub merge_style: Option<String>,
 }
 
 impl Default for ShotState {
@@ -1989,6 +1992,7 @@ impl Default for ShotState {
             last_region: None,
             grid_size: 10,
             grid: false,
+            merge_style: None,
         }
     }
 }

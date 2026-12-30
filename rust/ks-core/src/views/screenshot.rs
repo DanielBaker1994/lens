@@ -108,9 +108,11 @@ pub fn output_size(crop: Rect, scale: f64) -> (i64, i64) {
 /// `[screenshot] merge-*`: how Recents ▸ Shift-click stacks screenshots.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MergeConfig {
-    /// `merge-style`: "aurora" (glass cards on a colour glow, the default) or
-    /// "plain" (`merge-background` + `merge-border-*`).
-    pub glass: bool,
+    /// `merge-style`: aurora (default), frost, graphite: glass cards on that
+    /// backdrop; plain: `merge-background` + `merge-border-*`.
+    pub style: MergeStyle,
+    /// `merge-label-color` was given: every style keeps it.
+    pub own_label: bool,
     /// Space between stacked screenshots (points).
     pub gap: f64,
     /// The left column that holds each screenshot's number (points).
@@ -148,7 +150,8 @@ pub struct MergeConfig {
 impl Default for MergeConfig {
     fn default() -> Self {
         MergeConfig {
-            glass: true,
+            style: MergeStyle::Aurora,
+            own_label: false,
             gap: 16.0,
             gutter: 44.0,
             label_size: 18.0,
@@ -169,6 +172,47 @@ impl Default for MergeConfig {
     }
 }
 
+/// How a merged stack is dressed (`merge-style`, the strip's swatches).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MergeStyle {
+    Aurora,
+    Frost,
+    Graphite,
+    Plain,
+}
+
+impl MergeStyle {
+    pub const ALL: [MergeStyle; 4] = [MergeStyle::Aurora, MergeStyle::Frost, MergeStyle::Graphite, MergeStyle::Plain];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            MergeStyle::Aurora => "Aurora",
+            MergeStyle::Frost => "Frost",
+            MergeStyle::Graphite => "Graphite",
+            MergeStyle::Plain => "Plain",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<MergeStyle> {
+        Self::ALL.into_iter().find(|m| m.name().eq_ignore_ascii_case(s.trim()))
+    }
+
+    /// The number beads' colour.
+    pub fn bead(self) -> ShotColor {
+        match self {
+            MergeStyle::Aurora => aurora_bead(),
+            MergeStyle::Frost => hex("#cdd7f0"),
+            MergeStyle::Graphite => hex("#f0a000"),
+            MergeStyle::Plain => hex("#ffc400"),
+        }
+    }
+}
+
+/// Screenshot mode's accent (Copy Text is blue).
+pub fn screenshot_red() -> ShotColor {
+    hex("#ff3b57")
+}
+
 /// The number beads' colour in the aurora style.
 pub fn aurora_bead() -> ShotColor {
     ShotColor::from_hex("#7850eb").unwrap_or(ShotColor::BLACK)
@@ -182,10 +226,17 @@ const GLASS_GUTTER: f64 = 48.0;
 const GLASS_BEAD: f64 = 17.0;
 
 impl MergeConfig {
+    pub fn set_style(&mut self, style: MergeStyle) {
+        self.style = style;
+        if !self.own_label {
+            self.label_color = style.bead();
+        }
+    }
+
     /// The stack for `sizes` in this style; `px` = screenshot pixels per point.
     /// One picture is never framed.
     pub fn layout(&self, sizes: &[(f64, f64)], horizontal: bool, numbers: bool, px: f64) -> MergeLayout {
-        if !self.glass || sizes.len() < 2 {
+        if self.style == MergeStyle::Plain || sizes.len() < 2 {
             let gutter = if numbers { self.gutter * px } else { 0.0 };
             return merge_layout(sizes, horizontal, gutter, self.gap * px, self.gap * px);
         }
@@ -197,6 +248,7 @@ impl MergeConfig {
             *r = Rect::new(r.x + card, r.y + card, r.w - 2.0 * card, r.h - 2.0 * card);
         }
         l.card = card;
+        l.style = self.style;
         l
     }
 }
@@ -221,6 +273,7 @@ pub struct MergeLayout {
     pub images: Vec<Rect>,
     /// The number cell left of each image (gutter width × image height).
     pub labels: Vec<Rect>,
+    pub style: MergeStyle,
     /// The glass card around each screenshot (0 = the plain style).
     pub card: f64,
     /// The number column's width (horizontal: the strip's height).
@@ -249,7 +302,7 @@ pub fn merge_layout(sizes: &[(f64, f64)], horizontal: bool, gutter: f64, gap: f6
             images.push(Rect::new(x, pad + gutter, w, h));
             x += w;
         }
-        return MergeLayout { width: x + pad, height: pad + gutter + row_h + pad, images, labels, card: 0.0, gutter, horizontal };
+        return MergeLayout { width: x + pad, height: pad + gutter + row_h + pad, images, labels, card: 0.0, gutter, horizontal, style: MergeStyle::Plain };
     }
     let col_w = sizes.iter().map(|s| s.0).fold(0.0, f64::max);
     let mut y = pad;
@@ -271,6 +324,7 @@ pub fn merge_layout(sizes: &[(f64, f64)], horizontal: bool, gutter: f64, gap: f6
         card: 0.0,
         gutter,
         horizontal,
+        style: MergeStyle::Plain,
     }
 }
 
@@ -384,6 +438,9 @@ pub struct MergeStripLayout {
     pub direction: [Rect; 2],
     /// Toggle numbered discs on/off in the merged image.
     pub numbers: Rect,
+    /// One swatch per `MergeStyle::ALL`, then the picked one's name below.
+    pub styles: [Rect; 4],
+    pub style_name: Rect,
     /// One row per slot, top to bottom (slot 0 = photo 1).
     pub rows: Vec<Rect>,
 }
@@ -398,6 +455,8 @@ impl MergeStrip {
     pub const TOGGLE: f64 = 24.0;
     pub const PAD: f64 = 8.0;
     pub const HINT: f64 = 22.0;
+    pub const SWATCH: f64 = 28.0;
+    pub const NAME: f64 = 16.0;
     pub const ROW: f64 = 84.0;
     pub const MIN_ROW: f64 = 28.0;
     pub const GAP: f64 = 6.0;
@@ -417,7 +476,7 @@ impl MergeStrip {
             return None;
         }
         let avail = (bounds.h - top - 2.0 * Self::INSET).max(1.0);
-        let chrome = 2.0 * Self::PAD + Self::HINT + Self::TOGGLE + 4.0 + Self::TOGGLE + Self::GAP;
+        let chrome = 2.0 * Self::PAD + Self::HINT + Self::TOGGLE + 4.0 + Self::TOGGLE + Self::GAP + Self::SWATCH + Self::NAME + Self::GAP;
         let per = ((avail - chrome + Self::GAP) / n as f64 - Self::GAP).floor();
         let row = per.clamp(Self::MIN_ROW, Self::ROW);
         let h = chrome + n as f64 * row + (n as f64 - 1.0) * Self::GAP;
@@ -431,7 +490,12 @@ impl MergeStrip {
             Rect::new(x0 + Self::PAD + half, hint.max_y(), iw - half, Self::TOGGLE),
         ];
         let numbers = Rect::new(x0 + Self::PAD, hint.max_y() + Self::TOGGLE + 4.0, iw, Self::TOGGLE);
-        let top = numbers.max_y() + Self::GAP;
+        let each = ((iw - 3.0 * 4.0) / 4.0).floor();
+        let styles = std::array::from_fn(|i| {
+            Rect::new(x0 + Self::PAD + i as f64 * (each + 4.0), numbers.max_y() + Self::GAP, each, Self::SWATCH)
+        });
+        let style_name = Rect::new(x0 + Self::PAD, numbers.max_y() + Self::GAP + Self::SWATCH, iw, Self::NAME);
+        let top = style_name.max_y() + Self::GAP;
         let rows = (0..n)
             .map(|i| {
                 Rect::new(
@@ -442,7 +506,7 @@ impl MergeStrip {
                 )
             })
             .collect();
-        Some(MergeStripLayout { strip, hint, direction, numbers, rows })
+        Some(MergeStripLayout { strip, hint, direction, numbers, styles, style_name, rows })
     }
 
     /// The row under `p`.
@@ -726,7 +790,7 @@ impl Default for ScreenshotConfig {
     fn default() -> Self {
         ScreenshotConfig {
             enabled: true,
-            ui_color: aurora_bead(),
+            ui_color: screenshot_red(),
             contrast_color: hex("#0e1028"),
             contrast_opacity: 190,
             draw_color: hex("#ff0000"),
@@ -902,15 +966,16 @@ impl ScreenshotConfig {
         c.preview = b("preview", true);
         c.undo_limit = i("undo-limit", 100, 1, 1000);
         let md = MergeConfig::default();
-        let glass = !s("merge-style", "aurora").eq_ignore_ascii_case("plain");
-        let bead = if glass { aurora_bead() } else { ShotColor::from_hex("#ffc400").unwrap_or(ShotColor::WHITE) };
+        let style = MergeStyle::parse(&s("merge-style", "aurora")).unwrap_or(MergeStyle::Aurora);
+        let own_label = e.get("merge-label-color").and_then(|v| ShotColor::from_hex(v.trim())).is_some();
         c.merge = MergeConfig {
-            glass,
+            style,
+            own_label,
             gap: i("merge-gap", md.gap as i64, 0, 200) as f64,
             gutter: i("merge-gutter", md.gutter as i64, 0, 200) as f64,
             label_size: i("merge-label-size", md.label_size as i64, 8, 96) as f64,
             background: col("merge-background", md.background),
-            label_color: col("merge-label-color", bead),
+            label_color: col("merge-label-color", style.bead()),
             border_width: i("merge-border-width", md.border_width as i64, 0, 20) as f64,
             border_color: col("merge-border-color", md.border_color),
             max_scale: i("merge-max-scale", md.max_scale as i64, 1, 6) as f64,
@@ -3061,6 +3126,11 @@ impl ShotSession {
             self.chrome_press = Some(ChromePress::Dead);
             return true;
         }
+        if let Some(i) = l.styles.iter().position(|r| r.contains_point(p)) {
+            self.set_merge_style(MergeStyle::ALL[i]);
+            self.chrome_press = Some(ChromePress::Dead);
+            return true;
+        }
         match MergeStrip::row_at(&l, p) {
             Some(i) => {
                 if let Some(m) = self.merge.as_mut() {
@@ -3110,6 +3180,20 @@ impl ShotSession {
         let h = m.horizontal;
         let want = !m.show_numbers;
         self.rebuild_merge(&order, h, want)
+    }
+
+    /// A strip swatch: redress the stack, and keep that style for next time.
+    #[cfg(target_os = "macos")]
+    pub fn set_merge_style(&mut self, style: MergeStyle) -> bool {
+        let Some(m) = self.merge.as_ref() else { return false };
+        if self.cfg.merge.style == style {
+            return false;
+        }
+        let (order, h, nums): (Vec<usize>, bool, bool) = ((0..m.images.len()).collect(), m.horizontal, m.show_numbers);
+        self.cfg.merge.set_style(style);
+        self.state.merge_style = Some(style.name().to_lowercase());
+        self.save_state();
+        self.rebuild_merge(&order, h, nums)
     }
 
     /// Rebuild a merged stack with its photos in `order` (`order[slot]` =
@@ -3193,7 +3277,11 @@ impl ShotSession {
         for o in self.doc.objects.iter_mut() {
             if o.tool == ShotTool::Counter && o.fixed_number && o.number >= 1 && (o.number as usize) <= n {
                 // A slot number: it stays "k" and goes to slot k's cell.
-                o.points = labels[o.number as usize - 1].points.clone();
+                let l = &labels[o.number as usize - 1];
+                o.points = l.points.clone();
+                if m.layout.style != layout.style {
+                    (o.color, o.glass, o.size) = (l.color, l.glass, l.size);
+                }
                 continue;
             }
             let b = o.bbox();
@@ -6332,8 +6420,8 @@ pub(crate) mod shot_cg {
         set_fill(ctx, background);
         CGContext::fill_rect(Some(ctx), cg_rect(Rect::new(0.0, 0.0, canvas_w as f64, canvas_h as f64)));
         if layout.card > 0.0 {
-            // The glow's colour everywhere, so no seam shows at the stack's edge.
-            set_fill(ctx, AURORA_BASE());
+            // Outside the stack is only ever seen dimmed: dark for every style.
+            set_fill(ctx, rgb(14, 16, 40, 1.0));
             CGContext::fill_rect(Some(ctx), cg_rect(Rect::new(0.0, 0.0, canvas_w as f64, canvas_h as f64)));
         }
         // Into stack pixels.
@@ -6357,13 +6445,84 @@ pub(crate) mod shot_cg {
         CGBitmapContextCreateImage(Some(ctx)).map(|i| i.into())
     }
 
-    #[allow(non_snake_case)]
-    fn AURORA_BASE() -> ShotColor {
-        rgb(14, 16, 40, 1.0)
-    }
-
     fn rgb(r: u8, g: u8, b: u8, a: f64) -> ShotColor {
         ShotColor::new_a(r as f64 / 255.0, g as f64 / 255.0, b as f64 / 255.0, a)
+    }
+
+    /// One glass style's colours.
+    struct Look {
+        base: ShotColor,
+        /// (x, y) as fractions of the stack.
+        glows: Vec<(f64, f64, ShotColor)>,
+        tint: ShotColor,
+        thread: ShotColor,
+        shadow: f64,
+    }
+
+    fn look(style: super::MergeStyle) -> Look {
+        match style {
+            super::MergeStyle::Frost => Look {
+                base: rgb(226, 232, 244, 1.0),
+                glows: vec![
+                    (0.0, 0.0, rgb(150, 200, 255, 0.86)),
+                    (1.0, 0.25, rgb(215, 180, 255, 0.78)),
+                    (0.05, 0.7, rgb(165, 240, 220, 0.78)),
+                    (1.0, 1.0, rgb(255, 200, 185, 0.82)),
+                ],
+                tint: ShotColor::WHITE.with_alpha(0.42),
+                thread: ShotColor::WHITE.with_alpha(0.95),
+                shadow: 0.24,
+            },
+            super::MergeStyle::Graphite => Look {
+                base: rgb(20, 21, 24, 1.0),
+                glows: vec![
+                    (0.1, 0.0, rgb(120, 128, 145, 0.47)),
+                    (1.0, 0.5, rgb(255, 185, 40, 0.28)),
+                    (0.0, 0.95, rgb(90, 110, 140, 0.43)),
+                ],
+                tint: ShotColor::WHITE.with_alpha(0.09),
+                thread: rgb(255, 196, 0, 0.5),
+                shadow: 0.5,
+            },
+            _ => Look {
+                base: rgb(14, 16, 40, 1.0),
+                glows: vec![
+                    (0.0, 0.05, rgb(56, 120, 255, 0.85)),
+                    (1.0, 0.3, rgb(170, 70, 240, 0.78)),
+                    (0.1, 0.65, rgb(20, 200, 190, 0.66)),
+                    (0.95, 0.95, rgb(255, 90, 150, 0.62)),
+                ],
+                tint: ShotColor::WHITE.with_alpha(0.13),
+                thread: ShotColor::WHITE.with_alpha(0.42),
+                shadow: 0.45,
+            },
+        }
+    }
+
+    /// A style's backdrop in miniature, for the strip's swatch.
+    pub(super) fn style_swatch(ctx: &CGContext, r: Rect, style: super::MergeStyle) {
+        let path = rounded(r, 6.0);
+        CGContext::save_g_state(Some(ctx));
+        CGContext::begin_path(Some(ctx));
+        CGContext::add_path(Some(ctx), Some(&path));
+        CGContext::clip(Some(ctx));
+        if style == super::MergeStyle::Plain {
+            set_fill(ctx, rgb(62, 62, 66, 1.0));
+            CGContext::fill_rect(Some(ctx), cg_rect(r));
+        } else {
+            let l = look(style);
+            set_fill(ctx, l.base);
+            CGContext::fill_rect(Some(ctx), cg_rect(r));
+            for (fx, fy, c) in l.glows {
+                let Some(g) = gradient(&[c, c.with_alpha(0.0)]) else { continue };
+                let at = objc2_core_foundation::CGPoint { x: r.x + fx * r.w, y: r.y + fy * r.h };
+                CGContext::draw_radial_gradient(Some(ctx), Some(&g), at, 0.0, at, r.w * 0.9, CGGradientDrawingOptions::empty());
+            }
+            set_fill(ctx, style.bead());
+            let d = r.h * 0.36;
+            CGContext::fill_ellipse_in_rect(Some(ctx), cg_rect(Rect::new(r.mid_x() - d / 2.0, r.mid_y() - d / 2.0, d, d)));
+        }
+        CGContext::restore_g_state(Some(ctx));
     }
 
     /// A gradient through evenly spaced `stops`.
@@ -6428,23 +6587,19 @@ pub(crate) mod shot_cg {
         let (w, h) = (l.width, l.height);
         CGContext::save_g_state(Some(ctx));
         CGContext::clip_to_rect(Some(ctx), cg_rect(Rect::new(0.0, 0.0, w, h)));
-        // (x, y, radius) as fractions of the stack.
-        let glows = [
-            (0.0, 0.05, 1.0, rgb(56, 120, 255, 0.85)),
-            (1.0, 0.3, 0.9, rgb(170, 70, 240, 0.78)),
-            (0.1, 0.65, 1.0, rgb(20, 200, 190, 0.66)),
-            (0.95, 0.95, 1.0, rgb(255, 90, 150, 0.62)),
-        ];
-        for (fx, fy, fr, c) in glows {
+        let look = look(l.style);
+        set_fill(ctx, look.base);
+        CGContext::fill_rect(Some(ctx), cg_rect(Rect::new(0.0, 0.0, w, h)));
+        for &(fx, fy, c) in &look.glows {
             let Some(g) = gradient(&[c, c.with_alpha(c.a * 0.55), c.with_alpha(0.0)]) else { continue };
             let at = objc2_core_foundation::CGPoint { x: fx * w, y: fy * h };
             // As wide as the stack, and never a dot on a long thin one.
-            let radius = fr * w.max(h * 0.45).min(w * 2.0).max(h.min(w));
+            let radius = w.max(h * 0.45).min(w * 2.0).max(h.min(w));
             CGContext::draw_radial_gradient(Some(ctx), Some(&g), at, 0.0, at, radius, CGGradientDrawingOptions::empty());
         }
         if l.gutter > 0.0 && l.labels.len() > 1 {
             let (a, z) = (l.number_center(0), l.number_center(l.labels.len() - 1));
-            set_stroke(ctx, ShotColor::WHITE.with_alpha(0.42));
+            set_stroke(ctx, look.thread);
             CGContext::set_line_width(Some(ctx), 2.0 * px);
             CGContext::begin_path(Some(ctx));
             CGContext::move_to_point(Some(ctx), a.x, a.y);
@@ -6454,12 +6609,12 @@ pub(crate) mod shot_cg {
         for (img, r) in images.iter().zip(&l.images) {
             let card = r.inset(-l.card, -l.card);
             let outline = rounded(card, 15.0 * px);
-            drop_shadow(ctx, &outline, card, 0.45, 26.0 * px, 8.0 * px, fit);
+            drop_shadow(ctx, &outline, card, look.shadow, 26.0 * px, 8.0 * px, fit);
             CGContext::save_g_state(Some(ctx));
             CGContext::begin_path(Some(ctx));
             CGContext::add_path(Some(ctx), Some(&outline));
             CGContext::clip(Some(ctx));
-            set_fill(ctx, ShotColor::WHITE.with_alpha(0.13));
+            set_fill(ctx, look.tint);
             CGContext::fill_rect(Some(ctx), cg_rect(card));
             fade(ctx, ShotColor::WHITE.with_alpha(0.13), ShotColor::WHITE.with_alpha(0.0), card.y, card.y + card.h.min(45.0 * px));
             CGContext::restore_g_state(Some(ctx));
@@ -6478,7 +6633,9 @@ pub(crate) mod shot_cg {
     /// The accent's lighter end: aurora runs blue → violet, any other
     /// `ui-color` just brightens.
     fn lighter(c: ShotColor) -> ShotColor {
-        if c == super::aurora_bead() {
+        if c == super::screenshot_red() {
+            rgb(255, 142, 104, c.a)
+        } else if c == super::aurora_bead() {
             rgb(120, 190, 255, c.a)
         } else {
             c.mixed(&ShotColor::WHITE, 0.3)
@@ -7731,6 +7888,10 @@ mod overlay {
             let on = !in_recent && (i == 0) == session.text_mode;
             if on {
                 super::shot_cg::accent(ctx, r, r.h / 2.0, if i == 0 { SHOT_TEXT_BLUE } else { session.cfg.ui_color });
+            } else if session.mouse.is_some_and(|(md, mp)| md == d && r.contains_point(mp)) {
+                // Hovered: a tint of the mode it would switch to.
+                let c = if i == 0 { SHOT_TEXT_BLUE } else { session.cfg.ui_color };
+                fill_round(ctx, r, r.h / 2.0, c.with_alpha(0.38));
             }
             let fg = if on { ShotColor::WHITE } else { ShotColor::WHITE.with_alpha(0.75) };
             let tw = shot_cg::measure_text_width(title, 16.0, true);
@@ -8537,6 +8698,12 @@ mod overlay {
             fg.with_alpha(if m.show_numbers { 1.0 } else { 0.65 }),
             m.show_numbers,
         );
+        for (style, r) in super::MergeStyle::ALL.into_iter().zip(l.styles) {
+            shot_cg::style_swatch(ctx, r, style);
+            let on = style == cfg.merge.style;
+            stroke_round(ctx, r, 6.0, ShotColor::WHITE.with_alpha(if on { 1.0 } else { 0.25 }), if on { 2.0 } else { 1.0 });
+        }
+        draw_text_centered(ctx, cfg.merge.style.name(), l.style_name, 10.0, fg.with_alpha(0.85), false);
         let order = super::merge_preview_order(m.images.len(), m.drag);
         let dragged = m.drag.map(|(from, _)| from);
         for (slot, row) in l.rows.iter().enumerate() {
@@ -11324,8 +11491,11 @@ impl ScreenshotController {
         // with the Recents grid), instead of aborting it.
         self.dismiss_overlay();
         let parent = self.session.take().filter(|p| !p.finished);
-        let cfg = ScreenshotConfig::load();
+        let mut cfg = ScreenshotConfig::load();
         self.config = cfg.clone();
+        if let Some(style) = ShotState::load(&self.state_path).merge_style.as_deref().and_then(MergeStyle::parse) {
+            cfg.merge.set_style(style);
+        }
         let m = &cfg.merge;
         // Gutter / gap / label are points on a `px` display: the stack is
         // built in screenshot pixels.
@@ -13735,11 +13905,11 @@ mod tests {
         assert_eq!(c.merge.background, ShotColor::from_hex("#ffffff").unwrap());
         assert_eq!(c.merge.hint, "", "an empty hint hides it");
         assert_eq!(c.merge.label_size, 18.0, "default");
-        assert!(c.merge.glass, "aurora is the default style");
+        assert_eq!(c.merge.style, MergeStyle::Aurora, "the default");
         assert_eq!(c.merge.label_color, aurora_bead());
         e.insert("merge-style".to_string(), "plain".to_string());
         let plain = ScreenshotConfig::from_entries(&e).merge;
-        assert!(!plain.glass);
+        assert_eq!(plain.style, MergeStyle::Plain);
         assert_eq!(plain.label_color, ShotColor::from_hex("#ffc400").unwrap(), "plain keeps the amber numbers");
         assert_eq!(c.merge.border_width, 1.0);
         assert!(!c.merge.horizontal, "vertical by default");
@@ -13767,6 +13937,23 @@ mod tests {
             }
         }
         assert_eq!(m.layout(&sizes[..1], false, false, 2.0).card, 0.0, "one picture is never framed");
+    }
+
+    #[test]
+    fn every_merge_style_has_a_name_a_bead_and_a_swatch() {
+        let mut m = MergeConfig::default();
+        for style in MergeStyle::ALL {
+            assert_eq!(MergeStyle::parse(style.name()), Some(style));
+            m.set_style(style);
+            assert_eq!(m.label_color, style.bead());
+            let l = m.layout(&[(100.0, 50.0), (100.0, 50.0)], false, true, 2.0);
+            assert_eq!(l.card > 0.0, style != MergeStyle::Plain);
+        }
+        m.own_label = true;
+        m.set_style(MergeStyle::Aurora);
+        assert_eq!(m.label_color, MergeStyle::Plain.bead(), "a chosen colour stays");
+        let l = MergeStrip::layout(Rect::new(0.0, 0.0, 1440.0, 900.0), 25.0, 30.0, 3).unwrap();
+        assert!(l.styles.iter().all(|r| l.strip.contains_point(Point::new(r.mid_x(), r.mid_y())) && r.max_y() <= l.rows[0].y));
     }
 
     #[test]
