@@ -2851,6 +2851,7 @@ impl ShotSession {
         o.open_arrow = self.cfg.arrow_style == 1;
         o.reversed = self.cfg.reverse_arrow;
         o.outline = self.cfg.counter_outline;
+        o.glass = t == ShotTool::Counter;
         o.secure = !self.cfg.insecure_pixelate;
         o.style = self.state.style.clone();
         if t == ShotTool::Counter {
@@ -6691,6 +6692,18 @@ pub(crate) mod shot_cg {
         CGContext::restore_g_state(Some(ctx));
     }
 
+    /// The pointer of a glass bead: the current path, lit like the bead and
+    /// edged like glass. `span` is what the gradient runs over.
+    fn glaze_tail(ctx: &CGContext, color: ShotColor, span: Rect) {
+        let Some(path) = CGContext::path(Some(ctx)) else { return };
+        CGContext::begin_path(Some(ctx));
+        vertical_fill(ctx, &path, span, lighter(color), color);
+        CGContext::add_path(Some(ctx), Some(&path));
+        set_stroke(ctx, ShotColor::WHITE.with_alpha(0.55));
+        CGContext::set_line_width(Some(ctx), 1.0);
+        CGContext::stroke_path(Some(ctx));
+    }
+
     /// A number bead: a glass marble in the counter's colour. Points.
     fn draw_bead(ctx: &CGContext, o: &ShotObject, c: Point, r: f64) {
         let circle = Rect::new(c.x - r, c.y - r, 2.0 * r, 2.0 * r);
@@ -6865,7 +6878,11 @@ pub(crate) mod shot_cg {
             CGContext::add_line_to_point(Some(ctx), o.end().x, o.end().y);
             CGContext::add_line_to_point(Some(ctx), c.x + uy * half, c.y - ux * half);
             CGContext::close_path(Some(ctx));
-            CGContext::fill_path(Some(ctx));
+            if o.glass {
+                glaze_tail(ctx, o.color, Rect::new(c.x.min(o.end().x), c.y.min(o.end().y), (o.end().x - c.x).abs(), (o.end().y - c.y).abs().max(r)));
+            } else {
+                CGContext::fill_path(Some(ctx));
+            }
         }
         let circle = Rect::new(c.x - r, c.y - r, 2.0 * r, 2.0 * r);
         if o.glass {
@@ -14222,6 +14239,13 @@ mod tests {
         s.mouse_up(0, Point::new(360.0, 260.0), false, false);
         assert_eq!(s.doc.objects.len(), 2);
         assert_eq!(s.doc.objects[0].start(), Point::new(110.0, 110.0));
+    }
+
+    #[test]
+    fn placed_numbers_are_glass_beads() {
+        let s = session();
+        assert!(s.new_object(ShotTool::Counter, Point::new(0.0, 0.0)).glass);
+        assert!(!s.new_object(ShotTool::Circle, Point::new(0.0, 0.0)).glass);
     }
 
     #[test]
