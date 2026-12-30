@@ -166,10 +166,13 @@ pub enum ShotTool {
     CopyText,
     SizeUp,
     SizeDown,
+    /// Click and drag to move things: what "no drawing tool" is, as a button.
+    Hand,
 }
 
 impl ShotTool {
-    pub const ALL: [ShotTool; 25] = [
+    pub const ALL: [ShotTool; 26] = [
+        ShotTool::Hand,
         ShotTool::Pencil,
         ShotTool::Line,
         ShotTool::Arrow,
@@ -199,7 +202,7 @@ impl ShotTool {
 
     /// Drawing tools fill the bottom edge; actions sit strictly on the top edge
     /// above the selection (separated by `ButtonRing::layout_split`).
-    pub const DEFAULT_BUTTONS: &'static str = "text, selection, arrow, marker, counter, pencil, line, rectangle, circle, pixelate, invert, copy, copy-text, save, pin, record, recent";
+    pub const DEFAULT_BUTTONS: &'static str = "hand, text, selection, arrow, marker, counter, pencil, line, rectangle, circle, pixelate, invert, copy, copy-text, save, pin, record, recent";
 
     pub fn raw_value(&self) -> &'static str {
         match self {
@@ -228,6 +231,7 @@ impl ShotTool {
             ShotTool::CopyText => "copy-text",
             ShotTool::SizeUp => "size-increase",
             ShotTool::SizeDown => "size-decrease",
+            ShotTool::Hand => "hand",
         }
     }
 
@@ -248,7 +252,7 @@ impl ShotTool {
             | ShotTool::Counter
             | ShotTool::Pixelate
             | ShotTool::Invert => ShotToolKind::Draw,
-            ShotTool::Move => ShotToolKind::Mode,
+            ShotTool::Move | ShotTool::Hand => ShotToolKind::Mode,
             ShotTool::Size => ShotToolKind::Info,
             _ => ShotToolKind::Action,
         }
@@ -282,6 +286,7 @@ impl ShotTool {
             ShotTool::Circle => Some('c'),
             ShotTool::Marker => Some('h'),
             ShotTool::Text => Some('t'),
+            ShotTool::Hand => Some('s'),
             ShotTool::Counter => Some('1'),
             ShotTool::Pixelate => Some('b'),
             ShotTool::Invert => Some('i'),
@@ -324,6 +329,7 @@ impl ShotTool {
             ShotTool::CopyText => "text.viewfinder",
             ShotTool::SizeUp => "plus",
             ShotTool::SizeDown => "minus",
+            ShotTool::Hand => "hand.raised",
         }
     }
 
@@ -357,6 +363,7 @@ impl ShotTool {
             ShotTool::Marker => "Highlighter — drag freehand, Shift for straight line (H)",
             ShotTool::Text => "Add text to your capture (T)",
             ShotTool::Counter => "Numbered markers 1, 2, 3 (1)",
+            ShotTool::Hand => "Hand: drag to move things (S)",
             ShotTool::Pixelate => "Set Pixelate as the paint tool (B)",
             ShotTool::Invert => "Set Inverter as the paint tool (I)",
             ShotTool::Size => "Selection size",
@@ -1068,7 +1075,7 @@ impl ButtonRing {
         let mut draw_idx = Vec::new();
         let mut act_idx = Vec::new();
         for (i, t) in buttons.iter().enumerate() {
-            if t.is_drawing() {
+            if t.is_drawing() || *t == ShotTool::Hand {
                 draw_idx.push(i);
             } else {
                 act_idx.push(i);
@@ -1544,28 +1551,20 @@ impl ShotArrow {
     }
 }
 
-/// Text metrics need CoreText; the only formula here is a documented
-/// approximation used by `ShotObject::bbox` for `.text` objects. The exact
-/// `ShotText.font/lines/metrics` pipeline is not ported.
+/// Text box metrics for `ShotObject::bbox`: CoreText, the same lines `draw_text` paints.
 pub struct ShotText;
 
 impl ShotText {
     pub const PADDING: f64 = 5.0;
 
     pub fn box_size(o: &ShotObject) -> Size {
-        let line_height = (o.font_size() * 1.2).ceil();
-        let lines: Vec<&str> = o.text.split('\n').collect();
-        let mut max_w = line_height / 2.0;
-        for l in &lines {
-            let w = l.chars().count() as f64 * o.font_size() * 0.5;
-            if w > max_w {
-                max_w = w;
-            }
+        #[cfg(target_os = "macos")]
+        return crate::views::screenshot::shot_cg::text_object_box(o);
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = o;
+            Size::new(0.0, 0.0)
         }
-        Size::new(
-            max_w.ceil() + ShotText::PADDING * 2.0,
-            line_height * lines.len().max(1) as f64 + ShotText::PADDING * 2.0,
-        )
     }
 }
 
@@ -1974,10 +1973,6 @@ pub struct ShotState {
     pub grid_size: i64,
     #[serde(default)]
     pub grid: bool,
-    /// Last active overlay pill stop (`"text"` = Copy Text, `"screenshot"` = Screenshot, `"recent"` = Recent),
-    /// remembered across Hyper+X opens and restarts (falls back to `[screenshot] start-mode` when unset).
-    #[serde(default, skip_serializing_if = "Option::is_none", rename = "lastStop")]
-    pub last_stop: Option<String>,
 }
 
 impl Default for ShotState {
@@ -1991,7 +1986,6 @@ impl Default for ShotState {
             last_region: None,
             grid_size: 10,
             grid: false,
-            last_stop: None,
         }
     }
 }
@@ -2052,9 +2046,10 @@ mod tests {
     #[test]
     fn ring_defaults_and_tools() {
         let r = ShotTool::ring("", true);
-        assert_eq!(r.len(), 18, "default ring = 17 buttons (11 draw + 6 actions) + the size badge");
-        assert_eq!(r.iter().position(|t| *t == Size), Some(11), "badge after last drawing tool");
+        assert_eq!(r.len(), 19, "default ring = 18 buttons (hand + 12 draw + 6 actions) + the size badge");
+        assert_eq!(r.iter().position(|t| *t == Size), Some(12), "badge after last drawing tool");
         let expected = vec![
+            Hand,
             Text,
             Selection,
             Arrow,
@@ -2067,7 +2062,7 @@ mod tests {
             Pixelate,
             Invert,
         ];
-        assert_eq!(&r[..11], &expected[..]);
+        assert_eq!(&r[..12], &expected[..]);
         assert!(r.contains(&Pin), "pin included in top action bar");
         assert!(r.contains(&Record), "record included in top action bar");
         assert_eq!(ShotTool::for_letter('1'), Some(Counter));
@@ -2083,7 +2078,7 @@ mod tests {
             34.0,
         );
         for (i, t) in buttons.iter().enumerate() {
-            if t.is_drawing() {
+            if t.is_drawing() || *t == Hand {
                 assert!(split.frames[i].min_y() > 540.0, "drawing tool {:?} below selection", t);
             } else {
                 assert!(split.frames[i].max_y() < 300.0, "action {:?} above selection", t);

@@ -69,6 +69,6 @@ Every panel, list, overlay, footer, and `⌘K` Action Menu in Lens must adhere t
 
 ## 8. Remember the User's Last Tab / Position Across Opens & Restarts
 
-- **Bounce back where the user left off:** Any panel or overlay with tabs, scopes, or modes (e.g. `Hyper+Y` `All · Open Tabs · Bookmarks` in `UserDefaults`, `Hyper+X` `Copy Text · Screenshot · Recent` in `screenshot-state.json` `lastStop`) must persist the user's last active tab across opens and app restarts. Someone taking screenshots is far more likely to take another screenshot than switch back to Copy Text.
+- **Bounce back where the user left off:** Any panel or overlay with tabs, scopes, or modes (e.g. `Hyper+Y` `All · Open Tabs · Bookmarks` in `UserDefaults`) must persist the user's last active tab across opens and app restarts. Exception, by the owner's choice: `Hyper+X` never remembers, it always opens on Copy Text (`[screenshot] start-mode`).
 - **Explicit deep-links don't clobber saved state:** Programmatic or one-off triggers (`--recents`, `--last-region`, `--region`, `--text`, or menu deep-links) open directly in the requested mode for that invocation without overwriting the user's remembered default position.
 - **Document deliberate exceptions:** Only skip persistence when content-driven auto-detection is the explicit goal (e.g. `Format Text` auto-detecting JSON/XML/table/SQL from the clipboard).

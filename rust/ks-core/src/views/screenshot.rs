@@ -495,7 +495,8 @@ pub const DEFAULT_USER_COLORS: &str =
 /// label, default text, on the help card)`. Everyday shortcuts (drag, Cmd/Ctrl+C,
 /// Esc, Tab, Undo, Delete) are intentionally omitted so the card stays small and
 /// useful. Each text is overridable with its `[screenshot] help-*` key (rule 3).
-pub const SHORTCUT_KEYS: [(&str, &str, &str, bool); 8] = [
+pub const SHORTCUT_KEYS: [(&str, &str, &str, bool); 9] = [
+    ("help-hand", "S", "Hand: drag to move what you drew", false),
     ("help-window", "W", "Snap selection to window under cursor", true),
     ("help-last-region", "L", "Re-select last capture area", true),
     ("help-record", "V", "Record selection as video (Hyper+X stops)", true),
@@ -2394,26 +2395,14 @@ impl ShotSession {
             .and_then(ShotColor::from_hex)
             .unwrap_or(cfg.highlighter_color);
         let marker_opacity = state.marker_opacity.clamp(0.10, 0.80);
-        // Plain Hyper+X restores the last active pill stop ("text" / "screenshot" / "recent")
-        // from screenshot-state.json, falling back to `[screenshot] start-mode` on first run.
-        // Explicit flags (`--text`, `--region`, `--last-region` / Cmd+T retake, `--recents`)
-        // always honour that request without overwriting the saved Hyper+X stop.
-        let plain_gui = args.mode == ShotMode::Gui
-            && args.region.is_none()
-            && !args.last_region
-            && !args.recents;
-        let (initial_text_mode, initial_recent) = if args.mode == ShotMode::Text {
-            (true, false)
-        } else if plain_gui {
-            match state.last_stop.as_deref() {
-                Some("text") => (true, false),
-                Some("screenshot") => (false, false),
-                Some("recent") => (false, true),
-                _ => (cfg.start_text, false),
-            }
-        } else {
-            (false, false)
-        };
+        // Plain Hyper+X always opens on `[screenshot] start-mode` (Copy Text unless set);
+        // explicit flags (`--region`, `--last-region` / Cmd+T retake, `--recents`) don't.
+        let initial_text_mode = args.mode == ShotMode::Text
+            || (args.mode == ShotMode::Gui
+                && args.region.is_none()
+                && !args.last_region
+                && !args.recents
+                && cfg.start_text);
         let mut s = ShotSession {
             doc: ShotDocument::new(cfg.undo_limit.max(1) as usize),
             color,
@@ -2445,7 +2434,7 @@ impl ShotSession {
             chosen_save_path: None,
             finished: false,
             outcome: None,
-            recent_requested: initial_recent,
+            recent_requested: false,
             record_requested: false,
             open_text_table: false,
             retake_requested: false,
@@ -2567,6 +2556,8 @@ impl ShotSession {
     pub fn set_tool(&mut self, t: Option<ShotTool>) {
         self.commit_text();
         self.move_mode = false;
+        // The hand is "no drawing tool": objects only move in that state.
+        let t = t.filter(|t| *t != ShotTool::Hand);
         self.tool = if t == self.tool { None } else { t };
         self.doc.selected = None;
     }
@@ -2586,23 +2577,6 @@ impl ShotSession {
         }
     }
 
-    fn stop_name(stop: usize) -> &'static str {
-        match stop {
-            0 => "text",
-            2 => "recent",
-            _ => "screenshot",
-        }
-    }
-
-    /// Persist the active pill stop so the next Hyper+X reopens where the user left off.
-    fn remember_stop(&mut self, stop: usize) {
-        let name = Self::stop_name(stop);
-        if self.state.last_stop.as_deref() != Some(name) {
-            self.state.last_stop = Some(name.to_string());
-            self.save_state();
-        }
-    }
-
     /// Move to stop `n` (0 Copy Text, 1 Screenshot, 2 Recent). Leaving or
     /// re-selecting Recent closes the grid; reaching it opens the grid, via
     /// `recent_requested` (the controller toggles it).
@@ -2611,7 +2585,6 @@ impl ShotSession {
         if n == cur {
             if cur == 2 {
                 self.recent_requested = true;
-                self.remember_stop(if self.text_mode { 0 } else { 1 });
             }
             return;
         }
@@ -2632,7 +2605,6 @@ impl ShotSession {
             2 => self.recent_requested = true,
             _ => {}
         }
-        self.remember_stop(n);
     }
 
     /// `Tab` / `Shift+Tab` through Copy Text → Screenshot → Recent.
@@ -2666,7 +2638,6 @@ impl ShotSession {
         self.tool = None;
         self.move_mode = false;
         self.doc.selected = None;
-        self.remember_stop(if self.text_mode { 0 } else { 1 });
     }
     pub fn toggle_move_mode(&mut self) {
         self.commit_text();
@@ -4224,6 +4195,7 @@ impl ShotSession {
             return;
         }
         match t {
+            ShotTool::Hand => self.set_tool(None),
             ShotTool::Move => self.toggle_move_mode(),
             ShotTool::Undo => self.undo(),
             ShotTool::Redo => self.redo(),
@@ -4239,14 +4211,7 @@ impl ShotSession {
                 }
             }
             ShotTool::CopyText => self.finish(ShotOutcome::Text),
-            ShotTool::Recent => {
-                self.recent_requested = true;
-                self.remember_stop(if self.recent_open {
-                    if self.text_mode { 0 } else { 1 }
-                } else {
-                    2
-                });
-            }
+            ShotTool::Recent => self.recent_requested = true,
             ShotTool::SizeUp => self.change_size(1),
             ShotTool::SizeDown => self.change_size(-1),
             _ => {}
@@ -4545,7 +4510,8 @@ impl ShotSession {
                 return;
             }
         }
-        if in_active && self.selection.is_some() {
+        // Only the hand moves objects: a drawing tool draws on top of them.
+        if in_active && self.tool.is_none() && self.selection.is_some() {
             if let Some(i) = self.doc.hit(p) {
                 self.doc.selected = Some(i);
                 self.drag = Drag::MovingObject {
@@ -4568,6 +4534,15 @@ impl ShotSession {
                         return;
                     }
                     if t == ShotTool::Text {
+                        // On an existing text the Text tool edits it (and a drag moves it).
+                        if let Some(i) = self.doc.hit(p) {
+                            if self.doc.objects[i].tool == ShotTool::Text {
+                                let at = self.doc.objects[i].start();
+                                self.begin_text(d, at, Some(i));
+                                self.drag = Drag::MovingText { from: at, start: p };
+                                return;
+                            }
+                        }
                         // Swift: the first line is centred on the click.
                         let lh = (self.new_object(ShotTool::Text, p).font_size() * 1.2).ceil();
                         self.begin_text(d, Point::new(p.x, p.y - lh / 2.0 - crate::engines::screenshot_annotations::ShotText::PADDING), None);
@@ -5953,7 +5928,7 @@ fn abbreviate_tilde(p: &str) -> String {
 // ---------------------------------------------------------------------------
 
 #[cfg(target_os = "macos")]
-mod shot_cg {
+pub(crate) mod shot_cg {
     use core::ffi::c_void;
     use core::ptr;
 
@@ -6393,6 +6368,14 @@ mod shot_cg {
             max_w.ceil() + ShotText::PADDING * 2.0,
             line_height * lines.len().max(1) as f64 + ShotText::PADDING * 2.0,
         )
+    }
+
+    /// The box `draw_text` fills: the dashed edit / selection frame hugs this.
+    pub fn text_object_box(o: &ShotObject) -> Size {
+        let font = text_font(&o.style, o.font_size());
+        let color = CGColor::new_srgb(o.color.r, o.color.g, o.color.b, o.color.a);
+        let lines: Vec<Retained<CTLine>> = o.text.split('\n').map(|s| text_line(s, &font, &color)).collect();
+        text_box_size(&lines, text_metrics(&font).1)
     }
 
     pub fn draw_text(ctx: &CGContext, o: &ShotObject) {
@@ -7624,7 +7607,9 @@ mod overlay {
         for (t, f) in cfg.buttons.iter().zip(layout.frames.iter()) {
             let c = Point::new(f.mid_x(), f.mid_y());
             let r = (f.w / 2.0 - 0.5).max(1.0);
-            let active = session.tool == Some(*t) || (*t == ShotTool::Move && session.move_mode);
+            let active = session.tool == Some(*t)
+                || (*t == ShotTool::Move && session.move_mode)
+                || (*t == ShotTool::Hand && session.tool.is_none() && !session.move_mode);
             let hover = session.mouse.is_some_and(|(md, mp)| md == d && f.contains_point(mp));
             // Copy is the main action (Return does the same): drawn
             // inverted so it stands out from the other discs.
@@ -12904,7 +12889,7 @@ mod tests {
         let d = ScreenshotConfig::default();
         assert!(d.enabled);
         assert_eq!(d.button_size, 34.0);
-        assert_eq!(d.buttons.len(), 17, "default ring = 11 drawing tools + 6 actions");
+        assert_eq!(d.buttons.len(), 18, "default ring = hand + 11 drawing tools + 6 actions");
         assert_eq!(d.save_path, "~/Desktop");
         assert_eq!(d.user_colors.first(), Some(&None), "picker swatch first");
 
@@ -13747,7 +13732,7 @@ mod tests {
         assert_eq!(from_palette.text_mode, by_tab.text_mode);
         assert!(by_tab.selection.is_none() && from_palette.selection.is_none());
         // Starting in Copy Text mode (the shipped default) also lands on Recent
-        // without clobbering a fresh controller's remembered stop.
+        // without clobbering a fresh controller.
         let c2 = ScreenshotController::new();
         let text_first = ScreenshotConfig { start_text: true, ..ScreenshotConfig::default() };
         assert!(c2.new_overlay_session(&a, &text_first).recent_requested);
@@ -13755,46 +13740,71 @@ mod tests {
     }
 
     #[test]
-    fn hyper_x_remembers_last_active_stop_across_opens() {
-        let path = temp_path("remember-stop");
-        let _ = std::fs::remove_file(&path);
+    fn hyper_x_always_opens_on_the_start_mode() {
+        let path = temp_path("start-mode");
+        // An older state file that remembered "screenshot" is ignored.
+        std::fs::create_dir_all(std::path::Path::new(&path).parent().unwrap()).unwrap();
+        std::fs::write(&path, r#"{"lastStop":"screenshot"}"#).unwrap();
         let cfg = ScreenshotConfig { start_text: true, ..ScreenshotConfig::default() };
+        let mut s = ShotSession::new(cfg.clone(), ShotArgs::default(), &path);
+        assert!(s.text_mode && !s.recent_requested);
+        s.cycle_stop(false);
+        assert!(!s.text_mode);
+        let next = ShotSession::new(cfg, ShotArgs::default(), &path);
+        assert!(next.text_mode && !next.recent_requested, "switching modes is not remembered");
+        let _ = std::fs::remove_file(&path);
+    }
 
-        // 1. Fresh state falls back to cfg.start_text (Copy Text).
-        let mut s1 = ShotSession::new(cfg.clone(), ShotArgs::default(), &path);
-        assert!(s1.text_mode && !s1.recent_requested);
+    #[test]
+    fn drawing_tools_draw_on_top_and_only_the_hand_moves() {
+        let mut s = session();
+        s.test_select(Rect::new(50.0, 50.0, 600.0, 400.0), Some(0));
+        assert_eq!(s.tool, None, "the hand is the default");
+        s.set_tool(Some(ShotTool::Rectangle));
+        s.test_draw(Point::new(100.0, 100.0), Point::new(400.0, 300.0));
+        s.set_tool(Some(ShotTool::Counter));
+        s.mouse_down(0, Point::new(200.0, 200.0), 1, false, false);
+        s.mouse_up(0, Point::new(200.0, 200.0), false, false);
+        assert_eq!(s.doc.objects.len(), 2, "the counter lands on the filled rectangle");
+        assert_eq!(s.doc.objects[1].tool, ShotTool::Counter);
+        // S is the hand: now a drag on the rectangle moves it.
+        assert!(s.handle_key(&shot_key_event("s").unwrap()));
+        assert_eq!(s.tool, None);
+        s.mouse_down(0, Point::new(350.0, 250.0), 1, false, false);
+        s.mouse_dragged(0, Point::new(360.0, 260.0), false, false);
+        s.mouse_up(0, Point::new(360.0, 260.0), false, false);
+        assert_eq!(s.doc.objects.len(), 2);
+        assert_eq!(s.doc.objects[0].start(), Point::new(110.0, 110.0));
+    }
 
-        // 2. Tab to Screenshot persists "screenshot"; next plain Hyper+X reopens on Screenshot.
-        s1.cycle_stop(false);
-        assert!(!s1.text_mode && !s1.recent_requested);
-        let mut s2 = ShotSession::new(cfg.clone(), ShotArgs::default(), &path);
-        assert!(!s2.text_mode && !s2.recent_requested, "reopens on Screenshot");
+    #[test]
+    fn text_tool_click_on_a_text_edits_it() {
+        let mut s = session();
+        s.test_select(Rect::new(50.0, 50.0, 600.0, 400.0), Some(0));
+        s.begin_text(0, Point::new(100.0, 100.0), None);
+        for c in "this is a test".chars() {
+            s.editing.as_mut().unwrap().text.push(c);
+        }
+        let e = s.editing.as_mut().unwrap();
+        e.object.text = e.text.clone();
+        s.commit_text();
+        s.set_tool(Some(ShotTool::Text));
+        s.mouse_down(0, Point::new(110.0, 110.0), 1, false, false);
+        s.mouse_up(0, Point::new(110.0, 110.0), false, false);
+        assert_eq!(s.editing.as_ref().and_then(|e| e.index), Some(0));
+    }
 
-        // 3. Explicit --recents / --text / --last-region overrides do NOT clobber saved "screenshot".
-        let c = {
-            let mut ctrl = ScreenshotController::new();
-            ctrl.state_path = path.clone();
-            ctrl
-        };
-        let recents_once = c.new_overlay_session(&ShotArgs::parse(&["--recents"]).unwrap(), &cfg);
-        assert!(recents_once.recent_requested);
-        let text_once = c.new_overlay_session(&ShotArgs { mode: ShotMode::Text, ..ShotArgs::default() }, &cfg);
-        assert!(text_once.text_mode);
-        let still_shot = ShotSession::new(cfg.clone(), ShotArgs::default(), &path);
-        assert!(!still_shot.text_mode && !still_shot.recent_requested, "explicit overrides did not overwrite saved stop");
-
-        // 4. Tab to Recent persists "recent"; next plain Hyper+X reopens on Recent.
-        s2.cycle_stop(false);
-        assert!(s2.recent_requested);
-        let mut s3 = ShotSession::new(cfg.clone(), ShotArgs::default(), &path);
-        assert!(s3.recent_requested && !s3.text_mode, "reopens on Recent");
-        s3.recent_open = true;
-
-        // 5. Tab from Recent wraps back to Copy Text and persists "text".
-        s3.cycle_stop(false);
-        assert!(s3.text_mode);
-        let s4 = ShotSession::new(cfg, ShotArgs::default(), &path);
-        assert!(s4.text_mode && !s4.recent_requested, "reopens on Copy Text");
+    /// The dashed frame is `bbox`, so it must be as wide as the glyphs.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn text_box_is_as_wide_as_the_text_drawn() {
+        let s = session();
+        let mut o = s.new_object(ShotTool::Text, Point::new(0.0, 0.0));
+        o.text = "this is a test WWWW".into();
+        o.style.bold = false;
+        o.style.family = String::new();
+        let drawn = shot_cg::measure_text_width(&o.text, o.font_size(), false);
+        assert!(o.bbox().w >= drawn + crate::engines::screenshot_annotations::ShotText::PADDING * 2.0, "{} < {drawn}", o.bbox().w);
     }
 
     #[test]
@@ -14056,10 +14066,10 @@ mod tests {
         assert_eq!(st["selection"]["w"], 300.0);
         assert_eq!(
             st["buttons"].as_array().unwrap().len(),
-            17,
+            18,
             "one button per ring tool"
         );
-        assert_eq!(st["buttons"][0]["name"], "text");
+        assert_eq!(st["buttons"][0]["name"], "hand");
         assert_eq!(st["tool"], Value::Null);
         assert_eq!(st["canUndo"], false);
         assert_eq!(st["canRedo"], false);
@@ -14604,12 +14614,13 @@ mod tests {
             &s.cfg.buttons,
             s.cfg.button_size,
         );
-        let f = layout.frames[0];
+        // frames[0] is the hand (no tool); the next disc is a drawing tool.
+        let f = layout.frames[1];
         let p = Point::new(f.mid_x(), f.mid_y());
-        let first = s.cfg.buttons[0];
+        let first = s.cfg.buttons[1];
 
         s.mouse_down(0, p, 1, false, false);
-        assert_eq!(s.chrome_press, Some(ChromePress::Ring(0)));
+        assert_eq!(s.chrome_press, Some(ChromePress::Ring(1)));
         assert_eq!(s.tool, None, "no fire before release");
         s.mouse_up(0, p, false, false);
         assert_eq!(s.tool, Some(first), "release inside the frame fires");
@@ -14742,8 +14753,8 @@ mod tests {
         s.undo();
         assert_eq!(s.doc.objects[0].rect(), Rect::new(100.0, 100.0, 120.0, 80.0));
 
-        // Clicking near the thin outline (within forgiving slop) re-selects it.
-        s.doc.selected = None;
+        // With the hand, clicking near the thin outline (forgiving slop) re-selects it.
+        s.set_tool(None);
         s.mouse_down(0, Point::new(106.0, 140.0), 1, false, false);
         s.mouse_up(0, Point::new(106.0, 140.0), false, false);
         assert_eq!(s.doc.selected, Some(0));
