@@ -134,9 +134,9 @@ pub struct MergeConfig {
     pub hint: String,
     /// Recents header hint while picking (`{}` = how many).
     pub picked_hint: String,
-    /// The stacking the Recents pill starts on (`merge-direction`).
+    /// The stacking a merge opens with (`merge-direction`).
     pub horizontal: bool,
-    /// The Recents pill's two labels.
+    /// The merge strip's two direction labels.
     pub vertical_label: String,
     pub horizontal_label: String,
     /// File lists ▸ right-click on one picture (`editor-menu-title`) and on
@@ -9366,9 +9366,6 @@ pub mod recent_grid {
     pub struct MergeHints {
         pub idle: String,
         pub picked: String,
-        /// The direction pill's labels.
-        pub vertical: String,
-        pub horizontal: String,
     }
 
     pub struct ViewIvars {
@@ -9383,7 +9380,8 @@ pub mod recent_grid {
         /// Shift/Cmd-clicked screenshots, in click order (1, 2, 3 …).
         picked: RefCell<Vec<String>>,
         hints: RefCell<MergeHints>,
-        /// The direction pill: stack left to right instead of top to bottom.
+        /// How a merge stacks (`merge-direction`, or what the editor last used
+        /// before Esc). Switched in the editor, not here.
         horizontal: Cell<bool>,
         /// Release Shift (or Return) with 2+ picked: merge them, in order.
         pub on_merge: RefCell<Option<MergeCb>>,
@@ -9446,12 +9444,6 @@ pub mod recent_grid {
             #[unsafe(method(mouseUp:))]
             fn mouse_up(&self, e: &NSEvent) {
                 let p = view_base::mouse_point(self, e);
-                for (seg, horizontal) in [(self.pill_rect(false), false), (self.pill_rect(true), true)] {
-                    if seg.contains(p.x, p.y) {
-                        self.set_horizontal(horizontal);
-                        return;
-                    }
-                }
                 let picking = e.modifierFlags().intersects(PICK_MODS);
                 let Some(idx) = self.index_at(p.x, p.y) else {
                     return;
@@ -9551,14 +9543,6 @@ pub mod recent_grid {
 
         pub fn set_horizontal(&self, on: bool) {
             self.ivars().horizontal.set(on);
-            self.setNeedsDisplay(true);
-        }
-
-        /// One half of the Vertical | Horizontal pill, at the header's right.
-        fn pill_rect(&self, horizontal: bool) -> Rect {
-            let seg = 92.0;
-            let x = self.bounds().size.width - PAD - 2.0 * seg + if horizontal { seg } else { 0.0 };
-            Rect::new(x, 9.0, seg, 24.0)
         }
 
         /// Restore picks (in order), e.g. after Esc out of the merge editor.
@@ -9756,19 +9740,6 @@ pub mod recent_grid {
                     let color = if n == 0 { white(alpha) } else { self.ivars().ui.get() };
                     style::draw_text(&text, PAD + 150.0, 13.5, &style::system_font(11.5, Weight::Medium), color);
                 }
-            }
-            {
-                // Vertical | Horizontal: how a Shift-click merge stacks.
-                let hints = self.ivars().hints.borrow();
-                let on = self.ivars().horizontal.get();
-                let (a, b) = (self.pill_rect(false), self.pill_rect(true));
-                let all = Rect::new(a.x, a.y, a.width + b.width, a.height);
-                style::fill_rounded(all, 6.0, white(0.08));
-                let lit = if on { b } else { a };
-                style::fill_rounded(lit, 6.0, self.ivars().ui.get());
-                let font = style::system_font(11.5, Weight::Medium);
-                style::draw_text_centered(&hints.vertical, a, &font, white(if on { 0.6 } else { 1.0 }));
-                style::draw_text_centered(&hints.horizontal, b, &font, white(if on { 1.0 } else { 0.6 }));
             }
             let entries = self.ivars().entries.borrow();
             if entries.is_empty() {
@@ -11336,8 +11307,6 @@ impl ScreenshotController {
         grid.set_hints(recent_grid::MergeHints {
             idle: cfg.merge.hint.clone(),
             picked: cfg.merge.picked_hint.clone(),
-            vertical: cfg.merge.vertical_label.clone(),
-            horizontal: cfg.merge.horizontal_label.clone(),
         });
         grid.set_horizontal(cfg.merge.horizontal);
         let w = with.clone();

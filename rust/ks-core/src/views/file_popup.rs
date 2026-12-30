@@ -515,6 +515,11 @@ mod appkit {
         let delegate: &ProtocolObject<dyn NSWindowDelegate> = ProtocolObject::from_ref(&*panel);
         panel.setDelegate(Some(delegate));
 
+        // Over the window it was opened from: the screenshot overlay sits at
+        // screen-saver level, which would hide a floating popup behind it.
+        if let Some(p) = parent {
+            panel.setLevel(panel.level().max(p.level() + 2));
+        }
         panel.orderFrontRegardless();
         panel.makeKeyWindow();
         if let Some(tv) = text {
