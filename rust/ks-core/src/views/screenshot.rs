@@ -108,6 +108,9 @@ pub fn output_size(crop: Rect, scale: f64) -> (i64, i64) {
 /// `[screenshot] merge-*`: how Recents ▸ Shift-click stacks screenshots.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MergeConfig {
+    /// `merge-style`: "aurora" (glass cards on a colour glow, the default) or
+    /// "plain" (`merge-background` + `merge-border-*`).
+    pub glass: bool,
     /// Space between stacked screenshots (points).
     pub gap: f64,
     /// The left column that holds each screenshot's number (points).
@@ -145,11 +148,12 @@ pub struct MergeConfig {
 impl Default for MergeConfig {
     fn default() -> Self {
         MergeConfig {
+            glass: true,
             gap: 16.0,
             gutter: 44.0,
             label_size: 18.0,
             background: ShotColor::new_a(0x1e as f64 / 255.0, 0x1e as f64 / 255.0, 0x1e as f64 / 255.0, 1.0),
-            label_color: ShotColor::from_hex("#ffc400").unwrap_or(ShotColor::WHITE),
+            label_color: aurora_bead(),
             border_width: 1.0,
             border_color: ShotColor::from_hex("#8c8c8c").unwrap_or(ShotColor::WHITE),
             max_scale: 3.0,
@@ -165,6 +169,49 @@ impl Default for MergeConfig {
     }
 }
 
+/// The number beads' colour in the aurora style.
+pub fn aurora_bead() -> ShotColor {
+    ShotColor::from_hex("#7850eb").unwrap_or(ShotColor::BLACK)
+}
+
+/// The aurora style's measures, in points.
+const GLASS_CARD: f64 = 7.0;
+const GLASS_GAP: f64 = 20.0;
+const GLASS_PAD: f64 = 28.0;
+const GLASS_GUTTER: f64 = 48.0;
+const GLASS_BEAD: f64 = 17.0;
+
+impl MergeConfig {
+    /// The stack for `sizes` in this style; `px` = screenshot pixels per point.
+    /// One picture is never framed.
+    pub fn layout(&self, sizes: &[(f64, f64)], horizontal: bool, numbers: bool, px: f64) -> MergeLayout {
+        if !self.glass || sizes.len() < 2 {
+            let gutter = if numbers { self.gutter * px } else { 0.0 };
+            return merge_layout(sizes, horizontal, gutter, self.gap * px, self.gap * px);
+        }
+        let card = GLASS_CARD * px;
+        let gutter = if numbers { self.gutter.max(GLASS_GUTTER) * px } else { 0.0 };
+        let cards: Vec<(f64, f64)> = sizes.iter().map(|s| (s.0 + 2.0 * card, s.1 + 2.0 * card)).collect();
+        let mut l = merge_layout(&cards, horizontal, gutter, self.gap.max(GLASS_GAP) * px, GLASS_PAD * px);
+        for r in l.images.iter_mut() {
+            *r = Rect::new(r.x + card, r.y + card, r.w - 2.0 * card, r.h - 2.0 * card);
+        }
+        l.card = card;
+        l
+    }
+}
+
+impl MergeLayout {
+    /// The centre of screenshot `i`'s number (pixels): the top of its gutter
+    /// cell; on a glass card shorter than the gutter, the card's middle.
+    pub fn number_center(&self, i: usize) -> Point {
+        let cell = self.labels[i];
+        let half = self.gutter / 2.0;
+        let down = if self.card > 0.0 && !self.horizontal { half.min(cell.h / 2.0) } else { half };
+        Point::new(cell.x + half, cell.y + down)
+    }
+}
+
 /// Where each screenshot and its number go in a merged stack (pixels).
 #[derive(Clone, Debug, PartialEq)]
 pub struct MergeLayout {
@@ -174,6 +221,11 @@ pub struct MergeLayout {
     pub images: Vec<Rect>,
     /// The number cell left of each image (gutter width × image height).
     pub labels: Vec<Rect>,
+    /// The glass card around each screenshot (0 = the plain style).
+    pub card: f64,
+    /// The number column's width (horizontal: the strip's height).
+    pub gutter: f64,
+    pub horizontal: bool,
 }
 
 /// Stack `sizes` (pixels): top to bottom (`horizontal = false`) or left to
@@ -197,7 +249,7 @@ pub fn merge_layout(sizes: &[(f64, f64)], horizontal: bool, gutter: f64, gap: f6
             images.push(Rect::new(x, pad + gutter, w, h));
             x += w;
         }
-        return MergeLayout { width: x + pad, height: pad + gutter + row_h + pad, images, labels };
+        return MergeLayout { width: x + pad, height: pad + gutter + row_h + pad, images, labels, card: 0.0, gutter, horizontal };
     }
     let col_w = sizes.iter().map(|s| s.0).fold(0.0, f64::max);
     let mut y = pad;
@@ -216,6 +268,9 @@ pub fn merge_layout(sizes: &[(f64, f64)], horizontal: bool, gutter: f64, gap: f6
         height: y + pad,
         images,
         labels,
+        card: 0.0,
+        gutter,
+        horizontal,
     }
 }
 
@@ -280,22 +335,22 @@ pub fn merge_stage_left(
 pub fn merge_labels(stage: &MergeStage, layout: &MergeLayout, m: &MergeConfig, px: f64, outline: bool) -> Vec<ShotObject> {
     let to_pt = |v: f64| v * stage.fit / stage.scale;
     let gutter_pt = to_pt(m.gutter * px);
-    let r = (m.label_size * 0.85).min(gutter_pt * 0.45).max(12.0);
+    let glass = layout.card > 0.0;
+    let size = if glass { GLASS_BEAD } else { m.label_size * 0.85 };
+    let r = size.min(gutter_pt * 0.45).max(12.0);
     layout
         .labels
         .iter()
         .enumerate()
-        .map(|(i, cell)| {
-            // The disc sits in the cell's top-left gutter-sized square: the
-            // left column (vertical) or the strip above (horizontal).
-            let c = Point::new(
-                stage.rect.x + to_pt(cell.x) + gutter_pt / 2.0,
-                stage.rect.y + to_pt(cell.y) + gutter_pt / 2.0,
-            );
+        .map(|(i, _)| {
+            // The left column (vertical) or the strip above (horizontal).
+            let at = layout.number_center(i);
+            let c = Point::new(stage.rect.x + to_pt(at.x), stage.rect.y + to_pt(at.y));
             let mut o = ShotObject::new(ShotTool::Counter, vec![c], m.label_color, (r - 12.0).round() as i64);
             o.number = i as i64 + 1;
             o.fixed_number = true;
             o.outline = outline;
+            o.glass = glass;
             o
         })
         .collect()
@@ -671,8 +726,8 @@ impl Default for ScreenshotConfig {
     fn default() -> Self {
         ScreenshotConfig {
             enabled: true,
-            ui_color: hex("#740096"),
-            contrast_color: hex("#270032"),
+            ui_color: aurora_bead(),
+            contrast_color: hex("#0e1028"),
             contrast_opacity: 190,
             draw_color: hex("#ff0000"),
             highlighter_color: hex("#ffe600"),
@@ -847,12 +902,15 @@ impl ScreenshotConfig {
         c.preview = b("preview", true);
         c.undo_limit = i("undo-limit", 100, 1, 1000);
         let md = MergeConfig::default();
+        let glass = !s("merge-style", "aurora").eq_ignore_ascii_case("plain");
+        let bead = if glass { aurora_bead() } else { ShotColor::from_hex("#ffc400").unwrap_or(ShotColor::WHITE) };
         c.merge = MergeConfig {
+            glass,
             gap: i("merge-gap", md.gap as i64, 0, 200) as f64,
             gutter: i("merge-gutter", md.gutter as i64, 0, 200) as f64,
             label_size: i("merge-label-size", md.label_size as i64, 8, 96) as f64,
             background: col("merge-background", md.background),
-            label_color: col("merge-label-color", md.label_color),
+            label_color: col("merge-label-color", bead),
             border_width: i("merge-border-width", md.border_width as i64, 0, 20) as f64,
             border_color: col("merge-border-color", md.border_color),
             max_scale: i("merge-max-scale", md.max_scale as i64, 1, 6) as f64,
@@ -3080,9 +3138,7 @@ impl ShotSession {
                 )
             })
             .collect();
-        let gap = mcfg.gap * m.px;
-        let gutter = if show_numbers { mcfg.gutter * m.px } else { 0.0 };
-        let layout = merge_layout(&sizes, horizontal, gutter, gap, gap);
+        let layout = mcfg.layout(&sizes, horizontal, show_numbers, m.px);
         let stage = merge_stage_left(
             layout.width,
             layout.height,
@@ -5932,6 +5988,8 @@ pub(crate) mod shot_cg {
     use core::ffi::c_void;
     use core::ptr;
 
+    use objc2_core_foundation::CFRetained;
+    use objc2_core_graphics::{CGGradient, CGGradientDrawingOptions};
     use objc2::rc::Retained;
     use objc2::runtime::AnyObject;
     use objc2::AnyThread;
@@ -6273,10 +6331,19 @@ pub(crate) mod shot_cg {
         CGContext::scale_ctm(Some(ctx), 1.0, -1.0);
         set_fill(ctx, background);
         CGContext::fill_rect(Some(ctx), cg_rect(Rect::new(0.0, 0.0, canvas_w as f64, canvas_h as f64)));
+        if layout.card > 0.0 {
+            // The glow's colour everywhere, so no seam shows at the stack's edge.
+            set_fill(ctx, AURORA_BASE());
+            CGContext::fill_rect(Some(ctx), cg_rect(Rect::new(0.0, 0.0, canvas_w as f64, canvas_h as f64)));
+        }
         // Into stack pixels.
         CGContext::translate_ctm(Some(ctx), stage.rect.x * stage.scale, stage.rect.y * stage.scale);
         CGContext::scale_ctm(Some(ctx), stage.fit, stage.fit);
         let smooth = stage.fit < 1.0;
+        if layout.card > 0.0 {
+            draw_glass_stack(ctx, images, layout, stage.fit, smooth);
+            return CGBitmapContextCreateImage(Some(ctx)).map(|i| i.into());
+        }
         for (img, r) in images.iter().zip(&layout.images) {
             draw_image(ctx, img, *r, smooth);
             // A line just outside each screenshot, so 1 | 2 | 3 read apart.
@@ -6288,6 +6355,209 @@ pub(crate) mod shot_cg {
             }
         }
         CGBitmapContextCreateImage(Some(ctx)).map(|i| i.into())
+    }
+
+    #[allow(non_snake_case)]
+    fn AURORA_BASE() -> ShotColor {
+        rgb(14, 16, 40, 1.0)
+    }
+
+    fn rgb(r: u8, g: u8, b: u8, a: f64) -> ShotColor {
+        ShotColor::new_a(r as f64 / 255.0, g as f64 / 255.0, b as f64 / 255.0, a)
+    }
+
+    /// A gradient through evenly spaced `stops`.
+    fn gradient(stops: &[ShotColor]) -> Option<CFRetained<CGGradient>> {
+        let space = alloc_space()?;
+        let parts: Vec<f64> = stops.iter().flat_map(|c| [c.r, c.g, c.b, c.a]).collect();
+        let last = (stops.len().max(2) - 1) as f64;
+        let at: Vec<f64> = (0..stops.len()).map(|i| i as f64 / last).collect();
+        // SAFETY: `parts` holds 4 sRGB components per stop, `at` one location.
+        unsafe { CGGradient::with_color_components(Some(&space), parts.as_ptr(), at.as_ptr(), stops.len()) }
+    }
+
+    /// `top` → `bottom` over `from_y`…`to_y`, inside the current clip.
+    fn fade(ctx: &CGContext, top: ShotColor, bottom: ShotColor, from_y: f64, to_y: f64) {
+        let Some(g) = gradient(&[top, bottom]) else { return };
+        let extend = CGGradientDrawingOptions::DrawsBeforeStartLocation | CGGradientDrawingOptions::DrawsAfterEndLocation;
+        let p = |y: f64| objc2_core_foundation::CGPoint { x: 0.0, y };
+        CGContext::draw_linear_gradient(Some(ctx), Some(&g), p(from_y), p(to_y), extend);
+    }
+
+    fn rounded(r: Rect, radius: f64) -> CFRetained<CGPath> {
+        let k = radius.min(r.w / 2.0).min(r.h / 2.0).max(0.0);
+        // SAFETY: a null transform is allowed.
+        unsafe { CGPath::with_rounded_rect(cg_rect(r), k, k, ptr::null()) }
+    }
+
+    /// A drop shadow around `path` only (nothing under it, so glass stays
+    /// clear). `device` = canvas pixels per unit: shadows ignore the CTM.
+    fn drop_shadow(ctx: &CGContext, path: &CGPath, bounds: Rect, alpha: f64, blur: f64, down: f64, device: f64) {
+        CGContext::save_g_state(Some(ctx));
+        let m = blur * 2.0 + down;
+        CGContext::begin_path(Some(ctx));
+        CGContext::add_rect(Some(ctx), cg_rect(bounds.inset(-m, -m)));
+        CGContext::add_path(Some(ctx), Some(path));
+        CGContext::eo_clip(Some(ctx));
+        let black = CGColor::new_srgb(0.0, 0.0, 0.0, alpha);
+        let offset = objc2_core_foundation::CGSize { width: 0.0, height: -down * device };
+        CGContext::set_shadow_with_color(Some(ctx), offset, blur * device, Some(&black));
+        set_fill(ctx, ShotColor::BLACK);
+        CGContext::begin_path(Some(ctx));
+        CGContext::add_path(Some(ctx), Some(path));
+        CGContext::fill_path(Some(ctx));
+        CGContext::restore_g_state(Some(ctx));
+    }
+
+    /// The bright edge of a piece of glass: a 1-wide ring, stronger at the top.
+    fn glass_rim(ctx: &CGContext, path: &CGPath, r: Rect, width: f64) {
+        CGContext::save_g_state(Some(ctx));
+        CGContext::begin_path(Some(ctx));
+        CGContext::add_path(Some(ctx), Some(path));
+        CGContext::set_line_width(Some(ctx), width);
+        CGContext::replace_path_with_stroked_path(Some(ctx));
+        CGContext::clip(Some(ctx));
+        fade(ctx, ShotColor::WHITE.with_alpha(0.84), ShotColor::WHITE.with_alpha(0.24), r.y, r.y + r.h);
+        CGContext::restore_g_state(Some(ctx));
+    }
+
+    /// The aurora style, in stack pixels: the glow, the thread joining the
+    /// numbers, then each screenshot on its glass card.
+    fn draw_glass_stack(ctx: &CGContext, images: &[Retained<CGImage>], l: &super::MergeLayout, fit: f64, smooth: bool) {
+        let px = l.card / super::GLASS_CARD;
+        let (w, h) = (l.width, l.height);
+        CGContext::save_g_state(Some(ctx));
+        CGContext::clip_to_rect(Some(ctx), cg_rect(Rect::new(0.0, 0.0, w, h)));
+        // (x, y, radius) as fractions of the stack.
+        let glows = [
+            (0.0, 0.05, 1.0, rgb(56, 120, 255, 0.85)),
+            (1.0, 0.3, 0.9, rgb(170, 70, 240, 0.78)),
+            (0.1, 0.65, 1.0, rgb(20, 200, 190, 0.66)),
+            (0.95, 0.95, 1.0, rgb(255, 90, 150, 0.62)),
+        ];
+        for (fx, fy, fr, c) in glows {
+            let Some(g) = gradient(&[c, c.with_alpha(c.a * 0.55), c.with_alpha(0.0)]) else { continue };
+            let at = objc2_core_foundation::CGPoint { x: fx * w, y: fy * h };
+            // As wide as the stack, and never a dot on a long thin one.
+            let radius = fr * w.max(h * 0.45).min(w * 2.0).max(h.min(w));
+            CGContext::draw_radial_gradient(Some(ctx), Some(&g), at, 0.0, at, radius, CGGradientDrawingOptions::empty());
+        }
+        if l.gutter > 0.0 && l.labels.len() > 1 {
+            let (a, z) = (l.number_center(0), l.number_center(l.labels.len() - 1));
+            set_stroke(ctx, ShotColor::WHITE.with_alpha(0.42));
+            CGContext::set_line_width(Some(ctx), 2.0 * px);
+            CGContext::begin_path(Some(ctx));
+            CGContext::move_to_point(Some(ctx), a.x, a.y);
+            CGContext::add_line_to_point(Some(ctx), z.x, z.y);
+            CGContext::stroke_path(Some(ctx));
+        }
+        for (img, r) in images.iter().zip(&l.images) {
+            let card = r.inset(-l.card, -l.card);
+            let outline = rounded(card, 15.0 * px);
+            drop_shadow(ctx, &outline, card, 0.45, 26.0 * px, 8.0 * px, fit);
+            CGContext::save_g_state(Some(ctx));
+            CGContext::begin_path(Some(ctx));
+            CGContext::add_path(Some(ctx), Some(&outline));
+            CGContext::clip(Some(ctx));
+            set_fill(ctx, ShotColor::WHITE.with_alpha(0.13));
+            CGContext::fill_rect(Some(ctx), cg_rect(card));
+            fade(ctx, ShotColor::WHITE.with_alpha(0.13), ShotColor::WHITE.with_alpha(0.0), card.y, card.y + card.h.min(45.0 * px));
+            CGContext::restore_g_state(Some(ctx));
+            glass_rim(ctx, &outline, card, px);
+            CGContext::save_g_state(Some(ctx));
+            CGContext::begin_path(Some(ctx));
+            // A thin strip keeps its text: the corners shrink with it.
+            CGContext::add_path(Some(ctx), Some(&rounded(*r, (9.0 * px).min(r.h / 4.0))));
+            CGContext::clip(Some(ctx));
+            draw_image(ctx, img, *r, smooth);
+            CGContext::restore_g_state(Some(ctx));
+        }
+        CGContext::restore_g_state(Some(ctx));
+    }
+
+    /// The accent's lighter end: aurora runs blue → violet, any other
+    /// `ui-color` just brightens.
+    fn lighter(c: ShotColor) -> ShotColor {
+        if c == super::aurora_bead() {
+            rgb(120, 190, 255, c.a)
+        } else {
+            c.mixed(&ShotColor::WHITE, 0.3)
+        }
+    }
+
+    fn vertical_fill(ctx: &CGContext, path: &CGPath, r: Rect, top: ShotColor, bottom: ShotColor) {
+        CGContext::save_g_state(Some(ctx));
+        CGContext::begin_path(Some(ctx));
+        CGContext::add_path(Some(ctx), Some(path));
+        CGContext::clip(Some(ctx));
+        fade(ctx, top, bottom, r.y, r.y + r.h);
+        CGContext::restore_g_state(Some(ctx));
+    }
+
+    /// A floating piece of dark glass: shadow, smoky body, top sheen, rim.
+    /// The bars, cards, panels and idle buttons of the overlay.
+    pub(super) fn glass(ctx: &CGContext, r: Rect, radius: f64, alpha: f64) {
+        let path = rounded(r, radius);
+        let device = CGContext::ctm(Some(ctx)).a.abs().max(1.0);
+        drop_shadow(ctx, &path, r, 0.45 * alpha, 10.0, 4.0, device);
+        vertical_fill(ctx, &path, r, rgb(46, 50, 96, 0.90 * alpha), rgb(18, 20, 44, 0.90 * alpha));
+        let sheen = Rect::new(r.x, r.y, r.w, r.h.min(44.0) * 0.6);
+        vertical_fill(ctx, &path, sheen, ShotColor::WHITE.with_alpha(0.14 * alpha), ShotColor::WHITE.with_alpha(0.0));
+        CGContext::save_g_state(Some(ctx));
+        CGContext::set_alpha(Some(ctx), 0.6 * alpha);
+        glass_rim(ctx, &path, r, 1.0);
+        CGContext::restore_g_state(Some(ctx));
+    }
+
+    /// Lit glass in `color`: whatever is on, chosen or the main action.
+    pub(super) fn accent(ctx: &CGContext, r: Rect, radius: f64, color: ShotColor) {
+        let path = rounded(r, radius);
+        vertical_fill(ctx, &path, r, lighter(color), color);
+        let sheen = Rect::new(r.x, r.y, r.w, r.h.min(44.0) * 0.5);
+        vertical_fill(ctx, &path, sheen, ShotColor::WHITE.with_alpha(0.30), ShotColor::WHITE.with_alpha(0.02));
+        CGContext::save_g_state(Some(ctx));
+        CGContext::set_alpha(Some(ctx), color.a);
+        glass_rim(ctx, &path, r, 1.0);
+        CGContext::restore_g_state(Some(ctx));
+    }
+
+    /// The selection's edge: a 1.5 wide blue → violet line around `r`.
+    pub(super) fn accent_frame(ctx: &CGContext, r: Rect, color: ShotColor) {
+        let path = rounded(r, 3.0);
+        CGContext::save_g_state(Some(ctx));
+        CGContext::begin_path(Some(ctx));
+        CGContext::add_path(Some(ctx), Some(&path));
+        CGContext::set_line_width(Some(ctx), 1.5);
+        CGContext::replace_path_with_stroked_path(Some(ctx));
+        CGContext::clip(Some(ctx));
+        fade(ctx, lighter(color), color, r.y, r.y + r.h);
+        CGContext::restore_g_state(Some(ctx));
+    }
+
+    /// A number bead: a glass marble in the counter's colour. Points.
+    fn draw_bead(ctx: &CGContext, o: &ShotObject, c: Point, r: f64) {
+        let circle = Rect::new(c.x - r, c.y - r, 2.0 * r, 2.0 * r);
+        let path = rounded(circle, r);
+        // Device pixels per point, for the shadow.
+        let t = CGContext::ctm(Some(ctx));
+        drop_shadow(ctx, &path, circle, 0.45, 8.0, 3.0, t.a.abs());
+        let top = if o.color == super::aurora_bead() {
+            rgb(120, 190, 255, 1.0)
+        } else {
+            o.color.mixed(&ShotColor::WHITE, 0.35)
+        };
+        CGContext::save_g_state(Some(ctx));
+        CGContext::begin_path(Some(ctx));
+        CGContext::add_path(Some(ctx), Some(&path));
+        CGContext::clip(Some(ctx));
+        fade(ctx, top, o.color, circle.y, circle.y + circle.h);
+        let shine = Rect::new(c.x - r * 0.72, c.y - r * 0.9, r * 1.44, r * 0.86);
+        CGContext::begin_path(Some(ctx));
+        CGContext::add_ellipse_in_rect(Some(ctx), cg_rect(shine));
+        CGContext::clip(Some(ctx));
+        fade(ctx, ShotColor::WHITE.with_alpha(0.45), ShotColor::WHITE.with_alpha(0.04), shine.y, shine.y + shine.h);
+        CGContext::restore_g_state(Some(ctx));
+        glass_rim(ctx, &path, circle, 1.2);
     }
 
     /// Decode a picture file (PNG / JPEG / HEIC / TIFF / GIF / BMP / WebP)
@@ -6441,8 +6711,12 @@ pub(crate) mod shot_cg {
             CGContext::fill_path(Some(ctx));
         }
         let circle = Rect::new(c.x - r, c.y - r, 2.0 * r, 2.0 * r);
-        CGContext::fill_ellipse_in_rect(Some(ctx), cg_rect(circle));
-        if o.outline {
+        if o.glass {
+            draw_bead(ctx, o, c, r);
+        } else {
+            CGContext::fill_ellipse_in_rect(Some(ctx), cg_rect(circle));
+        }
+        if o.outline && !o.glass {
             set_stroke(ctx, contrast.with_alpha(0.9));
             CGContext::set_line_width(Some(ctx), 1.0);
             CGContext::stroke_ellipse_in_rect(Some(ctx), cg_rect(circle.inset(0.5, 0.5)));
@@ -7225,19 +7499,16 @@ mod overlay {
                         );
                         unsafe { CGContext::set_line_dash(Some(&ctx), 0.0, std::ptr::null(), 0) };
                     } else {
-                        CGContext::set_line_width(Some(&ctx), 1.0);
-                        CGContext::stroke_rect(
-                            Some(&ctx),
-                            cg_rect(Rect::new(sel.x - 0.5, sel.y - 0.5, sel.w + 1.0, sel.h + 1.0)),
-                        );
+                        shot_cg::accent_frame(&ctx, Rect::new(sel.x - 0.75, sel.y - 0.75, sel.w + 1.5, sel.h + 1.5), mode_color);
                         if !session.is_dragging() {
                             let hd = (cfg.button_size * 0.6 * 0.5).round().max(2.0);
-                            set_fill(&ctx, mode_color);
                             for p in selection_handles(sel) {
-                                CGContext::fill_ellipse_in_rect(
-                                    Some(&ctx),
-                                    cg_rect(Rect::new(p.x - hd / 2.0, p.y - hd / 2.0, hd, hd)),
-                                );
+                                let dot = Rect::new(p.x - hd / 2.0, p.y - hd / 2.0, hd, hd);
+                                set_fill(&ctx, ShotColor::WHITE);
+                                CGContext::fill_ellipse_in_rect(Some(&ctx), cg_rect(dot));
+                                set_stroke(&ctx, mode_color);
+                                CGContext::set_line_width(Some(&ctx), 2.0);
+                                CGContext::stroke_ellipse_in_rect(Some(&ctx), cg_rect(dot));
                             }
                         }
                     }
@@ -7450,18 +7721,8 @@ mod overlay {
         }));
         let in_recent = session.recent_open;
 
-        let rounded = |r: Rect, rad: f64| unsafe {
-            let path = CGPath::with_rounded_rect(cg_rect(r), rad, rad, std::ptr::null());
-            CGContext::add_path(Some(ctx), Some(&*path));
-        };
         // Pill body + hairline border.
-        set_fill(ctx, ShotColor::BLACK.with_alpha(0.72));
-        rounded(pill, pill.h / 2.0);
-        CGContext::fill_path(Some(ctx));
-        set_stroke(ctx, ShotColor::WHITE.with_alpha(0.25));
-        CGContext::set_line_width(Some(ctx), 1.0);
-        rounded(Rect::new(pill.x + 0.5, pill.y + 0.5, pill.w - 1.0, pill.h - 1.0), pill.h / 2.0);
-        CGContext::stroke_path(Some(ctx));
+        super::shot_cg::glass(ctx, pill, pill.h / 2.0, 1.0);
         // Segments: the active one is filled (blue for text mode). While the
         // recents grid is the active stop, neither mode is lit.
         let mut x = pill.x + 4.0;
@@ -7469,9 +7730,7 @@ mod overlay {
             let r = Rect::new(x, pill.y + 4.0, *w, pill.h - 8.0);
             let on = !in_recent && (i == 0) == session.text_mode;
             if on {
-                set_fill(ctx, if i == 0 { SHOT_TEXT_BLUE } else { session.cfg.ui_color });
-                rounded(r, r.h / 2.0);
-                CGContext::fill_path(Some(ctx));
+                super::shot_cg::accent(ctx, r, r.h / 2.0, if i == 0 { SHOT_TEXT_BLUE } else { session.cfg.ui_color });
             }
             let fg = if on { ShotColor::WHITE } else { ShotColor::WHITE.with_alpha(0.75) };
             let tw = shot_cg::measure_text_width(title, 16.0, true);
@@ -7581,10 +7840,8 @@ mod overlay {
             ShotColor::BLACK
         };
         let fill_a = (bg_alpha * fade).clamp(0.0, 1.0);
-        let border_a = (0.48 * fade).clamp(0.0, 1.0);
         let text_a = (0.94 * fade).clamp(0.0, 1.0);
-        fill_round(ctx, r, 10.0, ui.with_alpha(fill_a));
-        stroke_round(ctx, r, 10.0, ShotColor::WHITE.with_alpha(border_a), 1.0);
+        super::shot_cg::glass(ctx, r, 16.0, (fill_a + 0.4).min(1.0));
         let mut y = o.y + 16.0;
         for (k, a) in rows {
             let kw = shot_cg::measure_text_width(k, bold, true);
@@ -7614,35 +7871,23 @@ mod overlay {
             // Copy is the main action (Return does the same): drawn
             // inverted so it stands out from the other discs.
             let primary = *t == ShotTool::Copy;
-            let fill = if active {
-                cfg.ui_color.mixed(&ShotColor::BLACK, 0.25)
-            } else if primary {
-                ShotColor::WHITE.mixed(&cfg.ui_color, if hover { 0.18 } else { 0.0 })
-            } else if hover {
-                cfg.ui_color.mixed(&ShotColor::WHITE, 0.18)
-            } else {
-                cfg.ui_color
-            };
-            set_fill(ctx, fill);
-            CGContext::fill_ellipse_in_rect(
-                Some(ctx),
-                cg_rect(Rect::new(c.x - r, c.y - r, 2.0 * r, 2.0 * r)),
-            );
+            let disc = Rect::new(c.x - r, c.y - r, 2.0 * r, 2.0 * r);
             if active {
-                set_stroke(ctx, cfg.contrast_color.mixed(&ShotColor::WHITE, 0.55));
-                CGContext::set_line_width(Some(ctx), 2.0);
-                let rr = (r - 1.0).max(1.0);
-                CGContext::stroke_ellipse_in_rect(
-                    Some(ctx),
-                    cg_rect(Rect::new(c.x - rr, c.y - rr, 2.0 * rr, 2.0 * rr)),
-                );
+                super::shot_cg::accent(ctx, disc, r, cfg.ui_color);
+            } else {
+                super::shot_cg::glass(ctx, disc, r, 1.0);
+                if primary {
+                    set_fill(ctx, ShotColor::WHITE.with_alpha(if hover { 1.0 } else { 0.92 }));
+                    CGContext::fill_ellipse_in_rect(Some(ctx), cg_rect(disc.inset(1.0, 1.0)));
+                } else if hover {
+                    set_fill(ctx, ShotColor::WHITE.with_alpha(0.16));
+                    CGContext::fill_ellipse_in_rect(Some(ctx), cg_rect(disc));
+                }
             }
             if *t == ShotTool::Marker {
-                let on_ui = if cfg.ui_color.is_dark() { ShotColor::WHITE } else { ShotColor::BLACK };
-                draw_highlighter_icon(ctx, *f, on_ui, session.marker_color);
+                draw_highlighter_icon(ctx, *f, ShotColor::WHITE, session.marker_color);
             } else if *t != ShotTool::Size {
-                let on_ui = if cfg.ui_color.is_dark() { ShotColor::WHITE } else { ShotColor::BLACK };
-                let fg = if primary && !active { cfg.ui_color } else { on_ui };
+                let fg = if primary && !active { cfg.ui_color } else { ShotColor::WHITE };
                 draw_symbol(t.symbol(), *f, f.h * 0.42, false, fg);
             }
             // The tool's key, on a small badge at the disc's lower right.
@@ -7661,11 +7906,7 @@ mod overlay {
             }
             if *t == ShotTool::Size {
                 let badge = format!("{}\n{}", sel.w.round() as i64, sel.h.round() as i64);
-                let fg = if cfg.ui_color.is_dark() {
-                    ShotColor::WHITE
-                } else {
-                    ShotColor::BLACK
-                };
+                let fg = ShotColor::WHITE;
                 for (i, line) in badge.split('\n').enumerate() {
                     let w = shot_cg::measure_text_width(line, 10.0, true);
                     draw_text_at(
@@ -7687,7 +7928,7 @@ mod overlay {
                 .flatten()
         });
         if let Some((t, f)) = hovered {
-            draw_button_tip(ctx, t.tooltip(), *f, sel, display.bounds(), cfg.contrast_color);
+            draw_button_tip(ctx, t.tooltip(), *f, sel, display.bounds());
         }
     }
 
@@ -7733,7 +7974,7 @@ mod overlay {
 
     /// One tooltip pill next to a ring button, on the side away from the
     /// selection, kept on screen.
-    fn draw_button_tip(ctx: &CGContext, text: &str, f: Rect, sel: Rect, bounds: Rect, bg: ShotColor) {
+    fn draw_button_tip(ctx: &CGContext, text: &str, f: Rect, sel: Rect, bounds: Rect) {
         if text.is_empty() {
             return;
         }
@@ -7749,11 +7990,7 @@ mod overlay {
             y = f.min_y() - h - 6.0;
         }
         x = x.clamp(bounds.min_x() + 4.0, (bounds.max_x() - w - 4.0).max(bounds.min_x() + 4.0));
-        set_fill(ctx, bg.with_alpha(0.95));
-        // SAFETY: a null transform is allowed (identity).
-        let path = unsafe { CGPath::with_rounded_rect(cg_rect(Rect::new(x, y, w, h)), 6.0, 6.0, std::ptr::null()) };
-        CGContext::add_path(Some(ctx), Some(&*path));
-        CGContext::fill_path(Some(ctx));
+        super::shot_cg::glass(ctx, Rect::new(x, y, w, h), h / 2.0, 1.0);
         draw_text_at(ctx, text, x + 8.0, y + 3.0, pt, ShotColor::WHITE, false);
     }
 
@@ -7766,9 +8003,7 @@ mod overlay {
         let hover_at = |r: Rect| session.mouse.is_some_and(|(md, mp)| md == d && r.contains_point(mp));
 
         // Pill body + crisp hairline border.
-        let bg = cfg.contrast_color.mixed(&ShotColor::BLACK, 0.55).with_alpha(0.92);
-        fill_round(ctx, l.bar, l.bar.h / 2.0, bg);
-        stroke_round(ctx, l.bar, l.bar.h / 2.0, ShotColor::WHITE.with_alpha(0.24), 1.0);
+        super::shot_cg::glass(ctx, l.bar, l.bar.h / 2.0, 1.0);
 
         // Color swatches.
         for (r, c) in &l.swatches {
@@ -8074,10 +8309,13 @@ mod overlay {
     fn draw_tool_tab(ctx: &CGContext, session: &ShotSession, tab: Rect) {
         let cfg = &session.cfg;
         let hover = session.mouse.is_some_and(|(_, p)| tab.contains_point(p));
-        let fill = if hover { cfg.ui_color.mixed(&ShotColor::WHITE, 0.18) } else { cfg.ui_color };
         // Square on the screen edge, rounded on the inner side.
-        fill_round(ctx, Rect::new(tab.x - 8.0, tab.y, tab.w + 8.0, tab.h), 7.0, fill.with_alpha(0.94));
-        let fg = if cfg.ui_color.is_dark() { ShotColor::WHITE } else { ShotColor::BLACK };
+        let body = Rect::new(tab.x - 12.0, tab.y, tab.w + 12.0, tab.h);
+        super::shot_cg::glass(ctx, body, 12.0, 1.0);
+        if hover {
+            fill_round(ctx, body, 12.0, ShotColor::WHITE.with_alpha(0.14));
+        }
+        let fg = ShotColor::WHITE;
         let label = &cfg.panel_labels.tab;
         let point = 12.0;
         let w = shot_cg::measure_text_width(label, point, true);
@@ -8141,8 +8379,7 @@ mod overlay {
         let ui = cfg.ui_color;
         let fg = ShotColor::WHITE;
         // Body: the contrast colour, darkened, nearly opaque; a ui-colour edge.
-        fill_rect(ctx, l.panel, cfg.contrast_color.mixed(&ShotColor::BLACK, 0.45).with_alpha(0.95));
-        fill_rect(ctx, Rect::new(l.panel.max_x() - 1.0, l.panel.y, 1.0, l.panel.h), ui);
+        super::shot_cg::glass(ctx, Rect::new(l.panel.x - 16.0, l.panel.y, l.panel.w + 16.0, l.panel.h), 16.0, 1.0);
 
         // Active tool size.
         let size = session.panel_size();
@@ -8173,7 +8410,7 @@ mod overlay {
 
         // Grab Color.
         let hover = session.mouse.is_some_and(|(_, p)| l.grab.contains_point(p));
-        fill_round(ctx, l.grab, 7.0, if hover { ui.mixed(&ShotColor::WHITE, 0.18) } else { ui });
+        super::shot_cg::accent(ctx, l.grab, 9.0, if hover { ui.mixed(&ShotColor::WHITE, 0.18) } else { ui });
         draw_text_centered(ctx, &labels.grab, l.grab, 13.0, fg, true);
 
         // Wheel + the current colour's marker.
@@ -8275,8 +8512,7 @@ mod overlay {
         let cfg = &session.cfg;
         let ui = cfg.ui_color;
         let fg = ShotColor::WHITE;
-        fill_round(ctx, l.strip, 10.0, cfg.contrast_color.mixed(&ShotColor::BLACK, 0.45).with_alpha(0.92));
-        stroke_round(ctx, l.strip, 10.0, ui.with_alpha(0.6), 1.0);
+        super::shot_cg::glass(ctx, l.strip, 16.0, 1.0);
         draw_text_centered(ctx, &cfg.merge.order_hint, l.hint, 11.0, fg.with_alpha(0.75), false);
         // ↓ Vertical | → Horizontal: the live stacking, click to switch.
         let [v, h] = l.direction;
@@ -8343,11 +8579,7 @@ mod overlay {
         let size = super::Size::new(ShotSaveCard::WIDTH, ShotSaveCard::HEIGHT);
         let o = ShotHelpCard::centered_origin(full, size);
         let card = Rect::new(o.x, o.y, size.w, size.h);
-        set_fill(ctx, ShotColor::new_a(0.08, 0.08, 0.08, 0.95));
-        CGContext::fill_rect(Some(ctx), cg_rect(card));
-        set_stroke(ctx, cfg.ui_color);
-        CGContext::set_line_width(Some(ctx), 1.5);
-        CGContext::stroke_rect(Some(ctx), cg_rect(card));
+        super::shot_cg::glass(ctx, card, 16.0, 1.0);
         let shift = |r: Rect| Rect::new(o.x + r.x, o.y + r.y, r.w, r.h);
         draw_text_at(
             ctx,
@@ -9323,8 +9555,10 @@ pub mod recent_grid {
             let b = self.bounds();
             let white = |a: f64| Rgba::new(1.0, 1.0, 1.0, a);
             let all = Rect::new(0.5, 0.5, b.size.width - 1.0, b.size.height - 1.0);
-            style::fill_rounded(all, 14.0, Rgba::new(0.10, 0.10, 0.10, 0.96));
-            style::stroke_rounded(all, 14.0, 1.0, white(0.12));
+            if let Some(gc) = objc2_app_kit::NSGraphicsContext::currentContext() {
+                let card = crate::engines::screenshot_annotations::Rect::new(all.x, all.y, all.width, all.height);
+                super::shot_cg::glass(&gc.CGContext(), card, 18.0, 1.0);
+            }
             style::draw_text("Recent screenshots", PAD, 12.0, &style::system_font(13.0, Weight::Semibold), white(1.0));
             {
                 let n = self.ivars().picked.borrow().len();
@@ -11105,8 +11339,7 @@ impl ScreenshotController {
                 )
             })
             .collect();
-        let gutter = if single { 0.0 } else { m.gutter * px };
-        let layout = merge_layout(&sizes, horizontal, gutter, m.gap * px, m.gap * px);
+        let layout = m.layout(&sizes, horizontal, !single, px);
         // 2+ photos: keep the left edge free for the reorder strip.
         let stage = merge_stage_left(
             layout.width,
@@ -13502,11 +13735,38 @@ mod tests {
         assert_eq!(c.merge.background, ShotColor::from_hex("#ffffff").unwrap());
         assert_eq!(c.merge.hint, "", "an empty hint hides it");
         assert_eq!(c.merge.label_size, 18.0, "default");
-        assert_eq!(c.merge.label_color, ShotColor::from_hex("#ffc400").unwrap(), "amber, not the ui colour");
+        assert!(c.merge.glass, "aurora is the default style");
+        assert_eq!(c.merge.label_color, aurora_bead());
+        e.insert("merge-style".to_string(), "plain".to_string());
+        let plain = ScreenshotConfig::from_entries(&e).merge;
+        assert!(!plain.glass);
+        assert_eq!(plain.label_color, ShotColor::from_hex("#ffc400").unwrap(), "plain keeps the amber numbers");
         assert_eq!(c.merge.border_width, 1.0);
         assert!(!c.merge.horizontal, "vertical by default");
         e.insert("merge-direction".to_string(), "horizontal".to_string());
         assert!(ScreenshotConfig::from_entries(&e).merge.horizontal);
+    }
+
+    /// Aurora: each screenshot keeps its own pixels, sits on a card that
+    /// overlaps nothing, and its bead is inside the stack beside the card.
+    #[test]
+    fn aurora_layout_frames_each_screenshot_without_resizing_it() {
+        let m = MergeConfig::default();
+        let sizes = [(1000.0, 400.0), (400.0, 48.0)];
+        for horizontal in [false, true] {
+            let l = m.layout(&sizes, horizontal, true, 2.0);
+            assert!(l.card > 0.0);
+            for (r, s) in l.images.iter().zip(&sizes) {
+                assert_eq!((r.w, r.h), *s);
+            }
+            let cards: Vec<Rect> = l.images.iter().map(|r| r.inset(-l.card, -l.card)).collect();
+            assert!(cards[0].intersection(&cards[1]).is_none_or(|x| x.w <= 0.0 || x.h <= 0.0));
+            for (i, c) in cards.iter().enumerate() {
+                let b = l.number_center(i);
+                assert!(!c.contains_point(b) && b.x > 0.0 && b.y > 0.0 && b.x < l.width && b.y < l.height);
+            }
+        }
+        assert_eq!(m.layout(&sizes[..1], false, false, 2.0).card, 0.0, "one picture is never framed");
     }
 
     #[test]
@@ -13584,7 +13844,7 @@ mod tests {
         let cfg = ScreenshotConfig::default();
         let m = cfg.merge.clone();
         let px = 2.0;
-        let layout = merge_layout(&sizes, false, m.gutter * px, m.gap * px, m.gap * px);
+        let layout = m.layout(&sizes, false, true, px);
         let stage = merge_stage_left(layout.width, layout.height, 1440.0, 900.0, 25.0, MergeStrip::reserve(), 48.0, 2.0, m.max_scale);
         let mut s = ShotSession::new(cfg.clone(), ShotArgs::default(), temp_path("mergemove"));
         let mut disp = ShotDisplay::new(1, Rect::new(0.0, 0.0, 1440.0, 900.0), 2.0);

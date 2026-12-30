@@ -598,6 +598,8 @@ pub struct ShotObject {
     /// labels: deleting "2" must not turn "3" into "2"). Other counters
     /// number around it as if it were not there.
     pub fixed_number: bool,
+    /// A counter drawn as a glass bead (the number beads of a merged stack).
+    pub glass: bool,
 }
 
 impl ShotObject {
@@ -617,6 +619,7 @@ impl ShotObject {
             outline: true,
             secure: true,
             fixed_number: false,
+            glass: false,
         }
     }
 
