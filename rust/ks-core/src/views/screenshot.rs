@@ -3221,6 +3221,72 @@ impl ShotSession {
         self.rebuild_merge(&order, h, nums)
     }
 
+    /// The panel's Frame swatches. A picture already in the editor is
+    /// redressed; a fresh capture's selection becomes a framed picture, grown
+    /// to make room for the glass card and its backdrop (Plain: left as is).
+    #[cfg(target_os = "macos")]
+    pub fn set_frame_style(&mut self, style: MergeStyle) -> bool {
+        if self.merge.is_some() {
+            return self.set_merge_style(style);
+        }
+        if style == MergeStyle::Plain {
+            return false;
+        }
+        self.commit_text();
+        let (Some(d), Some(sel)) = (self.active, self.selection) else { return false };
+        let (Some(disp), Some(base)) = (self.displays.get(d), self.base_images.get(d).and_then(|b| b.as_deref())) else {
+            return false;
+        };
+        let (bw, bh) = (
+            objc2_core_graphics::CGImage::width(Some(base)),
+            objc2_core_graphics::CGImage::height(Some(base)),
+        );
+        let scale = canvas_scale(bw as i64, disp.frame.w);
+        let Some(sel) = sel.intersection(&Rect::new(0.0, 0.0, bw as f64 / scale, bh as f64 / scale)) else {
+            return false;
+        };
+        let px = px_rect(sel, scale);
+        let area = objc2_core_foundation::CGRect {
+            origin: objc2_core_foundation::CGPoint { x: px.x, y: px.y },
+            size: objc2_core_foundation::CGSize { width: px.w, height: px.h },
+        };
+        let Some(crop) = objc2_core_graphics::CGImage::with_image_in_rect(Some(base), area) else {
+            return false;
+        };
+        // The selection as a one-picture stack that sits where it already is,
+        // so `rebuild_merge` carries the annotations into the framed one.
+        let whole = Rect::new(0.0, 0.0, px.w, px.h);
+        self.merge = Some(MergeEdit {
+            paths: vec![String::new()],
+            images: vec![crop.into()],
+            horizontal: false,
+            show_numbers: false,
+            px: scale,
+            layout: MergeLayout {
+                width: px.w,
+                height: px.h,
+                images: vec![whole],
+                labels: vec![Rect::new(0.0, 0.0, 0.0, px.h)],
+                style: MergeStyle::Plain,
+                card: 0.0,
+                gutter: 0.0,
+                horizontal: false,
+            },
+            stage: MergeStage { rect: Rect::new(px.x / scale, px.y / scale, px.w / scale, px.h / scale), scale, fit: 1.0 },
+            canvas: (bw as i64, bh as i64),
+            display: d,
+            drag: None,
+        });
+        self.cfg.merge.set_style(style);
+        if !self.rebuild_merge(&[0], false, false) {
+            self.merge = None;
+            return false;
+        }
+        self.state.merge_style = Some(style.name().to_lowercase());
+        self.save_state();
+        true
+    }
+
     /// Rebuild a merged stack with its photos in `order` (`order[slot]` =
     /// the current index of the photo for that slot), stacked `horizontal`:
     /// a new canvas, each number moved to its slot's cell and every
@@ -3564,6 +3630,12 @@ impl ShotSession {
                 }
             }
             PanelHit::Grab => self.grab_from_panel(),
+            #[cfg(target_os = "macos")]
+            PanelHit::Frame(i) => {
+                self.set_frame_style(MergeStyle::ALL[i]);
+            }
+            #[cfg(not(target_os = "macos"))]
+            PanelHit::Frame(_) => {}
             PanelHit::Wheel => {
                 let c = ShotSidePanel::wheel_color_clamped(l.wheel, p);
                 self.preview_panel_color(c);
@@ -5762,6 +5834,8 @@ pub enum PanelHit {
     SizeDown,
     SizeUp,
     Slider,
+    /// A frame style swatch (index into `MergeStyle::ALL`).
+    Frame(usize),
     Swatch,
     Grab,
     Wheel,
@@ -5802,6 +5876,9 @@ pub struct PanelLayout {
     pub grid_down: Rect,
     pub grid_value: Rect,
     pub grid_up: Rect,
+    /// Frame section: one swatch per `MergeStyle::ALL` (Plain = no frame).
+    pub frame_label: Rect,
+    pub frames: [Rect; MergeStyle::ALL.len()],
     /// Text section (shown for the text tool / a selected or edited text).
     pub text_label: Rect,
     pub styles: [Rect; 4],
@@ -5827,6 +5904,7 @@ impl PanelLayout {
             "styles": self.styles.iter().map(|x| r(*x)).collect::<Vec<_>>(),
             "aligns": self.aligns.iter().map(|x| r(*x)).collect::<Vec<_>>(),
             "font": r(self.font),
+            "frames": self.frames.iter().map(|x| r(*x)).collect::<Vec<_>>(),
             "layers": r(self.layers), "layerDelete": r(self.layer_delete),
             "layerUp": r(self.layer_up), "layerDown": r(self.layer_down),
         })
@@ -5885,13 +5963,18 @@ impl ShotSidePanel {
         y += 36.0;
         let slider = at(p, y, iw, 20.0);
         y += 36.0;
+        let frame_label = at(p, y, iw, 18.0);
+        y += 22.0;
+        let fw = ((iw - (MergeStyle::ALL.len() as f64 - 1.0) * 4.0) / MergeStyle::ALL.len() as f64).floor();
+        let frames = std::array::from_fn(|i| at(p + i as f64 * (fw + 4.0), y, fw, 26.0));
+        y += 36.0;
         let color_label = at(p, y, iw - 44.0, 24.0);
         let swatch = at(width - p - 36.0, y, 36.0, 24.0);
         y += 36.0;
         let grab = at(p, y, iw, 28.0);
         y += 42.0;
         let side = if bounds.h < 840.0 {
-            iw.min(200.0).min((bounds.h - top - 560.0).max(110.0))
+            iw.min(200.0).min((bounds.h - top - 620.0).max(110.0))
         } else {
             iw.min(200.0)
         };
@@ -5934,6 +6017,8 @@ impl ShotSidePanel {
             size_value,
             size_up,
             slider,
+            frame_label,
+            frames,
             color_label,
             swatch,
             grab,
@@ -5977,6 +6062,9 @@ impl ShotSidePanel {
         ];
         if let Some((_, h)) = controls.iter().find(|(r, _)| r.contains_point(p)) {
             return Some(*h);
+        }
+        if let Some(i) = l.frames.iter().position(|r| r.contains_point(p)) {
+            return Some(PanelHit::Frame(i));
         }
         if let Some(i) = l.styles.iter().position(|r| r.contains_point(p)) {
             return Some(PanelHit::Style(i));
@@ -8647,6 +8735,15 @@ mod overlay {
             set_stroke(ctx, ui);
             CGContext::set_line_width(Some(ctx), 2.0);
             CGContext::stroke_ellipse_in_rect(Some(ctx), cg_rect(Rect::new(x - 6.0, l.slider.mid_y() - 6.0, 12.0, 12.0)));
+        }
+
+        // Frame: the glass styles; the one in use is ringed (Plain = none).
+        draw_text_at(ctx, "Frame", l.frame_label.x, l.frame_label.y, 13.0, fg, true);
+        let framed = if session.merge.is_some() { cfg.merge.style } else { super::MergeStyle::Plain };
+        for (style, r) in super::MergeStyle::ALL.into_iter().zip(l.frames) {
+            super::shot_cg::style_swatch(ctx, r, style);
+            let on = style == framed;
+            stroke_round(ctx, r, 6.0, if on { ShotColor::WHITE } else { ShotColor::WHITE.with_alpha(0.25) }, if on { 2.0 } else { 1.0 });
         }
 
         // Active colour.
@@ -15525,5 +15622,44 @@ mod tests {
         s.scroll_with_mods(-1.0, false, false, false);
         assert!(s.current_opacity() < before, "scroll over opacity slider lowers opacity");
         let _ = std::fs::remove_file(&p2);
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod frame_tests {
+    use super::*;
+
+    #[test]
+    fn framing_a_capture_grows_the_selection_and_keeps_annotations() {
+        let dir = std::env::temp_dir().join(format!("lens-frame-{}.json", std::process::id()));
+        let mut s = ShotSession::new(ScreenshotConfig::default(), ShotArgs::default(), dir.to_string_lossy().to_string());
+        s.add_display(ShotDisplay::new(1, Rect::new(0.0, 0.0, 1440.0, 900.0), 2.0));
+        let c = shot_cg::bitmap_context(2880, 1800).unwrap();
+        s.set_base_image(0, objc2_core_graphics::CGBitmapContextCreateImage(Some(&c)).map(|i| i.into()));
+        let sel = Rect::new(200.0, 200.0, 400.0, 240.0);
+        s.test_select(sel, Some(0));
+        s.doc.add(ShotObject::new(ShotTool::Arrow, vec![Point::new(220.0, 220.0), Point::new(260.0, 250.0)], ShotColor::WHITE, 3));
+        assert!(!s.set_frame_style(MergeStyle::Plain), "nothing to remove yet");
+        // Space, then a click on the Executive swatch.
+        s.toggle_side_panel(Some(true));
+        let r = s.panel_layout(0).unwrap().frames[3];
+        assert_eq!(MergeStyle::ALL[3], MergeStyle::Executive);
+        let p = Point::new(r.mid_x(), r.mid_y());
+        s.mouse_down(0, p, 1, false, false);
+        s.mouse_up(0, p, false, false);
+        assert!(s.base_dirty, "the overlay reloads its picture");
+        let grown = s.selection.unwrap();
+        assert!(grown.w > sel.w && grown.h > sel.h, "room for the card and backdrop");
+        let me = s.merge.as_ref().unwrap();
+        let k = me.stage.fit / me.stage.scale;
+        let pic = me.layout.images[0];
+        assert_eq!((pic.w, pic.h), (800.0, 480.0), "the picture keeps its pixels");
+        let a = s.doc.objects[0].points[0];
+        assert!((a.x - (me.stage.rect.x + pic.x * k + 20.0)).abs() < 0.01, "arrow moved with the picture");
+        assert!((a.y - (me.stage.rect.y + pic.y * k + 20.0)).abs() < 0.01);
+        assert!(s.render_with(true).is_some());
+        assert!(s.set_frame_style(MergeStyle::Plain));
+        assert_eq!((s.selection.unwrap().w, s.selection.unwrap().h), (sel.w, sel.h), "Plain: just the picture again");
+        let _ = std::fs::remove_file(dir);
     }
 }
