@@ -466,7 +466,6 @@ pub struct MergeStripLayout {
 pub struct MergeStrip;
 
 impl MergeStrip {
-    pub const WIDTH: f64 = 156.0;
     /// The ↓ Vertical | → Horizontal toggle's height.
     pub const TOGGLE: f64 = 24.0;
     pub const PAD: f64 = 8.0;
@@ -477,42 +476,42 @@ impl MergeStrip {
     pub const ROW: f64 = 84.0;
     pub const MIN_ROW: f64 = 28.0;
     pub const GAP: f64 = 6.0;
-    /// Space between the strip and the screen edge / Tool Settings tab.
+    /// Space between the strip and Tool Settings / the screen edge.
     pub const INSET: f64 = 8.0;
 
-    /// Horizontal room a merged stack leaves free for the strip (and the tab).
+    /// Horizontal room a merged stack leaves free for Tool Settings and the strip under it.
     pub fn reserve() -> f64 {
-        ShotToolTab::WIDTH + Self::INSET + Self::WIDTH + Self::INSET
+        ShotSidePanel::WIDTH + Self::INSET
     }
 
-    /// The strip for `n` photos on a display `bounds` (below `top`, the
-    /// menu-bar inset), its left edge at `x0`, centred vertically. Rows
-    /// shrink (down to `MIN_ROW`) so all `n` fit.
-    pub fn layout(bounds: Rect, top: f64, x0: f64, n: usize) -> Option<MergeStripLayout> {
+    /// The strip's height for `n` photos with rows `row` high.
+    pub fn height(n: usize, row: f64) -> f64 {
+        let head = 2.0 * Self::PAD + Self::HINT + Self::SWATCH + Self::NAME + Self::GAP + Self::SLIDER;
+        if n < 2 {
+            return head;
+        }
+        head + 2.0 * Self::TOGGLE + 4.0 + 2.0 * Self::GAP + n as f64 * (row + Self::GAP) - Self::GAP
+    }
+
+    /// The strip for `n` photos at the top of `area` (its width; `area.h` =
+    /// the most it may take). Rows shrink (down to `MIN_ROW`) so all `n` fit.
+    pub fn layout(area: Rect, n: usize) -> Option<MergeStripLayout> {
         if n == 0 {
             return None;
         }
+        let (x0, y, width) = (area.x, area.y, area.w);
+        let iw = width - 2.0 * Self::PAD;
+        let hint = Rect::new(x0 + Self::PAD, y + Self::PAD, iw, Self::HINT);
         if n == 1 {
-            let iw = Self::WIDTH - 2.0 * Self::PAD;
-            let h = 2.0 * Self::PAD + Self::HINT + Self::SWATCH + Self::NAME + Self::GAP + Self::SLIDER;
-            let avail = (bounds.h - top - 2.0 * Self::INSET).max(1.0);
-            let y = (bounds.y + top + Self::INSET + ((avail - h) / 2.0).max(0.0)).round();
-            let strip = Rect::new(x0, y, Self::WIDTH, h);
-            let hint = Rect::new(x0 + Self::PAD, y + Self::PAD, iw, Self::HINT);
+            let strip = Rect::new(x0, y, width, Self::height(1, 0.0));
             let (styles, style_name) = Self::swatches(x0 + Self::PAD, hint.max_y(), iw);
             let none = Rect::new(-1.0, -1.0, 0.0, 0.0);
             let backdrop = Rect::new(x0 + Self::PAD, style_name.max_y() + Self::GAP, iw, Self::SLIDER);
             return Some(MergeStripLayout { strip, hint, direction: [none; 2], numbers: none, styles, style_name, backdrop, rows: Vec::new() });
         }
-        let avail = (bounds.h - top - 2.0 * Self::INSET).max(1.0);
-        let chrome = 2.0 * Self::PAD + Self::HINT + Self::TOGGLE + 4.0 + Self::TOGGLE + Self::GAP + Self::SWATCH + Self::NAME + Self::GAP + Self::SLIDER + Self::GAP;
-        let per = ((avail - chrome + Self::GAP) / n as f64 - Self::GAP).floor();
-        let row = per.clamp(Self::MIN_ROW, Self::ROW);
-        let h = chrome + n as f64 * row + (n as f64 - 1.0) * Self::GAP;
-        let y = (bounds.y + top + Self::INSET + ((avail - h) / 2.0).max(0.0)).round();
-        let strip = Rect::new(x0, y, Self::WIDTH, h);
-        let iw = Self::WIDTH - 2.0 * Self::PAD;
-        let hint = Rect::new(x0 + Self::PAD, y + Self::PAD, iw, Self::HINT);
+        let chrome = Self::height(n, 0.0) - n as f64 * Self::GAP + Self::GAP;
+        let row = ((area.h - chrome + Self::GAP) / n as f64 - Self::GAP).floor().clamp(Self::MIN_ROW, Self::ROW);
+        let strip = Rect::new(x0, y, width, Self::height(n, row));
         let half = (iw / 2.0).floor();
         let direction = [
             Rect::new(x0 + Self::PAD, hint.max_y(), half, Self::TOGGLE),
@@ -522,16 +521,7 @@ impl MergeStrip {
         let (styles, style_name) = Self::swatches(x0 + Self::PAD, numbers.max_y() + Self::GAP, iw);
         let backdrop = Rect::new(x0 + Self::PAD, style_name.max_y() + Self::GAP, iw, Self::SLIDER);
         let top = backdrop.max_y() + Self::GAP;
-        let rows = (0..n)
-            .map(|i| {
-                Rect::new(
-                    x0 + Self::PAD,
-                    top + i as f64 * (row + Self::GAP),
-                    Self::WIDTH - 2.0 * Self::PAD,
-                    row,
-                )
-            })
-            .collect();
+        let rows = (0..n).map(|i| Rect::new(x0 + Self::PAD, top + i as f64 * (row + Self::GAP), iw, row)).collect();
         Some(MergeStripLayout { strip, hint, direction, numbers, styles, style_name, backdrop, rows })
     }
 
@@ -3116,7 +3106,23 @@ impl ShotSession {
             return None;
         }
         let disp = self.displays.get(d)?;
-        Some(ShotSidePanel::layout(disp.bounds(), disp.top_inset, self.cfg.side_panel_width))
+        // Room for the style strip underneath, when there is one.
+        #[cfg(target_os = "macos")]
+        let reserve = self.strip_photos(d).map_or(0.0, |n| MergeStrip::height(n, MergeStrip::MIN_ROW) + MergeStrip::INSET);
+        #[cfg(not(target_os = "macos"))]
+        let reserve = 0.0;
+        Some(ShotSidePanel::layout_with(disp.bounds(), disp.top_inset, self.cfg.side_panel_width, reserve, self.text_section_shown()))
+    }
+
+    /// The photos the style strip on display `d` is about: the merge editor's,
+    /// or 1 for a fresh capture's selection; `None` = no strip.
+    #[cfg(target_os = "macos")]
+    fn strip_photos(&self, d: usize) -> Option<usize> {
+        match self.merge.as_ref() {
+            Some(m) if m.display == d => Some(m.images.len()),
+            None if self.selection.is_some() && self.active == Some(d) => Some(1),
+            _ => None,
+        }
     }
 
     /// The Tool Settings tab on display `d` while the panel is closed.
@@ -3133,7 +3139,7 @@ impl ShotSession {
     }
 
     /// The style strip on display `d`: part of Tool Settings, so shown only
-    /// while the side panel is open (not in text mode), and right of it. The
+    /// while the side panel is open (not in text mode), stacked under it. The
     /// merge editor's has reorder rows for 2+ photos; a fresh capture's is
     /// the styles and the backdrop slider alone.
     #[cfg(target_os = "macos")]
@@ -3141,14 +3147,13 @@ impl ShotSession {
         if self.save_card.is_some() {
             return None;
         }
-        let panel = self.panel_layout(d)?;
-        let photos = match self.merge.as_ref() {
-            Some(m) if m.display == d => m.images.len(),
-            None if self.selection.is_some() && self.active == Some(d) => 1,
-            _ => return None,
-        };
-        let disp = self.displays.get(d)?;
-        MergeStrip::layout(disp.bounds(), disp.top_inset, panel.panel.max_x() + MergeStrip::INSET, photos)
+        let panel = self.panel_layout(d)?.panel;
+        let photos = self.strip_photos(d)?;
+        let b = self.displays.get(d)?.bounds();
+        let bottom = b.y + b.h - MergeStrip::INSET;
+        // Too many rows for the room left: slide up over the panel.
+        let y = (panel.max_y() + MergeStrip::INSET).min(bottom - MergeStrip::height(photos, MergeStrip::MIN_ROW));
+        MergeStrip::layout(Rect::new(panel.x, y.max(b.y), panel.w, bottom - y), photos)
     }
 
     /// A press on the reorder strip: picks a row up (or swallows the click
@@ -4665,11 +4670,11 @@ impl ShotSession {
                 self.chrome_press = Some(ChromePress::Tab);
                 return;
             }
-            if self.panel_press(d, p, click_count) {
-                return;
-            }
             #[cfg(target_os = "macos")]
             if self.merge_strip_press(d, p) {
+                return;
+            }
+            if self.panel_press(d, p, click_count) {
                 return;
             }
         }
@@ -6001,12 +6006,20 @@ impl ShotSidePanel {
     }
 
     /// The control layout for a full-height panel `width` wide on the left
-    /// edge of `bounds`, starting below `top` (the display's menu-bar inset).
+    /// edge of `bounds`. The overlay covers the menu bar, so the controls start
+    /// at the very top; `top` (the menu-bar inset) only sizes a short screen's wheel.
     pub fn layout(bounds: Rect, top: f64, width: f64) -> PanelLayout {
+        Self::layout_with(bounds, top, width, 0.0, true)
+    }
+
+    /// `layout` leaving `reserve` points free below the panel (the style
+    /// strip): the panel ends after the layer buttons, with a short list and a
+    /// smaller wheel if need be. `text` = the Text section takes its room.
+    pub fn layout_with(bounds: Rect, top: f64, width: f64, reserve: f64, text: bool) -> PanelLayout {
         let p = Self::PAD;
         let iw = width - 2.0 * p;
         let x0 = bounds.x;
-        let mut y = bounds.y + top + 20.0;
+        let mut y = bounds.y + 12.0;
         let at = |x: f64, y: f64, w: f64, h: f64| Rect::new(x0 + x, y, w, h);
         let size_label = at(p, y, iw, 18.0);
         y += 24.0;
@@ -6021,7 +6034,11 @@ impl ShotSidePanel {
         y += 36.0;
         let grab = at(p, y, iw, 28.0);
         y += 42.0;
-        let side = if bounds.h < 840.0 {
+        let text_h = if text { 88.0 } else { 0.0 };
+        let side = if reserve > 0.0 {
+            // What the other controls and a 4-row layer list leave.
+            iw.min(200.0).min(bounds.h - 460.0 - text_h - reserve).max(110.0)
+        } else if bounds.h < 840.0 {
             iw.min(200.0).min((bounds.h - top - 560.0).max(110.0))
         } else {
             iw.min(200.0)
@@ -6037,29 +6054,32 @@ impl ShotSidePanel {
         let grid_up = at(width - p - 28.0, y, 28.0, 26.0);
         y += 40.0;
         // Text: B I U S, then the three alignments (`textBox` in Swift).
-        let text_label = at(p, y, iw, 18.0);
-        y += 22.0;
+        let gone = |w: f64, h: f64| Rect::new(-1000.0, -1000.0, w, h);
+        let text_label = if text { at(p, y, iw, 18.0) } else { gone(iw, 18.0) };
         let bw = 30.0;
-        let styles = [0.0, 1.0, 2.0, 3.0].map(|i| at(p + i * (bw + 4.0), y, bw, 26.0));
+        let sy = y + 22.0;
+        let styles = [0.0, 1.0, 2.0, 3.0].map(|i| if text { at(p + i * (bw + 4.0), sy, bw, 26.0) } else { gone(bw, 26.0) });
         let ax = p + 4.0 * (bw + 4.0) + 8.0;
         let aw = ((width - p - ax) / 3.0).floor();
-        let aligns = [0.0, 1.0, 2.0].map(|i| at(ax + i * aw, y, aw - 2.0, 26.0));
-        y += 32.0;
-        let font = at(p, y, iw, 24.0);
-        y += 34.0;
+        let aligns = [0.0, 1.0, 2.0].map(|i| if text { at(ax + i * aw, sy, aw - 2.0, 26.0) } else { gone(aw - 2.0, 26.0) });
+        let font = if text { at(p, sy + 32.0, iw, 24.0) } else { gone(iw, 24.0) };
+        y += text_h;
         // Layers: the list fills the rest, buttons always fit inside the panel.
         let layers_label = at(p, y, iw, 18.0);
         y += 22.0;
         let bottom = bounds.y + bounds.h - 12.0;
         let avail = (bottom - 34.0 - y).max(Self::LAYER_ROW * 2.0);
-        let list_h = avail.min((bottom - 34.0 - y).max(Self::LAYER_ROW));
+        let mut list_h = avail.min((bottom - 34.0 - y).max(Self::LAYER_ROW));
+        if reserve > 0.0 {
+            list_h = (bottom - reserve - 34.0 - y).min(Self::LAYER_ROW * 4.0).max(Self::LAYER_ROW);
+        }
         let layers = at(p, y, iw, list_h);
         y += list_h + 8.0;
         let layer_delete = at(p, y, 40.0, 26.0);
         let layer_up = at(p + 44.0, y, 40.0, 26.0);
         let layer_down = at(p + 88.0, y, 40.0, 26.0);
         PanelLayout {
-            panel: Rect::new(x0, bounds.y, width, bounds.h),
+            panel: Rect::new(x0, bounds.y, width, if reserve > 0.0 { layer_delete.max_y() + 12.0 - bounds.y } else { bounds.h }),
             size_label,
             size_down,
             size_value,
@@ -8892,7 +8912,7 @@ mod overlay {
         // A capture not framed yet is Plain.
         let current = if merge.is_some() { cfg.merge.style } else { super::MergeStyle::Plain };
         let fg = ShotColor::WHITE;
-        super::shot_cg::glass(ctx, l.strip, 16.0, 1.0);
+        super::shot_cg::glass(ctx, Rect::new(l.strip.x - 16.0, l.strip.y, l.strip.w + 16.0, l.strip.h), 16.0, 1.0);
         let one = l.rows.is_empty();
         let title = if one { "Style" } else { cfg.merge.order_hint.as_str() };
         draw_text_centered(ctx, title, l.hint, 11.0, fg.with_alpha(0.75), false);
@@ -14166,7 +14186,7 @@ mod tests {
         m.own_label = true;
         m.set_style(MergeStyle::Aurora);
         assert_eq!(m.label_color, MergeStyle::Plain.bead(), "a chosen colour stays");
-        let l = MergeStrip::layout(Rect::new(0.0, 0.0, 1440.0, 900.0), 25.0, 30.0, 3).unwrap();
+        let l = MergeStrip::layout(Rect::new(30.0, 25.0, 250.0, 600.0), 3).unwrap();
         assert!(l.styles.iter().all(|r| l.strip.contains_point(Point::new(r.mid_x(), r.mid_y())) && r.max_y() <= l.rows[0].y));
     }
 
@@ -14204,11 +14224,11 @@ mod tests {
 
     #[test]
     fn merge_strip_rows_fit_and_map_drags_to_slots() {
-        let b = Rect::new(0.0, 0.0, 1440.0, 900.0);
-        let one = MergeStrip::layout(b, 25.0, 30.0, 1).unwrap();
+        let b = Rect::new(30.0, 25.0, 250.0, 867.0);
+        let one = MergeStrip::layout(b, 1).unwrap();
         assert!(one.rows.is_empty() && one.styles.iter().all(|r| one.strip.contains_point(Point::new(r.mid_x(), r.mid_y()))), "one photo: styles only");
-        assert!(MergeStrip::layout(b, 25.0, 30.0, 0).is_none());
-        let l = MergeStrip::layout(b, 25.0, 30.0, 3).unwrap();
+        assert!(MergeStrip::layout(b, 0).is_none());
+        let l = MergeStrip::layout(b, 3).unwrap();
         assert_eq!(l.rows.len(), 3);
         assert_eq!(l.rows[0].h, MergeStrip::ROW, "few photos: full-size rows");
         assert!(l.strip.y >= 25.0 && l.strip.max_y() <= 900.0);
@@ -14220,9 +14240,15 @@ mod tests {
         assert_eq!(MergeStrip::slot_at(&l, -100.0), 0, "above: first slot");
         assert_eq!(MergeStrip::slot_at(&l, 5000.0), 2, "below: last slot");
         // Many photos shrink the rows so the strip still fits the screen.
-        let l = MergeStrip::layout(b, 25.0, 30.0, 20).unwrap();
+        let l = MergeStrip::layout(b, 20).unwrap();
         assert!(l.rows[0].h < MergeStrip::ROW);
         assert!(l.strip.max_y() <= 900.0 + 0.01);
+        // Tool Settings ends where the strip begins, on a laptop screen.
+        let screen = Rect::new(0.0, 0.0, 1512.0, 982.0);
+        for n in [1, 3] {
+            let p = ShotSidePanel::layout_with(screen, 33.0, 250.0, MergeStrip::height(n, MergeStrip::MIN_ROW) + MergeStrip::INSET, false);
+            assert!(p.layers.h >= ShotSidePanel::LAYER_ROW && p.panel.max_y() + MergeStrip::INSET + MergeStrip::height(n, MergeStrip::MIN_ROW) <= 982.0, "{n} photos fit");
+        }
         // The stack is centred right of the strip's reserve.
         let st = merge_stage_left(800.0, 600.0, 1440.0, 900.0, 25.0, MergeStrip::reserve(), 48.0, 2.0, 3.0);
         assert!(st.rect.x >= MergeStrip::reserve() + 48.0 - 0.01);
@@ -14355,12 +14381,7 @@ mod tests {
             drag: Some((0, 2)),
         });
         s.toggle_side_panel(Some(true));
-        let mut l = s.merge_strip(0).unwrap();
-        // Draw it at the left edge: the small canvas has no room beside the panel.
-        let dx = l.strip.x - 8.0;
-        let left = |r: &mut Rect| r.x -= dx;
-        [&mut l.strip, &mut l.hint, &mut l.numbers, &mut l.style_name, &mut l.backdrop].into_iter().for_each(left);
-        l.direction.iter_mut().chain(l.styles.iter_mut()).chain(l.rows.iter_mut()).for_each(left);
+        let l = s.merge_strip(0).unwrap();
         let ctx = shot_cg::bitmap_context(400, 500).unwrap();
         // The overlay is a flipped view: top-left origin.
         CGContext::translate_ctm(Some(&ctx), 0.0, 500.0);
