@@ -1979,6 +1979,9 @@ pub struct ShotState {
     /// The merge style last picked on the strip (else `[screenshot] merge-style`).
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "mergeStyle")]
     pub merge_style: Option<String>,
+    /// The backdrop size last set on the strip's slider (points).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backdrop: Option<i64>,
 }
 
 impl Default for ShotState {
@@ -1993,6 +1996,7 @@ impl Default for ShotState {
             grid_size: 10,
             grid: false,
             merge_style: None,
+            backdrop: None,
         }
     }
 }

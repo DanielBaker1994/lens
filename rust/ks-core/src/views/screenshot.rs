@@ -110,6 +110,8 @@ pub fn output_size(crop: Rect, scale: f64) -> (i64, i64) {
 pub struct MergeConfig {
     /// `merge-style`: executive (default), aurora, frost, graphite: glass cards
     /// on that backdrop; plain: `merge-background` + `merge-border-*`.
+    /// The backdrop's margin round the glass cards (points), from the strip's slider.
+    pub backdrop: i64,
     pub style: MergeStyle,
     /// `merge-label-color` was given: every style keeps it.
     pub own_label: bool,
@@ -150,6 +152,7 @@ pub struct MergeConfig {
 impl Default for MergeConfig {
     fn default() -> Self {
         MergeConfig {
+            backdrop: GLASS_PAD as i64,
             style: MergeStyle::Executive,
             own_label: false,
             gap: 16.0,
@@ -230,6 +233,8 @@ pub fn aurora_bead() -> ShotColor {
 const GLASS_CARD: f64 = 7.0;
 const GLASS_GAP: f64 = 20.0;
 const GLASS_PAD: f64 = 28.0;
+/// The backdrop slider's range (points around the framed pictures); 0 = flush with them.
+pub const BACKDROP_MAX: i64 = 160;
 const GLASS_GUTTER: f64 = 48.0;
 const GLASS_BEAD: f64 = 17.0;
 
@@ -252,7 +257,7 @@ impl MergeConfig {
         let card = GLASS_CARD * px;
         let gutter = if numbers { self.gutter.max(GLASS_GUTTER) * px } else { 0.0 };
         let cards: Vec<(f64, f64)> = sizes.iter().map(|s| (s.0 + 2.0 * card, s.1 + 2.0 * card)).collect();
-        let mut l = merge_layout(&cards, horizontal, gutter, self.gap.max(GLASS_GAP) * px, GLASS_PAD * px);
+        let mut l = merge_layout(&cards, horizontal, gutter, self.gap.max(GLASS_GAP) * px, self.backdrop as f64 * px);
         for r in l.images.iter_mut() {
             *r = Rect::new(r.x + card, r.y + card, r.w - 2.0 * card, r.h - 2.0 * card);
         }
@@ -450,6 +455,8 @@ pub struct MergeStripLayout {
     /// One swatch per `MergeStyle::ALL`, then the picked one's name below.
     pub styles: [Rect; MergeStyle::ALL.len()],
     pub style_name: Rect,
+    /// The backdrop size slider (its label sits above the track, inside it).
+    pub backdrop: Rect,
     /// One row per slot, top to bottom (slot 0 = photo 1).
     pub rows: Vec<Rect>,
 }
@@ -466,6 +473,7 @@ impl MergeStrip {
     pub const HINT: f64 = 22.0;
     pub const SWATCH: f64 = 28.0;
     pub const NAME: f64 = 16.0;
+    pub const SLIDER: f64 = 34.0;
     pub const ROW: f64 = 84.0;
     pub const MIN_ROW: f64 = 28.0;
     pub const GAP: f64 = 6.0;
@@ -486,17 +494,18 @@ impl MergeStrip {
         }
         if n == 1 {
             let iw = Self::WIDTH - 2.0 * Self::PAD;
-            let h = 2.0 * Self::PAD + Self::HINT + Self::SWATCH + Self::NAME;
+            let h = 2.0 * Self::PAD + Self::HINT + Self::SWATCH + Self::NAME + Self::GAP + Self::SLIDER;
             let avail = (bounds.h - top - 2.0 * Self::INSET).max(1.0);
             let y = (bounds.y + top + Self::INSET + ((avail - h) / 2.0).max(0.0)).round();
             let strip = Rect::new(x0, y, Self::WIDTH, h);
             let hint = Rect::new(x0 + Self::PAD, y + Self::PAD, iw, Self::HINT);
             let (styles, style_name) = Self::swatches(x0 + Self::PAD, hint.max_y(), iw);
             let none = Rect::new(-1.0, -1.0, 0.0, 0.0);
-            return Some(MergeStripLayout { strip, hint, direction: [none; 2], numbers: none, styles, style_name, rows: Vec::new() });
+            let backdrop = Rect::new(x0 + Self::PAD, style_name.max_y() + Self::GAP, iw, Self::SLIDER);
+            return Some(MergeStripLayout { strip, hint, direction: [none; 2], numbers: none, styles, style_name, backdrop, rows: Vec::new() });
         }
         let avail = (bounds.h - top - 2.0 * Self::INSET).max(1.0);
-        let chrome = 2.0 * Self::PAD + Self::HINT + Self::TOGGLE + 4.0 + Self::TOGGLE + Self::GAP + Self::SWATCH + Self::NAME + Self::GAP;
+        let chrome = 2.0 * Self::PAD + Self::HINT + Self::TOGGLE + 4.0 + Self::TOGGLE + Self::GAP + Self::SWATCH + Self::NAME + Self::GAP + Self::SLIDER + Self::GAP;
         let per = ((avail - chrome + Self::GAP) / n as f64 - Self::GAP).floor();
         let row = per.clamp(Self::MIN_ROW, Self::ROW);
         let h = chrome + n as f64 * row + (n as f64 - 1.0) * Self::GAP;
@@ -511,7 +520,8 @@ impl MergeStrip {
         ];
         let numbers = Rect::new(x0 + Self::PAD, hint.max_y() + Self::TOGGLE + 4.0, iw, Self::TOGGLE);
         let (styles, style_name) = Self::swatches(x0 + Self::PAD, numbers.max_y() + Self::GAP, iw);
-        let top = style_name.max_y() + Self::GAP;
+        let backdrop = Rect::new(x0 + Self::PAD, style_name.max_y() + Self::GAP, iw, Self::SLIDER);
+        let top = backdrop.max_y() + Self::GAP;
         let rows = (0..n)
             .map(|i| {
                 Rect::new(
@@ -522,7 +532,7 @@ impl MergeStrip {
                 )
             })
             .collect();
-        Some(MergeStripLayout { strip, hint, direction, numbers, styles, style_name, rows })
+        Some(MergeStripLayout { strip, hint, direction, numbers, styles, style_name, backdrop, rows })
     }
 
     /// The style swatches at `(x, y)` and the name line under them.
@@ -531,6 +541,12 @@ impl MergeStrip {
         let each = ((iw - (n - 1.0) * 4.0) / n).floor();
         let styles = std::array::from_fn(|i| Rect::new(x + i as f64 * (each + 4.0), y, each, Self::SWATCH));
         (styles, Rect::new(x, y + Self::SWATCH, iw, Self::NAME))
+    }
+
+    /// The slider's track: the lower part of `backdrop`, inset for the thumb.
+    pub fn backdrop_track(l: &MergeStripLayout) -> Rect {
+        let b = l.backdrop;
+        Rect::new(b.x + 7.0, b.y + 16.0, b.w - 14.0, b.h - 16.0)
     }
 
     /// The row under `p`.
@@ -993,6 +1009,7 @@ impl ScreenshotConfig {
         let style = MergeStyle::parse(&s("merge-style", "executive")).unwrap_or(MergeStyle::Executive);
         let own_label = e.get("merge-label-color").and_then(|v| ShotColor::from_hex(v.trim())).is_some();
         c.merge = MergeConfig {
+            backdrop: GLASS_PAD as i64,
             style,
             own_label,
             gap: i("merge-gap", md.gap as i64, 0, 200) as f64,
@@ -3115,27 +3132,23 @@ impl ShotSession {
         Some(ShotSidePanel::tab_rect(self.displays.get(d)?.bounds()))
     }
 
-    /// The style strip on display `d` (not in text mode): the merge editor's,
-    /// with its reorder rows for 2+ photos, or on a fresh capture the styles
-    /// alone while the tool settings are open. It sits right of the Tool Settings tab, or of the side
-    /// panel while that is open.
+    /// The style strip on display `d`: part of Tool Settings, so shown only
+    /// while the side panel is open (not in text mode), and right of it. The
+    /// merge editor's has reorder rows for 2+ photos; a fresh capture's is
+    /// the styles and the backdrop slider alone.
     #[cfg(target_os = "macos")]
     pub fn merge_strip(&self, d: usize) -> Option<MergeStripLayout> {
-        if self.text_mode || self.save_card.is_some() {
+        if self.save_card.is_some() {
             return None;
         }
+        let panel = self.panel_layout(d)?;
         let photos = match self.merge.as_ref() {
             Some(m) if m.display == d => m.images.len(),
-            None if self.side_panel_open && self.selection.is_some() && self.active == Some(d) => 1,
+            None if self.selection.is_some() && self.active == Some(d) => 1,
             _ => return None,
         };
         let disp = self.displays.get(d)?;
-        let b = disp.bounds();
-        let x0 = match self.panel_layout(d) {
-            Some(l) => l.panel.max_x() + MergeStrip::INSET,
-            None => b.x + ShotToolTab::WIDTH + MergeStrip::INSET,
-        };
-        MergeStrip::layout(b, disp.top_inset, x0, photos)
+        MergeStrip::layout(disp.bounds(), disp.top_inset, panel.panel.max_x() + MergeStrip::INSET, photos)
     }
 
     /// A press on the reorder strip: picks a row up (or swallows the click
@@ -3154,6 +3167,11 @@ impl ShotSession {
         if l.numbers.contains_point(p) {
             self.toggle_merge_numbers();
             self.chrome_press = Some(ChromePress::Dead);
+            return true;
+        }
+        if l.backdrop.contains_point(p) {
+            self.drag_backdrop(d, p);
+            self.chrome_press = Some(ChromePress::Backdrop);
             return true;
         }
         if let Some(i) = l.styles.iter().position(|r| r.contains_point(p)) {
@@ -3226,6 +3244,28 @@ impl ShotSession {
         self.rebuild_merge(&order, h, nums)
     }
 
+    /// Resize the backdrop round a framed picture (Plain has none). The
+    /// floor is 0: never smaller than the framed pictures themselves.
+    #[cfg(target_os = "macos")]
+    pub fn set_backdrop(&mut self, points: i64) -> bool {
+        let want = points.clamp(0, BACKDROP_MAX);
+        let Some(m) = self.merge.as_ref() else { return false };
+        if self.cfg.merge.style == MergeStyle::Plain || self.cfg.merge.backdrop == want {
+            return false;
+        }
+        let (order, h, nums): (Vec<usize>, bool, bool) = ((0..m.images.len()).collect(), m.horizontal, m.show_numbers);
+        self.cfg.merge.backdrop = want;
+        self.state.backdrop = Some(want);
+        self.rebuild_merge(&order, h, nums)
+    }
+
+    /// The slider under the pointer at `p` (press or drag).
+    #[cfg(target_os = "macos")]
+    fn drag_backdrop(&mut self, d: usize, p: Point) {
+        let Some(l) = self.merge_strip(d) else { return };
+        self.set_backdrop(ShotSidePanel::slider_value(MergeStrip::backdrop_track(&l), p.x, 0, BACKDROP_MAX));
+    }
+
     /// The style strip's swatches. A picture already in the editor is
     /// redressed; a fresh capture's selection becomes a framed picture, grown
     /// to make room for the glass card and its backdrop (Plain: left as is).
@@ -3283,6 +3323,9 @@ impl ShotSession {
             drag: None,
         });
         self.cfg.merge.set_style(style);
+        if let Some(points) = self.state.backdrop {
+            self.cfg.merge.backdrop = points.clamp(0, BACKDROP_MAX);
+        }
         if !self.rebuild_merge(&[0], false, false) {
             self.merge = None;
             return false;
@@ -4542,6 +4585,13 @@ impl ShotSession {
         }
         self.last_wheel_ms = now_millis();
         let step = if delta_y > 0.0 { 1 } else { -1 };
+        #[cfg(target_os = "macos")]
+        if self.mouse.is_some_and(|(d, p)| self.merge_strip(d).is_some_and(|l| l.backdrop.contains_point(p)))
+            && self.set_backdrop(self.cfg.merge.backdrop + step as i64 * 4)
+        {
+            self.save_state();
+            return;
+        }
         let over_opacity = self.mouse.is_some_and(|(d, p)| {
             self.quick_bar_layout(d).is_some_and(|l| {
                 l.opacity_slider.is_some_and(|r| r.inset(-4.0, -4.0).contains_point(p))
@@ -4819,6 +4869,11 @@ impl ShotSession {
             return;
         }
         #[cfg(target_os = "macos")]
+        if self.chrome_press == Some(ChromePress::Backdrop) {
+            self.drag_backdrop(d, p);
+            return;
+        }
+        #[cfg(target_os = "macos")]
         if self.chrome_press == Some(ChromePress::MergeRow) {
             if let Some(l) = self.merge_strip(d) {
                 let slot = MergeStrip::slot_at(&l, p.y);
@@ -4990,6 +5045,10 @@ impl ShotSession {
                         self.pressed(t);
                     }
                 }
+                return;
+            }
+            if press == ChromePress::Backdrop {
+                self.save_state();
                 return;
             }
             if press == ChromePress::MergeRow {
@@ -5421,6 +5480,7 @@ pub struct ChromeRects {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ChromePress {
+    Backdrop,
     /// `true` = the second ("Screenshot") segment.
     Pill(bool),
     Recent,
@@ -8867,6 +8927,18 @@ mod overlay {
             stroke_round(ctx, r, 6.0, ShotColor::WHITE.with_alpha(if on { 1.0 } else { 0.25 }), if on { 2.0 } else { 1.0 });
         }
         draw_text_centered(ctx, current.name(), l.style_name, 10.0, fg.with_alpha(0.85), false);
+        // Backdrop size: greyed out while there is none (Plain).
+        let a = if current == super::MergeStyle::Plain { 0.35 } else { 1.0 };
+        let v = cfg.merge.backdrop;
+        let label = Rect::new(l.backdrop.x, l.backdrop.y, l.backdrop.w, 14.0);
+        draw_text_centered(ctx, &format!("Backdrop {v}"), label, 10.0, fg.with_alpha(0.75 * a), false);
+        let t = super::MergeStrip::backdrop_track(l);
+        let bar = Rect::new(t.x, t.mid_y() - 2.0, t.w, 4.0);
+        fill_round(ctx, bar, 2.0, ShotColor::WHITE.with_alpha(0.22 * a));
+        let x = ShotSidePanel::slider_x(t, v, 0, super::BACKDROP_MAX);
+        fill_round(ctx, Rect::new(bar.x, bar.y, x - bar.x, bar.h), 2.0, ui.mixed(&ShotColor::WHITE, 0.2).with_alpha(a));
+        set_fill(ctx, ShotColor::WHITE.with_alpha(a));
+        CGContext::fill_ellipse_in_rect(Some(ctx), cg_rect(Rect::new(x - 7.0, t.mid_y() - 7.0, 14.0, 14.0)));
         let Some(m) = merge else { return };
         let order = super::merge_preview_order(m.images.len(), m.drag);
         let dragged = m.drag.map(|(from, _)| from);
@@ -11626,8 +11698,12 @@ impl ScreenshotController {
         let parent = self.session.take().filter(|p| !p.finished);
         let mut cfg = ScreenshotConfig::load();
         self.config = cfg.clone();
-        if let Some(style) = ShotState::load(&self.state_path).merge_style.as_deref().and_then(MergeStyle::parse) {
+        let saved = ShotState::load(&self.state_path);
+        if let Some(style) = saved.merge_style.as_deref().and_then(MergeStyle::parse) {
             cfg.merge.set_style(style);
+        }
+        if let Some(points) = saved.backdrop {
+            cfg.merge.backdrop = points.clamp(0, BACKDROP_MAX);
         }
         let m = &cfg.merge;
         // Gutter / gap / label are points on a `px` display: the stack is
@@ -14197,8 +14273,9 @@ mod tests {
             drag: None,
         });
         assert!(s.doc.can_undo());
+        assert!(s.merge_strip(0).is_none(), "hidden with Tool Settings");
+        s.toggle_side_panel(Some(true));
         let l = s.merge_strip(0).expect("strip shown for 3 photos");
-        assert!(l.strip.max_x() <= stage.rect.x, "strip clear of the stack");
         let mid = |r: Rect| Point::new(r.mid_x(), r.mid_y());
         s.mouse_down(0, mid(l.rows[0]), 1, false, false);
         s.mouse_dragged(0, mid(l.rows[2]), false, false);
@@ -14277,7 +14354,13 @@ mod tests {
             display: 0,
             drag: Some((0, 2)),
         });
-        let l = s.merge_strip(0).unwrap();
+        s.toggle_side_panel(Some(true));
+        let mut l = s.merge_strip(0).unwrap();
+        // Draw it at the left edge: the small canvas has no room beside the panel.
+        let dx = l.strip.x - 8.0;
+        let left = |r: &mut Rect| r.x -= dx;
+        [&mut l.strip, &mut l.hint, &mut l.numbers, &mut l.style_name, &mut l.backdrop].into_iter().for_each(left);
+        l.direction.iter_mut().chain(l.styles.iter_mut()).chain(l.rows.iter_mut()).for_each(left);
         let ctx = shot_cg::bitmap_context(400, 500).unwrap();
         // The overlay is a flipped view: top-left origin.
         CGContext::translate_ctm(Some(&ctx), 0.0, 500.0);
@@ -15636,6 +15719,21 @@ mod frame_tests {
         assert!((a.x - (me.stage.rect.x + pic.x * k + 20.0)).abs() < 0.01, "arrow moved with the picture");
         assert!((a.y - (me.stage.rect.y + pic.y * k + 20.0)).abs() < 0.01);
         assert!(s.render_with(true).is_some());
+        // The slider: far left is flush with the card, never inside it.
+        let track = MergeStrip::backdrop_track(&s.merge_strip(0).unwrap());
+        let at = |x: f64| Point::new(x, track.mid_y());
+        s.mouse_down(0, at(track.x - 5.0), 1, false, false);
+        assert_eq!(s.cfg.merge.backdrop, 0);
+        let me = s.merge.as_ref().unwrap();
+        assert_eq!(me.layout.width, me.layout.images[0].w + 2.0 * me.layout.card);
+        s.mouse_dragged(0, at(track.max_x() + 50.0), false, false);
+        s.mouse_up(0, at(track.max_x() + 50.0), false, false);
+        assert_eq!(s.cfg.merge.backdrop, BACKDROP_MAX);
+        assert!(s.selection.unwrap().w > grown.w, "a wider backdrop");
+        assert_eq!(s.state.backdrop, Some(BACKDROP_MAX), "kept for next time");
+        s.toggle_side_panel(Some(false));
+        assert!(s.merge_strip(0).is_none(), "closing Tool Settings hides it");
+        s.toggle_side_panel(Some(true));
         assert!(s.set_frame_style(MergeStyle::Plain));
         assert_eq!((s.selection.unwrap().w, s.selection.unwrap().h), (sel.w, sel.h), "Plain: just the picture again");
         let _ = std::fs::remove_file(dir);
