@@ -6484,6 +6484,8 @@ pub(crate) mod shot_cg {
         /// (x, y) as fractions of the stack.
         glows: Vec<(f64, f64, ShotColor)>,
         tint: ShotColor,
+        /// Uneven light in each card's glass: (x, y) as fractions of the card.
+        frost: Vec<(f64, f64, ShotColor)>,
         thread: ShotColor,
         shadow: f64,
     }
@@ -6499,6 +6501,7 @@ pub(crate) mod shot_cg {
                     (1.0, 1.0, rgb(255, 200, 185, 0.82)),
                 ],
                 tint: ShotColor::WHITE.with_alpha(0.42),
+                frost: Vec::new(),
                 thread: ShotColor::WHITE.with_alpha(0.95),
                 shadow: 0.24,
             },
@@ -6512,6 +6515,16 @@ pub(crate) mod shot_cg {
                     (1.0, 1.0, rgb(40, 100, 215, 0.48)),
                 ],
                 tint: ShotColor::WHITE.with_alpha(0.62),
+                frost: vec![
+                    (0.0, 0.0, rgb(60, 130, 235, 0.80)),
+                    (0.3, 0.0, rgb(255, 255, 255, 1.0)),
+                    (0.72, 0.0, rgb(130, 185, 255, 0.75)),
+                    (1.0, 0.2, rgb(255, 255, 255, 0.95)),
+                    (1.0, 0.85, rgb(45, 105, 220, 0.80)),
+                    (0.68, 1.0, rgb(255, 255, 255, 1.0)),
+                    (0.28, 1.0, rgb(105, 165, 250, 0.75)),
+                    (0.0, 0.62, rgb(255, 255, 255, 0.95)),
+                ],
                 thread: rgb(29, 95, 209, 0.6),
                 shadow: 0.22,
             },
@@ -6523,6 +6536,7 @@ pub(crate) mod shot_cg {
                     (0.0, 0.95, rgb(90, 110, 140, 0.43)),
                 ],
                 tint: ShotColor::WHITE.with_alpha(0.09),
+                frost: Vec::new(),
                 thread: rgb(255, 196, 0, 0.5),
                 shadow: 0.5,
             },
@@ -6535,6 +6549,7 @@ pub(crate) mod shot_cg {
                     (0.95, 0.95, rgb(255, 90, 150, 0.62)),
                 ],
                 tint: ShotColor::WHITE.with_alpha(0.13),
+                frost: Vec::new(),
                 thread: ShotColor::WHITE.with_alpha(0.42),
                 shadow: 0.45,
             },
@@ -6658,6 +6673,12 @@ pub(crate) mod shot_cg {
             CGContext::clip(Some(ctx));
             set_fill(ctx, look.tint);
             CGContext::fill_rect(Some(ctx), cg_rect(card));
+            for &(fx, fy, c) in &look.frost {
+                let Some(g) = gradient(&[c, c.with_alpha(c.a * 0.5), c.with_alpha(0.0)]) else { continue };
+                let at = objc2_core_foundation::CGPoint { x: card.x + fx * card.w, y: card.y + fy * card.h };
+                let radius = (card.w.max(card.h) * 0.3).max(40.0 * px);
+                CGContext::draw_radial_gradient(Some(ctx), Some(&g), at, 0.0, at, radius, CGGradientDrawingOptions::empty());
+            }
             fade(ctx, ShotColor::WHITE.with_alpha(0.13), ShotColor::WHITE.with_alpha(0.0), card.y, card.y + card.h.min(45.0 * px));
             CGContext::restore_g_state(Some(ctx));
             glass_rim(ctx, &outline, card, px);
