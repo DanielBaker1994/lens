@@ -108,7 +108,7 @@ pub fn output_size(crop: Rect, scale: f64) -> (i64, i64) {
 /// `[screenshot] merge-*`: how Recents ▸ Shift-click stacks screenshots.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MergeConfig {
-    /// `merge-style`: aurora (default), frost, graphite, executive: glass cards
+    /// `merge-style`: executive (default), aurora, frost, graphite: glass cards
     /// on that backdrop; plain: `merge-background` + `merge-border-*`.
     pub style: MergeStyle,
     /// `merge-label-color` was given: every style keeps it.
@@ -150,13 +150,13 @@ pub struct MergeConfig {
 impl Default for MergeConfig {
     fn default() -> Self {
         MergeConfig {
-            style: MergeStyle::Aurora,
+            style: MergeStyle::Executive,
             own_label: false,
             gap: 16.0,
             gutter: 44.0,
             label_size: 18.0,
             background: ShotColor::new_a(0x1e as f64 / 255.0, 0x1e as f64 / 255.0, 0x1e as f64 / 255.0, 1.0),
-            label_color: aurora_bead(),
+            label_color: MergeStyle::Executive.bead(),
             border_width: 1.0,
             border_color: ShotColor::from_hex("#8c8c8c").unwrap_or(ShotColor::WHITE),
             max_scale: 4.0,
@@ -990,7 +990,7 @@ impl ScreenshotConfig {
         c.preview = b("preview", true);
         c.undo_limit = i("undo-limit", 100, 1, 1000);
         let md = MergeConfig::default();
-        let style = MergeStyle::parse(&s("merge-style", "aurora")).unwrap_or(MergeStyle::Aurora);
+        let style = MergeStyle::parse(&s("merge-style", "executive")).unwrap_or(MergeStyle::Executive);
         let own_label = e.get("merge-label-color").and_then(|v| ShotColor::from_hex(v.trim())).is_some();
         c.merge = MergeConfig {
             style,
@@ -13964,8 +13964,8 @@ mod tests {
         assert_eq!(c.merge.background, ShotColor::from_hex("#ffffff").unwrap());
         assert_eq!(c.merge.hint, "", "an empty hint hides it");
         assert_eq!(c.merge.label_size, 18.0, "default");
-        assert_eq!(c.merge.style, MergeStyle::Aurora, "the default");
-        assert_eq!(c.merge.label_color, aurora_bead());
+        assert_eq!(c.merge.style, MergeStyle::Executive, "the default");
+        assert_eq!(c.merge.label_color, MergeStyle::Executive.bead());
         e.insert("merge-style".to_string(), "plain".to_string());
         let plain = ScreenshotConfig::from_entries(&e).merge;
         assert_eq!(plain.style, MergeStyle::Plain);
