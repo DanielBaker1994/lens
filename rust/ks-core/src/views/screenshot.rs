@@ -3115,22 +3115,27 @@ impl ShotSession {
         Some(ShotSidePanel::tab_rect(self.displays.get(d)?.bounds()))
     }
 
-    /// The merge editor's reorder strip on display `d` (2+ photos, not in
-    /// text mode). It sits right of the Tool Settings tab, or of the side
+    /// The style strip on display `d` (not in text mode): the merge editor's,
+    /// with its reorder rows for 2+ photos, or on a fresh capture the styles
+    /// alone while the tool settings are open. It sits right of the Tool Settings tab, or of the side
     /// panel while that is open.
     #[cfg(target_os = "macos")]
     pub fn merge_strip(&self, d: usize) -> Option<MergeStripLayout> {
-        let m = self.merge.as_ref()?;
-        if m.display != d || self.text_mode || self.save_card.is_some() {
+        if self.text_mode || self.save_card.is_some() {
             return None;
         }
+        let photos = match self.merge.as_ref() {
+            Some(m) if m.display == d => m.images.len(),
+            None if self.side_panel_open && self.selection.is_some() && self.active == Some(d) => 1,
+            _ => return None,
+        };
         let disp = self.displays.get(d)?;
         let b = disp.bounds();
         let x0 = match self.panel_layout(d) {
             Some(l) => l.panel.max_x() + MergeStrip::INSET,
             None => b.x + ShotToolTab::WIDTH + MergeStrip::INSET,
         };
-        MergeStrip::layout(b, disp.top_inset, x0, m.images.len())
+        MergeStrip::layout(b, disp.top_inset, x0, photos)
     }
 
     /// A press on the reorder strip: picks a row up (or swallows the click
@@ -3152,7 +3157,7 @@ impl ShotSession {
             return true;
         }
         if let Some(i) = l.styles.iter().position(|r| r.contains_point(p)) {
-            self.set_merge_style(MergeStyle::ALL[i]);
+            self.set_frame_style(MergeStyle::ALL[i]);
             self.chrome_press = Some(ChromePress::Dead);
             return true;
         }
@@ -3221,7 +3226,7 @@ impl ShotSession {
         self.rebuild_merge(&order, h, nums)
     }
 
-    /// The panel's Frame swatches. A picture already in the editor is
+    /// The style strip's swatches. A picture already in the editor is
     /// redressed; a fresh capture's selection becomes a framed picture, grown
     /// to make room for the glass card and its backdrop (Plain: left as is).
     #[cfg(target_os = "macos")]
@@ -3630,12 +3635,6 @@ impl ShotSession {
                 }
             }
             PanelHit::Grab => self.grab_from_panel(),
-            #[cfg(target_os = "macos")]
-            PanelHit::Frame(i) => {
-                self.set_frame_style(MergeStyle::ALL[i]);
-            }
-            #[cfg(not(target_os = "macos"))]
-            PanelHit::Frame(_) => {}
             PanelHit::Wheel => {
                 let c = ShotSidePanel::wheel_color_clamped(l.wheel, p);
                 self.preview_panel_color(c);
@@ -5834,8 +5833,6 @@ pub enum PanelHit {
     SizeDown,
     SizeUp,
     Slider,
-    /// A frame style swatch (index into `MergeStyle::ALL`).
-    Frame(usize),
     Swatch,
     Grab,
     Wheel,
@@ -5876,9 +5873,6 @@ pub struct PanelLayout {
     pub grid_down: Rect,
     pub grid_value: Rect,
     pub grid_up: Rect,
-    /// Frame section: one swatch per `MergeStyle::ALL` (Plain = no frame).
-    pub frame_label: Rect,
-    pub frames: [Rect; MergeStyle::ALL.len()],
     /// Text section (shown for the text tool / a selected or edited text).
     pub text_label: Rect,
     pub styles: [Rect; 4],
@@ -5904,7 +5898,6 @@ impl PanelLayout {
             "styles": self.styles.iter().map(|x| r(*x)).collect::<Vec<_>>(),
             "aligns": self.aligns.iter().map(|x| r(*x)).collect::<Vec<_>>(),
             "font": r(self.font),
-            "frames": self.frames.iter().map(|x| r(*x)).collect::<Vec<_>>(),
             "layers": r(self.layers), "layerDelete": r(self.layer_delete),
             "layerUp": r(self.layer_up), "layerDown": r(self.layer_down),
         })
@@ -5963,18 +5956,13 @@ impl ShotSidePanel {
         y += 36.0;
         let slider = at(p, y, iw, 20.0);
         y += 36.0;
-        let frame_label = at(p, y, iw, 18.0);
-        y += 22.0;
-        let fw = ((iw - (MergeStyle::ALL.len() as f64 - 1.0) * 4.0) / MergeStyle::ALL.len() as f64).floor();
-        let frames = std::array::from_fn(|i| at(p + i as f64 * (fw + 4.0), y, fw, 26.0));
-        y += 36.0;
         let color_label = at(p, y, iw - 44.0, 24.0);
         let swatch = at(width - p - 36.0, y, 36.0, 24.0);
         y += 36.0;
         let grab = at(p, y, iw, 28.0);
         y += 42.0;
         let side = if bounds.h < 840.0 {
-            iw.min(200.0).min((bounds.h - top - 620.0).max(110.0))
+            iw.min(200.0).min((bounds.h - top - 560.0).max(110.0))
         } else {
             iw.min(200.0)
         };
@@ -6017,8 +6005,6 @@ impl ShotSidePanel {
             size_value,
             size_up,
             slider,
-            frame_label,
-            frames,
             color_label,
             swatch,
             grab,
@@ -6062,9 +6048,6 @@ impl ShotSidePanel {
         ];
         if let Some((_, h)) = controls.iter().find(|(r, _)| r.contains_point(p)) {
             return Some(*h);
-        }
-        if let Some(i) = l.frames.iter().position(|r| r.contains_point(p)) {
-            return Some(PanelHit::Frame(i));
         }
         if let Some(i) = l.styles.iter().position(|r| r.contains_point(p)) {
             return Some(PanelHit::Style(i));
@@ -8737,15 +8720,6 @@ mod overlay {
             CGContext::stroke_ellipse_in_rect(Some(ctx), cg_rect(Rect::new(x - 6.0, l.slider.mid_y() - 6.0, 12.0, 12.0)));
         }
 
-        // Frame: the glass styles; the one in use is ringed (Plain = none).
-        draw_text_at(ctx, "Frame", l.frame_label.x, l.frame_label.y, 13.0, fg, true);
-        let framed = if session.merge.is_some() { cfg.merge.style } else { super::MergeStyle::Plain };
-        for (style, r) in super::MergeStyle::ALL.into_iter().zip(l.frames) {
-            super::shot_cg::style_swatch(ctx, r, style);
-            let on = style == framed;
-            stroke_round(ctx, r, 6.0, if on { ShotColor::WHITE } else { ShotColor::WHITE.with_alpha(0.25) }, if on { 2.0 } else { 1.0 });
-        }
-
         // Active colour.
         let cur = session.current_color();
         draw_text_at(ctx, &labels.color, l.color_label.x, l.color_label.y + 3.0, 13.0, fg, true);
@@ -8852,15 +8826,17 @@ mod overlay {
     /// thumbnail). While a row is dragged the list shows the order it would
     /// drop into, numbers included, with the dragged photo outlined.
     pub(super) fn draw_merge_strip(ctx: &CGContext, session: &ShotSession, l: &super::MergeStripLayout) {
-        let Some(m) = session.merge.as_ref() else { return };
+        let merge = session.merge.as_ref();
         let cfg = &session.cfg;
         let ui = cfg.ui_color;
+        // A capture not framed yet is Plain.
+        let current = if merge.is_some() { cfg.merge.style } else { super::MergeStyle::Plain };
         let fg = ShotColor::WHITE;
         super::shot_cg::glass(ctx, l.strip, 16.0, 1.0);
         let one = l.rows.is_empty();
         let title = if one { "Style" } else { cfg.merge.order_hint.as_str() };
         draw_text_centered(ctx, title, l.hint, 11.0, fg.with_alpha(0.75), false);
-        if !one {
+        if let Some(m) = merge.filter(|_| !one) {
             // ↓ Vertical | → Horizontal: the live stacking, click to switch.
             let [v, h] = l.direction;
             let pill = Rect::new(v.x, v.y, h.max_x() - v.x, v.h);
@@ -8887,10 +8863,11 @@ mod overlay {
         }
         for (style, r) in super::MergeStyle::ALL.into_iter().zip(l.styles) {
             shot_cg::style_swatch(ctx, r, style);
-            let on = style == cfg.merge.style;
+            let on = style == current;
             stroke_round(ctx, r, 6.0, ShotColor::WHITE.with_alpha(if on { 1.0 } else { 0.25 }), if on { 2.0 } else { 1.0 });
         }
-        draw_text_centered(ctx, cfg.merge.style.name(), l.style_name, 10.0, fg.with_alpha(0.85), false);
+        draw_text_centered(ctx, current.name(), l.style_name, 10.0, fg.with_alpha(0.85), false);
+        let Some(m) = merge else { return };
         let order = super::merge_preview_order(m.images.len(), m.drag);
         let dragged = m.drag.map(|(from, _)| from);
         for (slot, row) in l.rows.iter().enumerate() {
@@ -15640,9 +15617,10 @@ mod frame_tests {
         s.test_select(sel, Some(0));
         s.doc.add(ShotObject::new(ShotTool::Arrow, vec![Point::new(220.0, 220.0), Point::new(260.0, 250.0)], ShotColor::WHITE, 3));
         assert!(!s.set_frame_style(MergeStyle::Plain), "nothing to remove yet");
-        // Space, then a click on the Executive swatch.
+        // Space, then a click on the Executive swatch of the strip.
+        assert!(s.merge_strip(0).is_none(), "no strip until the tool settings open");
         s.toggle_side_panel(Some(true));
-        let r = s.panel_layout(0).unwrap().frames[3];
+        let r = s.merge_strip(0).unwrap().styles[3];
         assert_eq!(MergeStyle::ALL[3], MergeStyle::Executive);
         let p = Point::new(r.mid_x(), r.mid_y());
         s.mouse_down(0, p, 1, false, false);
