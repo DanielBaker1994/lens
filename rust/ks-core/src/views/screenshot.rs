@@ -159,7 +159,7 @@ impl Default for MergeConfig {
             label_color: aurora_bead(),
             border_width: 1.0,
             border_color: ShotColor::from_hex("#8c8c8c").unwrap_or(ShotColor::WHITE),
-            max_scale: 3.0,
+            max_scale: 4.0,
             hint: "Shift-click to merge".to_string(),
             picked_hint: "{} picked \u{b7} release Shift to merge".to_string(),
             horizontal: false,
@@ -171,6 +171,10 @@ impl Default for MergeConfig {
         }
     }
 }
+
+/// Room the editor leaves above a picture: the mode switch, then the style
+/// bar and the action buttons over the selection.
+pub const EDITOR_HEADROOM: f64 = 120.0;
 
 /// How a merged stack is dressed (`merge-style`, the strip's swatches).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -234,11 +238,12 @@ impl MergeConfig {
     }
 
     /// The stack for `sizes` in this style; `px` = screenshot pixels per point.
-    /// One picture is never framed.
+    /// One picture gets the same card; in plain it is just the picture.
     pub fn layout(&self, sizes: &[(f64, f64)], horizontal: bool, numbers: bool, px: f64) -> MergeLayout {
-        if self.style == MergeStyle::Plain || sizes.len() < 2 {
+        if self.style == MergeStyle::Plain || sizes.is_empty() {
             let gutter = if numbers { self.gutter * px } else { 0.0 };
-            return merge_layout(sizes, horizontal, gutter, self.gap * px, self.gap * px);
+            let gap = if sizes.len() < 2 { 0.0 } else { self.gap * px };
+            return merge_layout(sizes, horizontal, gutter, gap, gap);
         }
         let card = GLASS_CARD * px;
         let gutter = if numbers { self.gutter.max(GLASS_GUTTER) * px } else { 0.0 };
@@ -472,8 +477,19 @@ impl MergeStrip {
     /// menu-bar inset), its left edge at `x0`, centred vertically. Rows
     /// shrink (down to `MIN_ROW`) so all `n` fit.
     pub fn layout(bounds: Rect, top: f64, x0: f64, n: usize) -> Option<MergeStripLayout> {
-        if n < 2 {
+        if n == 0 {
             return None;
+        }
+        if n == 1 {
+            let iw = Self::WIDTH - 2.0 * Self::PAD;
+            let h = 2.0 * Self::PAD + Self::HINT + Self::SWATCH + Self::NAME;
+            let avail = (bounds.h - top - 2.0 * Self::INSET).max(1.0);
+            let y = (bounds.y + top + Self::INSET + ((avail - h) / 2.0).max(0.0)).round();
+            let strip = Rect::new(x0, y, Self::WIDTH, h);
+            let hint = Rect::new(x0 + Self::PAD, y + Self::PAD, iw, Self::HINT);
+            let (styles, style_name) = Self::swatches(x0 + Self::PAD, hint.max_y(), iw);
+            let none = Rect::new(-1.0, -1.0, 0.0, 0.0);
+            return Some(MergeStripLayout { strip, hint, direction: [none; 2], numbers: none, styles, style_name, rows: Vec::new() });
         }
         let avail = (bounds.h - top - 2.0 * Self::INSET).max(1.0);
         let chrome = 2.0 * Self::PAD + Self::HINT + Self::TOGGLE + 4.0 + Self::TOGGLE + Self::GAP + Self::SWATCH + Self::NAME + Self::GAP;
@@ -490,11 +506,7 @@ impl MergeStrip {
             Rect::new(x0 + Self::PAD + half, hint.max_y(), iw - half, Self::TOGGLE),
         ];
         let numbers = Rect::new(x0 + Self::PAD, hint.max_y() + Self::TOGGLE + 4.0, iw, Self::TOGGLE);
-        let each = ((iw - 3.0 * 4.0) / 4.0).floor();
-        let styles = std::array::from_fn(|i| {
-            Rect::new(x0 + Self::PAD + i as f64 * (each + 4.0), numbers.max_y() + Self::GAP, each, Self::SWATCH)
-        });
-        let style_name = Rect::new(x0 + Self::PAD, numbers.max_y() + Self::GAP + Self::SWATCH, iw, Self::NAME);
+        let (styles, style_name) = Self::swatches(x0 + Self::PAD, numbers.max_y() + Self::GAP, iw);
         let top = style_name.max_y() + Self::GAP;
         let rows = (0..n)
             .map(|i| {
@@ -507,6 +519,13 @@ impl MergeStrip {
             })
             .collect();
         Some(MergeStripLayout { strip, hint, direction, numbers, styles, style_name, rows })
+    }
+
+    /// The four style swatches at `(x, y)` and the name line under them.
+    fn swatches(x: f64, y: f64, iw: f64) -> ([Rect; 4], Rect) {
+        let each = ((iw - 3.0 * 4.0) / 4.0).floor();
+        let styles = std::array::from_fn(|i| Rect::new(x + i as f64 * (each + 4.0), y, each, Self::SWATCH));
+        (styles, Rect::new(x, y + Self::SWATCH, iw, Self::NAME))
     }
 
     /// The row under `p`.
@@ -3095,6 +3114,16 @@ impl ShotSession {
     /// text mode). It sits right of the Tool Settings tab, or of the side
     /// panel while that is open.
     #[cfg(target_os = "macos")]
+    /// Whether the selection's buttons or style bar reach into `area`.
+    pub fn controls_cover(&self, d: usize, area: Rect) -> bool {
+        let (Some(sel), Some(disp)) = (self.selection.filter(|_| self.active == Some(d) && !self.text_mode), self.displays.get(d)) else {
+            return false;
+        };
+        let ring = ButtonRing::layout_split(sel, disp.bounds(), &self.cfg.buttons, self.cfg.button_size);
+        ring.frames.iter().any(|f| f.intersection(&area).is_some())
+            || self.quick_bar_layout(d).is_some_and(|q| q.bar.intersection(&area).is_some())
+    }
+
     pub fn merge_strip(&self, d: usize) -> Option<MergeStripLayout> {
         let m = self.merge.as_ref()?;
         if m.display != d || self.text_mode || self.save_card.is_some() {
@@ -3176,7 +3205,7 @@ impl ShotSession {
     /// Toggle numbered counter discs (and their gutter) on/off in the merged stack.
     #[cfg(target_os = "macos")]
     pub fn toggle_merge_numbers(&mut self) -> bool {
-        let Some(m) = self.merge.as_ref() else { return false };
+        let Some(m) = self.merge.as_ref().filter(|m| m.images.len() > 1) else { return false };
         let order: Vec<usize> = (0..m.images.len()).collect();
         let h = m.horizontal;
         let want = !m.show_numbers;
@@ -3229,7 +3258,7 @@ impl ShotSession {
             layout.height,
             disp.frame.w,
             disp.frame.h,
-            disp.top_inset,
+            disp.top_inset + EDITOR_HEADROOM,
             MergeStrip::reserve(),
             48.0,
             disp.scale,
@@ -7885,6 +7914,12 @@ mod overlay {
         // [4 pad][segments][hairline gap 11][chip 26][8 pad]
         let pw = sum + 4.0 + 11.0 + 26.0 + 8.0;
         let pill = Rect::new(ShotModePill::origin_x(full.w, pw), top + 16.0, pw, ShotModePill::HEIGHT);
+        if session.controls_cover(d, pill) {
+            if session.chrome_rects.get().is_some_and(|c| c.display == d) {
+                session.chrome_rects.set(None);
+            }
+            return;
+        }
         let recent = Rect::new(pill.x + 4.0 + sum + 11.0, pill.mid_y() - 13.0, 26.0, 26.0);
         session.chrome_rects.set(Some(ChromeRects {
             display: d,
@@ -8691,30 +8726,34 @@ mod overlay {
         let ui = cfg.ui_color;
         let fg = ShotColor::WHITE;
         super::shot_cg::glass(ctx, l.strip, 16.0, 1.0);
-        draw_text_centered(ctx, &cfg.merge.order_hint, l.hint, 11.0, fg.with_alpha(0.75), false);
-        // ↓ Vertical | → Horizontal: the live stacking, click to switch.
-        let [v, h] = l.direction;
-        let pill = Rect::new(v.x, v.y, h.max_x() - v.x, v.h);
-        fill_round(ctx, pill, 6.0, ShotColor::WHITE.with_alpha(0.08));
-        let on = if m.horizontal { h } else { v };
-        fill_round(ctx, Rect::new(on.x + 2.0, on.y + 2.0, on.w - 4.0, on.h - 4.0), 5.0, ui);
-        draw_text_centered(ctx, &cfg.merge.vertical_label, v, 10.0, fg.with_alpha(if m.horizontal { 0.6 } else { 1.0 }), !m.horizontal);
-        draw_text_centered(ctx, &cfg.merge.horizontal_label, h, 10.0, fg.with_alpha(if m.horizontal { 1.0 } else { 0.6 }), m.horizontal);
-        // Numbers toggle pill: include/omit numbered discs & gutter in the merged shot.
-        fill_round(
-            ctx,
-            l.numbers,
-            6.0,
-            if m.show_numbers { ui.with_alpha(0.85) } else { ShotColor::WHITE.with_alpha(0.08) },
-        );
-        draw_text_centered(
-            ctx,
-            if m.show_numbers { "\u{2713} Numbers" } else { "Numbers: Off" },
-            l.numbers,
-            10.0,
-            fg.with_alpha(if m.show_numbers { 1.0 } else { 0.65 }),
-            m.show_numbers,
-        );
+        let one = l.rows.is_empty();
+        let title = if one { "Style" } else { cfg.merge.order_hint.as_str() };
+        draw_text_centered(ctx, title, l.hint, 11.0, fg.with_alpha(0.75), false);
+        if !one {
+            // ↓ Vertical | → Horizontal: the live stacking, click to switch.
+            let [v, h] = l.direction;
+            let pill = Rect::new(v.x, v.y, h.max_x() - v.x, v.h);
+            fill_round(ctx, pill, 6.0, ShotColor::WHITE.with_alpha(0.08));
+            let on = if m.horizontal { h } else { v };
+            fill_round(ctx, Rect::new(on.x + 2.0, on.y + 2.0, on.w - 4.0, on.h - 4.0), 5.0, ui);
+            draw_text_centered(ctx, &cfg.merge.vertical_label, v, 10.0, fg.with_alpha(if m.horizontal { 0.6 } else { 1.0 }), !m.horizontal);
+            draw_text_centered(ctx, &cfg.merge.horizontal_label, h, 10.0, fg.with_alpha(if m.horizontal { 1.0 } else { 0.6 }), m.horizontal);
+            // Numbers toggle pill: include/omit numbered discs & gutter in the merged shot.
+            fill_round(
+                ctx,
+                l.numbers,
+                6.0,
+                if m.show_numbers { ui.with_alpha(0.85) } else { ShotColor::WHITE.with_alpha(0.08) },
+            );
+            draw_text_centered(
+                ctx,
+                if m.show_numbers { "\u{2713} Numbers" } else { "Numbers: Off" },
+                l.numbers,
+                10.0,
+                fg.with_alpha(if m.show_numbers { 1.0 } else { 0.65 }),
+                m.show_numbers,
+            );
+        }
         for (style, r) in super::MergeStyle::ALL.into_iter().zip(l.styles) {
             shot_cg::style_swatch(ctx, r, style);
             let on = style == cfg.merge.style;
@@ -11465,7 +11504,7 @@ impl ScreenshotController {
                 "exclamationmark.triangle",
             );
         }
-        // One picture: just that picture to edit (no number gutter, no frame).
+        // One picture: styled like a stack, without a number.
         let single = images.len() == 1;
         let screens = current_screens();
         if !screens.is_empty() {
@@ -11496,14 +11535,14 @@ impl ScreenshotController {
             })
             .collect();
         let layout = m.layout(&sizes, horizontal, !single, px);
-        // 2+ photos: keep the left edge free for the reorder strip.
+        // Keep the left edge free for the strip, the top for the controls.
         let stage = merge_stage_left(
             layout.width,
             layout.height,
             scr.frame.w,
             scr.frame.h,
-            scr.top_inset,
-            if single { 0.0 } else { MergeStrip::reserve() },
+            scr.top_inset + EDITOR_HEADROOM,
+            MergeStrip::reserve(),
             48.0,
             scr.scale,
             m.max_scale,
@@ -11539,19 +11578,19 @@ impl ScreenshotController {
         // The numbers: real annotations, so Layers / Delete can remove them.
         if !single {
             s.doc.objects = merge_labels(&stage, &layout, m, px, cfg.counter_outline);
-            s.merge = Some(MergeEdit {
-                paths: readable,
-                images: images.clone(),
-                horizontal,
-                show_numbers: true,
-                px,
-                layout: layout.clone(),
-                stage: stage.clone(),
-                canvas: (cw, ch),
-                display: 0,
-                drag: None,
-            });
         }
+        s.merge = Some(MergeEdit {
+            paths: readable,
+            images: images.clone(),
+            horizontal,
+            show_numbers: !single,
+            px,
+            layout: layout.clone(),
+            stage: stage.clone(),
+            canvas: (cw, ch),
+            display: 0,
+            drag: None,
+        });
         self.session = Some(s);
         self.merge_parent = parent.map(|p| (p, paths.to_vec(), horizontal));
         self.capture_pending = false;
@@ -13922,7 +13961,12 @@ mod tests {
                 assert!(!c.contains_point(b) && b.x > 0.0 && b.y > 0.0 && b.x < l.width && b.y < l.height);
             }
         }
-        assert_eq!(m.layout(&sizes[..1], false, false, 2.0).card, 0.0, "one picture is never framed");
+        let one = m.layout(&sizes[..1], false, false, 2.0);
+        assert!(one.card > 0.0 && (one.images[0].w, one.images[0].h) == sizes[0], "one picture is framed too");
+        let mut plain = m.clone();
+        plain.set_style(MergeStyle::Plain);
+        let one = plain.layout(&sizes[..1], false, false, 2.0);
+        assert_eq!((one.width, one.height), sizes[0], "plain: just the picture");
     }
 
     #[test]
@@ -13977,7 +14021,9 @@ mod tests {
     #[test]
     fn merge_strip_rows_fit_and_map_drags_to_slots() {
         let b = Rect::new(0.0, 0.0, 1440.0, 900.0);
-        assert!(MergeStrip::layout(b, 25.0, 30.0, 1).is_none(), "one photo: no strip");
+        let one = MergeStrip::layout(b, 25.0, 30.0, 1).unwrap();
+        assert!(one.rows.is_empty() && one.styles.iter().all(|r| one.strip.contains_point(Point::new(r.mid_x(), r.mid_y()))), "one photo: styles only");
+        assert!(MergeStrip::layout(b, 25.0, 30.0, 0).is_none());
         let l = MergeStrip::layout(b, 25.0, 30.0, 3).unwrap();
         assert_eq!(l.rows.len(), 3);
         assert_eq!(l.rows[0].h, MergeStrip::ROW, "few photos: full-size rows");
@@ -14018,7 +14064,7 @@ mod tests {
         let m = cfg.merge.clone();
         let px = 2.0;
         let layout = m.layout(&sizes, false, true, px);
-        let stage = merge_stage_left(layout.width, layout.height, 1440.0, 900.0, 25.0, MergeStrip::reserve(), 48.0, 2.0, m.max_scale);
+        let stage = merge_stage_left(layout.width, layout.height, 1440.0, 900.0, 25.0 + EDITOR_HEADROOM, MergeStrip::reserve(), 48.0, 2.0, m.max_scale);
         let mut s = ShotSession::new(cfg.clone(), ShotArgs::default(), temp_path("mergemove"));
         let mut disp = ShotDisplay::new(1, Rect::new(0.0, 0.0, 1440.0, 900.0), 2.0);
         disp.top_inset = 25.0;
@@ -14208,6 +14254,32 @@ mod tests {
         s.mouse_up(0, Point::new(360.0, 260.0), false, false);
         assert_eq!(s.doc.objects.len(), 2);
         assert_eq!(s.doc.objects[0].start(), Point::new(110.0, 110.0));
+    }
+
+    /// The mode switch gives way to the selection's buttons, never under them.
+    #[test]
+    fn controls_over_the_mode_switch_are_detected() {
+        let mut s = session();
+        let pill = Rect::new(500.0, 40.0, 300.0, 42.0);
+        s.test_select(Rect::new(300.0, 90.0, 700.0, 500.0), Some(0));
+        assert!(s.controls_cover(0, pill));
+        s.test_select(Rect::new(300.0, 300.0, 700.0, 300.0), Some(0));
+        assert!(!s.controls_cover(0, pill));
+    }
+
+    /// A picture as tall as the editor allows still has its style bar above
+    /// the buttons, under the mode switch: never on the picture.
+    #[test]
+    fn editor_headroom_fits_the_style_bar_and_buttons() {
+        for top in [25.0, 33.0, 38.0] {
+            let mut s = session();
+            s.displays[0].top_inset = top;
+            let st = merge_stage_left(800.0, 9000.0, 1440.0, 900.0, top + EDITOR_HEADROOM, MergeStrip::reserve(), 48.0, 2.0, 4.0);
+            s.test_select(st.rect, Some(0));
+            s.set_tool(Some(ShotTool::Rectangle));
+            let bar = s.quick_bar_layout(0).expect("a tool shows the bar").bar;
+            assert!(bar.max_y() <= st.rect.y, "top {top}: bar {bar:?} over {:?}", st.rect);
+        }
     }
 
     #[test]
