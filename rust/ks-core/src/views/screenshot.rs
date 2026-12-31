@@ -172,9 +172,9 @@ impl Default for MergeConfig {
     }
 }
 
-/// Room the editor leaves above a picture: the mode switch, then the style
-/// bar and the action buttons over the selection.
-pub const EDITOR_HEADROOM: f64 = 120.0;
+/// Room the editor leaves above a picture (on top of the 48 pt margin) for
+/// the style bar over the action buttons.
+pub const EDITOR_HEADROOM: f64 = 48.0;
 
 /// How a merged stack is dressed (`merge-style`, the strip's swatches).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -3114,16 +3114,6 @@ impl ShotSession {
     /// text mode). It sits right of the Tool Settings tab, or of the side
     /// panel while that is open.
     #[cfg(target_os = "macos")]
-    /// Whether the selection's buttons or style bar reach into `area`.
-    pub fn controls_cover(&self, d: usize, area: Rect) -> bool {
-        let (Some(sel), Some(disp)) = (self.selection.filter(|_| self.active == Some(d) && !self.text_mode), self.displays.get(d)) else {
-            return false;
-        };
-        let ring = ButtonRing::layout_split(sel, disp.bounds(), &self.cfg.buttons, self.cfg.button_size);
-        ring.frames.iter().any(|f| f.intersection(&area).is_some())
-            || self.quick_bar_layout(d).is_some_and(|q| q.bar.intersection(&area).is_some())
-    }
-
     pub fn merge_strip(&self, d: usize) -> Option<MergeStripLayout> {
         let m = self.merge.as_ref()?;
         if m.display != d || self.text_mode || self.save_card.is_some() {
@@ -3440,7 +3430,10 @@ impl ShotSession {
         let disp = self.displays.get(d)?;
         let ring = ButtonRing::layout_split(sel, disp.bounds(), &self.cfg.buttons, self.cfg.button_size);
         let side_x = self.panel_layout(d).map(|l| l.panel.max_x()).unwrap_or(0.0);
+        // The mode switch's strip at the top, which the editor doesn't have.
+        let switch_room = if self.merge.is_some() { 0.0 } else { 16.0 + ShotModePill::HEIGHT + 2.0 };
         Some(ShotQuickBar::layout(
+            switch_room,
             sel,
             disp.bounds(),
             disp.top_inset,
@@ -5471,6 +5464,7 @@ impl ShotQuickBar {
 
     #[allow(clippy::too_many_arguments)]
     pub fn layout(
+        switch_room: f64,
         sel: Rect,
         bounds: Rect,
         top_inset: f64,
@@ -5513,7 +5507,7 @@ impl ShotQuickBar {
         let max_x = (bounds.max_x() - w - 8.0).max(min_x);
         let bx = (sel.mid_x() - w / 2.0).clamp(min_x, max_x).round();
 
-        let min_y = bounds.y + top_inset.max(24.0) + 16.0 + ShotModePill::HEIGHT + 10.0;
+        let min_y = bounds.y + top_inset.max(24.0) + switch_room + 8.0;
         let max_y = (bounds.max_y() - h - 8.0).max(min_y);
         let ring_top = ring_frames
             .iter()
@@ -7914,7 +7908,8 @@ mod overlay {
         // [4 pad][segments][hairline gap 11][chip 26][8 pad]
         let pw = sum + 4.0 + 11.0 + 26.0 + 8.0;
         let pill = Rect::new(ShotModePill::origin_x(full.w, pw), top + 16.0, pw, ShotModePill::HEIGHT);
-        if session.controls_cover(d, pill) {
+        // Editing a picture: no mode switch (Esc goes back to Recents).
+        if session.merge.is_some() {
             if session.chrome_rects.get().is_some_and(|c| c.display == d) {
                 session.chrome_rects.set(None);
             }
@@ -14256,19 +14251,8 @@ mod tests {
         assert_eq!(s.doc.objects[0].start(), Point::new(110.0, 110.0));
     }
 
-    /// The mode switch gives way to the selection's buttons, never under them.
-    #[test]
-    fn controls_over_the_mode_switch_are_detected() {
-        let mut s = session();
-        let pill = Rect::new(500.0, 40.0, 300.0, 42.0);
-        s.test_select(Rect::new(300.0, 90.0, 700.0, 500.0), Some(0));
-        assert!(s.controls_cover(0, pill));
-        s.test_select(Rect::new(300.0, 300.0, 700.0, 300.0), Some(0));
-        assert!(!s.controls_cover(0, pill));
-    }
-
     /// A picture as tall as the editor allows still has its style bar above
-    /// the buttons, under the mode switch: never on the picture.
+    /// the buttons: never on the picture.
     #[test]
     fn editor_headroom_fits_the_style_bar_and_buttons() {
         for top in [25.0, 33.0, 38.0] {
@@ -14277,6 +14261,18 @@ mod tests {
             let st = merge_stage_left(800.0, 9000.0, 1440.0, 900.0, top + EDITOR_HEADROOM, MergeStrip::reserve(), 48.0, 2.0, 4.0);
             s.test_select(st.rect, Some(0));
             s.set_tool(Some(ShotTool::Rectangle));
+            s.merge = Some(MergeEdit {
+                paths: Vec::new(),
+                images: Vec::new(),
+                horizontal: false,
+                show_numbers: false,
+                px: 2.0,
+                layout: merge_layout(&[], false, 0.0, 0.0, 0.0),
+                stage: st.clone(),
+                canvas: (1, 1),
+                display: 0,
+                drag: None,
+            });
             let bar = s.quick_bar_layout(0).expect("a tool shows the bar").bar;
             assert!(bar.max_y() <= st.rect.y, "top {top}: bar {bar:?} over {:?}", st.rect);
         }
