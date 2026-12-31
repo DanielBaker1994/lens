@@ -108,8 +108,8 @@ pub fn output_size(crop: Rect, scale: f64) -> (i64, i64) {
 /// `[screenshot] merge-*`: how Recents ▸ Shift-click stacks screenshots.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MergeConfig {
-    /// `merge-style`: aurora (default), frost, graphite: glass cards on that
-    /// backdrop; plain: `merge-background` + `merge-border-*`.
+    /// `merge-style`: aurora (default), frost, graphite, executive: glass cards
+    /// on that backdrop; plain: `merge-background` + `merge-border-*`.
     pub style: MergeStyle,
     /// `merge-label-color` was given: every style keeps it.
     pub own_label: bool,
@@ -182,17 +182,20 @@ pub enum MergeStyle {
     Aurora,
     Frost,
     Graphite,
+    Executive,
     Plain,
 }
 
 impl MergeStyle {
-    pub const ALL: [MergeStyle; 4] = [MergeStyle::Aurora, MergeStyle::Frost, MergeStyle::Graphite, MergeStyle::Plain];
+    pub const ALL: [MergeStyle; 5] =
+        [MergeStyle::Aurora, MergeStyle::Frost, MergeStyle::Graphite, MergeStyle::Executive, MergeStyle::Plain];
 
     pub fn name(self) -> &'static str {
         match self {
             MergeStyle::Aurora => "Aurora",
             MergeStyle::Frost => "Frost",
             MergeStyle::Graphite => "Graphite",
+            MergeStyle::Executive => "Executive",
             MergeStyle::Plain => "Plain",
         }
     }
@@ -207,6 +210,7 @@ impl MergeStyle {
             MergeStyle::Aurora => aurora_bead(),
             MergeStyle::Frost => hex("#cdd7f0"),
             MergeStyle::Graphite => hex("#f0a000"),
+            MergeStyle::Executive => hex("#1d5fd1"),
             MergeStyle::Plain => hex("#ffc400"),
         }
     }
@@ -444,7 +448,7 @@ pub struct MergeStripLayout {
     /// Toggle numbered discs on/off in the merged image.
     pub numbers: Rect,
     /// One swatch per `MergeStyle::ALL`, then the picked one's name below.
-    pub styles: [Rect; 4],
+    pub styles: [Rect; MergeStyle::ALL.len()],
     pub style_name: Rect,
     /// One row per slot, top to bottom (slot 0 = photo 1).
     pub rows: Vec<Rect>,
@@ -521,9 +525,10 @@ impl MergeStrip {
         Some(MergeStripLayout { strip, hint, direction, numbers, styles, style_name, rows })
     }
 
-    /// The four style swatches at `(x, y)` and the name line under them.
-    fn swatches(x: f64, y: f64, iw: f64) -> ([Rect; 4], Rect) {
-        let each = ((iw - 3.0 * 4.0) / 4.0).floor();
+    /// The style swatches at `(x, y)` and the name line under them.
+    fn swatches(x: f64, y: f64, iw: f64) -> ([Rect; MergeStyle::ALL.len()], Rect) {
+        let n = MergeStyle::ALL.len() as f64;
+        let each = ((iw - (n - 1.0) * 4.0) / n).floor();
         let styles = std::array::from_fn(|i| Rect::new(x + i as f64 * (each + 4.0), y, each, Self::SWATCH));
         (styles, Rect::new(x, y + Self::SWATCH, iw, Self::NAME))
     }
@@ -6496,6 +6501,19 @@ pub(crate) mod shot_cg {
                 tint: ShotColor::WHITE.with_alpha(0.42),
                 thread: ShotColor::WHITE.with_alpha(0.95),
                 shadow: 0.24,
+            },
+            // White and blue frost: a boardroom take on liquid glass.
+            super::MergeStyle::Executive => Look {
+                base: rgb(248, 250, 254, 1.0),
+                glows: vec![
+                    (0.0, 0.0, rgb(70, 140, 235, 0.50)),
+                    (1.0, 0.3, rgb(255, 255, 255, 0.90)),
+                    (0.0, 0.72, rgb(175, 212, 255, 0.60)),
+                    (1.0, 1.0, rgb(40, 100, 215, 0.48)),
+                ],
+                tint: ShotColor::WHITE.with_alpha(0.62),
+                thread: rgb(29, 95, 209, 0.6),
+                shadow: 0.22,
             },
             super::MergeStyle::Graphite => Look {
                 base: rgb(20, 21, 24, 1.0),
