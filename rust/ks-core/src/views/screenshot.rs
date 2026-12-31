@@ -470,10 +470,8 @@ impl MergeStrip {
     pub const TOGGLE: f64 = 24.0;
     pub const PAD: f64 = 8.0;
     pub const HINT: f64 = 22.0;
-    /// The card floats `MARGIN` inside Tool Settings' edges; its contents sit
-    /// `SIDE` further in, in line with the controls above.
-    pub const MARGIN: f64 = 6.0;
-    pub const SIDE: f64 = ShotSidePanel::PAD - Self::MARGIN;
+    /// Its contents sit in line with the controls of the Tool Settings card above.
+    pub const SIDE: f64 = ShotSidePanel::PAD - ShotSidePanel::MARGIN;
     pub const SWATCH: f64 = 28.0;
     pub const NAME: f64 = 16.0;
     pub const SLIDER: f64 = 34.0;
@@ -481,7 +479,7 @@ impl MergeStrip {
     pub const MIN_ROW: f64 = 28.0;
     pub const GAP: f64 = 6.0;
     /// Space between the strip and Tool Settings / the screen edge.
-    pub const INSET: f64 = 8.0;
+    pub const INSET: f64 = ShotSidePanel::MARGIN;
 
     /// Horizontal room a merged stack leaves free for Tool Settings and the strip under it.
     pub fn reserve() -> f64 {
@@ -2492,6 +2490,8 @@ pub struct ShotSession {
     pub marker_opacity: f64,
     pub counter_offset: i64,
     pub side_panel_open: bool,
+    /// The Theme swatch picked before anything was selected.
+    pub pending_style: MergeStyle,
     pub grabbing: Option<ShotColor>,
     /// The hex the last colour pick copied (`grab-copies-hex`).
     pub picked_hex: Option<String>,
@@ -2579,6 +2579,7 @@ impl ShotSession {
             move_mode: false,
             counter_offset: 0,
             side_panel_open: false,
+            pending_style: MergeStyle::Plain,
             grabbing: None,
             picked_hex: None,
             grab_copies: false,
@@ -2924,6 +2925,7 @@ impl ShotSession {
         if let Some(d) = self.mouse_display() {
             let bounds = self.displays[d].bounds();
             self.select(Some(bounds), Some(d), true);
+            self.apply_pending_style();
         }
     }
 
@@ -2934,6 +2936,7 @@ impl ShotSession {
         let Some(l) = self.state.last_region.clone() else { return false };
         let Some(i) = self.displays.iter().position(|d| d.id == l.display) else { return false };
         self.select(Some(Rect::new(l.x, l.y, l.w, l.h)), Some(i), true);
+        self.apply_pending_style();
         self.selection.is_some()
     }
 
@@ -2956,6 +2959,7 @@ impl ShotSession {
             return false;
         }
         self.select(Some(Rect::new(x0, y0, x1 - x0, y1 - y0)), Some(d), true);
+        self.apply_pending_style();
         true
     }
 
@@ -3119,12 +3123,12 @@ impl ShotSession {
     }
 
     /// The photos the style strip on display `d` is about: the merge editor's,
-    /// or 1 for a fresh capture's selection; `None` = no strip.
+    /// or 1 for a fresh capture, selected yet or not; `None` = no strip.
     #[cfg(target_os = "macos")]
     fn strip_photos(&self, d: usize) -> Option<usize> {
         match self.merge.as_ref() {
             Some(m) if m.display == d => Some(m.images.len()),
-            None if self.selection.is_some() && self.active == Some(d) => Some(1),
+            None if self.panel_display() == Some(d) => Some(1),
             _ => None,
         }
     }
@@ -3142,22 +3146,19 @@ impl ShotSession {
         Some(ShotSidePanel::tab_rect(self.displays.get(d)?.bounds()))
     }
 
-    /// The style strip on display `d`: part of Tool Settings, so shown only
-    /// while the side panel is open (not in text mode), stacked under it. The
+    /// The style strip (the Theme card) on display `d`: shown exactly when the
+    /// Tool Settings card is, selection or not, stacked under it. The
     /// merge editor's has reorder rows for 2+ photos; a fresh capture's is
     /// the styles and the backdrop slider alone.
     #[cfg(target_os = "macos")]
     pub fn merge_strip(&self, d: usize) -> Option<MergeStripLayout> {
-        if self.save_card.is_some() {
-            return None;
-        }
         let panel = self.panel_layout(d)?.panel;
         let photos = self.strip_photos(d)?;
         let b = self.displays.get(d)?.bounds();
         let bottom = b.y + b.h - MergeStrip::INSET;
         // Too many rows for the room left: slide up over the panel.
         let y = (panel.max_y() + MergeStrip::INSET).min(bottom - MergeStrip::height(photos, MergeStrip::MIN_ROW));
-        MergeStrip::layout(Rect::new(panel.x + MergeStrip::MARGIN, y.max(b.y), panel.w - 2.0 * MergeStrip::MARGIN, bottom - y), photos)
+        MergeStrip::layout(Rect::new(panel.x, y.max(b.y), panel.w, bottom - y), photos)
     }
 
     /// A press on the reorder strip: picks a row up (or swallows the click
@@ -3166,7 +3167,13 @@ impl ShotSession {
     fn merge_strip_press(&mut self, d: usize, p: Point) -> bool {
         let Some(l) = self.merge_strip(d) else { return false };
         if !l.strip.contains_point(p) {
-            return false;
+            // The gaps round the two cards: a near miss must not start a new selection.
+            let Some(panel) = self.panel_layout(d).map(|l| l.panel) else { return false };
+            let gap = p.x < panel.max_x() && p.y < l.strip.max_y() && !panel.contains_point(p);
+            if gap {
+                self.chrome_press = Some(ChromePress::Dead);
+            }
+            return gap;
         }
         if let Some(h) = l.direction.iter().position(|r| r.contains_point(p)) {
             self.set_merge_horizontal(Some(h == 1));
@@ -3258,10 +3265,15 @@ impl ShotSession {
     #[cfg(target_os = "macos")]
     pub fn set_backdrop(&mut self, points: i64) -> bool {
         let want = points.clamp(0, BACKDROP_MAX);
-        let Some(m) = self.merge.as_ref() else { return false };
-        if self.cfg.merge.style == MergeStyle::Plain || self.cfg.merge.backdrop == want {
+        if self.strip_style() == MergeStyle::Plain || self.cfg.merge.backdrop == want {
             return false;
         }
+        let Some(m) = self.merge.as_ref() else {
+            // Nothing selected yet: kept for the selection to come.
+            self.cfg.merge.backdrop = want;
+            self.state.backdrop = Some(want);
+            return true;
+        };
         let (order, h, nums): (Vec<usize>, bool, bool) = ((0..m.images.len()).collect(), m.horizontal, m.show_numbers);
         self.cfg.merge.backdrop = want;
         self.state.backdrop = Some(want);
@@ -3275,13 +3287,38 @@ impl ShotSession {
         self.set_backdrop(ShotSidePanel::slider_value(MergeStrip::backdrop_track(&l), p.x, 0, BACKDROP_MAX));
     }
 
-    /// The style strip's swatches. A picture already in the editor is
+    /// The style the strip shows as picked: the editor's, else the one waiting
+    /// for a selection (Plain for a capture not framed).
+    #[cfg(target_os = "macos")]
+    pub fn strip_style(&self) -> MergeStyle {
+        if self.merge.is_some() { self.cfg.merge.style } else { self.pending_style }
+    }
+
+    /// A selection was just made: frame it in the style picked beforehand.
+    fn apply_pending_style(&mut self) {
+        #[cfg(target_os = "macos")]
+        if self.merge.is_none() && !self.text_mode && self.selection.is_some() {
+            let style = std::mem::replace(&mut self.pending_style, MergeStyle::Plain);
+            self.set_frame_style(style);
+        }
+    }
+
+    /// The style strip's swatches. With nothing selected yet the style waits
+    /// for the selection (`apply_pending_style`). A picture already in the editor is
     /// redressed; a fresh capture's selection becomes a framed picture, grown
     /// to make room for the glass card and its backdrop (Plain: left as is).
     #[cfg(target_os = "macos")]
     pub fn set_frame_style(&mut self, style: MergeStyle) -> bool {
         if self.merge.is_some() {
             return self.set_merge_style(style);
+        }
+        if self.selection.is_none() {
+            let changed = self.pending_style != style;
+            self.pending_style = style;
+            if let Some(points) = self.state.backdrop {
+                self.cfg.merge.backdrop = points.clamp(0, BACKDROP_MAX);
+            }
+            return changed;
         }
         if style == MergeStyle::Plain {
             return false;
@@ -5109,6 +5146,7 @@ impl ShotSession {
                     self.finish(ShotOutcome::Text);
                     return;
                 }
+                self.apply_pending_style();
                 if self.args.accept_on_select && self.selection.is_some() {
                     self.finish(ShotOutcome::Accept);
                     return;
@@ -5996,6 +6034,8 @@ pub struct ShotSidePanel;
 impl ShotSidePanel {
     pub const WIDTH: f64 = 250.0;
     pub const PAD: f64 = 16.0;
+    /// The card floats this far from the screen edges, like the Theme card under it.
+    pub const MARGIN: f64 = 8.0;
     pub const GRID_MIN: i64 = 5;
     pub const GRID_MAX: i64 = 50;
     pub const GRID_STEP: i64 = 5;
@@ -6009,8 +6049,8 @@ impl ShotSidePanel {
         80.0f64.max(bounds_height - y - 50.0)
     }
 
-    /// The control layout for a full-height panel `width` wide on the left
-    /// edge of `bounds`. The overlay covers the menu bar, so the controls start
+    /// The control layout for a full-height card in a column `width` wide on
+    /// the left of `bounds`. The overlay covers the menu bar, so the controls start
     /// at the very top; `top` (the menu-bar inset) only sizes a short screen's wheel.
     pub fn layout(bounds: Rect, top: f64, width: f64) -> PanelLayout {
         Self::layout_with(bounds, top, width, 0.0, true)
@@ -6023,7 +6063,7 @@ impl ShotSidePanel {
         let p = Self::PAD;
         let iw = width - 2.0 * p;
         let x0 = bounds.x;
-        let mut y = bounds.y + 12.0;
+        let mut y = bounds.y + Self::MARGIN + 12.0;
         let at = |x: f64, y: f64, w: f64, h: f64| Rect::new(x0 + x, y, w, h);
         let size_label = at(p, y, iw, 18.0);
         y += 24.0;
@@ -6041,9 +6081,9 @@ impl ShotSidePanel {
         let text_h = if text { 88.0 } else { 0.0 };
         let side = if reserve > 0.0 {
             // What the other controls and a 4-row layer list leave.
-            iw.min(200.0).min(bounds.h - 460.0 - text_h - reserve).max(110.0)
+            iw.min(200.0).min(bounds.h - 468.0 - text_h - reserve).max(90.0)
         } else if bounds.h < 840.0 {
-            iw.min(200.0).min((bounds.h - top - 560.0).max(110.0))
+            iw.min(200.0).min((bounds.h - top - 576.0).max(110.0))
         } else {
             iw.min(200.0)
         };
@@ -6071,7 +6111,7 @@ impl ShotSidePanel {
         // Layers: the list fills the rest, buttons always fit inside the panel.
         let layers_label = at(p, y, iw, 18.0);
         y += 22.0;
-        let bottom = bounds.y + bounds.h - 12.0;
+        let bottom = bounds.y + bounds.h - Self::MARGIN - 12.0;
         let avail = (bottom - 34.0 - y).max(Self::LAYER_ROW * 2.0);
         let mut list_h = avail.min((bottom - 34.0 - y).max(Self::LAYER_ROW));
         if reserve > 0.0 {
@@ -6083,7 +6123,12 @@ impl ShotSidePanel {
         let layer_up = at(p + 44.0, y, 40.0, 26.0);
         let layer_down = at(p + 88.0, y, 40.0, 26.0);
         PanelLayout {
-            panel: Rect::new(x0, bounds.y, width, if reserve > 0.0 { layer_delete.max_y() + 12.0 - bounds.y } else { bounds.h }),
+            panel: Rect::new(
+                x0 + Self::MARGIN,
+                bounds.y + Self::MARGIN,
+                width - 2.0 * Self::MARGIN,
+                if reserve > 0.0 { layer_delete.max_y() + 12.0 - bounds.y - Self::MARGIN } else { bounds.h - 2.0 * Self::MARGIN },
+            ),
             size_label,
             size_down,
             size_value,
@@ -7654,15 +7699,7 @@ mod overlay {
                 MousePhase::Dragged => session.mouse_dragged(d, p, shift, cmd),
                 MousePhase::Up => session.mouse_up(d, p, shift, cmd),
             }
-            // A merge reorder swapped the canvas: reload the layer contents.
-            if std::mem::take(&mut session.base_dirty) {
-                if let Some(w) = self.window() {
-                    if let Some(panel) = w.downcast_ref::<ShotOverlayPanel>() {
-                        let img = session.base_images.get(d).cloned().flatten();
-                        panel.set_base(img.as_deref());
-                    }
-                }
-            }
+            self.reload_base_if_dirty(session, d);
             if matches!(
                 phase,
                 MousePhase::Down
@@ -7674,6 +7711,19 @@ mod overlay {
                 super::pump_after_mouse();
             }
             self.setNeedsDisplay(true);
+        }
+
+        /// A new theme, backdrop or photo order swapped the canvas: reload the layer contents.
+        fn reload_base_if_dirty(&self, session: &mut ShotSession, d: usize) {
+            if !std::mem::take(&mut session.base_dirty) {
+                return;
+            }
+            if let Some(w) = self.window() {
+                if let Some(panel) = w.downcast_ref::<ShotOverlayPanel>() {
+                    let img = session.base_images.get(d).cloned().flatten();
+                    panel.set_base(img.as_deref());
+                }
+            }
         }
 
         /// `ShotSession.scroll`: the mouse wheel changes the active tool size.
@@ -7698,6 +7748,7 @@ mod overlay {
                 cmd,
                 shift_or_opt,
             );
+            self.reload_base_if_dirty(session, d);
             self.setNeedsDisplay(true);
         }
 
@@ -8775,13 +8826,13 @@ mod overlay {
 
     /// Flameshot's sidebar: size (label + spin box + slider), active colour,
     /// Grab Color, the colour wheel, the hex field and Display grid.
-    fn draw_side_panel(ctx: &CGContext, session: &ShotSession, l: &PanelLayout) {
+    pub(super) fn draw_side_panel(ctx: &CGContext, session: &ShotSession, l: &PanelLayout) {
         let cfg = &session.cfg;
         let labels = &cfg.panel_labels;
         let ui = cfg.ui_color;
         let fg = ShotColor::WHITE;
         // Body: the contrast colour, darkened, nearly opaque; a ui-colour edge.
-        super::shot_cg::glass(ctx, Rect::new(l.panel.x - 16.0, l.panel.y, l.panel.w + 16.0, l.panel.h), 16.0, 1.0);
+        super::shot_cg::glass(ctx, l.panel, 16.0, 1.0);
 
         // Active tool size.
         let size = session.panel_size();
@@ -8914,12 +8965,17 @@ mod overlay {
         let cfg = &session.cfg;
         let ui = cfg.ui_color;
         // A capture not framed yet is Plain.
-        let current = if merge.is_some() { cfg.merge.style } else { super::MergeStyle::Plain };
+        let current = session.strip_style();
         let fg = ShotColor::WHITE;
         super::shot_cg::glass(ctx, l.strip, 16.0, 1.0);
         let one = l.rows.is_empty();
-        let title = if one { "Style" } else { cfg.merge.order_hint.as_str() };
-        draw_text_centered(ctx, title, l.hint, 11.0, fg.with_alpha(0.75), false);
+        // Same heading as the Tool Settings card's sections.
+        draw_text_at(ctx, "Theme", l.hint.x, l.hint.y, 13.0, fg, true);
+        if !one {
+            let hint = cfg.merge.order_hint.as_str();
+            let w = shot_cg::measure_text_width(hint, 11.0, false);
+            draw_text_at(ctx, hint, l.hint.max_x() - w, l.hint.y + 1.0, 11.0, fg.with_alpha(0.75), false);
+        }
         if let Some(m) = merge.filter(|_| !one) {
             // ↓ Vertical | → Horizontal: the live stacking, click to switch.
             let [v, h] = l.direction;
@@ -10387,6 +10443,9 @@ fn monitor_key_down(
                 return std::ptr::null_mut();
             }
             if handled {
+                if c.session.as_ref().is_some_and(|s| s.base_dirty) {
+                    c.reload_overlay_bases();
+                }
                 c.redraw_overlays();
                 std::ptr::null_mut()
             } else {
@@ -13849,7 +13908,7 @@ mod tests {
     fn side_panel_layout_stacks_controls_inside_the_panel() {
         let b = Rect::new(0.0, 0.0, 1440.0, 900.0);
         let l = ShotSidePanel::layout(b, 24.0, 250.0);
-        assert_eq!(l.panel, Rect::new(0.0, 0.0, 250.0, 900.0));
+        assert_eq!(l.panel, Rect::new(8.0, 8.0, 234.0, 884.0), "a card clear of every screen edge");
         let order = [
             l.size_label, l.size_value, l.slider, l.color_label, l.grab, l.wheel, l.hex,
             l.grid_box, l.grid_value,
@@ -15713,6 +15772,53 @@ mod tests {
 #[cfg(all(test, target_os = "macos"))]
 mod frame_tests {
     use super::*;
+
+    /// Tool Settings and Theme are one pair: shown together before and after a
+    /// selection, same edges and gaps. `KS_PANEL_PNG=out.png` saves a picture.
+    #[test]
+    fn tool_settings_and_theme_are_matching_cards() {
+        use objc2_core_graphics::{CGBitmapContextCreateImage, CGContext};
+        let dir = std::env::temp_dir().join(format!("lens-cards-{}.json", std::process::id()));
+        let mut s = ShotSession::new(ScreenshotConfig::default(), ShotArgs::default(), dir.to_string_lossy().to_string());
+        s.add_display(ShotDisplay::new(1, Rect::new(0.0, 0.0, 1440.0, 900.0), 2.0));
+        let c = shot_cg::bitmap_context(2880, 1800).unwrap();
+        s.set_base_image(0, objc2_core_graphics::CGBitmapContextCreateImage(Some(&c)).map(|i| i.into()));
+        s.mouse_moved(0, Point::new(700.0, 400.0));
+        s.toggle_side_panel(Some(true));
+        let cards = |s: &ShotSession| (s.panel_layout(0).unwrap().panel, s.merge_strip(0).expect("Theme shows with Tool Settings").strip);
+        let (tool, theme) = cards(&s);
+        assert_eq!((tool.x, tool.w), (theme.x, theme.w));
+        assert_eq!((tool.x, tool.y, theme.y - tool.max_y()), (8.0, 8.0, 8.0));
+        assert!(theme.max_y() <= 892.0);
+        // A click between the cards does nothing.
+        let gap = Point::new(100.0, tool.max_y() + 4.0);
+        s.mouse_down(0, gap, 1, false, false);
+        assert!(!s.is_dragging());
+        s.mouse_up(0, gap, false, false);
+        // A theme picked now dresses the selection made next.
+        let r = s.merge_strip(0).unwrap().styles[3];
+        let p = Point::new(r.mid_x(), r.mid_y());
+        s.mouse_down(0, p, 1, false, false);
+        s.mouse_up(0, p, false, false);
+        assert_eq!(s.strip_style(), MergeStyle::ALL[3]);
+        assert!(s.selection.is_none() && s.merge.is_none());
+        if let Ok(out) = std::env::var("KS_PANEL_PNG") {
+            let ctx = shot_cg::bitmap_context(800, 1800).unwrap();
+            CGContext::translate_ctm(Some(&ctx), 0.0, 1800.0);
+            CGContext::scale_ctm(Some(&ctx), 2.0, -2.0);
+            overlay::draw_side_panel(&ctx, &s, &s.panel_layout(0).unwrap());
+            overlay::draw_merge_strip(&ctx, &s, &s.merge_strip(0).unwrap());
+            let img = CGBitmapContextCreateImage(Some(&ctx)).unwrap();
+            std::fs::write(out, shot_cg::encode_png(&img).unwrap()).unwrap();
+        }
+        s.mouse_down(0, Point::new(500.0, 300.0), 1, false, false);
+        s.mouse_dragged(0, Point::new(900.0, 540.0), false, false);
+        assert_eq!(cards(&s), (tool, theme), "nothing jumps while selecting");
+        s.mouse_up(0, Point::new(900.0, 540.0), false, false);
+        assert!(s.merge.is_some() && s.cfg.merge.style == MergeStyle::ALL[3], "framed");
+        assert_eq!(cards(&s), (tool, theme), "nor after");
+        let _ = std::fs::remove_file(dir);
+    }
 
     #[test]
     fn framing_a_capture_grows_the_selection_and_keeps_annotations() {
