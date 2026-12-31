@@ -470,6 +470,10 @@ impl MergeStrip {
     pub const TOGGLE: f64 = 24.0;
     pub const PAD: f64 = 8.0;
     pub const HINT: f64 = 22.0;
+    /// The card floats `MARGIN` inside Tool Settings' edges; its contents sit
+    /// `SIDE` further in, in line with the controls above.
+    pub const MARGIN: f64 = 6.0;
+    pub const SIDE: f64 = ShotSidePanel::PAD - Self::MARGIN;
     pub const SWATCH: f64 = 28.0;
     pub const NAME: f64 = 16.0;
     pub const SLIDER: f64 = 34.0;
@@ -500,13 +504,13 @@ impl MergeStrip {
             return None;
         }
         let (x0, y, width) = (area.x, area.y, area.w);
-        let iw = width - 2.0 * Self::PAD;
-        let hint = Rect::new(x0 + Self::PAD, y + Self::PAD, iw, Self::HINT);
+        let iw = width - 2.0 * Self::SIDE;
+        let hint = Rect::new(x0 + Self::SIDE, y + Self::PAD, iw, Self::HINT);
         if n == 1 {
             let strip = Rect::new(x0, y, width, Self::height(1, 0.0));
-            let (styles, style_name) = Self::swatches(x0 + Self::PAD, hint.max_y(), iw);
+            let (styles, style_name) = Self::swatches(x0 + Self::SIDE, hint.max_y(), iw);
             let none = Rect::new(-1.0, -1.0, 0.0, 0.0);
-            let backdrop = Rect::new(x0 + Self::PAD, style_name.max_y() + Self::GAP, iw, Self::SLIDER);
+            let backdrop = Rect::new(x0 + Self::SIDE, style_name.max_y() + Self::GAP, iw, Self::SLIDER);
             return Some(MergeStripLayout { strip, hint, direction: [none; 2], numbers: none, styles, style_name, backdrop, rows: Vec::new() });
         }
         let chrome = Self::height(n, 0.0) - n as f64 * Self::GAP + Self::GAP;
@@ -514,14 +518,14 @@ impl MergeStrip {
         let strip = Rect::new(x0, y, width, Self::height(n, row));
         let half = (iw / 2.0).floor();
         let direction = [
-            Rect::new(x0 + Self::PAD, hint.max_y(), half, Self::TOGGLE),
-            Rect::new(x0 + Self::PAD + half, hint.max_y(), iw - half, Self::TOGGLE),
+            Rect::new(x0 + Self::SIDE, hint.max_y(), half, Self::TOGGLE),
+            Rect::new(x0 + Self::SIDE + half, hint.max_y(), iw - half, Self::TOGGLE),
         ];
-        let numbers = Rect::new(x0 + Self::PAD, hint.max_y() + Self::TOGGLE + 4.0, iw, Self::TOGGLE);
-        let (styles, style_name) = Self::swatches(x0 + Self::PAD, numbers.max_y() + Self::GAP, iw);
-        let backdrop = Rect::new(x0 + Self::PAD, style_name.max_y() + Self::GAP, iw, Self::SLIDER);
+        let numbers = Rect::new(x0 + Self::SIDE, hint.max_y() + Self::TOGGLE + 4.0, iw, Self::TOGGLE);
+        let (styles, style_name) = Self::swatches(x0 + Self::SIDE, numbers.max_y() + Self::GAP, iw);
+        let backdrop = Rect::new(x0 + Self::SIDE, style_name.max_y() + Self::GAP, iw, Self::SLIDER);
         let top = backdrop.max_y() + Self::GAP;
-        let rows = (0..n).map(|i| Rect::new(x0 + Self::PAD, top + i as f64 * (row + Self::GAP), iw, row)).collect();
+        let rows = (0..n).map(|i| Rect::new(x0 + Self::SIDE, top + i as f64 * (row + Self::GAP), iw, row)).collect();
         Some(MergeStripLayout { strip, hint, direction, numbers, styles, style_name, backdrop, rows })
     }
 
@@ -3153,7 +3157,7 @@ impl ShotSession {
         let bottom = b.y + b.h - MergeStrip::INSET;
         // Too many rows for the room left: slide up over the panel.
         let y = (panel.max_y() + MergeStrip::INSET).min(bottom - MergeStrip::height(photos, MergeStrip::MIN_ROW));
-        MergeStrip::layout(Rect::new(panel.x, y.max(b.y), panel.w, bottom - y), photos)
+        MergeStrip::layout(Rect::new(panel.x + MergeStrip::MARGIN, y.max(b.y), panel.w - 2.0 * MergeStrip::MARGIN, bottom - y), photos)
     }
 
     /// A press on the reorder strip: picks a row up (or swallows the click
@@ -8912,7 +8916,7 @@ mod overlay {
         // A capture not framed yet is Plain.
         let current = if merge.is_some() { cfg.merge.style } else { super::MergeStyle::Plain };
         let fg = ShotColor::WHITE;
-        super::shot_cg::glass(ctx, Rect::new(l.strip.x - 16.0, l.strip.y, l.strip.w + 16.0, l.strip.h), 16.0, 1.0);
+        super::shot_cg::glass(ctx, l.strip, 16.0, 1.0);
         let one = l.rows.is_empty();
         let title = if one { "Style" } else { cfg.merge.order_hint.as_str() };
         draw_text_centered(ctx, title, l.hint, 11.0, fg.with_alpha(0.75), false);
