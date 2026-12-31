@@ -6505,14 +6505,14 @@ pub(crate) mod shot_cg {
                 thread: ShotColor::WHITE.with_alpha(0.95),
                 shadow: 0.24,
             },
-            // White and blue frost: a boardroom take on liquid glass.
+            // Midnight navy behind white and ice-blue frost.
             super::MergeStyle::Executive => Look {
-                base: rgb(248, 250, 254, 1.0),
+                base: rgb(3, 29, 68, 1.0),
                 glows: vec![
-                    (0.0, 0.0, rgb(70, 140, 235, 0.50)),
-                    (1.0, 0.3, rgb(255, 255, 255, 0.90)),
-                    (0.0, 0.72, rgb(175, 212, 255, 0.60)),
-                    (1.0, 1.0, rgb(40, 100, 215, 0.48)),
+                    (0.0, 0.0, rgb(27, 74, 150, 0.75)),
+                    (1.0, 0.45, rgb(10, 42, 99, 0.60)),
+                    (0.1, 1.0, rgb(0, 10, 32, 0.90)),
+                    (1.0, 1.0, rgb(48, 92, 222, 0.45)),
                 ],
                 tint: ShotColor::WHITE.with_alpha(0.62),
                 frost: vec![
@@ -6525,7 +6525,7 @@ pub(crate) mod shot_cg {
                     (0.28, 1.0, rgb(105, 165, 250, 0.75)),
                     (0.0, 0.62, rgb(255, 255, 255, 0.95)),
                 ],
-                thread: rgb(29, 95, 209, 0.6),
+                thread: rgb(169, 214, 229, 0.75),
                 shadow: 0.22,
             },
             super::MergeStyle::Graphite => Look {
