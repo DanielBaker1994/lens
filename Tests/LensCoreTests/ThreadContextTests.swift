@@ -146,16 +146,7 @@ import Foundation
         #expect(t.logSummary == "source=compose quote messages=3 chars=\(t.text.count) whole")
     }
 
-    // MARK: request line, summary, guard
-
-    @Test func requestLineNamesTheContextFile() {
-        #expect(GrammarFast.request(file: "/a/req-1.md") == "polish /a/req-1.md")
-        let r = GrammarFast.request(file: "/a/req-1.md", context: "/a/ctx-1.md")
-        #expect(r.hasPrefix("polish /a/req-1.md with context /a/ctx-1.md"))
-        #expect(r.contains("read thread-context.md for how to use /a/ctx-1.md"))
-        #expect(GrammarFast.claudeArgs(file: "/f.md", context: "/c.md")[1].contains("with context /c.md"))
-        #expect(GrammarFast.request(file: "/f.md", note: "x", context: "/c.md").hasSuffix(" — x"))
-    }
+    // MARK: summary, guard
 
     @Test func replySummaryLine() {
         #expect(GrammarFast.replySummary(seconds: 2.4, engine: .sonnet, messages: 4) == "Replied with thread · 2.4s · Sonnet · 4 messages")

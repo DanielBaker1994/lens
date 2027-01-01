@@ -93,7 +93,6 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
     /// the Rex server answered `rex whoami` (nil = not checked, or Rex not found)
     public var rexServer: Bool?
     public var settings: Settings
-    public var dictionaryWords: Int
     public var ssh: SSH
     public var hotkey: String
     /// one line per `[hotkeys]` key that cannot be used (bad spec, same key twice)
@@ -124,6 +123,10 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
     public var claudePath: String?
     /// LENS_GRAMMAR_AGENT test stub in effect
     public var grammarStub: String?
+    /// the last polish or Test Claude (model, seconds, ok or why, when); nil = none yet
+    public var grammarLast: GrammarLastResult?
+    /// "now" for the last line's age (tests pin it)
+    public var now = Date()
 
     /// How Grammar fast will run: the stub, `claude -p` headless, or not at all.
     public var grammarWay: (mark: String, text: String) {
@@ -133,12 +136,10 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
     }
 
     public init(accessibility: Bool, mdgenPath: String?, rexPath: String?, settings: Settings,
-                dictionaryWords: Int, ssh: SSH, hotkey: String) {
+                ssh: SSH, hotkey: String) {
         self.accessibility = accessibility; self.mdgenPath = mdgenPath; self.rexPath = rexPath
-        self.settings = settings; self.dictionaryWords = dictionaryWords; self.ssh = ssh; self.hotkey = hotkey
+        self.settings = settings; self.ssh = ssh; self.hotkey = hotkey
     }
-
-    public var haikuReady: Bool { mdgenPath != nil && rexPath != nil }
 
     /// One line per check: `ok`/`!!`/`--` marker, label, detail.
     public static func formatText(_ r: DoctorReport) -> String {
@@ -153,14 +154,7 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
         } else {
             line(r.accessibility ? "ok" : "!!", "Accessibility", r.accessibility ? "granted" : "not granted (run: Lens permissions)")
         }
-        if r.haikuReady {
-            line("ok", "Haiku", "mdgen \(r.mdgenPath ?? "") + rex \(r.rexPath ?? "")")
-        } else {
-            var missing: [String] = []
-            if r.mdgenPath == nil { missing.append("mdgen") }
-            if r.rexPath == nil { missing.append("rex") }
-            line("--", "Haiku", "Haiku writing actions need \(missing.joined(separator: " + ")) on PATH (not found)")
-        }
+        line(r.mdgenPath == nil ? "--" : "ok", "mdgen", r.mdgenPath ?? "not found: Copy for Email and Paste Markdown as formatted email need mdgen on PATH")
         if let rex = r.rexPath {
             let up = r.rexServer
             line(up == false ? "--" : "ok", "Rex", "\(rex)" + (up == true ? ", server answering" : up == false ? ", server not answering (it starts with Rex.app)" : ""))
@@ -176,7 +170,6 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
                 for e in s.errors { out.append("     \(e)") }
             }
         }
-        line("ok", "Dictionary", "\(r.dictionaryWords) word\(r.dictionaryWords == 1 ? "" : "s")")
         line("ok", "SSH", "\(r.ssh.iniHosts) ssh.ini host(s), \(r.ssh.iniFolders) folder(s), \(r.ssh.sshConfigHosts) in ~/.ssh/config" + (r.ssh.iniExists ? "" : " (no ssh.ini yet)"))
         // SSH to server… (terminals): Rex makes the session; [pam] servers need sshpass; [rc] files must exist
         let x = r.ssh
@@ -195,6 +188,8 @@ public struct DoctorReport: Encodable, Sendable, Equatable {
             + (scpPam ? "; [pam] servers need sshpass on PATH" : ""))
         let g = r.grammarWay
         line(g.mark, "Grammar fast", g.text)
+        line("ok", "Grammar session", "no session: each polish starts its own Claude (one fresh claude -p, text on stdin, nothing kept warm, no files, no Claude transcript)")
+        line(r.grammarLast?.ok == false ? "!!" : "ok", "Grammar last", r.grammarLast?.line(now: r.now) ?? GrammarLastResult.none)
         line("ok", "Grammar results", "each result is saved as <timestamp>.md (0600) in ~/Library/Application Support/lens/grammar-results/ and kept with the history (30 newest); Copy for Email / Webex / Markdown are made from that file; grammar never writes into another app")
         line("ok", "Grammar thread", "Outlook / Outlook Web: Thread context reads the quoted chain or the reading pane (⌘T; Sonnet · Haiku; never attachments); desktop Outlook untested")
         line("ok", "Grammar prompt", r.grammarPromptFile.map { "\($0) (your copy; delete it to restore the built-in default)" } ?? "built-in default (Edit Grammar Prompt… makes your own copy)")

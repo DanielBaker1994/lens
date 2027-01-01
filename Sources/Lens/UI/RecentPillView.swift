@@ -54,7 +54,7 @@ final class RecentPillState {
 extension PaletteModel {
     /// A Recent tab is showing its own list (the list step, not from the drawer).
     var showsRecentList: Bool {
-        if case .list = mode { return pills.current.isFileList && !fromDrawer }
+        if case .list = mode { return pills.current.isFileList }
         return false
     }
 
@@ -106,7 +106,7 @@ extension PaletteModel {
         recent.real = r
         recent.realQuery = q
         if listFocus == .filter { selected = 0 }
-        if pills.current == .tools, !fromDrawer, case .list = mode, RealPath.shouldOpenInRecentFiles(query: q, lookup: r) {
+        if pills.current == .tools, case .list = mode, RealPath.shouldOpenInRecentFiles(query: q, lookup: r) {
             switchPill(to: .recent)
             query = q                    // the Recent Files tab's own remembered filter gives way to the path
             recent.real = r; recent.realQuery = q

@@ -1,7 +1,7 @@
 import AppKit
 import ApplicationServices
 
-/// Event-driven focus/text/window tracking for the floating Lens widget: workspace app switches + one `AXObserver`
+/// Event-driven focus / window tracking (never text) for the floating Lens widget: workspace app switches + one `AXObserver`
 /// on the frontmost watched app, plus a slow fallback timer (only while a watched app is in front) for apps whose
 /// AX notifications are quirky (e.g. Chrome tab/URL switches). Usage: `t.onEvent = { … }; t.start(); …; t.stop()`.
 @MainActor
@@ -9,7 +9,6 @@ final class AXTracker {
     enum Event: Equatable {
         case appActivated, appDeactivated
         case focusChanged, focusedWindowChanged
-        case valueChanged, selectionChanged
         case windowMoved, windowResized
         case fallbackTick
     }
@@ -26,7 +25,6 @@ final class AXTracker {
     /// Box handed to the C callback as refcon; retained while the observer lives, so a callback can never touch freed memory.
     private var refcon: Unmanaged<WeakBox>?
     private var registered: Set<String> = []
-    private var textNotificationsWanted = false
     private var workspaceTokens: [NSObjectProtocol] = []
     private var fallbackTimer: Timer?
     private var running = false
@@ -36,10 +34,6 @@ final class AXTracker {
         kAXFocusedWindowChangedNotification,
         kAXWindowMovedNotification,
         kAXWindowResizedNotification,
-    ]
-    private static let textual: [String] = [
-        kAXValueChangedNotification,
-        kAXSelectedTextChangedNotification,
     ]
 
     func start() {
@@ -72,14 +66,6 @@ final class AXTracker {
         workspaceTokens = []
         detach()
         stopFallbackTimer()
-    }
-
-    /// Value/selection notifications fire on every keystroke (and constantly in a terminal), so they are only
-    /// registered while the caller is actually checking a writing field.
-    func setTextNotifications(_ on: Bool) {
-        guard on != textNotificationsWanted else { return }
-        textNotificationsWanted = on
-        syncRegistrations()
     }
 
     /// Re-reads the frontmost app; attaches/detaches the observer and the fallback timer to match.
@@ -132,7 +118,7 @@ final class AXTracker {
 
     private func syncRegistrations() {
         guard let obs = observer, let app = appElement, let refcon else { return }
-        let want = Set(Self.structural + (textNotificationsWanted ? Self.textual : []))
+        let want = Set(Self.structural)
         for n in registered.subtracting(want) {
             AXObserverRemoveNotification(obs, app, n as CFString)
             registered.remove(n)
@@ -172,8 +158,6 @@ final class AXTracker {
         switch name {
         case kAXFocusedUIElementChangedNotification: event = .focusChanged
         case kAXFocusedWindowChangedNotification: event = .focusedWindowChanged
-        case kAXValueChangedNotification: event = .valueChanged
-        case kAXSelectedTextChangedNotification: event = .selectionChanged
         case kAXWindowMovedNotification: event = .windowMoved
         case kAXWindowResizedNotification: event = .windowResized
         default: return

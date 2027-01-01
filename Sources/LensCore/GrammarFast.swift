@@ -35,10 +35,6 @@ public enum GrammarFast {
         guard let app, !app.isEmpty else { return "From the clipboard" }
         return "From your \(app) \(selection ? "selection" : "draft")"
     }
-    /// a polish is going on: the new draft text was not loaded (never silently dropped)
-    public static func notLoadedWhileRunning(app: String) -> String {
-        "A polish is still running: your \(app) text was not loaded. When it ends, use \(title) again."
-    }
     /// the new draft text was loaded while a finished result you have not seen waits: it stays in the history, dot and all
     public static let lastResultInHistory = "Your last result is in the history (⌘H)"
     /// Which text the window shows when it opens over an unseen result: that result only when nothing new came in (`draft` nil =
@@ -60,9 +56,19 @@ public enum GrammarFast {
     public static func unreadable(app: String) -> String {
         "Lens couldn't read your \(app) text: this is the clipboard. Paste your text (⌘V) if that is not it."
     }
-    /// no claude on this Mac / the run failed: the text stays in the box, nothing else runs instead
-    public static func claudeMissing(_ engine: GrammarEngine) -> String { "Not polished: \(engine.title) needs the claude command (not found on PATH). Your text is kept." }
     public static let copiedMessage = "Copied ✓"
+    /// Clipboard text that a password manager or the system marks secret is never loaded into the box.
+    public static let secretPasteboardTypes: Set<String> = ["org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType"]
+    public static func isSecretClipboard(types: [String]) -> Bool { types.contains { secretPasteboardTypes.contains($0) } }
+    /// What to save when the window closes: only text that was typed or edited (the box differs from what was loaded into it).
+    /// Opening with the clipboard and closing unchanged saves nothing.
+    public static func savesDraft(text: String, loaded: String) -> Bool {
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && text != loaded
+    }
+    /// said under the box when the clipboard was marked secret and so was not loaded
+    public static let secretClipboard = "The clipboard holds something marked secret (a password?): it was not loaded. Type or paste your text."
+    /// said when ⌘⏎ is pressed for a text that is already being polished
+    public static let alreadyRunning = "This text is already being polished: this is that run."
     /// the paste box: 720 pt wide, at least 10 lines
     public static let boxWidth = 768
     public static let boxLines = 16
@@ -126,6 +132,9 @@ public enum GrammarFast {
             return .refused("starts with a preface (“\(p)…”) the text did not have")
         }
         if t.hasPrefix("---\n") && !original.hasPrefix("---") { return .refused("adds front matter") }
+        // an old prompt that says "reply done" must never turn into a result that is only the word done
+        let bare = low.trimmingCharacters(in: CharacterSet(charactersIn: ".!…\"'` "))
+        if bare == "done", lowOrig.trimmingCharacters(in: CharacterSet(charactersIn: ".!…\"'` ")) != "done" { return .refused("the answer is only “done”") }
         if let thread {
             let c = ThreadContext.cleanReply(t, thread: thread, original: original)
             if c.leaked { return .refused("the reply repeats the quoted thread") }
@@ -150,16 +159,25 @@ public enum GrammarFast {
         case failed(since: Date)
     }
 
-    /// What the orb shows: working while the engine runs, green ✓ / red ✕ until you next use Lens or 2 minutes pass.
+    /// What the orb shows: working while ANY polish runs, then green ✓ / red ✕ (of the one that ended last) until you next use Lens or 2 minutes pass.
     public struct State: Equatable, Sendable {
         public private(set) var phase: Phase = .idle
+        /// polishes going on now
+        public private(set) var runs = 0
         public init() {}
-        public mutating func start() { phase = .working }
+        public mutating func start() { runs += 1; phase = .working }
         public mutating func finish(_ verdict: Verdict, at now: Date = Date()) {
+            runs = max(0, runs - 1)
+            if runs > 0 { phase = .working; return }   // another run is still going: the orb keeps working
             phase = verdict.text != nil ? .polished(since: now) : .failed(since: now)
         }
+        /// a run was cancelled: no ✕, and the orb goes quiet when no other run is going
+        public mutating func cancel() {
+            runs = max(0, runs - 1)
+            if runs > 0 { phase = .working } else { phase = .idle }
+        }
         /// you opened Lens: an outcome is acknowledged (working carries on)
-        public mutating func used() { if phase != .working { phase = .idle } }
+        public mutating func used() { if runs == 0, phase != .working { phase = .idle } }
         public mutating func expire(now: Date = Date()) {
             switch phase {
             case .polished(let s), .failed(let s): if now.timeIntervalSince(s) >= GrammarFast.outcomeSeconds { phase = .idle }
@@ -170,18 +188,6 @@ public enum GrammarFast {
         public var glyph: String? {
             switch phase { case .polished: "✓"; case .failed: "✕"; default: nil }
         }
-    }
-
-    // MARK: agent settings (`Contents/Resources/grammar-agent/settings.json` with __FOLDER__ filled in)
-
-    public static func settingsJSON(template: String, folder: String) -> String {
-        template.replacingOccurrences(of: "__FOLDER__", with: folder)
-    }
-
-    /// `claude -p` arguments (same prompt and tools); `model` picks `--model sonnet` / `--model haiku`.
-    public static func claudeArgs(file: String, note: String? = nil, model: GrammarEngine = .sonnet, context: String? = nil) -> [String] {
-        ["-p", request(file: file, note: note, context: context), "--permission-mode", "auto", "--tools", "Read,Edit", "--strict-mcp-config",
-         "--disable-slash-commands", "--no-chrome", "--model", model.claudeModel]
     }
 
     /// How many places the polish changed: word-level, an edited word counts once (insert + delete pair).
@@ -211,15 +217,28 @@ public enum GrammarFast {
         return s
     }
 
-    /// The one-line request: `polish FILE`, with the thread file named when there is one
-    /// (`polish FILE with context CTXFILE (read thread-context.md for how to use CTXFILE)`), plus ` — NOTE` on a retry.
-    public static func request(file: String, note: String? = nil, context: String? = nil) -> String {
-        "polish \(file)"
-            + (context.map { " with context \($0) (read \(ThreadContext.instructionsFile) for how to use \($0))" } ?? "")
-            + (note.map { " — \($0)" } ?? "")
-    }
 }
 
+
+/// What the window shows while a polish runs: the model, the seconds so far, `attempt 2` when it is retrying, or that it waits for a free place.
+/// Usage: `GrammarRunStatus(engine: .sonnet, startedAt: t).text(now: Date())` → "Sonnet · 12 s"
+public struct GrammarRunStatus: Equatable, Sendable {
+    public var engine: GrammarEngine
+    public var startedAt: Date
+    public var attempt = 1
+    /// all `GrammarDirect.maxRuns` places are taken: this polish starts when one is free
+    public var waiting = false
+
+    public init(engine: GrammarEngine, startedAt: Date, attempt: Int = 1, waiting: Bool = false) {
+        self.engine = engine; self.startedAt = startedAt; self.attempt = attempt; self.waiting = waiting
+    }
+
+    public func text(now: Date) -> String {
+        if waiting { return "\(engine.title) · waiting: \(GrammarDirect.maxRuns) polishes are running, this one starts when a place is free" }
+        let s = max(0, Int(now.timeIntervalSince(startedAt)))
+        return "\(engine.title) · \(s) s" + (attempt > 1 ? " · attempt \(attempt)" : "")
+    }
+}
 
 /// The engine behind a polish: `claude -p` with Sonnet (the default for everyone) or Haiku. The last pick is kept in UserDefaults under a
 /// NEW key (`grammarEngineV2`), so an older pick (Haiku, Apple FM) never carries over: everyone starts on Sonnet.
@@ -255,7 +274,7 @@ public enum GrammarEngine: String, CaseIterable, Codable, Sendable {
 
 /// The polishes you made, running and failed ones included: newest first, at most 30, kept in
 /// `~/Library/Application Support/lens/grammar-history.json` (tests: `LENS_GRAMMAR_HISTORY=/tmp/x.json`). Every entry point (Grammar fast…,
-/// the orb, the Review Drawer, Activity) lands here. Each finished result is also a file (`GrammarResults`), named in `resultFile`.
+/// the orb, Activity) lands here. Each finished result is also a file (`GrammarResults`), named in `resultFile`.
 /// Unpolished drafts auto-expire after 48 hours (`draftTTL`) and can be removed with one click (no save prompt).
 /// Old files load: an entry made by Apple FM (removed) keeps its text and shows "Apple FM" (`engineTitle`).
 public struct GrammarHistory: Codable, Equatable, Sendable {
@@ -271,6 +290,8 @@ public struct GrammarHistory: Codable, Equatable, Sendable {
         public var isDraft: Bool
         /// the polish was written with the email thread as context (the thread itself is never stored)
         public var usedThread: Bool
+        /// which thread that was (`ThreadContext.key`, a hash): the same note under another email is another source, never the same entry
+        public var threadKey: String?
         /// the run is going on now (the rail shows it as running; it survives closing the window)
         public var isRunning: Bool
         /// why a run did not produce a result: the text stays here as a draft
@@ -286,15 +307,15 @@ public struct GrammarHistory: Codable, Equatable, Sendable {
 
         public init(id: String = UUID().uuidString, createdAt: Date = Date(), engine: GrammarEngine,
                     original: String, polished: String, durationSeconds: Double, isDraft: Bool = false, usedThread: Bool = false,
-                    isRunning: Bool = false, error: String? = nil, resultFile: String? = nil, source: String? = nil, target: String? = nil, unseen: Bool = false) {
-            self.unseen = unseen
+                    isRunning: Bool = false, error: String? = nil, resultFile: String? = nil, source: String? = nil, target: String? = nil, unseen: Bool = false, threadKey: String? = nil) {
+            self.unseen = unseen; self.threadKey = threadKey
             self.id = id; self.createdAt = createdAt; self.engine = engine
             self.original = original; self.polished = polished; self.durationSeconds = durationSeconds
             self.isDraft = isDraft; self.usedThread = usedThread
             self.isRunning = isRunning; self.error = error; self.resultFile = resultFile; self.source = source; self.target = target
         }
 
-        enum CodingKeys: String, CodingKey { case id, createdAt, engine, original, polished, durationSeconds, isDraft, usedThread, isRunning, error, resultFile, source, target, unseen }
+        enum CodingKeys: String, CodingKey { case id, createdAt, engine, original, polished, durationSeconds, isDraft, usedThread, isRunning, error, resultFile, source, target, unseen, threadKey }
 
         public init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -314,6 +335,7 @@ public struct GrammarHistory: Codable, Equatable, Sendable {
             source = try c.decodeIfPresent(String.self, forKey: .source)
             target = try c.decodeIfPresent(String.self, forKey: .target)
             unseen = try c.decodeIfPresent(Bool.self, forKey: .unseen) ?? false
+            threadKey = try c.decodeIfPresent(String.self, forKey: .threadKey)
         }
 
         public func encode(to encoder: Encoder) throws {
@@ -322,6 +344,7 @@ public struct GrammarHistory: Codable, Equatable, Sendable {
             try c.encode(createdAt, forKey: .createdAt)
             try c.encode(legacyEngine == "Apple FM" ? "appleFM" : (legacyEngine ?? engine.rawValue), forKey: .engine)
             try c.encode(original, forKey: .original)
+            try c.encodeIfPresent(threadKey, forKey: .threadKey)
             try c.encode(polished, forKey: .polished)
             try c.encode(durationSeconds, forKey: .durationSeconds)
             try c.encode(isDraft, forKey: .isDraft)
@@ -358,8 +381,21 @@ public struct GrammarHistory: Codable, Equatable, Sendable {
     }
     public mutating func remove(id: String) { entries.removeAll { $0.id == id } }
     public func entry(_ id: String) -> Entry? { entries.first { $0.id == id } }
-    /// the run that is going on now (one at a time)
+    /// the runs going on now (up to `GrammarDirect.maxRuns` at once, newest first)
+    public var runningEntries: [Entry] { entries.filter(\.isRunning) }
+    /// the newest run going on now
     public var running: Entry? { entries.first { $0.isRunning } }
+    /// Two texts are "the same source text" when they match after trimming the ends.
+    public static func sameText(_ a: String, _ b: String) -> Bool {
+        a.trimmingCharacters(in: .whitespacesAndNewlines) == b.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    /// the run going on for exactly this text (a second start of the same text joins it)
+    public func running(original: String, threadKey: String? = nil) -> Entry? { entries.first { $0.isRunning && Self.sameSource($0, original, threadKey) } }
+    /// The same text AND the same email thread. A short note ("thanks", or nothing at all) is the same text under many emails: each thread is its
+    /// own source, and a threaded entry from before `threadKey` matches nothing.
+    static func sameSource(_ e: Entry, _ text: String, _ threadKey: String?) -> Bool {
+        sameText(e.original, text) && e.threadKey == threadKey && e.usedThread == (threadKey != nil)
+    }
     /// the newest result (or failure) that ended while the window was closed and has not been looked at
     public var unseenResult: Entry? { entries.first { $0.unseen && !$0.isRunning } }
     public mutating func setUnseen(id: String, _ value: Bool) {
@@ -370,18 +406,20 @@ public struct GrammarHistory: Codable, Equatable, Sendable {
     /// A run starts: a running entry at the top (a draft with the same id or text is taken over, never doubled).
     /// Usage: `let id = h.startRun(original: text, engine: .sonnet, usedThread: false, source: "Outlook", replacing: draftID)`
     @discardableResult
-    public mutating func startRun(original: String, engine: GrammarEngine, usedThread: Bool, source: String?, target: String? = nil, replacing draftID: String? = nil, now: Date = Date()) -> String {
+    public mutating func startRun(original: String, engine: GrammarEngine, usedThread: Bool, source: String?, target: String? = nil, threadKey: String? = nil, replacing draftID: String? = nil, now: Date = Date()) -> String {
         if let draftID { remove(id: draftID) }
-        entries.removeAll { $0.isDraft && $0.original == original }
-        let e = Entry(createdAt: now, engine: engine, original: original, polished: "", durationSeconds: 0, usedThread: usedThread, isRunning: true, source: source, target: target)
+        entries.removeAll { $0.isDraft && !$0.isRunning && Self.sameSource($0, original, threadKey) }   // a finished result stays until this run has a better one
+        let e = Entry(createdAt: now, engine: engine, original: original, polished: "", durationSeconds: 0, usedThread: usedThread, isRunning: true, source: source, target: target, threadKey: threadKey)
         add(e)
         return e.id
     }
-    /// The run produced a result (saved as `file`).
+    /// The run produced a result (saved as `file`): it takes the place of older entries of the same source.
     public mutating func finishRun(id: String, polished: String, seconds: Double, file: String?) {
         guard let i = entries.firstIndex(where: { $0.id == id }) else { return }
         entries[i].polished = polished; entries[i].durationSeconds = seconds; entries[i].resultFile = file
         entries[i].isRunning = false; entries[i].isDraft = false; entries[i].error = nil
+        let done = entries[i]
+        entries.removeAll { $0.id != id && !$0.isRunning && Self.sameSource($0, done.original, done.threadKey) }
     }
     /// The result file was (re)made for an entry that had none (an old history entry).
     public mutating func setResultFile(id: String, file: String) {
@@ -402,20 +440,23 @@ public struct GrammarHistory: Codable, Equatable, Sendable {
         return before - entries.count
     }
 
-    /// Saves or updates an unpolished draft silently (no prompt). Returns the draft's id, or nil if `text` is blank.
+    /// Saves or updates an unpolished draft silently (no prompt). Returns the entry's id, or nil if `text` is blank.
+    /// The same source text as an entry that exists (draft or finished, not running) updates that entry and moves it to the top: no duplicate.
     @discardableResult
     public mutating func upsertDraft(id: String?, text: String, engine: GrammarEngine, now: Date = Date()) -> String? {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         pruneExpiredDrafts(now: now)
-        if let id, let idx = entries.firstIndex(where: { $0.id == id && $0.isDraft }) {
+        if let id, let idx = entries.firstIndex(where: { $0.id == id && $0.isDraft && !$0.isRunning }) {
             var e = entries.remove(at: idx)
             e.original = text; e.engine = engine; e.createdAt = now
+            entries.removeAll { !$0.isRunning && Self.sameSource($0, text, nil) }
             entries.insert(e, at: 0)
             return e.id
         }
-        if let idx = entries.firstIndex(where: { $0.isDraft && $0.original == text }) {
+        if let idx = entries.firstIndex(where: { !$0.isRunning && Self.sameSource($0, text, nil) }) {
             var e = entries.remove(at: idx)
-            e.engine = engine; e.createdAt = now
+            e.createdAt = now
+            if e.isDraft { e.engine = engine; e.original = text }
             entries.insert(e, at: 0)
             return e.id
         }

@@ -42,13 +42,14 @@ extension LensApp {
                 let local = path && item.action.pathScope != .remote && !model.ctx.inRemoteShell
                     && FileManager.default.fileExists(atPath: (item.entity?.target ?? "") as String)
                 actions = QuickCatalog.toolsRow(kind: .of(run: item.action.run, id: item.action.id), title: item.title,
-                                                path: path, localPath: local)
+                                                path: path, localPath: local, lastLine: GrammarAgent.lastLine())
             } else { actions = QuickCatalog.generic() }
         case .grammarFast:
             actions = QuickCatalog.grammar(engine: model.grammarEngine, copyButtons: model.grammarCopyButtons,
                                            hasHistory: !model.grammarHistory.entries.isEmpty, showPrompt: model.grammarShowPrompt,
-                                           showHistory: model.grammarShowHistory, busy: model.grammarBusy != nil,
-                                           showingOriginal: model.grammarOutput != nil ? model.grammarShowOriginal : nil)
+                                           showHistory: model.grammarShowHistory, busy: model.grammarViewingRun,
+                                           showingOriginal: model.grammarOutput != nil ? model.grammarShowOriginal : nil,
+                                           canRetry: model.grammarCanRetry, lastLine: GrammarAgent.lastLine())
         case .sshForm, .scpLine:
             actions = QuickCatalog.ssh(mode: model.sshPanelMode ?? .ssh)
         case .tool(let s):
@@ -184,7 +185,10 @@ extension LensApp {
         case "ssh.config": menuSSHConfig()
         case "scp.pick": pickUploadFiles()
         case "scp.swap": if case .scpLine = model.mode { swapSCPDirection() }
-        case "grammar.polish": polishGrammar()
+        case "grammar.polish", "grammar.retry": polishGrammar()
+        case "grammar.cancel": cancelGrammar()
+        case "grammar.test": testClaude()
+        case "grammar.files": showGrammarFiles()
         case _ where id.hasPrefix("grammar.copy."): copyGrammar(GrammarCopy.Format(rawValue: String(id.dropFirst(13))))
         case "grammar.prompt": model.grammarShowPrompt.toggle(); Log.info("grammar", "prompt: \(model.grammarShowPrompt ? "shown" : "hidden") (⌘K)")
         case "grammar.history": model.grammarShowHistory.toggle(); Log.info("grammar", "history: \(model.grammarShowHistory ? "shown" : "hidden") (⌘K)")

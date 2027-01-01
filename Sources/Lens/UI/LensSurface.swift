@@ -2,13 +2,13 @@ import AppKit
 import LensCore
 import SwiftUI
 
-/// Panels (Palette, Review Drawer, Activity, toast, issue popover, File Sets sheet) are drawn by `lensCard` in the `[theme] style`:
+/// Panels (Palette, Activity, toast, File Sets sheet) are drawn by `lensCard` in the `[theme] style`:
 /// `glass` (default) = blurred see-through violet-navy Liquid Glass with a static aurora, 1 px border and a specular top
 /// edge (these panels' windows are non-opaque); `card` = today's opaque Bansho card. `LensInk` tokens carry the style's
 /// alpha, so the same view code renders both. The orb and the activity pip use `lensGlassCapsule` (system glass).
 /// Usage: `.lensCard(cornerRadius: LensRadius.panel)` · `.lensGlassCapsule()` · `.foregroundStyle(DiffInk.added(colorScheme))`
 
-/// Corner radius scale: panels (Palette, Activity, Review drawer), compact cards (toast, issue popover), inner rows.
+/// Corner radius scale: panels (Palette, Activity), compact cards (toast), inner rows.
 /// Bigger in glass; `row(_:)` keeps a view's own `card` radius when the style is `card`.
 enum LensRadius {
     static var panel: CGFloat { LensInk.isGlass ? 26 : 14 }
@@ -291,7 +291,7 @@ extension View {
         modifier(LensGlassSurface(shape: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)))
     }
 
-    /// The panel surface in the theme's style: glass (default) or the opaque Bansho card (Palette, Review Drawer, Activity, toast, issue popover).
+    /// The panel surface in the theme's style: glass (default) or the opaque Bansho card (Palette, Activity, toast).
     func lensCard(cornerRadius: CGFloat, photoBlur: CGFloat = 7) -> some View {
         modifier(LensCardSurface(shape: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous), photoBlur: photoBlur))
     }

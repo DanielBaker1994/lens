@@ -5,9 +5,9 @@ import Foundation
 public enum ActionSettingsScope: Sendable, Equatable {
     /// Terminals and Finder (or the SSH & SCP panel): saved / common folders, ssh.ini, ~/.ssh/config.
     case scp
-    /// Email (Outlook, Outlook Web, Gmail) and Webex: personal dictionary, live checking.
+    /// Email (Outlook, Outlook Web, Gmail) and Webex: File Sets (email) and Edit Servers & Folders… (no live checking any more).
     case writing
-    /// Grammar fast… panel: Apple Intelligence toggle, prompt Markdown, personal dictionary, history (never SSH/SCP).
+    /// Grammar fast… panel: last result, Test Claude, Show Files, prompt Markdown, history (never SSH/SCP).
     case grammar
     /// Anything else: ssh.ini (servers & folders).
     case general

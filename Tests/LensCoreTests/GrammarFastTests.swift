@@ -40,17 +40,10 @@ import Foundation
         s.expire(now: t0.addingTimeInterval(121)); #expect(s.phase == .idle)
         s.start(); s.finish(.refused("no"), at: t0); #expect(s.glyph == "✕"); s.used(); #expect(s.phase == .idle)
     }
-    @Test func settingsFolder() {
-        #expect(GrammarFast.settingsJSON(template: "Read(__FOLDER__/**)", folder: "/a b") == "Read(/a b/**)")
-    }
 }
 
-@Suite("Grammar fast · request line")
+@Suite("Grammar fast · the guard")
 struct GrammarFastRequestTests {
-    @Test func requestNamesTheFile() {
-        #expect(GrammarFast.request(file: "/f.md", note: "x") == "polish /f.md — x")
-        #expect(GrammarFast.request(file: "/f.md") == "polish /f.md")
-    }
     @Test func aChangedLineShapeIsNotRefused() {   // Sonnet may return a list, split or join lines
         #expect(GrammarFast.check(original: "hey teh deploy\nnew line here\n\n\nalso this\n", result: "Hey, the deploy.\n\nAlso this.\n").text != nil)
     }
@@ -82,13 +75,6 @@ struct GrammarEngineTests {
         GrammarEngine.haiku.store(d); #expect(GrammarEngine.stored(d) == .haiku, "a stored choice is respected")
         d.set("gpt", forKey: GrammarEngine.defaultsKey); #expect(GrammarEngine.stored(d) == .sonnet, "an unknown value falls back")
         d.removePersistentDomain(forName: "lens-grammar-engine-test")
-    }
-    @Test func claudeArgsPickTheModel() {
-        func model(_ a: [String]) -> String? { a.firstIndex(of: "--model").map { a[$0 + 1] } }
-        #expect(model(GrammarFast.claudeArgs(file: "/f.md")) == "sonnet")
-        #expect(model(GrammarFast.claudeArgs(file: "/f.md", model: .haiku)) == "haiku")
-        #expect(model(GrammarFast.claudeArgs(file: "/f.md", note: "x", model: .sonnet)) == "sonnet")
-        #expect(GrammarFast.claudeArgs(file: "/f.md", note: "x", model: .sonnet).contains("polish /f.md — x"))
     }
     @Test func changesAndSummary() {
         #expect(GrammarFast.changeCount(original: "teh cat sat", polished: "the cat sat") == 1)

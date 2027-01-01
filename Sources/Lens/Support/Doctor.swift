@@ -17,14 +17,12 @@ enum Doctor {
         let cfgText = (try? String(contentsOf: History.sshConfig, encoding: .utf8)) ?? ""
         let sshHosts = SSHHosts.list(configText: cfgText, read: { try? String(contentsOfFile: $0, encoding: .utf8) })
             .filter { $0 != "github.com" }
-        let dict = DictionaryFile.parse((try? String(contentsOf: PersonalDictionary.fileURL, encoding: .utf8)) ?? "")
 
         var report = Report(
             accessibility: false,   // main.swift fills in the running app's answer
             mdgenPath: Executor.findExecutable("mdgen"),
             rexPath: Executor.findRex(),
             settings: .init(exists: settingsExists, actionCount: config.actions.count, errors: config.errors),
-            dictionaryWords: dict.words.count,
             ssh: .init(iniExists: fm.fileExists(atPath: History.serversINI.path), iniHosts: ini.hosts.count,
                        iniFolders: ini.paths.values.reduce(0) { $0 + $1.count }, sshConfigHosts: sshHosts.count,
                        rcRules: ini.rules.rc.count,
@@ -66,6 +64,7 @@ enum Doctor {
         report.claudePath = Executor.findExecutable("claude")
         if let rex = report.rexPath { report.rexServer = await RexCLI.serverAnswers(rex: rex, env: ProcessInfo.processInfo.environment) }
         report.grammarStub = GrammarAgent.stubMode
+        report.grammarLast = GrammarLastResult.load()
         return report
     }
 

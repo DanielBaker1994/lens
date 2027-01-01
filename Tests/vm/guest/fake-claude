@@ -1,0 +1,21 @@
+#!/bin/zsh
+# fake-claude: a stand-in `claude` for the VM cases (LENS_CLAUDE=~/lens/bin/fake-claude). Each invocation reads its mode from
+# /tmp/fake-claude-mode (default ok): ok | slow | hang | fail | offline | signedout | once (fail first call, then ok).
+# It logs every call (args, stdin) to /tmp/fake-claude.log and its pid to /tmp/fake-claude.pids. Like claude, it answers
+# --output-format json on stdout.
+M=$(cat /tmp/fake-claude-mode 2>/dev/null || echo ok)
+IN=$(cat)
+echo "$$ $M" >> /tmp/fake-claude.pids
+{ echo "--- $(date +%T) mode=$M"; echo "args: $*"; echo "$IN"; } >> /tmp/fake-claude.log
+T=$(printf '%s' "$IN" | sed -n '/^<text>$/,/^<\/text>$/p' | sed '1d;$d')
+fix() { printf '%s' "$1" | sed -e 's/teh /the /g' -e 's/recieve/receive/g'; }
+out() { python3 -I -c 'import json,sys; print(json.dumps({"type":"result","is_error":False,"result":sys.stdin.read()}))'; }
+case $M in
+  ok) fix "$T" | out ;;
+  slow) sleep ${FAKE_SECONDS:-8}; fix "$T" | out ;;
+  hang) sleep 600 & wait ;;
+  fail) echo '{"type":"result","is_error":true,"result":"boom"}'; exit 1 ;;
+  offline) echo '{"type":"result","is_error":true,"api_error":"ENOTFOUND","result":"Unable to connect to API (ENOTFOUND)"}'; exit 1 ;;
+  signedout) echo '{"type":"result","is_error":true,"api_error":"no_credential","result":"Not logged in · Please run /login"}'; exit 1 ;;
+  once) if [ -e /tmp/fake-claude-once ]; then fix "$T" | out; else touch /tmp/fake-claude-once; sleep 600 & wait; fi ;;
+esac

@@ -10,7 +10,7 @@ public struct KeyRow: Codable, Equatable, Sendable {
 
 /// Where a key sheet is asked for: the step of the palette (or the other Lens panel) in front.
 public enum KeyScope: String, CaseIterable, Sendable {
-    case global, palette, tools, recent, screenshots, here, mark, fileSet, form, grammarFast, createFile, tool, findWindow, textViewer, review, activity, toast, overlay
+    case global, palette, tools, recent, screenshots, mark, fileSet, form, grammarFast, createFile, tool, findWindow, textViewer, activity, toast, overlay
 
     public var title: String {
         switch self {
@@ -19,7 +19,6 @@ public enum KeyScope: String, CaseIterable, Sendable {
         case .tools: "Tools tab"
         case .recent: "Recent Files tab"
         case .screenshots: "Recent Screenshots tab"
-        case .here: "Actions (from the Review Drawer)"
         case .mark: "File Sets"
         case .fileSet: "A set's files"
         case .form: "SSH & SCP panel"
@@ -28,7 +27,6 @@ public enum KeyScope: String, CaseIterable, Sendable {
         case .tool: "Format Text"
         case .findWindow: FindWindow.title
         case .textViewer: "Text viewer (Open on a text file)"
-        case .review: "Review Drawer"
         case .activity: "Activity"
         case .toast: "Change toast"
         case .overlay: "Screenshot overlay"
@@ -70,7 +68,6 @@ public enum LensKeys {
         r(.tools, "⏎", "Run the row"),
         r(.tools, "1–9  ⌘1–⌘9", "Run row 1–9 at once: 1 Create File, 2 Grammar fast…, 3 Format Text, 4 File Sets, 5 Quit a Stuck App, 6 SSH & SCP, 7 Chrome Tabs & Bookmarks; 8, 9… are this app's rows under “IN <APP>” (in a terminal with Rex that includes Pane Shot; the filter finds both)"),
         r(.tools, "⌘Y", "Activity"), r(.tools, "⌃C  ⌘C", "Copy the full path of a path row (⌘C with an empty filter)"),
-        r(.here, "⌘Y", "Activity"), r(.here, "⌃C  ⌘C", "Copy the full path of a path row (⌘C with an empty filter)"),
         r(.recent, "Space", "Mark the row (with a filter typed: press ↑ ↓ first to give the list the keyboard)"), r(.recent, "⌃A", "Mark every row shown (⌘A only selects the filter's text); more than 10 files to open, attach, paste or forget ask first: ⏎ again, Esc cancels"),
         r(.recent, "⌘F", "Search all files by name, any date (Spotlight, newest first, 200 at most; same filter, same rows)"),
         r(.recent, "⏎  ⌘O  double-click", "Open: one picture → the floating preview (Esc comes back to this list), 2+ pictures marked → the Screenshot Editor (stacked and numbered; never the Preview app), one text file → the text viewer (j k gg G / n N, Esc Esc closes), anything else → its default app. In mail and Webex: Attach (⌘O still opens); in a terminal: Paste path for non-picture files (pictures always open)"),
@@ -106,8 +103,6 @@ public enum LensKeys {
         r(.textViewer, "/  ⌘F  ⌃F", "Find: ⏎ next, ⇧⏎ previous, Esc closes the bar and keeps the highlights"), r(.textViewer, "n  N", "Next / previous match (Find bar closed)"),
         r(.textViewer, "Esc Esc", "First Esc: “Press Esc again to close” (0.8 s); second Esc closes. Esc also closes the Find bar and cancels a pending g"),
         r(.textViewer, "q  ⌘W", "Close at once"), r(.textViewer, "⌃C  ⌘⇧C", "Copy the path · copy the text shown"),
-        r(.review, "⏎", "Fix this issue"), r(.review, "⇧⏎", "Fix all safe issues"), r(.review, "D  ⌫", "Dismiss"), r(.review, "A", "Add the word to the dictionary"),
-        r(.review, "J K  ↑ ↓", "Move"), r(.review, "Tab", "Back to the palette"),
         r(.activity, "J K  ↑ ↓", "Move"), r(.activity, "⌘.", "Cancel the job"), r(.activity, "C", "Copy the result"), r(.activity, "R", "Retry"),
         r(.activity, "Z", "Undo"),
         r(.toast, "⌘Z", "Undo the change"), r(.toast, "Esc", "Dismiss"),

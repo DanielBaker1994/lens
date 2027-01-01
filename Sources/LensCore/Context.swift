@@ -82,8 +82,6 @@ public struct AppContext: Sendable, Codable, Equatable {
 
     /// Set when a local (not ssh) terminal screen shows files: gates "SCP local → remote".
     public static let localScreenFilesCapability = "local-screen-files"
-    /// the orb found writing issues in the field in front (the palette's "Review N issues" row)
-    public static let writingIssuesCapability = "writing-issues"
 
     /// The files and folders the terminal screen shows, with the path Lens keeps for each (see `ScreenFiles`).
     public func screenFiles(home: String = NSHomeDirectory(),

@@ -43,12 +43,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// A preview on screen whose job is still open: left without Replace / Copy (Esc, click away), it becomes a
     /// ready job in Activity, so a paid run is never lost.
     private var previewJob: (id: UUID, ready: ReadyResult)?
-    /// The drawer a palette was opened from (Tab): Esc on its list reopens it with these issues.
-    private var drawerBehind: (target: WritingTargetSnapshot, issues: [WritingIssue])?
-    /// what the palette's "Review N issues" row opens (captured when the palette opens: the orb resets on hide)
     /// background jobs running when the menu bar icon last changed (a new one makes it pulse once)
     private var statusRunning = 0
-    private var paletteReview: (target: WritingTargetSnapshot, issues: [WritingIssue])?
     /// Pre-edit text saved before the most recent accepted replace, for Undo recovery.
     private var lastOriginalText: String?
     /// Full context for true one-click in-place Undo (restores words in place while preserving rich formatting).
@@ -58,7 +54,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let isEmail: Bool
         let originalMine: String
         let appliedMine: String
-        let singleEdit: (newRange: NSRange, originalWord: String)?
         let windowFrame: CGRect?
     }
     private var lastUndoSnapshot: UndoSnapshot?
@@ -70,7 +65,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var ignoreResignUntil: Date = .distantPast
     /// The floating picture preview (lens-shot's popup) is up over the palette: the palette stays while it has the keyboard.
     var previewing = false
-    /// True while the ⚙ menu or its Add Word… alert is up: the palette and the drawer stay open.
+    /// True while the ⚙ menu or one of its alerts is up: the palette stays open.
     var isPresentingMenu = false
     /// While a file set shows in the palette: re-checks which of its files still exist.
     private var fileSetTimer: Timer?
@@ -83,13 +78,10 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var grammarThreadTick = 0
     /// the entry the orb / toast open: the run going on, else the last one that ended
     private var lastGrammarEntry: String?
-    private var grammarJob: UUID?
-    private var grammarTask: Task<Void, Never>?
+    /// the polishes going on, by history entry id (each its own task; cancelling one kills its claude)
+    private var grammarRuns: [String: Task<Void, Never>] = [:]
     private var grammarTimer: Timer?
-    private let reviewDrawer = ReviewDrawer()
     private let keySheet = KeySheet()
-    /// Snapshot of target captured right when opening the Review Drawer.
-    private var reviewTarget: WritingTargetSnapshot?
     /// Background jobs: the Activity panel, the orb's activity segment, the job the popup is running now, and the
     /// ready job whose preview the popup is showing.
     private let activity = ActivityPanel()
@@ -127,7 +119,9 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             selectChrome: { [weak self] in self?.activateChromeItem($0) },
             switchChromeScope: { [weak self] in self?.switchChromeScope($0) },
             searchChromeWeb: { [weak self] in self?.searchChromeWeb($0) },
-            copyGrammar: { [weak self] in self?.copyGrammar($0) }
+            copyGrammar: { [weak self] in self?.copyGrammar($0) },
+            retryGrammar: { [weak self] in self?.retryGrammar() },
+            cancelGrammar: { [weak self] in self?.cancelGrammar() }
         ))
         FileSetLibrary.shared.observe { [weak self] in self?.model.fileSetTick += 1 }
         FileSetWindow.shared.onUpload = { [weak self] items, name in self?.startUpload(items, from: "files of \(name)") }
@@ -159,53 +153,19 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         setupStatusItem()
         Executor.backgroundTransfers = true
         setupJobs()
-        button.isSuppressed = { [weak self] in (self?.panel.isVisible ?? false) || (self?.reviewDrawer.isVisible ?? false) }
+        button.isSuppressed = { [weak self] in self?.panel.isVisible ?? false }
         button.configProvider = { [weak self] in self?.model.config ?? Config.load() }
         button.onClick = { [weak self] in self?.toggle() }
         button.onShowKeys = { [weak self] in self?.menuKeys() }
-        button.onOpenReview = { [weak self] in self?.openReviewDrawer() }
         button.onGrammarFast = { [weak self] in self?.menuGrammarFast() }
         button.onOpenGrammar = { [weak self] in self?.openGrammarEntry(nil) }
         button.onStripFormatting = { [weak self] in self?.runActionDirectly(ids: ["strip-formatting"], fallbackTitle: "Strip formatting") }
-        button.onApplySingleIssue = { [weak self] issue, rep, snap in
-            self?.applySingleIssue(issue, replacement: rep, target: snap, keepDrawerOpen: false)
-        }
-        button.onDismissIssue = { [weak self] issue in self?.dismissIssue(issue) }
-        button.onAddWordToDictionary = { [weak self] issue in self?.addIssueWordToDictionary(issue) }
         button.onVisibilityChanged = { [weak self] in self?.status?.menu = self?.menu() }
         button.start()
         pip.orbFrame = { [weak self] in self?.button.currentFrame }
-        pip.suppressed = { [weak self] in (self?.panel.isVisible ?? false) || (self?.reviewDrawer.isVisible ?? false) }
+        pip.suppressed = { [weak self] in self?.panel.isVisible ?? false }
         pip.onClick = { [weak self] in self?.showActivity(nil) }
         pip.start()
-
-        reviewDrawer.onFixSingle = { [weak self] issue, rep in
-            guard let self, let target = self.reviewTarget ?? self.button.activeTarget else { return }
-            self.applySingleIssue(issue, replacement: rep, target: target, keepDrawerOpen: true)
-        }
-        reviewDrawer.onFixAllSafe = { [weak self] issues in
-            guard let self, let target = self.reviewTarget ?? self.button.activeTarget else { return }
-            self.applyBatchIssues(issues, target: target)
-        }
-        reviewDrawer.onDismiss = { [weak self] issue in self?.dismissIssue(issue) }
-        reviewDrawer.onAddToDictionary = { [weak self] issue in self?.addIssueWordToDictionary(issue) }
-        reviewDrawer.onSwitchToActions = { [weak self] in self?.openPaletteFromDrawer() }
-        reviewDrawer.onOpenDictionary = { PersonalDictionary.shared.openFile() }
-        reviewDrawer.onOpenSettingsMenu = { [weak self] at in self?.showActionSettingsMenu(.writing, at: at) }
-        reviewDrawer.onGrammarFast = { [weak self] in
-            self?.leaveDrawer { anchor in
-                self?.runActionDirectly(ids: [GrammarFast.actionID], fallbackTitle: GrammarFast.title, anchor: anchor)
-            }
-        }
-        reviewDrawer.onStripFormatting = { [weak self] in
-            self?.leaveDrawer { anchor in
-                self?.runActionDirectly(ids: ["strip-formatting"], fallbackTitle: "Strip formatting", anchor: anchor)
-            }
-        }
-        reviewDrawer.onClose = { [weak self] in
-            self?.reviewTarget = nil
-            if self?.panel.isVisible == false { self?.button.forceRecheck() }
-        }
 
         changeToast.onUndo = { [weak self] in
             self?.performUndo()
@@ -368,6 +328,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             NSApp.activate()
             guard alert.runModal() == .alertSecondButtonReturn else { return .terminateCancel }
         }
+        endGrammarRunsForQuit()       // every claude killed, no entry left on "running"
         ShotHelperService.shared.stop()
         RecentService.shared.stop()   // saves recent.json
         guard JobCenter.shared.cancelAllForQuit() else { return .terminateNow }
@@ -421,7 +382,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         let open = panel.isVisible
-        if open, case .list = model.mode, !model.fromDrawer {} else if open { return hide() }   // a later step: the key closes, as before
+        if open, case .list = model.mode {} else if open { return hide() }   // a later step: the key closes, as before
         guard let press = PillKeys.press(slot, open: open, current: model.pill) else { return }
         switch press {
         case .open(let p): toggle(pill: p)
@@ -453,9 +414,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// The key-sheet scope of what is on screen: the palette's step (and pill), else the panel that is key.
     func currentKeyScope() -> KeyScope {
         if activity.isVisible && !panel.isKeyWindow { return .activity }
-        if reviewDrawer.isVisible && !panel.isKeyWindow { return .review }
         switch model.mode {
-        case .list: return model.fromDrawer ? .here : model.pill.keyScope
+        case .list: return model.pill.keyScope
         case .mark: return .mark
         case .fileSet: return .fileSet
         case .sshForm, .scpLine: return .form
@@ -500,15 +460,10 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let pill = requested ?? .tools
         if !grammar.isWorking, grammar.phase != .idle { grammar.used(); syncGrammarOrb(); grammarSeen() }   // you used Lens: the outcome is acknowledged
         changeToast.hide()
-        reviewDrawer.hide(restoreFocus: false)
-        button.hidePopover()
         if panel.isVisible { hide(); return }
         var ctx = ContextCapture.capture(mouse: false, config: model.config)
         ctx.hasSavedRemoteDirs = History.shared.hasSavedRemoteDirs
         FileSetLibrary.shared.reload()
-        paletteReview = reviewable(pid: ctx.pid)
-        model.reviewIssueCount = paletteReview?.issues.count ?? 0
-        if model.reviewIssueCount > 0 { ctx.capabilities.append(AppContext.writingIssuesCapability) }
         model.sshHostKeywords = History.shared.sshTargets()   // a server's name finds the SSH & SCP row, from any app
         model.uploadFiles = []   // SSH & SCP ↑ starts empty unless Finder has a selection (no files from an earlier upload)
         model.ctx = ctx
@@ -521,7 +476,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.showDiff = true
         model.mode = .list
         navStack.removeAll()
-        model.fromDrawer = false
         dropTarget = nil
         panel.dragOutContent = nil
         model.recent.reset()
@@ -642,7 +596,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func hide(restoreFocus: Bool = true) {
         if case .result = model.mode { parkPreview() }
         if case .grammarFast = model.mode { model.saveGrammarDraftIfNeeded() }
-        model.fromDrawer = false
         // closing the popup on a running action never throws its work away: it goes on in the background
         if case .running = model.mode, let id = runJobID, runTask != nil, JobCenter.shared.isForeground(id) {
             JobCenter.shared.detach(id)
@@ -666,7 +619,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             } else {
                 // If toggle() just called NSApp.activate() in the same turn, yield focus back once activation lands.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
-                    guard let self, !self.panel.isVisible, !self.activity.isVisible, !self.reviewDrawer.isVisible, NSApp.isActive else { return }
+                    guard let self, !self.panel.isVisible, !self.activity.isVisible, NSApp.isActive else { return }
                     NSRunningApplication(processIdentifier: targetPID)?.activate()
                 }
             }
@@ -680,26 +633,10 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// The one Esc rule (docs/UI-SURFACES.md §2.3), after the caller cleared a typed filter: back one step, and
-    /// close only when there is no step behind. A palette opened from the Review Drawer (Tab) has the drawer behind it.
-    /// Tab / ⇧Tab in the palette opened from the Review Drawer (no tabs there): filter ↔ list. Everywhere else Tab is a pill key (`PillKeys.move`).
-    func handleDrawerTab() {
-        model.listFocus = TabKey.next(focus: model.listFocus)
-        if model.listFocus == .filter { model.focusTick += 1 }
-        Log.info("keys", "Tab → \(model.listFocus == .list ? "list" : "filter")")
-    }
-
+    /// close only when there is no step behind.
     func escapeBack() {
         if !navStack.isEmpty { stepBack() }
-        else if model.fromDrawer, case .list = model.mode { backToDrawer() }
         else { hide() }
-    }
-
-    /// Esc on the list of a palette opened from the drawer: the drawer again (or close when nothing is left to fix).
-    private func backToDrawer() {
-        guard let back = drawerBehind, !back.issues.isEmpty else { return hide() }
-        Log.info("nav", "Esc: back to the Review Drawer")
-        hide(restoreFocus: false)
-        openReviewDrawer(target: back.target, issues: back.issues)
     }
 
     /// The preview on screen is left without Replace / Copy: its job waits in Activity as ready (Open result).
@@ -774,15 +711,13 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return main
     }
 
-    /// ⌘W in a Lens panel that has no key monitor of its own (Activity, Review Drawer, File Sets window, key sheet).
+    /// ⌘W in a Lens panel that has no key monitor of its own (Activity, File Sets window, key sheet).
     @objc private func menuCloseFront() {
         if keySheet.isVisible { keySheet.hide() }
         else if panel.isKeyWindow { hide() }
         else if activity.isKey { activity.hide() }   // the key window first: File Sets may be key while Activity is only visible
-        else if reviewDrawer.isKey { reviewDrawer.hide(restoreFocus: true) }
         else if let w = NSApp.keyWindow { w.performClose(nil) }
         else if activity.isVisible { activity.hide() }
-        else if reviewDrawer.isVisible { reviewDrawer.hide(restoreFocus: true) }
     }
 
     /// Menu bar, orb menu, ⚙ menu: the sheet of every key (the Hyper+/ one).
@@ -837,13 +772,11 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 copyAbsolutePath(item)
                 return true
             }
-            if !model.fromDrawer,
-               let move = PillKeys.move(keyCode: k.keyCode, ctrl: k.ctrl, shift: k.shift, otherModifiers: k.cmd || k.opt,
+            if let move = PillKeys.move(keyCode: k.keyCode, ctrl: k.ctrl, shift: k.shift, otherModifiers: k.cmd || k.opt,
                                         queryEmpty: queryEmpty, rightOpensRow: false) {   // list rows never open with →
                 model.switchPill(to: move == .next ? model.pill.next : model.pill.previous)
                 return true
             }
-            if k.keyCode == NavigationKey.Code.tab, !k.cmd, !k.ctrl, !k.opt { handleDrawerTab(); return true }   // (only the palette from the drawer gets here: elsewhere Tab is a tab key)
             if model.showsRecentList { return handleRecent(k) }   // the Recent tabs' own keys (LensApp+Recent.swift)
             let intent = NavigationKey.classify(k, isQueryEmpty: queryEmpty, allowBareDigits: true)
             switch intent {
@@ -1263,9 +1196,10 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// The one window every grammar entry point opens. `text` = what was read from the draft in the app in front (nil = the clipboard, all
-    /// selected, ⌘⏎ polishes); `source` = that app's name; `autorun` starts the polish at once. A run that is going on is what the window
-    /// shows, whoever opened it (it survives closing the window); a result you have not seen yet is shown only when no new text came in (or
-    /// it is the text that result was made from). New draft text beats an old result: it loads and polishes at once, the notice points to the history.
+    /// selected, ⌘⏎ polishes); `source` = that app's name; `autorun` starts the polish at once. Polishes run independently, keyed by their history
+    /// entry: new draft text loads and polishes at once even while others run (each finishes into its own entry). The exceptions: a run for
+    /// exactly that text and thread is shown instead of started twice (`polishGrammar`), and a result you have not seen yet is shown when no new text came in (or it is the
+    /// text it was made from). A plain opening (clipboard) shows the run going on, else the unseen result, else the clipboard (never secret text).
     func openGrammarFast(text: String? = nil, source: String? = nil, autorun: Bool = false, selection: Bool = false) {
         if case .grammarFast = model.mode {} else { navStack.append((model.mode, model.query)) }
         model.grammarError = nil
@@ -1276,24 +1210,34 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let running = model.grammarHistory.running
         let unseen = model.grammarHistory.unseenResult
         var loadedNew = false
-        if let running {   // the run going on: its text, engine and spinner, whoever opened the window
+        if let text, let unseen, !unseen.usedThread, GrammarFast.showsUnseenResult(draft: text, resultOriginal: unseen.original) {   // the same text the result was made from
+            model.recallGrammar(unseen)
+            Log.info("grammar", "opened: showing the unseen result of the same text")
+        } else if text == nil, let running {   // the clipboard: the run going on, whoever opened the window
             model.recallGrammar(running)
-            if text != nil { model.grammarNotice = GrammarFast.notLoadedWhileRunning(app: source ?? "app") }
-            Log.info("grammar", "opened: showing the running polish\(text != nil ? " (the \(source ?? "app") text was not loaded)" : "")")
-        } else if let unseen, GrammarFast.showsUnseenResult(draft: text, resultOriginal: unseen.original) {   // nothing new, or the same text
+            Log.info("grammar", "opened: showing the running polish")
+        } else if text == nil, let unseen {
             model.recallGrammar(unseen)
             Log.info("grammar", "opened: showing the unseen result (\(unseen.isDraft ? "not polished" : "polished"))")
         } else {   // the draft text, or the clipboard; an unseen result older than this text keeps its dot in the history
-            let loaded = text ?? NSPasteboard.general.string(forType: .string) ?? ""
-            model.grammarText = loaded
+            var loaded = text
+            var secret = false
+            if loaded == nil {
+                let pb = NSPasteboard.general
+                if GrammarFast.isSecretClipboard(types: (pb.types ?? []).map(\.rawValue)) { secret = true; loaded = "" }
+                else { loaded = pb.string(forType: .string) ?? "" }
+            }
+            model.grammarText = loaded ?? ""
             model.grammarOutput = nil; model.grammarSummary = nil; model.grammarCurrentEntry = nil
             model.grammarShowOriginal = false
             model.grammarSource = text != nil ? source : nil
-            model.grammarOrigin = GrammarFast.originLine(app: text != nil ? source : nil, selection: selection)
-            model.grammarOriginText = loaded
+            model.grammarOrigin = secret ? nil : GrammarFast.originLine(app: text != nil ? source : nil, selection: selection)
+            model.grammarOriginText = loaded ?? ""
+            if secret { Log.info("grammar", "clipboard is marked secret (concealed / transient): not loaded") }
             if unseen != nil { Log.info("grammar", "opened: new \(source ?? "app") text loaded, the unseen result stays in the history") }
             captureGrammarThread()   // Outlook in front: the email thread, read now (before the panel takes focus)
             loadedNew = true
+            if secret { model.grammarNotice = GrammarFast.secretClipboard }
         }
         model.query = ""
         model.mode = .grammarFast
@@ -1302,10 +1246,10 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         else if text == nil, running == nil, !loadedNew, let u = unseen, !u.isDraft { model.grammarFocusRequest = .output }
         else if text == nil { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil) } }
         // after polishGrammar(), which clears the notice: the old unseen result keeps its dot in the history, and the window says so
-        if loadedNew, unseen != nil { model.grammarNotice = GrammarFast.lastResultInHistory }
+        if loadedNew, unseen != nil, model.grammarNotice == nil { model.grammarNotice = GrammarFast.lastResultInHistory }
     }
 
-    /// `Grammar fast…` from every surface (Tools row 2, the orb, the Review Drawer, the menu bar). Outlook, Outlook Web, Gmail or Webex in front
+    /// `Grammar fast…` from every surface (Tools row 2, the orb, the menu bar). Outlook, Outlook Web, Gmail or Webex in front
     /// with text in the draft (or selected): that text goes into the box and the polish starts at once (Accessibility; nothing is typed
     /// there). Anything else, or a draft that can't be read: the clipboard, waiting for ⌘⏎. The box always shows what is sent.
     func startGrammar() {
@@ -1316,8 +1260,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Log.info("grammar", "Grammar fast… from \(name)")
         if let text = GrammarCapture.read(ctx) { openGrammarFast(text: text, source: name, autorun: true, selection: hasSelection); return }
         // Accessibility gave nothing. Only the focused message body may be read by ⌘A ⌘C (never an inbox, a list, a page, a search box,
-        // To or Subject), and only when no run would take the window anyway.
-        guard ContextCapture.focusedDraftBody(pid: ctx.pid).isBody, model.grammarHistory.running == nil else { return openGrammarFast() }
+        // To or Subject).
+        guard ContextCapture.focusedDraftBody(pid: ctx.pid).isBody else { return openGrammarFast() }
         Task { @MainActor [weak self] in
             guard let self else { return }
             let text = await GrammarCapture.readByCopy(ctx, withTargetFocused: { body in await self.withTargetFocused(body) })
@@ -1338,8 +1282,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if grammar.phase != .idle, !grammar.isWorking { grammar.used(); syncGrammarOrb(); grammarSeen() }
         let wasShown = panel.isVisible
         if !wasShown {
-            reviewDrawer.hide(restoreFocus: false)
-            button.hidePopover()
             model.ctx = ContextCapture.capture(mouse: false, config: model.config)
             navStack.removeAll()
             model.selected = 0
@@ -1360,23 +1302,23 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    /// ⌘⏎: stays in the window, shows the engine working, then the result under the text. The clipboard is not touched
-    /// (a copy button does that); the run is an entry in the history from its first second, and a row in Activity.
+    /// ⌘⏎ / Retry: stays in the window, shows the engine working, then the result under the text. The clipboard is not touched
+    /// (a copy button does that); the run is an entry in the history from its first second, and a row in Activity. Other polishes keep going:
+    /// each run is its own entry (up to three at once, further ones wait and say so).
     func polishGrammar() {
         let text = model.grammarText
         let thread = model.grammarThreadActive ? model.grammarThread : nil
         guard thread != nil || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { model.grammarError = GrammarFast.emptyMessage; return }
-        guard model.grammarBusy == nil else { model.grammarError = "A polish is already running: it is in the history (⌘H)"; return }
-        let engine = model.grammarEngine
-        guard GrammarAgent.stubMode != nil || Executor.findExecutable("claude") != nil else {   // no silent engine switch: say it, keep the text
-            model.grammarError = GrammarFast.claudeMissing(engine)
-            Log.error("grammar", "claude not found: nothing run (\(engine.title))")
+        if let same = model.grammarHistory.running(original: text, threadKey: thread?.key) {   // this very text, under this very email, is being polished: show that run, start nothing twice
+            model.recallGrammar(same)
+            model.grammarNotice = GrammarFast.alreadyRunning
             return
         }
+        let engine = model.grammarEngine
         let ctx = model.ctx
-        let draftToReplace = model.grammarHistory.entries.first(where: { $0.id == model.grammarCurrentEntry && $0.isDraft })?.id
+        let draftToReplace = model.grammarHistory.entries.first(where: { $0.id == model.grammarCurrentEntry && $0.isDraft && !$0.isRunning })?.id
         let id = model.grammarHistory.startRun(original: text, engine: engine, usedThread: thread != nil, source: model.grammarSource,
-                                               target: GrammarCopy.target(bundleID: ctx.bundleID, url: ctx.url), replacing: draftToReplace)
+                                               target: GrammarCopy.target(bundleID: ctx.bundleID, url: ctx.url), threadKey: thread?.key, replacing: draftToReplace)
         model.grammarHistory.save()
         model.grammarCurrentEntry = id
         lastGrammarEntry = id
@@ -1384,72 +1326,137 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.grammarNotice = nil; model.grammarShowOriginal = false
         model.grammarShowPrompt = false
         model.grammarShowThread = false
-        model.grammarBusy = engine
+        model.grammarStatus[id] = GrammarRunStatus(engine: engine, startedAt: Date())
         let job = JobCenter.shared.beginGrammar(entryID: id, title: "Grammar fast: " + (model.grammarHistory.entry(id)?.title ?? "polish"), ctx: ctx)
-        grammarJob = job
-        Log.info("grammar", "started (\(engine.title)): \(text.count) chars\(thread.map { ", with thread (\($0.logSummary))" } ?? "")")
+        Log.info("grammar", "started (\(engine.title)): \(text.count) chars\(thread.map { ", with thread (\($0.logSummary))" } ?? ""); \(model.grammarStatus.count) run(s) going")
         let task = Task { @MainActor [weak self] in
             guard let self else { return }
             await self.runGrammar(id: id, text, engine: engine, ctx: ctx, job: job, thread: thread)
         }
-        grammarTask = task
+        grammarRuns[id] = task
         JobCenter.shared.attach(job, task: task)
+    }
+
+    /// Retry: the text in the box runs again (the failed entry is replaced by the new run).
+    func retryGrammar() {
+        Log.info("grammar", "retry")
+        polishGrammar()
+    }
+
+    /// Cancel the run shown (or `id`): claude is killed, the entry becomes a draft that says so, the text stays.
+    func cancelGrammar(_ id: String? = nil) {
+        guard let want = id ?? model.grammarCurrentEntry, let task = grammarRuns[want] else { return }
+        Log.info("grammar", "cancel requested")
+        task.cancel()
+    }
+
+    /// Lens is quitting: every run is ended (claude killed), its entry says so, nothing stays "running".
+    func endGrammarRunsForQuit() {
+        for e in model.grammarHistory.runningEntries {
+            model.grammarHistory.failRun(id: e.id, message: "Lens quit while this was running. Your text is kept: press Retry.")
+        }
+        model.grammarHistory.save()
+        for (_, t) in grammarRuns { t.cancel() }
+        GrammarAgent.killAllChildren()
+    }
+
+    /// Test Claude: a tiny fixed sample through the same path; never enters the history.
+    func testClaude() {
+        let engine = model.grammarEngine
+        let inWindow = panel.isVisible && { if case .grammarFast = model.mode { return true }; return false }()
+        if inWindow { model.grammarNotice = "Testing \(engine.title)…" }
+        Task { @MainActor [weak self] in
+            let r = await GrammarAgent.test(engine: engine)
+            guard let self else { return }
+            let text = r.ok ? "Claude works: \(r.model) answered in \(String(format: "%.1f", r.seconds)) s" : "Claude test failed: \(r.reason)"
+            let stillInWindow = self.panel.isVisible && { if case .grammarFast = self.model.mode { return true }; return false }()
+            if stillInWindow {
+                if r.ok { self.model.grammarNotice = text; self.model.grammarError = nil } else { self.model.grammarNotice = nil; self.model.grammarError = text }
+            } else {
+                self.changeToast.show(title: r.ok ? "Claude works" : "Claude test failed", subtitle: r.ok ? "\(r.model) · \(String(format: "%.1f", r.seconds)) s" : r.reason,
+                                      changes: [], anchorPill: self.button.currentFrame, windowFrame: self.model.ctx.windowFrame, targetPID: self.model.ctx.pid,
+                                      canUndo: false, warning: !r.ok)
+            }
+        }
+    }
+
+    /// Show Files: the folder of saved results in Finder.
+    func showGrammarFiles() {
+        let dir = GrammarResults.folder
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        closeSurfaces()
+        NSWorkspace.shared.open(dir)
+        Log.info("grammar", "Show Files: \(dir.path)")
     }
 
     private func runGrammar(id: String, _ text: String, engine: GrammarEngine, ctx: AppContext, job: UUID, thread: ThreadContext?) async {
         grammar.start()
         syncGrammarOrb()
         let t0 = Date()
-        let result = await GrammarAgent.polish(text, engine: engine, thread: thread, config: model.config)
+        let result = await GrammarAgent.polish(text, engine: engine, thread: thread,
+            onWaiting: { [weak self] waiting in
+                guard let self, var s = self.model.grammarStatus[id] else { return }
+                s.waiting = waiting
+                if !waiting { s.startedAt = Date() }   // the clock counts the run, not the wait
+                self.model.grammarStatus[id] = s
+            },
+            onAttempt: { [weak self] n in
+                guard let self, var s = self.model.grammarStatus[id] else { return }
+                s.attempt = n
+                self.model.grammarStatus[id] = s
+            })
         let seconds = Date().timeIntervalSince(t0)
         let secs = String(format: "%.1f", seconds)
         let cancelled = Task.isCancelled
-        var verdict = GrammarFast.Verdict.refused("")
+        var failure: GrammarFailure?
         var way = ""
+        var attempts = 1
+        var polished: String?
         switch result {
-        case .failure(.message(let why, _)):
-            verdict = .refused(why)
+        case .failure(let f):
+            failure = cancelled ? .cancelled : f
         case .success(let reply):
-            verdict = GrammarFast.check(original: text, result: reply.text, thread: thread?.text)
-            way = "\(reply.way), \(reply.warm ? "warm" : "cold")"
+            attempts = reply.attempts
+            way = reply.way
+            switch GrammarFast.check(original: text, result: reply.text, thread: thread?.text) {
+            case .ok(let t): polished = t
+            case .refused(let why): failure = .refused(why)
+            }
+            if cancelled { failure = .cancelled; polished = nil }
         }
-        if cancelled { verdict = .refused("cancelled") }
-        grammar.finish(verdict)
+        let verdict: GrammarFast.Verdict = polished.map { .ok($0) } ?? .refused(failure?.message ?? "")
+        if failure?.kind == .cancelled { grammar.cancel() } else { grammar.finish(verdict) }
         syncGrammarOrb()
-        model.grammarBusy = nil
-        grammarTask = nil
-        grammarJob = nil
+        model.grammarStatus[id] = nil
+        grammarRuns[id] = nil
         let windowShowsIt = panel.isVisible && { if case .grammarFast = model.mode { return model.grammarCurrentEntry == id }; return false }()
         defer { if !windowShowsIt, !cancelled { model.grammarHistory.setUnseen(id: id, true); model.grammarHistory.save() } }   // ended while nobody was looking: the rail marks it
-        var failure: String?
-        switch verdict {
-        case .ok(let polished):
+        if let polished {
             if let file = GrammarResults.save(polished) {
                 model.grammarHistory.finishRun(id: id, polished: polished, seconds: seconds, file: file)
                 model.grammarHistory.save()
                 let summary = thread != nil
                     ? GrammarFast.replySummary(seconds: seconds, engine: engine, messages: thread?.messageCount)
                     : GrammarFast.summary(seconds: seconds, engine: engine, changes: GrammarFast.changeCount(original: text, polished: polished))
-                if model.grammarCurrentEntry == id { model.grammarOutput = polished; model.grammarSummary = summary; model.grammarError = nil }
+                if model.grammarCurrentEntry == id { model.grammarOutput = polished; model.grammarSummary = summary; model.grammarError = nil }   // only under its own entry
                 JobCenter.shared.endGrammar(job, state: .done, message: summary)
-                Log.info("grammar", "polished in \(secs) s (\(way)): \(text.count) → \(polished.count) chars (\(engine.title)\(thread != nil ? ", with thread" : ""), saved \(file), clipboard untouched)")
+                GrammarLastResult(model: engine.title, seconds: seconds, ok: true, attempts: attempts).save()
+                Log.info("grammar", "polished in \(secs) s (\(way), attempt \(attempts)): \(text.count) → \(polished.count) chars (\(engine.title)\(thread != nil ? ", with thread" : ""), saved \(file), clipboard untouched)")
             } else {
-                failure = "the result could not be saved in \(GrammarResults.folder.path)"
+                failure = GrammarFailure(kind: .crash, message: "Not polished: the result could not be saved in \(GrammarResults.folder.path). Your text is kept.", detail: "save failed")
             }
-        case .refused(let why):
-            failure = why
         }
-        if let why = failure {
-            let message = cancelled ? "Cancelled" : "Not polished: \(why)"
-            model.grammarHistory.failRun(id: id, message: message + ". Your text is kept.", seconds: seconds)
+        if let f = failure {
+            model.grammarHistory.failRun(id: id, message: f.message, seconds: seconds)
             model.grammarHistory.save()
-            if model.grammarCurrentEntry == id { model.grammarError = message }
-            JobCenter.shared.endGrammar(job, state: cancelled ? .cancelled : .failed, message: message)
-            Log.error("grammar", "\(cancelled ? "cancelled" : "refused") after \(secs) s (\(engine.title)): \(why)")
+            if model.grammarCurrentEntry == id { model.grammarError = f.message }
+            JobCenter.shared.endGrammar(job, state: f.kind == .cancelled ? .cancelled : .failed, message: f.message)
+            if f.kind != .cancelled { GrammarLastResult(model: engine.title, seconds: seconds, ok: false, reason: f.message, attempts: attempts).save() }
+            Log.error("grammar", "\(f.kind == .cancelled ? "cancelled" : "failed (\(f.kind.rawValue))") after \(secs) s (\(engine.title)): \(f.detail)")
         }
         if !panel.isVisible, !cancelled {   // the window was closed meanwhile: the toast opens the entry
             changeToast.show(title: failure == nil ? "Grammar fast: polished" : "Grammar fast: not polished",
-                             subtitle: failure ?? "\(secs) s · click to open it and copy", changes: [], anchorPill: button.currentFrame,
+                             subtitle: failure?.message ?? "\(secs) s · click to open it and copy", changes: [], anchorPill: button.currentFrame,
                              windowFrame: ctx.windowFrame, targetPID: ctx.pid, canUndo: false, warning: failure != nil, onOpen: { [weak self] in self?.openGrammarEntry(id) })
         }
     }
@@ -2827,9 +2834,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if item.action.run == ToolRows.sshScpRun { openSSHScp(query: model.query); return }   // Tools row 6
         if item.action.run == "lens:mark-upload" { openSCPUpload(); return }
         if item.action.run == "lens:mark-download" { openSCPDownload(); return }
-        if item.action.run == GrammarFast.run { startGrammar(); return }   // Tools row 2, the orb, the Review Drawer, the menu bar
+        if item.action.run == GrammarFast.run { startGrammar(); return }   // Tools row 2, the orb
         if item.action.run == DefaultActions.sshSpaceRun { openSSHForm(); return }
-        if item.action.run == DefaultActions.reviewIssuesRun { openReviewFromPalette(); return }
         if let spec = item.action.pick {
             navStack.append((model.mode, model.query))
             loadPick(item, spec: spec, first: nil)
@@ -2992,8 +2998,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// folder): type or ⌃Y the file, ⏎ copies it to Save to (~/Downloads/).
     func openRemoteDownload(host: String, directory: String) {
         changeToast.hide()
-        reviewDrawer.hide(restoreFocus: false)
-        button.hidePopover()
         if panel.isVisible { hide(restoreFocus: false) }
         model.ctx = ContextCapture.capture(mouse: false, config: model.config)
         Log.info("scp", "SCP remote → local from \(host):\(directory) (menu bar)")
@@ -3247,7 +3251,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     pid: pid, bundleID: app,
                     isEmail: DefaultActions.isEmailContext(bundleID: app, url: model.ctx.url),
                     originalMine: r.original, appliedMine: text,
-                    singleEdit: nil, windowFrame: winFrame
+                    windowFrame: winFrame
                 )
                 status?.menu = menu()
             }
@@ -3287,240 +3291,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         )
     }
 
-    // MARK: Inline Grammarly Review Drawer, Single/Batch Fixes & Atomic Undo
-
-    private func openReviewDrawer(target given: WritingTargetSnapshot? = nil, issues givenIssues: [WritingIssue]? = nil) {
-        changeToast.hide()
-        button.hidePopover()
-        let issues = givenIssues ?? button.currentIssues
-        guard let target = given ?? button.activeTarget, !issues.isEmpty else {
-            toggle()
-            return
-        }
-        let anchor = given != nil ? (reviewDrawer.lastAnchorPill ?? button.currentFrame) : button.currentFrame
-        reviewTarget = target
-        button.hideForOverlay()
-        let grammarDisabled = Executor.findExecutable("claude") != nil || GrammarAgent.stubMode != nil ? nil : "claude is not installed on PATH"
-        reviewDrawer.show(
-            issues: issues,
-            appName: target.appName,
-            isEmail: target.isEmail,
-            grammarDisabledReason: grammarDisabled,
-            anchorPill: anchor,
-            windowFrame: target.windowFrame,
-            targetPID: target.pid
-        )
-    }
-
-    /// The field the orb checked in app `pid` and its issues (nil when the orb is over another app or found none).
-    private func reviewable(pid: pid_t?) -> (target: WritingTargetSnapshot, issues: [WritingIssue])? {
-        guard let pid, let target = button.activeTarget, target.pid == pid, !button.currentIssues.isEmpty else { return nil }
-        return (target, button.currentIssues)
-    }
-    private func reviewableIssueCount(pid: pid_t?) -> Int { reviewable(pid: pid)?.issues.count ?? 0 }
-
-    /// The palette's "Review N issues" row: the drawer over the field the orb checked when the palette opened.
-    private func openReviewFromPalette() {
-        guard let review = paletteReview else { return }
-        Log.info("nav", "palette → Review Drawer (\(review.issues.count) issues)")
-        hide()
-        openReviewDrawer(target: review.target, issues: review.issues)
-    }
-
-    private func openPaletteFromDrawer() {
-        let behind = (reviewTarget ?? button.activeTarget).map { ($0, reviewDrawer.model.issues) }
-        leaveDrawer { [weak self] anchor in
-            self?.toggle()
-            self?.model.fromDrawer = true   // Esc on the list goes back to the drawer ("Review › Actions")
-            self?.drawerBehind = behind
-        }
-    }
-
-    /// Close the drawer, hand focus back to the app it was over, wait until that app is in front and settled
-    /// (so Chrome's delayed activation doesn't bounce `LensPanel` shut), then run `next` with the drawer's anchor.
-    private func leaveDrawer(then next: @escaping @MainActor (NSRect?) -> Void) {
-        let pid = reviewTarget?.pid ?? button.activeTarget?.pid ?? 0
-        let savedAnchor = reviewDrawer.lastAnchorPill ?? button.currentFrame
-        reviewDrawer.hide(restoreFocus: true)
-        Task {
-            if pid > 0 {
-                NSRunningApplication(processIdentifier: pid)?.activate()
-                for _ in 0..<15 {
-                    if NSWorkspace.shared.frontmostApplication?.processIdentifier == pid { break }
-                    try? await Task.sleep(for: .milliseconds(30))
-                }
-                try? await Task.sleep(for: .milliseconds(90))
-            }
-            next(savedAnchor)
-        }
-    }
-
-    private func applySingleIssue(_ issue: WritingIssue, replacement: String, target: WritingTargetSnapshot, keepDrawerOpen: Bool) {
-        reviewDrawer.model.isApplying = true
-        button.hidePopover()
-        let pid = target.pid
-        let originalMine = target.mine
-        let chosen = WritingIssue(
-            category: issue.category,
-            range: issue.range,
-            original: issue.original,
-            suggestions: [replacement],
-            title: issue.title,
-            detail: issue.detail,
-            isSafeAutoFix: issue.isSafeAutoFix
-        )
-        let appliedMine = WritingRules.applyFixes([chosen], to: originalMine)
-        let newRange = NSRange(location: issue.range.location, length: (replacement as NSString).length)
-
-        Task {
-            NSRunningApplication(processIdentifier: pid)?.activate()
-            try? await Task.sleep(for: .milliseconds(100))
-
-            guard TextIO.verifyFrontmost(pid, action: "inline-fix"),
-                  let liveFull = ContextCapture.focusedValue(pid: pid) else {
-                reviewDrawer.model.isApplying = false
-                return
-            }
-            let liveMine = target.isEmail ? EmailSplit.split(liveFull).mine : liveFull
-            let liveNS = liveMine as NSString
-            guard NSMaxRange(issue.range) <= liveNS.length,
-                  liveNS.substring(with: issue.range) == issue.original else {
-                Log.info("review", "inline fix aborted: text shifted under range")
-                refreshReviewState(pid: pid, template: target, keepDrawerOpen: keepDrawerOpen)
-                return
-            }
-
-            guard ContextCapture.select(issue.range, pid: pid, exact: true),
-                  await TextIO.type(replacement, expectedPID: pid) else {
-                Log.error("review", "inline fix failed to select/type '\(issue.original)' -> '\(replacement)'")
-                reviewDrawer.model.isApplying = false
-                return
-            }
-
-            lastOriginalText = originalMine
-            lastUndoSnapshot = UndoSnapshot(
-                pid: pid,
-                bundleID: target.bundleID,
-                isEmail: target.isEmail,
-                originalMine: originalMine,
-                appliedMine: appliedMine,
-                singleEdit: (newRange: newRange, originalWord: issue.original),
-                windowFrame: target.windowFrame
-            )
-            status?.menu = menu()
-            Log.info("review", "inline fix applied: '\(issue.original)' -> '\(replacement)'")
-
-            try? await Task.sleep(for: .milliseconds(80))
-            let remaining = refreshReviewState(pid: pid, template: target, keepDrawerOpen: keepDrawerOpen)
-            if !keepDrawerOpen || remaining.isEmpty {
-                if keepDrawerOpen { reviewDrawer.hide(restoreFocus: true) }
-                let pair = ChangeDiff.Pair(before: issue.original, after: replacement)
-                showAppliedToast(changes: [pair], stripped: false, windowFrame: target.windowFrame, pid: pid, canUndo: true)
-            } else {
-                reviewDrawer.refocus()
-            }
-        }
-    }
-
-    private func applyBatchIssues(_ issues: [WritingIssue], target: WritingTargetSnapshot) {
-        let safe = issues
-            .filter { $0.primarySuggestion != nil }
-            .sorted { $0.range.location > $1.range.location }
-        guard !safe.isEmpty else { return }
-
-        reviewDrawer.hide(restoreFocus: false)
-        button.hidePopover()
-        let pid = target.pid
-        let originalMine = target.mine
-        let appliedMine = WritingRules.applyFixes(safe, to: originalMine)
-        let changes = ChangeDiff.pairs(original: originalMine, revised: appliedMine)
-
-        Task {
-            NSRunningApplication(processIdentifier: pid)?.activate()
-            try? await Task.sleep(for: .milliseconds(120))
-
-            guard TextIO.verifyFrontmost(pid, action: "batch-fix"),
-                  let liveFull = ContextCapture.focusedValue(pid: pid) else { return }
-            let liveMine = target.isEmail ? EmailSplit.split(liveFull).mine : liveFull
-            guard liveMine == originalMine else {
-                Log.info("review", "batch fix aborted: draft changed before apply")
-                button.forceRecheck()
-                return
-            }
-
-            var done = 0
-            for issue in safe {
-                guard let fix = issue.primarySuggestion else { continue }
-                guard TextIO.verifyFrontmost(pid, action: "batch-edit"),
-                      ContextCapture.select(issue.range, pid: pid, exact: true),
-                      await TextIO.type(fix, expectedPID: pid) else { break }
-                done += 1
-            }
-
-            lastOriginalText = originalMine
-            lastUndoSnapshot = UndoSnapshot(
-                pid: pid,
-                bundleID: target.bundleID,
-                isEmail: target.isEmail,
-                originalMine: originalMine,
-                appliedMine: appliedMine,
-                singleEdit: nil,
-                windowFrame: target.windowFrame
-            )
-            status?.menu = menu()
-            Log.info("review", "batch fix applied: \(done)/\(safe.count) safe issues in \(target.bundleID)")
-            try? await Task.sleep(for: .milliseconds(80))
-            button.forceRecheck()
-            if !changes.isEmpty {
-                showAppliedToast(changes: changes, stripped: false, windowFrame: target.windowFrame, pid: pid, canUndo: true)
-            }
-        }
-    }
-
-    private func dismissIssue(_ issue: WritingIssue) {
-        PersonalDictionary.shared.dismissForSession(issue)
-        refreshLiveIssues(closeWhenClear: true)
-    }
-
-    private func addIssueWordToDictionary(_ issue: WritingIssue) {
-        PersonalDictionary.shared.add(issue.original)
-        refreshLiveIssues(closeWhenClear: true)
-    }
-
-    /// Re-checks the text under review (drawer + orb) after the dictionary or the dismissed suggestions changed.
-    private func refreshLiveIssues(closeWhenClear: Bool) {
-        guard let target = reviewTarget ?? button.activeTarget else { button.forceRecheck(); return }
-        let remaining = refreshReviewState(pid: target.pid, template: target, keepDrawerOpen: reviewDrawer.isVisible)
-        if closeWhenClear && reviewDrawer.isVisible && remaining.isEmpty {
-            reviewDrawer.hide(restoreFocus: true)
-        }
-    }
-
-    @discardableResult
-    private func refreshReviewState(pid: pid_t, template: WritingTargetSnapshot, keepDrawerOpen: Bool) -> [WritingIssue] {
-        button.forceRecheck()
-        guard let liveFull = ContextCapture.focusedValue(pid: pid) else {
-            if keepDrawerOpen { reviewDrawer.update(issues: []) }
-            return []
-        }
-        let liveMine = template.isEmail ? EmailSplit.split(liveFull).mine : liveFull
-        let tag = NSSpellChecker.uniqueSpellDocumentTag()
-        defer { NSSpellChecker.shared.closeSpellDocument(withTag: tag) }
-        let updated = WritingChecker.check(liveMine, caretLocation: nil, tag: tag)
-        reviewTarget = WritingTargetSnapshot(
-            pid: pid,
-            bundleID: template.bundleID,
-            appName: template.appName,
-            isEmail: template.isEmail,
-            mine: liveMine,
-            fullText: liveFull,
-            windowFrame: template.windowFrame
-        )
-        if keepDrawerOpen {
-            reviewDrawer.update(issues: updated)
-        }
-        return updated
-    }
+    // MARK: Atomic Undo (Strip formatting, pastes)
 
     /// True one-click atomic Undo: restores pre-edit text directly in-place (preserving rich formatting via
     /// word-level edits whenever possible, falling back cleanly to mine-range paste or clipboard copy).
@@ -3538,21 +3309,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                   let liveFull = ContextCapture.focusedValue(pid: pid) else {
                 fallbackUndoToClipboard(snap)
                 return
-            }
-
-            // Fast Path A: single-word inline edit undo
-            if let single = snap.singleEdit {
-                let liveMine = snap.isEmail ? EmailSplit.split(liveFull).mine : liveFull
-                let ns = liveMine as NSString
-                if NSMaxRange(single.newRange) <= ns.length {
-                    let expectedWord = (snap.appliedMine as NSString).substring(with: single.newRange)
-                    if ns.substring(with: single.newRange) == expectedWord,
-                       ContextCapture.select(single.newRange, pid: pid, exact: true),
-                       await TextIO.type(single.originalWord, expectedPID: pid) {
-                        finishInPlaceUndo(snap, count: 1)
-                        return
-                    }
-                }
             }
 
             let emailSplit = snap.isEmail ? EmailSplit.split(liveFull) : nil
@@ -3844,13 +3600,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         addItem(more > 0 ? "Show All Activity (\(more) More)…" : "Show All Activity…", #selector(menuActivity), to: m, key: "y")
     }
 
-    /// Only when something was dismissed: never a greyed-out row.
-    private func addResetDismissed(to m: NSMenu) {
-        let dismissed = PersonalDictionary.shared.sessionDismissedCount
-        guard dismissed > 0 else { return }
-        addItem("Reset Dismissed Suggestions (\(dismissed))", #selector(menuClearDismissals), to: m)
-    }
-
     /// Pin Local Folder…, Pin Server Folder…, Edit Servers & Folders… (Terminal / Finder ⚙).
     private func addFolderManagement(to m: NSMenu) {
         addItem("Pin Local Folder…", #selector(menuPinLocalFolder), to: m, symbol: "pin", tip: "Choose a folder on this Mac")
@@ -3877,7 +3626,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if hasPinned { addItem("Clear Pinned Folders", #selector(menuClearPinnedDirectories), to: m) }
     }
 
-    // MARK: ⚙ action settings (Palette and Review drawer headers)
+    // MARK: ⚙ action settings (palette header)
 
     /// Active ⚙ scope for the palette header: dedicated panels (Grammar fast…, SSH & SCP) own their own settings.
     private func paletteSettingsScope() -> ActionSettingsScope {
@@ -3892,13 +3641,12 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                                   bundleID: model.ctx.bundleID, url: model.ctx.url)
     }
 
-    /// The ⚙ menu for the active panel or frontmost app, at the mouse; the palette and the drawer stay open while it is up.
+    /// The ⚙ menu for the active panel or frontmost app, at the mouse; the palette stays open while it is up.
     private func showActionSettingsMenu(_ scope: ActionSettingsScope, at point: NSPoint? = nil) {
         let m = NSMenu()
         switch scope {
         case .scp: buildFolderSettings(m)
-        case .writing: buildWritingSettings(m, email: panel.isVisible ? DefaultActions.isEmailContext(bundleID: model.ctx.bundleID, url: model.ctx.url)
-                                                                       : reviewDrawer.isVisible ? (reviewTarget?.isEmail ?? false) : false)
+        case .writing: buildWritingSettings(m, email: DefaultActions.isEmailContext(bundleID: model.ctx.bundleID, url: model.ctx.url))
         case .grammar: buildGrammarSettings(m)
         case .general: addServersINI(to: m)   // ssh.ini in every app's ⚙ (owner, 2026-12-11)
         }
@@ -3942,7 +3690,12 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 #selector(menuToggleGrammarPrompt), to: m, key: "p", symbol: "doc.text",
                 tip: "Shows the prompt Sonnet and Haiku follow, and where it comes from")
         addFileRow("Edit Grammar Prompt…", #selector(menuEditGrammarPrompt), path: GrammarPrompt.userURL, to: m, symbol: "pencil")
-        addDictionaryMenu(to: m)
+        m.addItem(.separator())
+        let last = NSMenuItem(title: GrammarAgent.lastLine(), action: nil, keyEquivalent: "")   // the last result: model · time · ok or why · when
+        last.isEnabled = false
+        m.addItem(last)
+        addItem("Test Claude", #selector(menuTestClaude), to: m, symbol: "checkmark.seal", tip: "Sends a tiny sample: shows the time, or the exact problem. Never enters the history")
+        addItem("Show Files", #selector(menuShowGrammarFiles), to: m, symbol: "folder", tip: "The folder of saved results")
         if !model.grammarHistory.entries.isEmpty {
             m.addItem(.separator())
             addItem("Clear Grammar History", #selector(menuClearGrammarHistory), to: m, symbol: "trash",
@@ -3950,19 +3703,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    /// Personal Dictionary ▸: Add Word…, Edit dictionary.txt…, the saved words (click removes).
-    private func addDictionaryMenu(to m: NSMenu) {
-        let words = PersonalDictionary.shared.sortedWords
-        let dict = addSubmenu("Personal Dictionary", to: m) { sub in
-            addItem("Add Word…", #selector(menuAddDictionaryWord), to: sub)
-            addItem("Edit dictionary.txt…", #selector(menuOpenDictionary), to: sub, tip: PersonalDictionary.fileURL.path)
-            guard !words.isEmpty else { return }
-            sub.addItem(.separator())
-            sub.addItem(.sectionHeader(title: "Saved Words — Click to Remove"))
-            for w in words.prefix(20) { addItem(Self.clip(w, 40), #selector(menuRemoveDictionaryWord(_:)), to: sub, object: w) }
-        }
-        dict.subtitle = words.isEmpty ? nil : "\(words.count) word\(words.count == 1 ? "" : "s")"
-    }
+    @objc private func menuTestClaude() { testClaude() }
+    @objc private func menuShowGrammarFiles() { showGrammarFiles() }
 
     @objc private func menuToggleGrammarPrompt() {
         model.grammarShowPrompt.toggle()
@@ -3981,37 +3723,28 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Log.info("grammar", "history cleared")
     }
 
-    /// Review drawer, email and Webex: personal dictionary, dismissed suggestions; in email also File Sets (its row 1 is File Sets).
+    /// Email and Webex: File Sets in email (its row 1 is File Sets), Edit Servers & Folders….
     private func buildWritingSettings(_ m: NSMenu, email: Bool) {
-        addDictionaryMenu(to: m)
-        addResetDismissed(to: m)
         if email || DefaultActions.browserIDs.contains(model.ctx.bundleID) { m.addItem(.separator()); addFileSetsShortcut(to: m) }
         addServersINI(to: m)   // ssh.ini in every app's ⚙ (owner, 2026-12-11)
     }
 
-    /// Runs a menu or alert of Lens's own over the palette / drawer: losing key doesn't close them, their keys pause.
+    /// Runs a menu or alert of Lens's own over the palette: losing key doesn't close it, its keys pause.
     func whilePresenting(_ body: () -> Void) {
         let outer = isPresentingMenu
         isPresentingMenu = true
-        reviewDrawer.isPresentingMenu = true
-        defer {
-            isPresentingMenu = outer
-            reviewDrawer.isPresentingMenu = outer
-        }
+        defer { isPresentingMenu = outer }
         body()
     }
 
-    /// Before a file opens in its editor from the ⚙ menu: close the palette and the drawer, leaving focus to the editor.
+    /// Before a file opens in its editor from the ⚙ menu: close the palette, leaving focus to the editor.
     private func closeSurfaces() {
         if panel.isVisible { hide(restoreFocus: false) }
-        reviewDrawer.hide(restoreFocus: false)
     }
 
-    /// After a Lens alert / open panel: give the drawer or the palette its focus back.
+    /// After a Lens alert / open panel: give the palette its focus back.
     private func refocusSurfacesAfterModal() {
-        if reviewDrawer.isVisible {
-            reviewDrawer.refocus()
-        } else if panel.isVisible {
+        if panel.isVisible {
             ignoreResignUntil = Date().addingTimeInterval(0.3)
             panel.makeKeyAndOrderFront(nil)
         }
@@ -4077,34 +3810,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         syncSavedRemoteDirs()
     }
 
-    @objc private func menuAddDictionaryWord() {
-        let alert = NSAlert()
-        alert.messageText = "Add to Personal Dictionary"
-        alert.informativeText = "Lens and the spell checker stop flagging this word."
-        alert.addButton(withTitle: "Add")
-        alert.addButton(withTitle: "Cancel")
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
-        field.placeholderString = "Word"
-        alert.accessoryView = field
-        alert.window.initialFirstResponder = field
-        alert.window.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)   // above the panels
-        var response = NSApplication.ModalResponse.cancel
-        whilePresenting {
-            NSApp.activate(ignoringOtherApps: true)
-            response = alert.runModal()
-        }
-        refocusSurfacesAfterModal()
-        let word = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard response == .alertFirstButtonReturn, !word.isEmpty else { return }
-        PersonalDictionary.shared.add(word)
-        refreshLiveIssues(closeWhenClear: false)
-    }
-    @objc private func menuRemoveDictionaryWord(_ sender: NSMenuItem) {
-        guard let word = sender.representedObject as? String else { return }
-        PersonalDictionary.shared.remove(word)
-        refreshLiveIssues(closeWhenClear: false)
-    }
-
     @objc private func menuClearRecentDirectories() {
         History.shared.clearRecentDirectoriesAndPaths()
         Log.info("history", "cleared recent directories and file paths (pinned kept)")
@@ -4123,11 +3828,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func menuActivity() { showActivity(nil) }
     @objc private func menuCancelJob(_ sender: NSMenuItem) {
         if let id = sender.representedObject as? UUID { JobCenter.shared.cancel(id) }
-    }
-    @objc private func menuOpenDictionary() { closeSurfaces(); PersonalDictionary.shared.openFile() }
-    @objc private func menuClearDismissals() {
-        PersonalDictionary.shared.clearSessionDismissals()
-        refreshLiveIssues(closeWhenClear: false)
     }
     @objc func menuSSHConfig() { closeSurfaces(); History.openSSHConfigFile() }
     @objc private func menuPermissions() { Permissions.request(openPane: true) }

@@ -76,7 +76,7 @@ public enum PillKeys {
 /// Which control of a list step has the keyboard: the filter (typing) or the list (Space marks while a filter is typed).
 public enum ListFocus: Equatable, Sendable { case filter, list }
 
-/// Tab / ⇧Tab in the palette opened from the Review Drawer (it has no tabs): next / previous control (filter → list → filter).
+/// Tab / ⇧Tab in a list without tabs: next / previous control (filter → list → filter).
 /// On every other list step Tab is `PillKeys.move` (next / previous tab).
 /// Usage: `TabKey.next(focus: .filter)` → `.list`
 public enum TabKey {

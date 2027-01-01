@@ -2,7 +2,7 @@ import Foundation
 import LensCore
 
 /// An optional TOML file (`$LENS_CONFIG`, else ~/external/lens/settings.toml): settings + `[[action]]` tables over the built-in defaults.
-/// Lens never creates or opens it; with no file the built-in defaults apply. Its folder also holds ssh.ini, dictionary.txt, grammar-prompt.md.
+/// Lens never creates or opens it; with no file the built-in defaults apply. Its folder also holds ssh.ini, grammar-prompt.md (an old dictionary.txt there is no longer read).
 /// Usage: `let c = Config.load(); c.hotkey; c.actions`
 struct Config: Sendable {
     /// $LENS_CONFIG overrides the path (tests).
@@ -32,8 +32,7 @@ struct Config: Sendable {
     var hotkey: String { hotkeys.spec(.palette) ?? "" }
     /// An old `hotkey = …` / `[hotkeys] here = …` line: ignored now, `Lens doctor` says to delete it.
     var hasRetiredHotkeyLine: Bool { settings["hotkey"] != nil || hotkeyTable["here"] != nil }
-    /// Proactive live checking + status indicator in email/Webex compose fields (on by default unless the file sets `grammar_badge = false`).
-    var grammarBadge: Bool { settings["grammar_badge"]?.bool ?? true }
+    /// An old `grammar_badge = …` line (the live checker is gone): read as an ordinary setting, ignored, never an error.
 
     /// Every top-level string setting as LENS_<KEY> for action commands.
     var environment: [String: String] {

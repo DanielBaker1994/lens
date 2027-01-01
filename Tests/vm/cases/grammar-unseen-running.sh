@@ -1,4 +1,4 @@
-# gp-g2: running polish wins (notice); unseen result shown only with no draft or the same text, else the new text loads, polishes,
+# gp-g2: a second email polishes at once while another polish runs; unseen result shown only with no draft or the same text, else the new text loads, polishes,
 # the old result keeps its dot, notice "Your last result is in the history (⌘H)". Stub delay 12 s so a run outlives the window.
 . ~/lens/bin/g.sh
 mkdir -p ~/lens/runs
@@ -45,7 +45,7 @@ check "2 …log says the new text was loaded" 'new | grep -q "new Outlook Web te
 key 4 cmd; sleep 1; snap 4-history-rail
 close_palette
 
-# 3. a RUNNING polish wins, with its notice
+# 3. a second email while another polish RUNS: its text loads and polishes at once, both finish under their own text
 wait_end 3 40; sleep 1
 reset_desktop; osascript -e 'tell application "Finder" to make new Finder window' -e 'tell application "Finder" to activate'; sleep 1
 for i in 1 2 3; do [ "$(unseen)" = 0 ] && break; open_grammar; sleep 0.8; close_palette; sleep 0.5; done   # no draft text: each open shows the newest unseen result and marks it seen
@@ -54,9 +54,11 @@ printf 'teh running text' | pbcopy
 open_grammar; key 45 cmd; sleep 0.3; key 9 cmd; sleep 0.3; key 36 cmd; sleep 0.8   # ⌘N, ⌘V, ⌘⏎
 check "3 Finder polish started" '[ "$(nstart)" = 4 ]'
 close_palette; sleep 0.5
-owa new; focusbody; N=$(nstart); open_grammar; sleep 1.5; snap 5-running-wins
-check "3 running polish wins: no new start" '[ "$(nstart)" = $N ]'
-check "3 …log says the Outlook Web text was not loaded" 'new | grep -q "opened: showing the running polish (the Outlook Web text was not loaded)"'
-close_palette; wait_end 5 40
+owa new; focusbody; N=$(nstart); open_grammar; sleep 1.5; snap 5-two-runs
+check "3 the second email starts at once, next to the first" '[ "$(nstart)" = $((N+1)) ] && new | grep -q "2 run(s) going"'
+close_palette; wait_end 5 50; sleep 1
+check "3 both ended, each result under its own text" '[ "$(nend)" = 5 ] && python3 -I -c "
+import json,sys; e=json.load(open(\"$H\"))[\"entries\"]
+sys.exit(0 if not any(x.get(\"isRunning\") for x in e) and [x[\"polished\"] for x in e if x[\"original\"].strip()==\"teh running text\"]==[\"the running text\"] else 1)"'
 osascript -e 'tell application "Google Chrome" to quit' 2>/dev/null
 [ $fails = 0 ] && echo PASS || echo "FAIL ($fails)"

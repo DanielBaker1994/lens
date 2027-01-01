@@ -1,97 +1,38 @@
 import Foundation
 import LensCore
 
-/// Grammar fast's engines: Sonnet / Haiku (headless `claude -p` following the prompt file, see `GrammarPrompt`) (`Contents/Resources/grammar-agent/`), run in
-/// `~/Library/Application Support/Lens/grammar-agent/`. Runs `claude -p` headless (there is no warm agent any more). Every grammar entry point
-/// (Grammar fast…, the orb, the Review Drawer) comes through `polish`; if claude is missing or fails the caller says so and keeps the text.
-/// Contract: write the text to a new file there, ask the agent to `polish FILE`, read the file back; the chat reply is ignored.
-/// Test stub: `LENS_GRAMMAR_AGENT=stub` fixes "teh" → "the"; `stub-preface` writes a preface (the guard must refuse it); `stub-md` answers with a
-/// Markdown list and a heading (a result that needs the three copy buttons); `stub-fail` fails like an offline claude.
+/// Grammar fast's engines: Sonnet / Haiku, one fresh `claude -p` per polish (`GrammarDirect` has the rules). There is NO warm process and NO
+/// session: the text goes to claude on stdin inside `<text>` tags, the answer comes back on stdout (`--output-format json`). No shell string
+/// is built from user text, no request files, no agent folder, no settings file, no `~/.claude.json` write and no Claude transcript
+/// (`--no-session-persistence`). Every grammar entry point (Grammar fast…, the orb) comes through `polish`.
+///
+/// Test switches (env): `LENS_GRAMMAR_AGENT=stub` fixes "teh" → "the" without claude; `stub-preface` writes a preface (the guard refuses it);
+/// `stub-md` answers with Markdown (the three copy buttons); `stub-fail` / `stub-offline` fail like an offline claude; `stub-signedout`;
+/// `stub-hang` never answers (the timeout ends it); `stub-fail-once` fails the first attempt of every polish and then succeeds;
+/// `stub-leak` / `stub-copy` echo the thread. `LENS_CLAUDE=/path` runs that executable instead of `claude` (a path that is not executable
+/// = claude is missing), `LENS_GRAMMAR_TIMEOUT=3` shortens the timeout, `LENS_GRAMMAR_STUB_DELAY=22` slows the stub,
+/// `LENS_GRAMMAR_STUB_DIR` is where the stub writes `last-message.txt` / `last-system.txt` (default /tmp/lens-grammar-stub).
 @MainActor
 enum GrammarAgent {
-    static var folder: URL {
-        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Lens/grammar-agent")
-    }
     static var stubMode: String? {
         let v = ProcessInfo.processInfo.environment["LENS_GRAMMAR_AGENT"] ?? ""
         return v.isEmpty ? nil : v
     }
 
-    struct Reply { var file: URL?; var text: String; var way: String; var warm: Bool }
-    enum Failure: Error { case message(String, file: URL?) }
+    struct Reply { var text: String; var way: String; var attempts: Int }
 
-    /// Copies CLAUDE.md (your `grammar-prompt.md` when it exists, else the bundled one) and settings.json (this folder filled in) when they differ.
-    /// Runs before every polish, so an edit of the prompt file takes effect on the next run.
-    static func install() {
-        let fm = FileManager.default
-        guard let res = Bundle.main.resourceURL?.appendingPathComponent("grammar-agent") else { return }
-        try? fm.createDirectory(at: folder.appendingPathComponent(".claude"), withIntermediateDirectories: true)
-        func sync(_ from: String, to dest: URL, transform: (String) -> String = { $0 }) {
-            guard let src = try? String(contentsOf: res.appendingPathComponent(from), encoding: .utf8) else { return }
-            let want = transform(src)
-            if (try? String(contentsOf: dest, encoding: .utf8)) != want {
-                try? want.write(to: dest, atomically: true, encoding: .utf8)
-                Log.info("grammar", "installed \(dest.lastPathComponent)")
-            }
-        }
-        if GrammarPrompt.userFileExists, let mine = try? String(contentsOf: GrammarPrompt.userURL, encoding: .utf8),
-           !mine.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            let dest = folder.appendingPathComponent("CLAUDE.md")
-            if (try? String(contentsOf: dest, encoding: .utf8)) != mine {
-                try? mine.write(to: dest, atomically: true, encoding: .utf8)
-                Log.info("grammar", "installed your prompt \(GrammarPrompt.userURL.path) as CLAUDE.md")
-            }
-        } else {
-            sync("CLAUDE.md", to: folder.appendingPathComponent("CLAUDE.md"))
-        }
-        sync(ThreadContext.instructionsFile, to: folder.appendingPathComponent(ThreadContext.instructionsFile))   // how to use CTXFILE: bundled, never the owner's prompt
-        trustFolder()
-        sync("settings.json", to: folder.appendingPathComponent(".claude/settings.json")) { GrammarFast.settingsJSON(template: $0, folder: folder.path) }
-    }
+    /// At most three polishes run at once; the next ones wait in this line.
+    static let gate = GrammarGate()
 
-    /// Marks the folder trusted in ~/.claude.json (`hasTrustDialogAccepted`), as mdgen does for its email agent, so the
-    /// first start never waits on claude's "trust this folder?" dialog. Leaves the file alone when it can't parse it.
-    private static func trustFolder() {
-        let env = ProcessInfo.processInfo.environment
-        let cfg = env["CLAUDE_CONFIG_DIR"].map { URL(fileURLWithPath: $0).appendingPathComponent(".claude.json") }
-            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude.json")
-        let fm = FileManager.default
-        var data: [String: Any] = [:]
-        if fm.fileExists(atPath: cfg.path) {
-            guard let raw = try? Data(contentsOf: cfg),
-                  let obj = try? JSONSerialization.jsonObject(with: raw) as? [String: Any] else { return }
-            data = obj
-        }
-        let key = folder.resolvingSymlinksInPath().path
-        var projects = data["projects"] as? [String: Any] ?? [:]
-        var proj = projects[key] as? [String: Any] ?? [:]
-        if proj["hasTrustDialogAccepted"] as? Bool == true { return }
-        proj["hasTrustDialogAccepted"] = true
-        projects[key] = proj
-        data["projects"] = projects
-        let mode = (try? fm.attributesOfItem(atPath: cfg.path)[.posixPermissions] as? Int) ?? 0o600
-        guard let out = try? JSONSerialization.data(withJSONObject: data, options: [.prettyPrinted]) else { return }
-        let tmp = cfg.deletingLastPathComponent().appendingPathComponent(".claude.json.lens-\(getpid()).tmp")
-        do {
-            try out.write(to: tmp)
-            try fm.setAttributes([.posixPermissions: mode], ofItemAtPath: tmp.path)
-            if fm.fileExists(atPath: cfg.path) { _ = try fm.replaceItemAt(cfg, withItemAt: tmp) } else { try fm.moveItem(at: tmp, to: cfg) }
-            Log.info("grammar", "trusted \(key) in \(cfg.path)")
-        } catch {
-            try? fm.removeItem(at: tmp)
-            Log.error("grammar", "could not trust \(key): \(error.localizedDescription)")
-        }
-    }
+    /// Where the results live (`Show Files`).
+    static var resultsFolder: URL { GrammarResults.folder }
 
-    /// Request files older than the newest 30 go.
-    private static func prune() {
-        let fm = FileManager.default
-        let files = ((try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [])
-            .filter { $0.lastPathComponent.hasPrefix("req-") }
-            .sorted { ((try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast) > ((try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast) }
-        for f in files.dropFirst(30) { try? fm.removeItem(at: f) }
-        // a thread file is deleted right after its run; one left behind by a crash goes too
-        for f in (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] where f.lastPathComponent.hasPrefix("ctx-") { try? fm.removeItem(at: f) }
+    /// The claude to run: `LENS_CLAUDE` (tests), else `claude` on PATH. nil = missing.
+    static func claudePath() -> String? {
+        if let p = ProcessInfo.processInfo.environment["LENS_CLAUDE"], !p.isEmpty {
+            return FileManager.default.isExecutableFile(atPath: p) ? p : nil
+        }
+        return Executor.findExecutable("claude")
     }
 
     /// The prompt Markdown the Claude engines follow: your file when it exists, else the bundled default.
@@ -101,65 +42,266 @@ enum GrammarAgent {
         "Source: \(GrammarPrompt.sourceLabel) (Sonnet and Haiku)\n\n" + promptMarkdown()
     }
 
-    /// Runs one polish with `engine`. `LENS_GRAMMAR_AGENT=stub` answers for every engine (tests stay offline).
-    /// `thread`: the email thread goes to the agent as `ctx-<ts>.md` (`polish FILE with context CTXFILE`). The context file is deleted after the run and must come back unchanged, else the run is refused.
-    /// The stub keeps `last-request.txt` (the request line) and `last-context.md` (the context file) in the agent folder for tests.
-    static func polish(_ text: String, note: String? = nil, engine: GrammarEngine = .sonnet, thread: ThreadContext? = nil, config: Config = Config.load()) async -> Result<Reply, Failure> {
-        install()
-        prune()
-        let stamp = Int(Date().timeIntervalSince1970 * 1000)
-        let file = folder.appendingPathComponent("req-\(stamp).md")
-        do { try text.write(to: file, atomically: true, encoding: .utf8) } catch {
-            return .failure(.message("could not write \(file.path): \(error.localizedDescription)", file: nil))
+    /// Runs one polish with `engine`: waits for a free place (`onWaiting`), one attempt, and one automatic retry for a timeout, a network
+    /// problem or a crash (`onAttempt(2)`). Never for not signed in, a usage limit or a missing claude. Cancelling the task kills claude.
+    static func polish(_ text: String, engine: GrammarEngine = .sonnet, thread: ThreadContext? = nil,
+                       onWaiting: @escaping @MainActor (Bool) -> Void = { _ in },
+                       onAttempt: @escaping @MainActor (Int) -> Void = { _ in }) async -> Result<Reply, GrammarFailure> {
+        let env = ProcessInfo.processInfo.environment
+        let stub = stubMode
+        var claude: String?
+        if stub == nil {
+            guard let c = claudePath() else { return .failure(.missingClaude) }
+            claude = c
         }
-        var ctxFile: URL?
-        var ctxText = ""
-        if let thread {
-            ctxText = thread.fileText
-            let f = folder.appendingPathComponent("ctx-\(stamp).md")
-            do { try ctxText.write(to: f, atomically: true, encoding: .utf8) } catch {
-                return .failure(.message("could not write \(f.path): \(error.localizedDescription)", file: nil))
+        if await gate.isFull { onWaiting(true) }
+        await gate.acquire()
+        onWaiting(false)
+        let result = await attempts(text, engine: engine, thread: thread, stub: stub, claude: claude, env: env, onAttempt: onAttempt)
+        await gate.release()
+        return result
+    }
+
+    private static func attempts(_ text: String, engine: GrammarEngine, thread: ThreadContext?, stub: String?, claude: String?, env: [String: String],
+                                 onAttempt: @escaping @MainActor (Int) -> Void) async -> Result<Reply, GrammarFailure> {
+        var attempt = 1
+        while true {
+            if Task.isCancelled { return .failure(.cancelled) }
+            onAttempt(attempt)
+            let r: Result<String, GrammarFailure>
+            if let stub { r = await stubAttempt(stub, text: text, thread: thread, attempt: attempt, env: env, engine: engine) }
+            else { r = await attemptClaude(claude!, text: text, engine: engine, thread: thread, env: env) }
+            switch r {
+            case .success(let out): return .success(Reply(text: out, way: stub != nil ? "stub" : "claude -p", attempts: attempt))
+            case .failure(let f):
+                if Task.isCancelled { return .failure(.cancelled) }
+                if f.autoRetry, attempt < GrammarDirect.maxAttempts {
+                    Log.info("grammar", "attempt \(attempt) failed (\(f.kind.rawValue): \(f.detail)): trying once more")
+                    attempt += 1
+                    continue
+                }
+                return .failure(f)
             }
-            ctxFile = f
         }
-        defer { if let ctxFile { try? FileManager.default.removeItem(at: ctxFile) } }
-        let request = GrammarFast.request(file: file.path, note: note, context: ctxFile?.path)
-        let quiet: @Sendable (String) -> Void = { _ in }
-        if let mode = stubMode {
-            try? request.write(to: folder.appendingPathComponent("last-request.txt"), atomically: true, encoding: .utf8)
-            if ctxFile != nil { try? ctxText.write(to: folder.appendingPathComponent("last-context.md"), atomically: true, encoding: .utf8) }
-            else { try? FileManager.default.removeItem(at: folder.appendingPathComponent("last-context.md")) }
-            let fixed = text.replacingOccurrences(of: "teh", with: "the").replacingOccurrences(of: "recieve", with: "receive")
-            let out: String
-            if mode == "stub-fail" { return .failure(.message("claude -p (\(engine.title)) failed (exit 1): could not reach the API (offline?)", file: nil)) }
-            if mode == "stub-preface" { out = "Here's the polished text:\n" + text }
-            else if mode == "stub-md" { out = "## Status\n\n" + fixed + "\n\n- Done: the draft\n- Next: the review\n- Later: the release" }
-            else if mode == "stub-leak", let thread { out = fixed + "\n\n---\n\n" + thread.text }   // echoes the thread under the reply: stripped
-            else if mode == "stub-copy", let thread { out = fixed + "\n\n" + thread.text }            // copies it into the reply: refused
-            else if thread != nil { out = "Hi,\n\n" + fixed + "\n\nThanks" }                          // notes → a longer reply
-            else { out = fixed }
-            let extra = Double(ProcessInfo.processInfo.environment["LENS_GRAMMAR_STUB_DELAY"] ?? "") ?? 0   // tests: a slow run to close the window on
-            try? await Task.sleep(for: .milliseconds(300 + Int(extra * 1000)))
-            try? out.write(to: file, atomically: true, encoding: .utf8)
-            return .success(Reply(file: file, text: out, way: "stub", warm: true))
+    }
+
+    /// One `claude -p` run.
+    private static func attemptClaude(_ claude: String, text: String, engine: GrammarEngine, thread: ThreadContext?, env: [String: String]) async -> Result<String, GrammarFailure> {
+        let system = GrammarDirect.systemPrompt(base: promptMarkdown())
+        let message = GrammarDirect.userMessage(text: text, thread: thread)
+        let timeout = GrammarDirect.timeout(forChars: text.count + (thread?.text.count ?? 0), environment: env)
+        let out = await ClaudeProcess.run(path: claude, args: GrammarDirect.arguments(model: engine, systemPrompt: system),
+                                          env: GrammarDirect.environment(from: env), stdin: Data(message.utf8), timeout: timeout)
+        if out.cancelled { return .failure(.cancelled) }
+        if out.spawnFailed { return .failure(.missingClaude) }
+        return GrammarDirect.interpret(stdout: out.stdout, stderr: out.stderr, exitCode: out.status, signaled: out.signaled, timedOut: out.timedOut, timeout: timeout)
+    }
+
+    /// The test stub: no process, same answers and failures.
+    private static func stubAttempt(_ mode: String, text: String, thread: ThreadContext?, attempt: Int, env: [String: String], engine: GrammarEngine) async -> Result<String, GrammarFailure> {
+        let dir = URL(fileURLWithPath: env["LENS_GRAMMAR_STUB_DIR"] ?? "/tmp/lens-grammar-stub")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try? GrammarDirect.userMessage(text: text, thread: thread).write(to: dir.appendingPathComponent("last-message.txt"), atomically: true, encoding: .utf8)
+        try? GrammarDirect.systemPrompt(base: promptMarkdown()).write(to: dir.appendingPathComponent("last-system.txt"), atomically: true, encoding: .utf8)
+        try? GrammarDirect.arguments(model: engine, systemPrompt: "…").joined(separator: "\n").write(to: dir.appendingPathComponent("last-args.txt"), atomically: true, encoding: .utf8)
+        try? "\(attempt)".write(to: dir.appendingPathComponent("last-attempt.txt"), atomically: true, encoding: .utf8)
+        let extra = Double(env["LENS_GRAMMAR_STUB_DELAY"] ?? "") ?? 0
+        do { try await Task.sleep(for: .milliseconds(300 + Int(extra * 1000))) } catch { return .failure(.cancelled) }
+        let fixed = text.replacingOccurrences(of: "teh", with: "the").replacingOccurrences(of: "recieve", with: "receive")
+        switch mode {
+        case "stub-fail", "stub-offline": return .failure(GrammarDirect.classify("could not reach the API (offline?)"))
+        case "stub-signedout": return .failure(GrammarDirect.classify("Not logged in · Please run /login"))
+        case "stub-fail-once": if attempt == 1 { return .failure(GrammarDirect.classify("connection error: socket hang up")) }
+        case "stub-hang":
+            let t = GrammarDirect.timeout(forChars: text.count, environment: env)
+            do { try await Task.sleep(for: .seconds(t)) } catch { return .failure(.cancelled) }
+            return .failure(.timeout(seconds: t))
+        default: break
         }
-        guard let claude = Executor.findExecutable("claude") else {
-            return .failure(.message("needs claude on PATH", file: file))
+        if mode == "stub-preface" { return .success("Here's the polished text:\n" + text) }
+        if mode == "stub-md" { return .success("## Status\n\n" + fixed + "\n\n- Done: the draft\n- Next: the review\n- Later: the release") }
+        if mode == "stub-leak", let thread { return .success(fixed + "\n\n---\n\n" + thread.text) }   // echoes the thread under the reply: stripped
+        if mode == "stub-copy", let thread { return .success(fixed + "\n\n" + thread.text) }          // copies it into the reply: refused
+        if thread != nil { return .success("Hi,\n\n" + fixed + "\n\nThanks") }                         // notes → a longer reply
+        return .success(fixed)
+    }
+
+    /// What Test Claude sends: one tiny fixed sample; never enters the history.
+    static let testSample = "teh cat sat on the mat"
+
+    /// Test Claude: a tiny fixed sample through the same path. Returns the outcome (also saved as the last result, marked as a test).
+    static func test(engine: GrammarEngine) async -> GrammarLastResult {
+        let t0 = Date()
+        let r = await polish(testSample, engine: engine)
+        let secs = Date().timeIntervalSince(t0)
+        var last: GrammarLastResult
+        switch r {
+        case .success(let reply):
+            switch GrammarFast.check(original: testSample, result: reply.text) {
+            case .ok: last = GrammarLastResult(model: engine.title, seconds: secs, ok: true, test: true, attempts: reply.attempts)
+            case .refused(let why): last = GrammarLastResult(model: engine.title, seconds: secs, ok: false, reason: "the answer was refused: \(why)", test: true, attempts: reply.attempts)
+            }
+        case .failure(let f):
+            last = GrammarLastResult(model: engine.title, seconds: secs, ok: false, reason: f.message, test: true)
         }
-        let cmd = "cd \(Template.quote(folder.path)) && \(Template.quote(claude)) " + GrammarFast.claudeArgs(file: file.path, note: note, model: engine, context: ctxFile?.path).map(Template.quote).joined(separator: " ")
-        let r = await Runner.run(cmd, env: ProcessInfo.processInfo.environment, timeout: 180, onOutput: quiet)
-        if let ctxFile, (try? String(contentsOf: ctxFile, encoding: .utf8)) != ctxText {
-            return .failure(.message("the agent changed the thread file (only your text may be edited)", file: file))
+        last.save()
+        Log.info("grammar", "Test Claude (\(engine.title)): \(last.line())")
+        return last
+    }
+
+    /// The last polish or test: the one line Grammar ⚙, ⌘K and `Lens doctor` show.
+    static func lastLine() -> String { GrammarLastResult.load()?.line() ?? GrammarLastResult.none }
+
+    /// Every claude Lens started is killed when Lens quits (no child process left behind).
+    static func killAllChildren() { ChildRegistry.shared.killAll() }
+}
+
+// MARK: running claude
+
+/// Every live claude child (each in its own process group), so a quit or a cancel can leave none behind.
+final class ChildRegistry: @unchecked Sendable {
+    static let shared = ChildRegistry()
+    private let lock = NSLock()
+    private var groups = Set<pid_t>()
+    private var closed = false   // Lens is quitting: a retry or a test that starts a claude now has it killed at once
+    var count: Int { lock.lock(); defer { lock.unlock() }; return groups.count }
+    func add(_ p: pid_t) { lock.lock(); groups.insert(p); let late = closed; lock.unlock(); if late { kill(-p, SIGKILL) } }
+    func remove(_ p: pid_t) { lock.lock(); groups.remove(p); lock.unlock() }
+    func killAll() {
+        lock.lock(); closed = true; let all = groups; lock.unlock()
+        for p in all { kill(-p, SIGKILL) }
+    }
+}
+
+struct ProcessOutcome {
+    var stdout = "", stderr = ""
+    var status: Int32 = -1
+    var signaled = false, timedOut = false, cancelled = false, spawnFailed = false
+}
+
+/// Runs an executable with stdin data, collects stdout / stderr, ends it after `timeout` or when the task is cancelled: the whole process
+/// group is killed (claude may have children) and reaped. Usage: `await ClaudeProcess.run(path:args:env:stdin:timeout:)`.
+enum ClaudeProcess {
+    private final class Job: @unchecked Sendable {
+        let lock = NSLock()
+        var pid: pid_t = 0
+        var cancelled = false
+        var timedOut = false
+        func cancel() {
+            lock.lock(); cancelled = true; let p = pid; lock.unlock()
+            if p > 0 { kill(-p, SIGKILL) }
         }
-        guard r.status == 0, let out = try? String(contentsOf: file, encoding: .utf8) else {
-            return .failure(.message("claude -p (\(engine.title)) failed (exit \(r.status)): \(AppContext.short(r.stderr.isEmpty ? r.stdout : r.stderr, 200))", file: file))
+        func timeout() {
+            lock.lock(); timedOut = true; let p = pid; lock.unlock()
+            if p > 0 { kill(-p, SIGKILL) }
         }
-        return .success(Reply(file: file, text: out, way: "claude -p", warm: false))
+    }
+
+    static func run(path: String, args: [String], env: [String: String], stdin: Data, timeout: TimeInterval) async -> ProcessOutcome {
+        let job = Job()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { (c: CheckedContinuation<ProcessOutcome, Never>) in
+                DispatchQueue.global(qos: .userInitiated).async { c.resume(returning: execute(job, path: path, args: args, env: env, stdin: stdin, timeout: timeout)) }
+            }
+        } onCancel: { job.cancel() }
+    }
+
+    private static func execute(_ job: Job, path: String, args: [String], env: [String: String], stdin: Data, timeout: TimeInterval) -> ProcessOutcome {
+        var out = ProcessOutcome()
+        var inP: [Int32] = [0, 0], outP: [Int32] = [0, 0], errP: [Int32] = [0, 0]
+        guard pipe(&inP) == 0, pipe(&outP) == 0, pipe(&errP) == 0 else { out.spawnFailed = true; return out }
+        // close-on-exec everywhere: a claude started at the same moment never inherits this one's pipe ends (its EOF would wait for it)
+        for fd in inP + outP + errP { _ = fcntl(fd, F_SETFD, FD_CLOEXEC) }
+        _ = fcntl(inP[1], F_SETNOSIGPIPE, 1)
+
+        var fa: posix_spawn_file_actions_t?
+        posix_spawn_file_actions_init(&fa)
+        posix_spawn_file_actions_adddup2(&fa, inP[0], 0)
+        posix_spawn_file_actions_adddup2(&fa, outP[1], 1)
+        posix_spawn_file_actions_adddup2(&fa, errP[1], 2)
+        posix_spawn_file_actions_addchdir_np(&fa, NSTemporaryDirectory())
+        var attr: posix_spawnattr_t?
+        posix_spawnattr_init(&attr)
+        posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETPGROUP))
+        posix_spawnattr_setpgroup(&attr, 0)
+        defer { posix_spawn_file_actions_destroy(&fa); posix_spawnattr_destroy(&attr) }
+
+        let argv: [UnsafeMutablePointer<CChar>?] = ([path] + args).map { strdup($0) } + [nil]
+        let envp: [UnsafeMutablePointer<CChar>?] = env.map { strdup("\($0.key)=\($0.value)") } + [nil]
+        defer { argv.forEach { free($0) }; envp.forEach { free($0) } }
+
+        var pid: pid_t = 0
+        let rc = posix_spawn(&pid, path, &fa, &attr, argv, envp)
+        close(inP[0]); close(outP[1]); close(errP[1])
+        guard rc == 0 else {
+            close(inP[1]); close(outP[0]); close(errP[0])
+            out.spawnFailed = true
+            return out
+        }
+        ChildRegistry.shared.add(pid)
+        job.lock.lock(); job.pid = pid; let already = job.cancelled; job.lock.unlock()
+        if already { kill(-pid, SIGKILL) }
+
+        let group = DispatchGroup()
+        final class Sink: @unchecked Sendable {   // filled as it arrives, so what was read is there even if the pipe never closes
+            private let lock = NSLock(); private var acc = Data()
+            func add(_ b: UnsafeRawBufferPointer) { lock.lock(); acc.append(contentsOf: b); lock.unlock() }
+            var data: Data { lock.lock(); defer { lock.unlock() }; return acc }
+        }
+        let outSink = Sink(), errSink = Sink()
+        func drain(_ fd: Int32, _ sink: Sink) {
+            group.enter()
+            DispatchQueue.global().async {
+                var buf = [UInt8](repeating: 0, count: 65536)
+                while true {
+                    let n = read(fd, &buf, buf.count)
+                    if n > 0 { buf.withUnsafeBytes { sink.add(UnsafeRawBufferPointer(rebasing: $0[0..<n])) } } else if n < 0 && errno == EINTR { continue } else { break }
+                }
+                close(fd)
+                group.leave()
+            }
+        }
+        drain(outP[0], outSink)
+        drain(errP[0], errSink)
+        let inW = inP[1]
+        group.enter()
+        DispatchQueue.global().async {
+            stdin.withUnsafeBytes { raw in
+                var off = 0
+                while off < raw.count {
+                    let n = write(inW, raw.baseAddress! + off, raw.count - off)
+                    if n > 0 { off += n } else if n < 0 && errno == EINTR { continue } else { break }
+                }
+            }
+            close(inW)
+            group.leave()
+        }
+
+        let timer = DispatchSource.makeTimerSource(queue: .global())
+        timer.schedule(deadline: .now() + timeout)
+        timer.setEventHandler { job.timeout() }
+        timer.resume()
+
+        var st: Int32 = 0
+        while waitpid(pid, &st, 0) < 0 && errno == EINTR {}
+        timer.cancel()
+        kill(-pid, SIGKILL)   // anything claude left running in its group goes with it (also lets the pipes reach EOF)
+        ChildRegistry.shared.remove(pid)
+        _ = group.wait(timeout: .now() + 2)   // claude is gone; a helper that left the group and holds the pipe open can't keep the polish waiting
+
+        out.stdout = String(decoding: outSink.data, as: UTF8.self)
+        out.stderr = String(decoding: errSink.data, as: UTF8.self)
+        let sig = st & 0x7f
+        out.signaled = sig != 0 && sig != 0x7f
+        out.status = out.signaled ? -sig : (st >> 8) & 0xff
+        job.lock.lock(); out.timedOut = job.timedOut; out.cancelled = job.cancelled; job.lock.unlock()
+        return out
     }
 }
 
 /// Grammar fast's prompt for the Claude engines: `grammar-prompt.md` in ~/external/lens (yours, made by "Edit Grammar Prompt…"),
-/// else the bundled `grammar-agent/CLAUDE.md`. Delete the file to get the default back.
+/// else the bundled `grammar-prompt/prompt.md`. Delete the file to get the default back. The fixed output contract
+/// (`GrammarDirect.contract`) is appended to either, so an older prompt that talks about files still works.
 /// Usage: `GrammarPrompt.ensureUserFile(); TextFiles.open(GrammarPrompt.userURL)`
 enum GrammarPrompt {
     static var userURL: URL { Config.url.deletingLastPathComponent().appendingPathComponent("grammar-prompt.md") }
@@ -167,8 +309,8 @@ enum GrammarPrompt {
     static let header = "<!-- Lens: the prompt Grammar fast gives Sonnet and Haiku. Edit it freely; it applies on the next polish. Delete this file to restore the built-in default. -->\n"
 
     static var bundledText: String {
-        if let b = Bundle.main.resourceURL?.appendingPathComponent("grammar-agent/CLAUDE.md"), let t = try? String(contentsOf: b, encoding: .utf8) { return t }
-        return "The built-in grammar prompt was not found in the app."
+        if let b = Bundle.main.resourceURL?.appendingPathComponent("grammar-prompt/prompt.md"), let t = try? String(contentsOf: b, encoding: .utf8) { return t }
+        return "Polish the text. Fix spelling, grammar and punctuation; keep the writer's voice. Reply with only the polished text."
     }
     static func currentText() -> String {
         if let t = try? String(contentsOf: userURL, encoding: .utf8), !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return t }

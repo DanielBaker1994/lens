@@ -8,16 +8,15 @@ import Testing
         DoctorReport(accessibility: ax,
                      mdgenPath: mdgen, rexPath: rex,
                      settings: .init(exists: settings, actionCount: 12, errors: errors),
-                     dictionaryWords: 3, ssh: .init(iniExists: true, iniHosts: 2, iniFolders: 5, sshConfigHosts: 7),
+                     ssh: .init(iniExists: true, iniHosts: 2, iniFolders: 5, sshConfigHosts: 7),
                      hotkey: "⌃⌥⇧⌘Space")
     }
 
     @Test func healthyReportText() {
         let t = DoctorReport.formatText(report())
         #expect(t.contains("granted"))
-        #expect(t.contains("mdgen /bin/mdgen + rex /bin/rex"))
+        #expect(t.contains("mdgen") && t.contains("/bin/mdgen") && t.contains("/bin/rex"))
         #expect(t.contains("12 actions"))
-        #expect(t.contains("3 words"))
         #expect(t.contains("2 ssh.ini host(s), 5 folder(s), 7 in ~/.ssh/config"))
         #expect(t.contains("⌃⌥⇧⌘Space"))
         #expect(!t.contains("Apple AI") && !t.contains("benchmark"))
@@ -37,10 +36,10 @@ import Testing
     @Test func missingPiecesAreNamed() {
         let t = DoctorReport.formatText(report(ax: false, mdgen: nil, rex: nil, errors: ["line 3: bad"], settings: true))
         #expect(t.contains("Lens permissions"))
-        #expect(t.contains("Haiku writing actions need mdgen + rex"))
+        #expect(t.contains("mdgen") && t.contains("not found"))
         #expect(t.contains("1 error(s)"))
         #expect(t.contains("line 3: bad"))
-        #expect(!report(rex: nil).haikuReady)
+        #expect(!t.contains("Haiku ") && !t.contains("mdgen + rex"), "the old Haiku = mdgen + rex line is gone")
     }
 
     /// SSH to server…: Rex, the [rc] files, and sshpass for [pam] servers are named when missing.
@@ -65,7 +64,7 @@ import Testing
         let data = try JSONEncoder().encode(report())
         let obj = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
         #expect(obj["hotkey"] as? String == "⌃⌥⇧⌘Space")
-        #expect(obj["dictionaryWords"] as? Int == 3)
+        #expect(obj["dictionaryWords"] == nil)
     }
 }
 
@@ -114,7 +113,7 @@ import Testing
 
     @Test func doctorUsesTheAppsState() {
         var r = DoctorReport(accessibility: false, mdgenPath: nil, rexPath: nil,
-                             settings: .init(exists: true, actionCount: 1, errors: []), dictionaryWords: 0,
+                             settings: .init(exists: true, actionCount: 1, errors: []),
                              ssh: .init(iniExists: true, iniHosts: 0, iniFolders: 0, sshConfigHosts: 0), hotkey: "")
         r.appRunning = false
         #expect(DoctorReport.formatText(r).contains("Lens is not running: permissions unknown"))

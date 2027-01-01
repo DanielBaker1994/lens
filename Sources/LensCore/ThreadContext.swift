@@ -33,8 +33,6 @@ public struct ThreadContext: Equatable, Sendable {
         let t = (windowTitle ?? "").trimmingCharacters(in: .whitespaces).lowercased()
         return ["new message", "untitled", "(no subject)", "new email", "new mail"].contains { t == $0 || t.hasPrefix($0 + " ") || t.hasPrefix($0 + "-") || t.hasPrefix($0 + " -") || t.hasPrefix($0 + " –") }
     }
-    /// the one extra file the agent reads for how to use the context (`Resources/grammar-agent/thread-context.md`)
-    public static let instructionsFile = "thread-context.md"
     public static let trimmedNote = "older messages trimmed"
     public static let tip = "Thread context needs Sonnet or Haiku"
     public static let previewTitle = "Thread context · what is sent with your text"
@@ -226,10 +224,17 @@ public struct ThreadContext: Equatable, Sendable {
     static func words(_ n: Int) -> String {
         n >= 1000 ? String(format: "%.1fk words", Double(n) / 1000) : "\(n) word\(n == 1 ? "" : "s")"
     }
+    /// Which thread this is: a stable hash of its text (FNV-1a), kept in the history instead of the thread itself.
+    public var key: String { Self.hashKey(text) }
+    static func hashKey(_ text: String) -> String {
+        var h: UInt64 = 0xcbf29ce484222325
+        for b in text.utf8 { h = (h ^ UInt64(b)) &* 0x100000001b3 }
+        return String(h, radix: 16)
+    }
 
     /// The file the agent reads (`ctx-<ts>.md`): a few facts about the owner and the source, then the thread, newest first.
     public var fileText: String {
-        var head = "# Thread context (read only: never edit this file)\n\n"
+        var head = "# Thread context (read only: never return it)\n\n"
         head += "- Owner (\"you\" in the thread, the person you write the reply for): " + (owner.isEmpty ? "not known: work it out from the thread" : owner) + "\n"
         head += "- Source: \(source.rawValue)" + (source == .composeQuote ? " (the quoted chain under the reply being written)" : " (the message open in the reading pane)") + "\n"
         if let n = messageCount { head += "- Messages: \(n), newest first\n" }

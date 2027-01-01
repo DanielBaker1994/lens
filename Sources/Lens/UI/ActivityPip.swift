@@ -10,7 +10,7 @@ import SwiftUI
 final class ActivityPip {
     /// the orb's frame on screen (Cocoa coordinates), nil when the orb is hidden
     var orbFrame: () -> NSRect? = { nil }
-    /// true while something covers the orb (the popup, the review drawer)
+    /// true while something covers the orb (the popup)
     var suppressed: () -> Bool = { false }
     var onClick: (() -> Void)?
 

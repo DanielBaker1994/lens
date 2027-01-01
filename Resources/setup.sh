@@ -69,7 +69,7 @@ check() {
     if PATH="$check_path" command -v mdgen >/dev/null 2>&1; then ok "mdgen found (Copy for Email)"; else warn "mdgen not found: Grammar fast's Copy for Email is off (Markdown email HTML)"; fi
     if PATH="$check_path" command -v rex >/dev/null 2>&1 || [ -x "$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex" ] || [ -x "/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex" ]; then ok "rex found (Haiku writing actions, terminal cwd/ssh, SSH to server…, Pane Shot)"; else warn "rex not found: Haiku writing actions (mdgen polish), terminal cwd/ssh inference, SSH to server… and Pane Shot are off (install Rex.app)"; fi
     local dir="$HOME/external/lens" f
-    for f in ssh.ini dictionary.txt; do
+    for f in ssh.ini; do
         if [ -f "$dir/$f" ]; then ok "~/external/lens/$f"; else warn "~/external/lens/$f not created yet (optional; Lens writes it when first used)"; fi
     done
     return "$rc"

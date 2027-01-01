@@ -87,39 +87,15 @@ Each row is tied to an app and a situation. Lens looks at:
 
 ---
 
-## 3. How the writing rows behave (Outlook and Webex)
+## 3. How writing works (one way: Grammar fast…)
 
-These rules apply to Fix spelling and grammar, Rewrite as… and your own prompts.
-
-- **Your part only.** In a reply, Lens splits the message at the reply header. Only the text above it (your part)
-  is sent to the agent and replaced. The quoted thread is never sent for rewriting and never pasted over.
-- **The agent.** Lens runs `mdgen polish` (your existing pipeline; Claude via your mdgen email agent) with a
-  per-row instruction. Then, for Outlook, `mdgen email` turns the result into Outlook formatting (HTML) so bold,
-  lists, links and paragraphs survive the paste. Typical time: 6–9 s for a rewrite plus about 1–3 s for the HTML.
-- **Paragraphs.** Web editors report each typed line as one line break; Lens sends them as paragraphs so the
-  rewrite and the Outlook formatting keep your paragraph structure.
-- **Preview.** Shows the result with Diff (red removed, green added) or Final. ⏎ = Replace in app, ⌘C = copy
-  (with Outlook formatting), Esc = back. Fix spelling and grammar skips the preview on a fresh message (no quoted
-  thread) and pastes straight away; on replies it shows the preview.
-- **Fix spelling and grammar changes only the words that changed.** Lens selects each corrected word in place and
-  types the fix (no clipboard), last first, so your paragraphs, fonts, links and signature stay exactly as they were.
-  Each selection is confirmed against the expected word before typing; if one can't be confirmed, Lens stops and puts
-  the fully fixed text on the clipboard.
-- **Plain text stays plain.** Outlook HTML (`mdgen email`) is used only when your text or the result is Markdown
-  (lists, **bold**, headings, links); otherwise the result is pasted as plain text in the app's own font.
-- **Putting it back** (Rewrite). Lens brings the app back to the front and selects exactly your part:
-  - plain text fields: by character range;
-  - Outlook Web / web editors: Chrome only accepts its own text markers, so Lens finds your part in the page text
-    by its first and last words and selects that, then checks the selection is exactly your text before pasting;
-  - a selection you made: Lens restores that selection (Chrome's own marker) before pasting.
-- **Safety checks before every paste.** Lens refuses to paste, leaves your text alone and puts the result on the
-  clipboard (with a plain message) when: the app is no longer in front; the focused element changed or is not
-  editable; your text changed while the agent ran; your selection reaches into the quoted thread; the reply
-  boundary is unclear; or your part could not be selected exactly.
-- **Undo.** After a replace, menu bar → Copy last pre-edit text puts your original text on the clipboard. ⌘Z in the
-  app also undoes the paste.
-- **Clipboard.** Lens saves your clipboard before it pastes and restores it afterwards (except where it says the
-  result is on the clipboard).
+- **Lens never watches what you type.** The live checker, its underlines, the fix popup and the Review Drawer were removed on
+  2027-01-01: they fought with the browser's own spell checker. Grammar fast… (§4.5b) runs only when you ask.
+- **Your part only.** In a reply, Lens takes the text above the reply header. The quoted thread is never polished, only read (Outlook).
+- **Nothing is typed into your mail.** The result stays in the window until you copy it.
+- **No session.** Each polish starts its own Claude and ends with it: nothing to find, reset or restart. ⚙ ▸ Test Claude checks it.
+- **Strip formatting and the two Paste rows** do write into the message: Lens first checks that the app, the field and the text are still
+  the same, else it leaves your text alone and puts the result on the clipboard.
 
 ---
 
@@ -130,25 +106,6 @@ tested. "Copy" = the Outlook Web copy in `Tests/fixtures/` (real Outlook Web mar
 
 ### 4.1 Outlook (Outlook Web in Chrome, Outlook desktop)
 
-#### Fix spelling and grammar
-- **Offered:** typing in a message body. Top row, so hyper+space then ⏎ runs it.
-- **You:** hyper+space (or the Lens button) → ⏎. On a reply: look at the preview → ⏎.
-- **Lens:** reads your part (or your selection) → grammar-only instruction ("fix spelling, grammar and punctuation
-  only; keep the wording, tone, length and every line break") → changes only the corrected words in place.
-- **Result:** fresh message: fixed straight away, no preview. Reply: diff preview, then the words are fixed in place;
-  formatting, signature and quoted thread untouched.
-- **Fails safe:** see section 3 (result on clipboard, your text untouched).
-- **Tested:** on the copy, reply and new message, through the real app.
-
-#### Rewrite as…
-- **Offered:** typing in a message body (second row).
-- **You:** pick it → type how it should change (shorter, more direct, decline politely, push back on the date) or
-  press ⏎ with nothing typed to polish (clear, professional, same meaning; fixed 2026-12-06: an empty ⏎ used to do
-  nothing) → preview → ⏎.
-- **Lens:** your part + your instruction → `mdgen polish` → Outlook formatting → replaces your part.
-- **Result:** the rewritten text in place; quoted thread untouched.
-- **Tested:** on the copy: "shorter, more direct" and an empty instruction on a reply.
-
 #### Grammar fast with Thread context (Outlook)
 - **Offered:** Grammar fast… with Outlook (desktop) or Outlook Web in front. Replaces the old "Draft reply from my notes" row.
 - **Lens reads (when the window opens):** the quoted chain under your text in the reply body, else the text of the message
@@ -156,9 +113,8 @@ tested. "Copy" = the Outlook Web copy in `Tests/fixtures/` (real Outlook Web mar
 - **You:** a chip **Thread context ⌘T** (on by default) and `Thread: 4 messages · Anna, Raj, you · 1.2k words`; click the line
   to see exactly what is sent. Type a finished draft, rough notes ("say yes to thursday, ask raj for the numbers") or nothing,
   then ⌘⏎.
-- **Lens:** writes the thread to a temporary file next to the request (`polish FILE with context CTXFILE`; the agent also reads
-  the bundled `thread-context.md`); only your text may be edited, the thread file must come back unchanged; the file is deleted
-  after the run.
+- **Lens:** sends the thread in its own `<thread>` tags in the same message as your text (on stdin, with the thread rules from
+  `GrammarDirect.threadRules`); no file is written. Only your text is polished; a reply that repeats the thread is refused.
 - **Result:** the reply body under the box (`Replied with thread · 2.4s · Sonnet · 4 messages`); never the quoted thread (a
   reply that repeats it is refused). ⌃C copies it, ⌘E opens it as an Outlook draft.
 - **Tested:** Outlook Web fixtures `#thread` and `#pane` with the stub agent; desktop Outlook untested.
@@ -173,13 +129,6 @@ tested. "Copy" = the Outlook Web copy in `Tests/fixtures/` (real Outlook Web mar
 - **Tested:** on the copy.
 
 ### 4.2 Webex
-
-#### Rewrite as…
-- **Offered:** typing a Webex message.
-- **You:** pick it → type an instruction, or ⏎ alone to polish → preview → ⏎.
-- **Lens:** rewrites the message keeping Webex markdown valid (lists, bold, code, links); no greeting or sign-off
-  added. The whole message is replaced; nothing is sent.
-- **Tested:** not in a signed-in Webex.
 
 #### Files in a chat…
 - **Offered:** in Webex, connected.
@@ -346,24 +295,35 @@ tested. "Copy" = the Outlook Web copy in `Tests/fixtures/` (real Outlook Web mar
 - **Grammar fast…** (Tools row 2; keywords grammar, fast, polish, fix, spelling, paste, clipboard, haiku, sonnet) opens
   the one 800 × 592 card: an engine strip **Sonnet ⌘1 · Haiku ⌘2** (remembered; Sonnet for everyone at first), a **Prompt ⌘P** pill, the text box (prefilled with the clipboard, all selected),
   **⌘⏎ polishes in the window**: a spinner with the engine's name, then the result under the text with
-  `Polished · 1.2s · Sonnet · 3 changes` (or the refusal inline; your text stays). **The clipboard stays as it is until you copy**:
+  `Polished · 1.2s · Sonnet · 3 changes`. While it runs the window shows `Polishing · Sonnet · 4 s [· attempt 2]` and a **Cancel** button;
+  an error is one plain sentence saying what to do, your text stays, and a **Retry** button (or `⌘K` ▸ `Retry`, `⌘⏎`) runs it again. **The clipboard stays as it is until you copy**:
   **Copy** (plain prose) or **Copy for Email** · **Copy for Webex** · **Copy Markdown** (a result with structure), made from the saved
-  result file; `⌃C` / `⌘⇧C` press the default for the app in front, `⌘C` while the result has the keyboard → `Copied ✓`. Tab moves text ↔ result,
+  result file; `⌃C` / `⌘⇧C` press the default for the app in front, `⌘C` while the result has the keyboard → `Copied ✓`. Tab does nothing (never types a tab over the text),
   `⌘E` opens the polished text as an Outlook draft, Esc closes the prompt view, then goes back.
-- `⌘P` shows the prompt the engine follows (Sonnet / Haiku: `grammar-agent/CLAUDE.md`, or your `grammar-prompt.md`), read-only.
+- `⌘P` shows the prompt the engine follows (Sonnet / Haiku: the bundled `grammar-prompt/prompt.md`, or your `~/external/lens/grammar-prompt.md`), read-only.
 - `⌘H` opens a slim history rail on the left (30 newest polishes, `~/Library/Application Support/lens/grammar-history.json`):
   click one to get its text, result and engine back (copy it, or re-polish with another engine); `+ New` (`⌘N`) starts afresh.
 - The orb (and the pip) show working, then a **green ✓** (red ✕ on failure) until you next use Lens or 2 minutes. A polish that
   lands after you closed the window shows a toast and waits in the history.
-- The agent: headless Sonnet (or Haiku) with its own rules, `Contents/Resources/grammar-agent/CLAUDE.md` +
-  `.claude/settings.json`, copied to `~/Library/Application Support/Lens/grammar-agent/` (rebuilt whenever the bundle's
-  copy differs). Run with `claude -p` in that folder (no warm agent).
-  Per request: a new file `req-*.md` there, `polish FILE`, Lens reads the file back; `/clear` before each.
+- The engine (2026-12-31: direct and stateless): one fresh `claude -p` per polish (`GrammarAgent`, `GrammarDirect`), started with `posix_spawn`
+  (no shell string from your text). Your text goes on stdin inside `<text>` tags (a closing tag in the text is escaped and restored), the
+  email thread in its own `<thread>` tags, the answer comes back as `--output-format json`. The prompt in force is the system prompt, with a
+  fixed output contract appended; tools, MCP, slash commands, sessions and settings are off. No warm process, no request files, no agent
+  folder, no `~/.claude.json` write; about 1.3 s instead of 5.6–6.1 s. The old `~/Library/Application Support/Lens/grammar-agent/` folder is
+  obsolete and is not deleted by Lens (you can remove it).
+- Never stuck: a timeout of 30 s + 1 s per 100 characters (max 120 s); one automatic retry only for timeout / network / crash (never for not
+  signed in, usage limit, missing claude or a refused result). Runs are independent, up to 3 at once (more wait, and the window says so); a
+  late result never shows under another entry's text. Cancel, quitting Lens or a timeout leave no `claude` process and no entry stuck on running.
+- Clean history: opening the window with the clipboard and closing it unchanged saves nothing; the same source text again updates its entry and
+  moves it to the top (no duplicate); 30 entries, drafts expire after 48 h. Clipboard text marked concealed or transient (password managers)
+  is not loaded into the box, and the window says so.
+- Status and checks: the Grammar ⚙ menu and `⌘K` show the last result (`Last polish: Sonnet · 1.3 s · ok · 2 min ago`, kept in
+  `~/Library/Application Support/lens/grammar-last.json`), **Test Claude** (a tiny fixed sample: the time or the exact problem, never in the
+  history) and **Show Files** (the saved results folder). `Lens doctor`: `Grammar fast`, `Grammar session`, `Grammar last`, `mdgen`.
 - Guard before the clipboard changes: one wrapping ``` fence or pair of quotes is stripped; a preface ("Here's",
   "Sure", "I've", "Polished") the text did not have, front matter, or a result under 50 % / over 150 % of the length
-  (texts over 40 characters) is refused: the clipboard keeps the original, the orb turns red, Activity says why and
-  names the agent's file.
-- Test stub: `LENS_GRAMMAR_AGENT=stub` (fixes "teh") or `stub-preface` (writes a preface: the guard refuses it).
+  (texts over 40 characters) is refused: the clipboard keeps the original, the orb turns red and Activity says why.
+- Test switches: `LENS_GRAMMAR_AGENT=stub` (fixes "teh"), `stub-preface` (writes a preface: the guard refuses it), `stub-md`, `stub-fail`, `stub-offline`, `stub-signedout`, `stub-hang`, `stub-fail-once`, `stub-leak`, `stub-copy`; `LENS_CLAUDE=/path` runs that executable instead of `claude`; `LENS_GRAMMAR_TIMEOUT=3` (seconds).
 
 ---
 

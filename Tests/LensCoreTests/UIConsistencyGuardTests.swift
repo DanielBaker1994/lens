@@ -19,7 +19,6 @@ struct UIConsistencyGuardTests {
     static let doc = read("docs/UI-SURFACES.md")
     static let lensApp = read("Sources/Lens/App/LensApp.swift")
     static let appButton = read("Sources/Lens/UI/AppButton.swift")
-    static let drawer = read("Sources/Lens/UI/ReviewDrawer.swift")
 
     /// The `{ … }` body of the first `func name(` in `source` (brace-matched), or nil.
     static func body(of name: String, in source: String) -> String? {
@@ -86,17 +85,29 @@ struct UIConsistencyGuardTests {
         }
     }
 
-    /// UI audit F12: the Review Drawer is reachable from the keyboard: palette row 1 (the menu bar no longer lists front-app rows).
-    @Test func reviewRowLeadsPaletteAndGroupC() {
-        let actions = ActionConfig.load(user: nil).actions
-        guard let review = actions.first(where: { $0.id == "review-issues" }) else { Issue.record("no review-issues action"); return }
-        #expect(review.run == DefaultActions.reviewIssuesRun)
-        #expect(review.needs == AppContext.writingIssuesCapability)
-        for a in actions where a.id != review.id && !Set(a.apps).isDisjoint(with: review.apps) {
-            #expect(review.priority > a.priority, "`review-issues` must outrank `\(a.id)` (row 1 in email / Webex)")
+    /// The live checker is gone everywhere (2026-12-31): nothing watches text typed in another app, no underline, popup or drawer.
+    @Test func theLiveCheckerIsGone() {
+        let root = Self.root
+        for gone in ["Sources/Lens/UI/ReviewDrawer.swift", "Sources/Lens/UI/IssuePopover.swift", "Sources/Lens/Core/WritingChecker.swift", "Sources/Lens/Core/PersonalDictionary.swift",
+                     "Sources/LensCore/WritingRules.swift", "Sources/LensCore/ProtectedText.swift", "Sources/LensCore/DictionaryFile.swift", "Sources/LensCore/UnderlineLayout.swift"] {
+            #expect(!FileManager.default.fileExists(atPath: root.appending(path: gone).path), "\(gone) is back")
         }
-        #expect(DefaultActions.reviewTitle(1) == "Review 1 issue" && DefaultActions.reviewTitle(4) == "Review 4 issues")
+        let ids = Set(ActionConfig.load(user: nil).actions.map(\.id))
+        #expect(!ids.contains("review-issues"), "the Review issues row is gone")
+        let names = ["WritingChecker", "WritingRules", "ReviewDrawer", "IssuePopover", "UnderlinePanel", "PersonalDictionary", "writing-issues", "grammarBadge", "pauseChecking",
+                     "resumeChecking", "fromDrawer", "handleDrawerTab", "dismissForSession", "applyBatchIssues", "addIssueWordToDictionary", "setTextNotifications"]
+        for f in ["Sources/Lens/App/LensApp.swift", "Sources/Lens/App/LensApp+Recent.swift", "Sources/Lens/UI/AppButton.swift", "Sources/Lens/UI/GrammarBadge.swift", "Sources/Lens/UI/Palette.swift",
+                  "Sources/Lens/Core/AXTracker.swift", "Sources/Lens/Support/Config.swift", "Sources/Lens/Support/Doctor.swift", "Sources/LensCore/DefaultActions.swift", "Sources/LensCore/LensKeys.swift"] {
+            let text = Self.read(f)
+            for n in names { #expect(!text.contains(n), "\(f) still has `\(n)`") }
+        }
+        // nothing watches typing: no text-change notifications, no typing timer, no hover / scroll monitors in the orb or the tracker
+        let tracker = Self.read("Sources/Lens/Core/AXTracker.swift"), orb = Self.appButton
+        for n in ["kAXValueChangedNotification", "kAXSelectedTextChangedNotification", "valueChanged", "selectionChanged"] { #expect(!tracker.contains(n), "AXTracker watches text: `\(n)`") }
+        for n in ["typingTimer", "typingDebounce", "addGlobalMonitorForEvents", "scrollMonitor", "hoverMonitor", "kAXValueAttribute", "WritingIssue", "UnderlineLayout"] { #expect(!orb.contains(n), "the orb still has `\(n)`") }
+        #expect(!KeyScope.allCases.map(\.rawValue).contains("review") && !KeyScope.allCases.map(\.rawValue).contains("here"), "no drawer-only key scope")
     }
+
 
     /// UI audit F16: the glossary names each concept once, and the surfaces use its words.
     @Test func glossaryNamesEachConceptOnce() {
@@ -183,14 +194,13 @@ struct UIConsistencyGuardTests {
     }
 
     @Test func fixWritingIsNamedNowhere() {
-        for f in ["Sources/Lens/App/LensApp.swift", "Sources/Lens/UI/ReviewDrawer.swift", "Sources/Lens/UI/AppButton.swift", "Sources/Lens/UI/Palette.swift",
+        for f in ["Sources/Lens/App/LensApp.swift", "Sources/Lens/UI/AppButton.swift", "Sources/Lens/UI/Palette.swift",
                   "Sources/LensCore/DefaultActions.swift", "Sources/LensCore/GrammarFast.swift", "Sources/LensCore/LensKeys.swift", "docs/UI-SURFACES.md", "README.md"] {
             let text = Self.read(f)
             #expect(!text.contains("Fix Writing…") && !text.contains("fixWriting") && !text.contains("fix-writing"), "\(f) still names Fix Writing…")
         }
-        // the orb and the Review Drawer keep ONE entry, named Grammar fast…
+        // the orb keeps ONE entry, named Grammar fast…
         #expect(Self.read("Sources/Lens/UI/AppButton.swift").contains("add(GrammarFast.title, #selector(ctxGrammarFast))"))
-        #expect(Self.read("Sources/Lens/UI/ReviewDrawer.swift").contains("title: GrammarFast.title"))
     }
 
     /// 2026-12-23: grammar never writes into another app. No Replace, no paste, no typing, no diff-accept, no Undo toast for a grammar result;
@@ -215,9 +225,9 @@ struct UIConsistencyGuardTests {
             #expect(a.run == GrammarFast.run, "\(a.id) opens the Grammar fast window")
         }
         // the surfaces that start grammar all go through the one row
-        #expect(app.contains("button.onGrammarFast") && app.contains("reviewDrawer.onGrammarFast") && app.contains("startGrammar()"))
+        #expect(app.contains("button.onGrammarFast") && app.contains("startGrammar()"))
         for gone in ["Replace in Outlook", "Replace in Webex", "apple-fm-grammar", "onRunAppleFM", "onRunHaiku", "fix-grammar-email", "rewrite-email", "webex-rewrite"] {
-            for f in ["Sources/Lens/App/LensApp.swift", "Sources/Lens/UI/ReviewDrawer.swift", "Sources/Lens/UI/AppButton.swift", "Sources/Lens/UI/Palette.swift", "Sources/Lens/Core/Executor.swift", "Sources/LensCore/DefaultActions.swift"] {
+            for f in ["Sources/Lens/App/LensApp.swift", "Sources/Lens/UI/AppButton.swift", "Sources/Lens/UI/Palette.swift", "Sources/Lens/Core/Executor.swift", "Sources/LensCore/DefaultActions.swift"] {
                 #expect(!Self.read(f).contains(gone), "\(f) still has `\(gone)`")
             }
         }
@@ -225,6 +235,32 @@ struct UIConsistencyGuardTests {
         // every copy button is made from the result file
         let copy = Self.body(of: "copyGrammar", in: app) ?? ""
         #expect(copy.contains("GrammarResults.read") && copy.contains("Executor.outlookHTML(file:") && copy.contains("webexMarkdown"), "copy buttons are produced from the saved file")
+    }
+
+    /// 2026-12-31: Grammar fast is direct and stateless: one fresh `claude -p` per polish, text on stdin, no shell string, no files, no session.
+    @Test func grammarPolishIsDirectAndStateless() {
+        let agent = Self.read("Sources/Lens/Core/GrammarAgent.swift")
+        let code = agent.split(separator: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }.joined(separator: "\n")   // comments may say what it does not do
+        for bad in ["Runner.run", "/bin/sh", "\"-c\"", "trustFolder", ".claude.json", "settings.json", "\"req-", "ctx-", "grammar-agent", "CLAUDE.md", "warm", "--resume", "--session-id", "stream-json"] {
+            #expect(!code.contains(bad), "GrammarAgent must stay direct and stateless: `\(bad)`")
+        }
+        #expect(agent.contains("GrammarDirect.arguments") && agent.contains("GrammarDirect.userMessage") && agent.contains("posix_spawn"))
+        let app = Self.lensApp
+        for bad in ["notLoadedWhileRunning", "grammarBusy", "grammarTask", "grammarJob"] { #expect(!app.contains(bad) && !Self.read("Sources/Lens/UI/Palette.swift").contains(bad), "`\(bad)` is gone") }
+        #expect(!FileManager.default.fileExists(atPath: Self.root.appending(path: "Resources/grammar-agent").path), "the agent folder resources are gone")
+        // the last result, Test Claude and Show Files are on every grammar surface
+        for id in ["grammar.test", "grammar.files", "grammar.last"] {
+            let quick = QuickCatalog.grammar(engine: .sonnet, copyButtons: [], hasHistory: false, showPrompt: false, showHistory: false, busy: false).map(\.id)
+            #expect(quick.contains(id), "⌘K in the window lacks \(id)")
+            #expect(QuickCatalog.toolsRow(kind: .grammar, title: "Grammar fast…").map(\.id).contains(id), "⌘K on Tools row 2 lacks \(id)")
+        }
+        let settings = Self.body(of: "buildGrammarSettings", in: app) ?? ""
+        #expect(settings.contains("Test Claude") && settings.contains("Show Files") && settings.contains("GrammarAgent.lastLine()"), "Grammar ⚙ lacks the last result, Test Claude or Show Files")
+        #expect(QuickCatalog.grammar(engine: .sonnet, copyButtons: [], hasHistory: false, showPrompt: false, showHistory: false, busy: true, canRetry: true).map(\.id).contains("grammar.retry") ||
+                QuickCatalog.grammar(engine: .sonnet, copyButtons: [], hasHistory: false, showPrompt: false, showHistory: false, busy: false, canRetry: true).map(\.id).contains("grammar.retry"), "⌘K has Retry")
+        #expect(Self.read("Sources/Lens/UI/Palette.swift").contains("retryGrammar") && Self.read("Sources/Lens/UI/Palette.swift").contains("cancelGrammar"), "the window has Retry and Cancel buttons")
+        let doctor = Self.read("Sources/LensCore/DoctorReport.swift")
+        #expect(doctor.contains("no session: each polish starts its own Claude") && !doctor.contains("mdgen + rex"), "Lens doctor: last result and no-session line")
     }
 
     /// File Sets (Tools row 4) is the one door: no app has a set row of its own, and its list opens, drags and uploads sets.
@@ -239,7 +275,7 @@ struct UIConsistencyGuardTests {
     }
 
     @Test func noSurfaceMentionsHarper() {
-        for (surface, code) in [("LensApp.swift", Self.lensApp), ("AppButton.swift", Self.appButton), ("ReviewDrawer.swift", Self.drawer)] {
+        for (surface, code) in [("LensApp.swift", Self.lensApp), ("AppButton.swift", Self.appButton)] {
             #expect(!code.localizedCaseInsensitiveContains("harper"), "\(surface) still mentions Harper, which Lens no longer has")
         }
     }
@@ -300,7 +336,6 @@ struct UIConsistencyGuardTests {
     @Test func interactivePanelsUseNavigationKey() {
         let panels: [(String, String?)] = [
             ("Actions Palette (LensApp.handle)", Self.body(of: "handle", in: Self.lensApp)),
-            ("Review Drawer (ReviewDrawer.swift)", Self.drawer),
             ("Activity Panel (ActivityPanel.swift)", Self.read("Sources/Lens/UI/ActivityPanel.swift")),
             ("Diff Toast (ChangeToast.swift)", Self.read("Sources/Lens/UI/ChangeToast.swift")),
         ]
@@ -469,7 +504,7 @@ struct UIConsistencyGuardTests {
     // MARK: 5. movable panels drag from their header on macOS 27 and by background
 
     @Test func movablePanelsDrag() {
-        for file in ["Sources/Lens/UI/ActivityPanel.swift", "Sources/Lens/UI/Palette.swift", "Sources/Lens/UI/ReviewDrawer.swift"] {
+        for file in ["Sources/Lens/UI/ActivityPanel.swift", "Sources/Lens/UI/Palette.swift"] {
             let code = Self.read(file)
             #expect(code.contains(".windowDragArea()"),
                     "\(file) lost .windowDragArea() (header WindowDragGesture): see docs/UI-SURFACES.md §2.5 Visual invariants")
@@ -504,7 +539,7 @@ struct UIConsistencyGuardTests {
             #expect(!Self.lensApp.contains(old) && !Self.read("Sources/Lens/Core/PickSources.swift").contains(old),
                     "ssh.ini has one name, “Edit Servers & Folders…” (UI audit F13): `\(old)` is back")
         }
-        for fn in ["addClearDirectories", "addResetDismissed"] {
+        for fn in ["addClearDirectories"] {
             #expect((Self.body(of: fn, in: Self.lensApp) ?? "").contains("guard "),
                     "LensApp.\(fn) must hide itself when there is nothing to clear (no greyed-out rows): docs/UI-SURFACES.md §2.4")
         }
@@ -522,7 +557,7 @@ struct UIConsistencyGuardTests {
         func norm(_ s: String) -> String {
             s.replacingOccurrences(of: "`", with: "").replacing(/\{[a-z]+\}/, with: "{entity}")
         }
-        let titles = Set((ActionConfig.load(user: nil).actions + SSHRows.actions).map { norm($0.title) } + [DefaultActions.reviewTitle(2).replacingOccurrences(of: "2", with: "N")])
+        let titles = Set((ActionConfig.load(user: nil).actions + SSHRows.actions).map { norm($0.title) })
         var named = 0
         for line in showcase[a.upperBound..<b.lowerBound].split(separator: "\n") where line.hasPrefix("| **") {
             let cols = line.split(separator: "|", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
@@ -610,7 +645,7 @@ struct UIConsistencyGuardTests {
         #expect(Body.has("Allow Permissions…", in: Self.body(of: "addHealth", in: Self.lensApp)) && !(Self.body(of: "addHealth", in: Self.lensApp) ?? "").contains("missing.count"), "menu bar health group: one `Allow Permissions…` row, required permissions only: \(section)")
         #expect(!Self.read("Sources/Lens/Support/Doctor.swift").contains("Bansho"), "`Lens doctor` must not ask Bansho anything: \(section)")
         #expect(DoctorReport.formatText(DoctorReport(accessibility: true, mdgenPath: nil, rexPath: nil,
-                                                      settings: .init(exists: false, actionCount: 0), dictionaryWords: 0,
+                                                      settings: .init(exists: false, actionCount: 0),
                                                       ssh: .init(iniExists: false, iniHosts: 0, iniFolders: 0, sshConfigHosts: 0), hotkey: "x")).contains("Hotkeys"))
         for needle in ["pillStrip", "ToolRows", "Hyper+X", "[hotkeys]"] {
             #expect(Self.doc.contains(needle), "docs/UI-SURFACES.md lost `\(needle)`: \(section)")
@@ -631,7 +666,7 @@ struct UIConsistencyGuardTests {
         #expect(Self.read("Sources/Lens/Support/Doctor.swift").contains("recentStatus"), "`Lens doctor` lost the Recent Files line: \(section)")
         #expect(DoctorReport.formatText({
             var r = DoctorReport(accessibility: true, mdgenPath: nil, rexPath: nil,
-                                 settings: .init(exists: false, actionCount: 0), dictionaryWords: 0,
+                                 settings: .init(exists: false, actionCount: 0),
                                  ssh: .init(iniExists: false, iniHosts: 0, iniFolders: 0, sshConfigHosts: 0), hotkey: "x")
             r.recent = RecentStatus(storePath: "~/r.json", storeExists: true, entries: 3, ownIgnoreRules: 0, days: 14)
             return r
@@ -660,8 +695,8 @@ struct UIConsistencyGuardTests {
         for k in ["case .edit", "case .copyText", "case .copyMarkdown", "case .open", "case .openWith"] {
             #expect(recentApp.contains(k), "LensApp+Recent.swift does not handle `\(k)`: \(section)")
         }
-        // Tab = next tab (drawer palette excepted), one size, centred on the mouse's screen
-        #expect(Self.lensApp.contains("handleDrawerTab") && Self.lensApp.contains("PillKeys.move"), "Tab / ⇧Tab must switch tabs: \(section)")
+        // Tab = next tab, one size, centred on the mouse's screen
+        #expect(Self.lensApp.contains("PillKeys.move"), "Tab / ⇧Tab must switch tabs: \(section)")
         #expect(palette.contains("listSize") && palette.contains("func place(size:") && palette.contains("v.midX"), "fixed size / centring: \(section)")
         #expect(recentApp.contains("model.listFocus = .list"), "↑ ↓ must give the Recent list the keyboard (Space marks): \(section)")
         // Recent Screenshots: the screenshot folder with thumbnails, no grid; ⏎ / ⌘O / double-click on one picture = the floating preview
@@ -742,7 +777,7 @@ struct UIConsistencyGuardTests {
         }
         let line = DoctorReport.formatText({
             var r = DoctorReport(accessibility: true, mdgenPath: nil, rexPath: nil,
-                                 settings: .init(exists: false, actionCount: 0), dictionaryWords: 0,
+                                 settings: .init(exists: false, actionCount: 0),
                                  ssh: .init(iniExists: false, iniHosts: 0, iniFolders: 0, sshConfigHosts: 0), hotkey: "x")
             r.shotHelper = .init(binaryExists: true, state: nil, ownVersion: "1")
             return r
@@ -754,7 +789,7 @@ struct UIConsistencyGuardTests {
 @Suite("Look guard")
 struct LookGuardTests {
     @Test func cardSurfacesUseTheThemedCardAndTheOrbKeepsGlass() {
-        for f in ["Palette", "ReviewDrawer", "ActivityPanel", "ChangeToast", "IssuePopover"] {
+        for f in ["Palette", "ActivityPanel", "ChangeToast"] {
             let src = UIConsistencyGuardTests.read("Sources/Lens/UI/\(f).swift")
             #expect(src.contains(".lensCard(cornerRadius:"), "\(f) must draw the themed card: glass or opaque by [theme] style (docs/UI-SURFACES.md §2.5)")
             #expect(!src.contains(".lensGlass(cornerRadius:"), "\(f) went back to glass: only the orb and pip are glass")
@@ -911,8 +946,8 @@ struct QuickMenuGuardTests {
         #expect(!GrammarFast.footer.contains("⌘1") && !GrammarFast.footer.contains("⌘P") && !GrammarFast.footer.contains("⌘H") && !GrammarFast.footer.contains("⌘E"))
         // Prompt preview is a floating overlay, never replacing grammarEditor
         #expect(palette.contains("grammarPromptOverlay") && !palette.contains("if model.grammarShowPrompt { grammarPrompt } else { grammarEditor }"))
-        // one prompt for Sonnet and Haiku: the bundled grammar-agent/CLAUDE.md (or your grammar-prompt.md)
-        #expect(UIConsistencyGuardTests.read("Resources/grammar-agent/CLAUDE.md").contains("Markdown only when the text needs it"))
+        // one prompt for Sonnet and Haiku: the bundled grammar-prompt/prompt.md (or your grammar-prompt.md)
+        #expect(UIConsistencyGuardTests.read("Resources/grammar-prompt/prompt.md").contains("Markdown only when the text needs it"))
         // Space in Recent marks AND advances selection to the next row
         #expect(recent.contains("if model.selected + 1 < rows.count, !rows[model.selected + 1].isSearch { model.selected += 1 }"))
     }

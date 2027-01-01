@@ -177,22 +177,6 @@ struct ToolsRowsStayTests {
     }
 }
 
-@Suite("Grammar · the live checker's never-prose spans")
-struct ProtectedSpanTests {
-    func hit(_ text: String, _ word: String) -> Bool {
-        let r = (text as NSString).range(of: word)
-        return ProtectedText.grammarRanges(in: text).contains { NSIntersectionRange($0, r).length > 0 }
-    }
-    @Test func linksCodeMentionsAndTablesAreSkipped() {
-        #expect(hit("see https://example.com/a now", "example.com"))
-        #expect(hit("mail dan@x.com please", "dan@x.com"))
-        #expect(hit("run `make test` first", "make test"))
-        #expect(hit("thanks @Dana Lee for it", "Dana"))
-        #expect(hit("| a | b |", "a"))
-        #expect(!hit("me and Sam went", "Sam") && !hit("APIs was down", "APIs"), "words stay grammar")
-    }
-}
-
 @Suite("Grammar · unseen results and new messages")
 struct GrammarUnseenTests {
     @Test func unseenResultIsTheNewestEndedUnseenEntry() throws {

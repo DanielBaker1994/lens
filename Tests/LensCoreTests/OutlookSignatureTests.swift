@@ -137,7 +137,6 @@ struct PipeSignatureTests {
             let s = EmailSplit.split(body)
             #expect(s.mine == prose, "mine: \(s.mine.debugDescription)")
             #expect(EmailSplit.cleanLine(s.signature).hasPrefix(EmailSplit.cleanLine(bar)))
-            #expect(WritingRules.checkLocalRules(in: s.mine).isEmpty)
             expectInvariants(body, s)
         }
     }
@@ -188,7 +187,6 @@ struct PipeSignatureTests {
         let s = EmailSplit.split(body)
         #expect(s.mine == "Sounds good, see you at 2pm.")
         #expect(s.signature == bar)
-        #expect(WritingRules.checkLocalRules(in: s.mine).isEmpty)
         expectInvariants(body, s)
     }
 

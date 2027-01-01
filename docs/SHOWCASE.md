@@ -8,8 +8,8 @@
 
 | Trigger | Where It Lives | Best For |
 |---|---|---|
-| **Floating Lens Orb** | Anchored directly under the Subject line in email, or quietly on the right edge in other apps | Glancing at live issue count (`7` / ✓), clicking for email actions, or right-clicking to pause/hide |
-| **Top macOS Menu Bar** | Lens iris icon in the macOS menu bar | Opening Lens, screenshots, running jobs, editing the settings and the grammar prompt, reading the log |
+| **Floating Lens Orb** | Anchored directly under the Subject line in email, or quietly on the right edge in other apps | Clicking to open Lens, seeing Grammar fast working / ✓ / ✕, or right-clicking to hide it in an app |
+| **Top macOS Menu Bar** | Lens iris icon in the macOS menu bar | Opening Lens, screenshots, running jobs, reading the log |
 | **Global Hotkey** | `⌃⌥⇧⌘Space` (`hyper+space`, configurable) | Zero-mouse keyboard workflows across Email, Webex, Terminal, Finder |
 
 ---
@@ -18,10 +18,10 @@
 
 | Surface | Trigger Context | Supported Actions | Engine / Safety |
 |---|---|---|---|
-| **Email** *(Outlook Desktop, Outlook Web, Gmail)* | Typing in message body | **Review N issues** *(#1 when the orb found issues: opens the Review Drawer)* · **Fix grammar & spelling · Apple FM** · **Fix & polish writing · Haiku** · **Strip formatting** | Apple on-device `FoundationModels` (~0.7 s) or `mdgen polish` on request; signatures & quoted threads untouched |
+| **Email** *(Outlook Desktop, Outlook Web, Gmail)* | Writing in a message body | **Grammar fast…** · **Strip formatting** | One stateless `claude -p` per polish (Sonnet or Haiku, ~1.3 s), written in the window and copied on request; signatures & quoted threads untouched |
 | **Email** *(Replies)* | Typing above a quoted thread, or a message open in the reading pane | **Grammar fast…** with **Thread context** (reads the thread as read-only context, Sonnet / Haiku) | Written in the window, copied on request; never auto-sends |
 | **Email** *(Outlook + Markdown clipboard)* | Clipboard contains Markdown | **Paste Markdown as formatted email** *(ranked above the writing rows)* | Local `mdgen email` HTML conversion (no AI) |
-| **Webex** *(100% token-free)* | Typing in chat / any chat | **Review N issues** *(#1 when the orb found issues)* · **Fix grammar & spelling · Apple FM** · **Fix & polish writing · Haiku** · **Attach recent file to this chat…** | Keeps valid Webex Markdown; 14-day recent file picker; never auto-sends |
+| **Webex** *(100% token-free)* | Writing in chat / any chat | **Grammar fast…** · **Attach recent file to this chat…** | Copy for Webex keeps valid Webex Markdown; 14-day recent file picker; never auto-sends |
 | **Terminal** *(Ghostty, Terminal, iTerm2)* | Local or remote path selected, hovered, or cwd-resolved | **SCP local → remote** · **SCP remote → local** *(ssh pane, or once server folders are known)* | One line in scp's order (`[Server] : [Remote path] → [Save to]`, `[Send] → [Server] : [Remote path]`), `⌃Y` completes (ghost text, then the list); servers from active `ssh` + `~/external/lens/ssh.ini` + MRU + `~/.ssh/config`; Remote path from the paths you copied with that server (direction + age), then `ssh.ini` folders; `ControlMaster` passphrase reuse; never overwrites downloads; `⌃C` copies the full path; in an `ssh` pane the header names the server; after the first step the header is the task's breadcrumb (**SCP local → remote › Pick files**); header `⚙` menu: **Edit Servers & Folders…** (`ssh.ini`), **Edit SSH Config…**, **Open File Sets…** (plus **Pin Local Folder…**, **Pin Server Folder…** and the Clear rows) |
 | **Finder** | One or more files selected | **SCP local → remote** · **Open Markdown as Outlook draft** *(for `.md`)* | Background `scp` upload; local `mdgen email --open` `.eml` draft |
 
@@ -43,16 +43,16 @@ Clicking the **Lens iris icon** in the top macOS menu bar opens a short native m
 
 ## 2. Email Writing Assistant (Outlook Desktop, Outlook Web & Gmail)
 
-Lens treats email as its primary writing surface — combining instant on-device grammar repair, clean formatting tools, and strict safety guards around signatures and reply threads.
+Lens treats email as its primary writing surface — combining Grammar fast polishing, clean formatting tools, and strict safety guards around signatures and reply threads.
 
 ### 2.1 Adaptive Liquid Glass Floating Orb (Anchored Under Subject)
 
 While composing an email, Lens docks a translucent **Liquid Glass capsule** directly underneath the Subject line — close to your eyes and cursor instead of stranded at the far edge of the screen.
 
 - **Transparent surrounding margin:** Only the frosted capsule and its soft ambient shadow are visible — zero rectangular bounding box.
-- **Draggable with per-app memory:** Drag the orb anywhere (≥ 4 pt travel; clicks under 4 pt still open the Review Drawer or palette) and Lens remembers the offset per app (`orb.offsetX/Y.<bundleID>`), always clamped inside the visible screen. Right-click → **Reset Orb Position** snaps it right back to its default anchor.
-- **Live issue counter:** Displays a compact red badge (`7`) while grammar issues are detected (spelling is left to the mail app's own underlines), shifting to a calm green checkmark (`✓`) once clean.
-- **Right-click quick controls:** Right-click the orb for *Review N Issues…*, *Open Lens*, *Fix Grammar & Spelling · Apple FM* (email or Webex; disabled with *— Unavailable* when Apple FM can't run), *Strip Formatting* (email), *Pause for 1 Hour* / *Resume Live Checking*, *Reset Orb Position* (when moved), and *Hide Orb in ⟨app⟩*.
+- **Draggable with per-app memory:** Drag the orb anywhere (≥ 4 pt travel; clicks under 4 pt still open Lens) and Lens remembers the offset per app (`orb.offsetX/Y.<bundleID>`), always clamped inside the visible screen. Right-click → **Reset Orb Position** snaps it right back to its default anchor.
+- **Grammar fast status:** The orb shows working while any polish runs, then a green checkmark (`✓`) or a red `✕` (2 minutes, or until you next use Lens); a click opens that result. It is not a checker: Lens no longer watches what you type in other apps.
+- **Right-click quick controls:** Right-click the orb for *Open Lens*, *Strip Formatting* (email), *Grammar fast…*, *Reset Orb Position* (when moved), *Hide Orb in ⟨app⟩* and *Keyboard Shortcuts…*.
 
 ![Floating Orb Under Email Subject](images/02-email-orb.png)
 
@@ -60,18 +60,6 @@ While composing an email, Lens docks a translucent **Liquid Glass capsule** dire
 
 ![Close-up of the Liquid Glass Orb](images/02b-orb-detail.png)
 
-### 2.1b Anchored Review Drawer & Hover Micro-Popover
-
-Clicking the orb when issues are present, or the palette's row 1 **Review N issues** (menu bar: **Review N Issues…**), opens the **Anchored Review Drawer** directly beneath the Subject line:
-
-- **Instant local check (<30 ms via `WritingChecker`):** Two offline tiers in priority order: Lens's own rules, then macOS grammar. No live spelling (the mail app already underlines it), and never inside names, @mentions, email addresses, links, code or Markdown.
-  - **One-click batch fix (`⇧⏎`):** **`Fix N spelling & grammar issues`** applies all deterministic correctness fixes in reverse-offset order directly in place, preserving bold text, hyperlinks, fonts, signatures, and quoted threads.
-  - **Keyboard-first stepping:** `↑`/`↓` (`⌃N`/`⌃P`, `J`/`K`) selects issues (`⌥↑`/`⌥↓` page, `⌘↑`/`⌘↓` first/last, `⌘1`–`⌘9` jump), `⏎` fixes one word in place while advancing to the next, `⌫`/`D` dismisses for the session, `A` adds to `~/external/lens/dictionary.txt`, and **`Tab`** switches straight to the full **Actions** palette.
-- **Explicit engine & Formatting bar:** Direct buttons for **`Apple FM`** (fast on-device grammar/spelling + light broken-Markdown fix), **`Haiku`** (more flexible grammar/writing polish), and **`Strip`** (instant formatting cleanup, no AI). Whichever AI engine isn't available on the Mac is visibly **greyed out** with its reason.
-- **In-context settings (`⚙` in header, `⌘K`):** Click `⚙` beside `×` (or press `⌘K`) for **Personal Dictionary ▸** (`Add Word…`, click any saved word to remove it, `Edit dictionary.txt…`), **Reset Dismissed Suggestions**, **Live Grammar Checking** / **Pause for 1 Hour**, **Use Apple Intelligence**, **Open File Sets…** (in email) and **Open Settings…** — without leaving the drawer.
-- **Hover micro-popover:** Hovering over an underlined word opens a click-through-safe Liquid Glass card for 1-click fix, Dismiss, or Add to Dictionary without stealing focus.
-
-![Anchored Review Drawer](images/02c-review-drawer.png)
 
 ---
 
@@ -79,88 +67,25 @@ Clicking the orb when issues are present, or the palette's row 1 **Review N issu
 
 Clicking the orb or pressing `⌃⌥⇧⌘Space` opens a compact command palette anchored right below the orb. Only actions relevant to the exact draft state appear:
 
-1. **Paste Markdown as formatted email** *(Instant)* — Promoted above the writing rows (below Review and Attach) whenever your clipboard holds Markdown in Outlook Desktop or Outlook Web. Converts Markdown cleanly to Outlook-safe HTML locally with no AI call.
-2. **Review N issues** — Row 1 whenever the orb found issues: opens the Review Drawer (the menu bar has it too).
-3. **File Sets** (Tools row 4, in every app) — pick a set: it opens in a compact palette beside the message (never over it); drag its files into the mail.
-4. **Fix grammar & spelling · Apple FM** — On-device Foundation Models pass (greyed out when Apple FM can't run); also fixes light Markdown issues. It only changes plain words: anything that isn't plain letters (service and class names, kebab-case, file names, @mentions, emails, links, Markdown), any capitalised word mid-sentence or seen in the quoted thread (names) stays exactly as written; Markdown it may only repair.
-5. **Fix & polish writing · Haiku** — Press `⏎` to polish, pick a recent rewrite style, or type a custom instruction.
-6. **Grammar fast… with Thread context** *(Outlook)* — Turns rough notes (or a finished draft, or nothing) into a reply that fits the thread: who is who, what is still open, the tone people use. The thread is read from the quoted chain or the reading pane, never the attachments.
-7. **Strip formatting** *(Instant, no AI)* — Strips pasted bold, underline, shadows, highlights, and mismatched fonts/sizes so every line becomes Outlook's default: one font (Aptos), one size (12 pt), black, no styling, like text pasted from a browser's address bar; blank lines between paragraphs stay. Resets cleanly to your email client's default body font (e.g., Aptos 12).
+1. **Paste Markdown as formatted email** *(Instant)* — Promoted above the writing rows whenever your clipboard holds Markdown in Outlook Desktop or Outlook Web. Converts Markdown cleanly to Outlook-safe HTML locally with no AI call.
+2. **File Sets** (Tools row 4, in every app) — pick a set: it opens in a compact palette beside the message (never over it); drag its files into the mail.
+3. **Grammar fast…** — Polishes your text with Sonnet or Haiku in its own window: one fresh, stateless Claude call (about 1.3 s), a visible `Polishing · Sonnet · 4 s` status with Cancel, and a plain one-sentence error with Retry. The clipboard changes only when you copy.
+4. **Grammar fast… with Thread context** *(Outlook)* — Turns rough notes (or a finished draft, or nothing) into a reply that fits the thread: who is who, what is still open, the tone people use. The thread is read from the quoted chain or the reading pane, never the attachments.
+5. **Strip formatting** *(Instant, no AI)* — Strips pasted bold, underline, shadows, highlights, and mismatched fonts/sizes so every line becomes Outlook's default: one font (Aptos), one size (12 pt), black, no styling, like text pasted from a browser's address bar; blank lines between paragraphs stay. Resets cleanly to your email client's default body font (e.g., Aptos 12).
 
 ![Email Action Palette](images/03-email-palette.png)
 
 ---
 
-### 2.3 Word-Level Diff Preview, Per-Paragraph Checkboxes & Thread Protection
+### 2.3 Writing Engine & Privacy
 
-For email replies and rewrites, Lens opens a generous **word-level diff preview** before modifying your draft:
-
-- **Per-paragraph accept / reject checkboxes (`DiffHunks`):** Whenever 2 or more paragraphs change, each paragraph gets its own checkbox card plus a **`2 of 2 edits kept` · `All` · `None`** header so you can keep one paragraph's edits while rejecting another's.
-- **Clear red/green word diff:** Deleted words appear in red strikethrough next to green replacements; press `⌘D` to toggle between **Diff** and clean **Final** views (reflecting only kept edits).
-- **Strict boundary isolation (`EmailSplit`):** Lens splits out corporate confidentiality disclaimers, mobile/client footers (`Get Outlook for iOS/Android/Mac`, `Sent from my…`), trailing signatures (`Best,\nDaniel`, multi-line name + contact blocks, `-- `), and multilingual or single-line flattened quoted reply threads (`From: …`, `Von: …`, `De : …`, `On … wrote:`) so they are **never modified or sent to AI**.
-- **Pre-apply verification:** Before pasting, Lens re-verifies that the target app, compose field, and draft text haven't changed underneath you; if anything shifted, it falls back safely to clipboard copy rather than corrupting your email.
-
-![Word-Level Diff Preview with Per-Paragraph Checkboxes](images/04-email-diff-preview.png)
-
----
-
-### 2.4 Post-Apply Floating Diff Toast & Instant Undo
-
-Immediately after Lens applies grammar fixes, two things happen together:
-
-1. The floating orb switches to a **green checkmark (`✓`)**.
-2. A compact **Liquid Glass diff card** pops up directly beneath the orb listing every exact `before → after` change (`scheduel → schedule`, `was → were`, `is → are`, etc.).
-
-- Dismiss with **`Esc`** (without stealing your draft) or click **`×`** — or click **`Undo`** to restore your exact pre-edit text **directly in place** (word-by-word so rich formatting survives!).
-- Reopen the card anytime from the top menu bar (**Show Last Diff Card**, right after an edit).
-
-![Post-Apply Diff Toast and Clean Orb](images/05-email-diff-toast.png)
-
-*Clicking **Undo** restores every edited word directly in place without losing formatting:*
-
-![Atomic In-Place Undo Confirmation](images/05b-atomic-undo.png)
-
----
-
-### 2.4b Dark Mode Liquid Glass Contrast & Draggable Orb
-
-Every floating surface — the **Review Drawer**, **Hover Micro-Popover**, **Actions Palette**, **Word-Level Diff Preview**, and **Post-Apply Diff Toast** — adapts automatically to macOS Dark Mode using tinted smoky Liquid Glass and high-contrast pastel red/green diff ink (`DiffInk`):
-
-![Dark Mode Anchored Review Drawer](images/10-darkmode-review.png)
-
-*Dark Mode word-level diff preview with per-paragraph checkboxes:*
-
-![Dark Mode Word-Level Diff Preview](images/11-darkmode-diff.png)
-
-*Dark Mode post-apply diff toast and clean green orb:*
-
-![Dark Mode Post-Apply Diff Toast](images/12-darkmode-toast.png)
-
----
-
-### 2.5 Custom Polish & Rewrite Prompt (with MRU History)
-
-Selecting **Polish or rewrite…** opens an inline prompt where you can:
-
-- Press **`⏎` on an empty box** to run a clean default polish.
-- Pick one of your **Recent** instructions (`shorter and more direct`, `warmer and friendlier tone`, `turn into concise bullet points`) — automatically saved in MRU order.
-- Type any one-off instruction (e.g., `decline politely and suggest Tuesday 2pm`).
-
-![Custom Polish and Rewrite Prompt](images/06-rewrite-prompt.png)
-
----
-
-### 2.6 On-Device AI Engine, Light Markdown Cleanup & Privacy
-
-Lens uses a transparent 3-tier writing architecture:
+Lens has one writing engine, and it runs only when you ask:
 
 | Tier | Engine | Latency | Network / Privacy | Used For |
 |---|---|---|---|---|
-| **1. Live Badge** | Lens rules → macOS grammar (`NSSpellChecker`, grammar only) | whole check < 30 ms | 100% local, offline | Live issue count on the floating orb|
-| **2. Quick Grammar** | **Apple `FoundationModels`** *(macOS 26+ Apple Intelligence)* | ~0.7 s warm | 100% on-device, offline | Plain-text grammar & spelling fixes (zero unwanted Markdown) + optional light Markdown cleanup (broken backticks, unclosed links, mismatched bold) |
-| **3. Heavy Rewrites & Fallback** | `mdgen polish` *(via `rex`)* | ~2–5 s | Explicit user trigger only | `Grammar fast…` with thread context, custom tone rewrites, and automatic fallback on Macs where Apple Intelligence is disabled |
+| **Grammar fast…** | `claude -p` (Sonnet or Haiku), one fresh call per polish, no session | ~1.2–1.4 s | Explicit user trigger only; your text goes to Claude, nothing else runs | Grammar and spelling polish, rewrites, and replies that use the email thread (`<thread>` tags) |
 
-Run `Lens check-ai` (or `~/.dotfiles/setup.sh check`) anytime for an explicit, transparent status report showing whether Apple on-device Foundation Models are active or why Lens fell back to `mdgen`.
+Run `Lens doctor` anytime for a status report: the `Grammar fast`, `Grammar session`, `Grammar last` and `mdgen` lines say whether Claude is found and how the last polish went. The grammar ⚙ menu and `⌘K` have `Test Claude` and `Show Files`.
 
 ---
 
@@ -168,7 +93,7 @@ Run `Lens check-ai` (or `~/.dotfiles/setup.sh check`) anytime for an explicit, t
 
 Lens supports **Cisco Webex** without requiring any API tokens or bots:
 
-- **Fix spelling & grammar · Apple FM:** Cleans up typos and grammar while preserving valid Webex Markdown (inline code, bold, bullet lists) and line breaks.
+- **Grammar fast…:** Cleans up typos and grammar; **Copy for Webex** keeps valid Webex Markdown (inline code, bold, bullet lists, tables as a code block) and line breaks.
 - **Polish or rewrite…:** Rewrites messages in chat voice — never adds email greetings (`Hi Sarah,`) or sign-offs (`Best, Daniel`).
 - **Attach recent file to this chat…:** Opens a fuzzy-searchable picker of files modified in the last **14 days** across `~/Downloads`, `~/Desktop`, and `~/Documents`. Selecting a file pastes the attachment directly into the open Webex composer — **never auto-sends**.
 
@@ -345,7 +270,7 @@ One palette, three tabs under the header, always the same size and centred on th
 
 Lens follows Raycast list navigation (and Bansho's old one) everywhere: the same keys move, page, jump and accept in every
 panel. Text-editing keys in the search field stay native (`⌃A` `⌃E` `⌃B` `⌃F` `⌃D` `⌃H` `⌃K` `⌃W` `⌃U`), and bare
-`J`/`K` only move where there is no text field (Review Drawer, Activity).
+`J`/`K` only move where there is no text field (Activity).
 
 | Context | Key | Action |
 |---|---|---|
@@ -357,7 +282,7 @@ panel. Text-editing keys in the search field stay native (`⌃A` `⌃E` `⌃B` `
 | Palette (list · pick) | `⌘1` – `⌘9` | Run / choose row 1–9 |
 | Palette (list · pick · ask) | `⏎` · `⌤` · `⌃M` · `⌃J` | What the footer names: `⏎ Copy to this Mac`, `⏎ Use this server`, `⏎ Add to set`, `⏎ Open this set`… (never a bare "Run") |
 | Palette (every step after the list) | — | The header is a › breadcrumb of the task (`SCP local → remote › Pick files`, `Attach › proj 2`, `Add 9 Finder items › Save to…`); the list step shows the app and context |
-| Palette (every step) | `Esc` · `⌃[` | Clear the filter; when empty, go back one step; close only when there is no step behind. The footer says which (`Esc Back` / `Esc Close`). Opened from the Review Drawer (`Tab`), the list's Esc goes back to the drawer |
+| Palette (every step) | `Esc` · `⌃[` | Clear the filter; when empty, go back one step; close only when there is no step behind. The footer says which (`Esc Back` / `Esc Close`). |
 | Palette (pick · ask) | `⌫` on an empty field | Go back one step |
 | Palette (list · pick · ask · preview) | `⌘K` | Open the searchable action menu of the highlighted row or panel (type to filter, `↑↓`/`⌃P`/`⌃N`, `⏎` runs, `Esc` closes); the header `⚙` chip is the settings menu |
 | Palette (list · pick · ask) | `⌘L` | Focus the search / input field |
@@ -387,13 +312,6 @@ panel. Text-editing keys in the search field stay native (`⌃A` `⌃E` `⌃B` `
 | File Sets window | `⌃A` / `⌘A` · `⌘-click` · drag · right-click | Select all / some files; drag them out as the real files (missing / server files stay behind); right-click a set or rows for the palette's menu (Copy, Copy Paths, Show in Finder, Upload, Zip ▸, Rename / Remove, Move to Trash, Delete Set) |
 | File Sets window (sidebar) | double-click · `⏎` · `Esc` while renaming | Rename the set in place (⏎ keeps the new name, Esc the old one) |
 | File Sets window | `⌫` · `⌘Z` · `⏎` · `⌃N`/`⌃P` · `Esc` | Remove from the set (file stays) · Put back · Show in Finder · Move · Close |
-| Review Drawer | `↑` / `↓` · `⌃P` / `⌃N` · `K` / `J` | Navigate detected grammar and clarity issues |
-| Review Drawer | `⌥↑` / `⌥↓` · `PageUp` / `PageDown` · `⌘↑` / `⌘↓` · `Home` / `End` | Page · First / last issue |
-| Review Drawer | `⌘1` – `⌘9` | Select issue 1–9 (never fixes by itself) |
-| Review Drawer | `⏎` · `⌤` · `⌃M` · `⌃J` · `⇧⏎` | Fix selected issue in place · Fix all safe issues in batch |
-| Review Drawer | `⌫` / `⌦` / `D` · `A` | Dismiss for session · Add word to personal dictionary |
-| Review Drawer | `Tab` · `⌘K` | Switch to full Actions palette (`Review › Actions`; Esc there comes back to the drawer) · `⚙` Writing & Dictionary menu |
-| Review Drawer | `Esc` · `⌃[` | Close & return focus |
 | Activity | `↑` / `↓` · `⌃P` / `⌃N` · `K` / `J` · `⇧Tab` / `Tab` | Select previous / next job |
 | Activity | `⌥↑` / `⌥↓` · `PageUp` / `PageDown` · `⌘↑` / `⌘↓` · `Home` / `End` · `⌘1`–`⌘9` | Page · First / last · Job 1–9 |
 | Activity | `⏎` · `⌤` · `⌃M` · `⌃J` | Open ready result · Show finished download in Finder · Retry failed job |
@@ -418,14 +336,12 @@ prompt = "Summarize this message into 3 concise bullet points."
 Lens probe --delay 2          # Inspect exactly what app, field, selection, and entities Lens sees
 Lens probe --app com.apple.finder --no-mouse   # Read Finder's selection without bringing it forward
 Lens probe --at 1036,300      # Read "under the mouse" at a screen point (mouse not moved)
-Lens check-ai [--bench]       # Transparently report Apple Foundation Models status (--bench times warm FM)
-Lens doctor [--bench] [--json]# Full diagnostic report (permissions, Apple FM, tools, SSH; --bench times both)
+Lens doctor [--json]           # Full diagnostic report (permissions, Claude / Grammar lines, tools, SSH)
 Lens jobs                     # Background jobs + recent activity (--json); Lens activity opens the panel
 Lens run terminal-scp-up … --live # Run an action from a terminal, streaming its output (scp's meter)
 make install                  # Build, sign, and install to /Applications
 make test                     # Run all Swift Testing unit tests
 Tests/vm/lens-vm run popup    # Run headless macOS VM GUI verification suite
-Tests/vm/lens-vm run review   # Run headless macOS VM Milestone 2 Review Drawer & Undo suite
 Tests/vm/lens-vm run darkmode # Run headless macOS VM Dark Mode + orb drag/reset suite
 Tests/vm/lens-vm run activity 360   # Background jobs: upload progress, Cancel, queue, ready results
 Tests/vm/lens-vm run scp-transfer   # End-to-end scp upload/download, collision numbering & ControlMaster reuse
@@ -441,18 +357,17 @@ This roadmap tracks what is **already shipped** versus the remaining milestones 
 
 | Area | Status | What Shipped |
 |---|---|---|
-| **Milestone 1 — Adaptive Liquid Glass Floating Orb** | **Done** | Unified translucent iris pill (transparent unclipped margins, zero bounding box), live issue badge (`9` / `✓`, red for correctness, blue for clarity-only), right-click quick controls, anchored right under Subject in email |
-| **Milestone 2 — Inline Grammarly Experience** | **Done** | Unified local `WritingChecker` (spelling + deterministic grammar/clarity + tech false-positive filter), Anchored Review Drawer (`Fix all safe issues` + full keyboard nav + `Tab` to Actions), click-through-safe Hover Micro-Popover, `~/external/lens/dictionary.txt` + session dismiss, and true atomic in-place Undo |
-| **Milestone 3 — Event-Driven Tracking & Underlines** | **Done** | Event-driven `AXTracker` (`AXObserver` for app switch, focus, value, selection, window move/resize + 2.0 s watched-app safety fallback, zero idle work in other apps), 320 ms typing debounce, instant hide-on-scroll + 260 ms settle redraw, and strict-sanitized native + Chrome `AXStaticText`/marker underline geometry (`UnderlineLayout`) |
-| **Milestone 4 — Explicit Two-Engine Diff Workspace** | **Done** | Explicit **`Apple FM`** (fast on-device grammar/spelling with retained prewarmed session) vs. **`Haiku`** (flexible grammar/writing polish) controls across Review Drawer, Action Palette, and Menu Bar—greying out whichever engine isn't available—plus per-paragraph accept/reject checkboxes (`DiffHunks`) in the diff preview with `All` / `None` controls |
-| **Top macOS Menu Bar** | **Done** | Custom iris template icon, health banner, front-app actions, Last edit, live Activity, Writing & AI, Floating Orb, Folders & Paths, Recent History, Settings & Files |
-| **Apple On-Device `FoundationModels`** | **Done** | Offline ~0.7 s plain-text grammar engine + light Markdown fixes (broken backticks, links, bold), transparent `Lens check-ai` & `setup.sh` reporting, automatic `mdgen` fallback |
+| **Milestone 1 — Adaptive Liquid Glass Floating Orb** | **Done** | Unified translucent iris pill (transparent unclipped margins, zero bounding box), working / ✓ / ✕ for Grammar fast (the live issue badge was removed 2026-12-31), right-click quick controls, anchored right under Subject in email |
+| **Milestone 2 — Inline Grammarly Experience** | **Removed 2026-12-31** | The live checker (`WritingChecker`, Review Drawer, Hover Micro-Popover, `dictionary.txt`, dismissed suggestions) is gone; Grammar fast… is the one grammar path, and the in-place Undo remains for Strip formatting and pastes |
+| **Milestone 3 — Event-Driven Tracking & Underlines** | **Removed 2026-12-31** | Underlines, typing debounce and hover / scroll monitors are gone; `AXTracker` now listens to focus / window events only |
+| **Milestone 4 — Explicit Engine Choice** | **Done** | **Sonnet** (default) vs. **Haiku** in Grammar fast…, one stateless `claude -p` per polish, visible status, Cancel and Retry; per-paragraph accept/reject checkboxes (`DiffHunks`) in the diff preview with `All` / `None` controls |
+| **Top macOS Menu Bar** | **Done** | Open Lens, Screenshot, running jobs, View Logs…, Quit (plus permission and hotkey-clash rows only when something is wrong) |
 | **Post-Apply Floating Diff Toast** | **Done** | Compact `before → after` card below the orb with true one-click atomic in-place Undo, `×` / `Esc` dismiss, and reopen from menu bar |
 | **Instant Strip Formatting** | **Done** | `lens:strip-formatting` pastes every line as Aptos 12 pt with nothing else (no bold, underline, shadow, size, colour or links) while protecting signatures & quoted threads |
-| **Signature & Thread Safety** | **Done** | Hardened `EmailSplit` isolates corporate legal disclaimers, `Get Outlook for iOS` / `Sent from my…` app footers, empty drafts with auto-inserted Outlook signatures, inline `\u{FFFC}` logo lines, multi-paragraph corporate signatures (up to 12 lines, street addresses, `M:`/`Tel:`/`LinkedIn:` contact lines), and multilingual/flattened reply headers with exact UTF-16 `mineLength`; non-overlapping `PopoverLayout` with hover bridge prevents cursor flicker; pre-paste verification + clipboard preservation; never auto-sends |
-| **Unified Tahoe Liquid Glass Design & Dark Mode** | **Done** | Single cohesive Tahoe Liquid Glass system (`LensSurface.swift`) across all 6 floating surfaces: regular non-interactive Liquid Glass for panels (`ActivityPanel`, `Palette`, `ReviewDrawer`, `ChangeToast`, `IssuePopover`) and interactive capsules for controls (`Orb`, `ActivityPip`), reliable header `WindowDragGesture` dragging on macOS 26 & 27 with dragged-position memory on resize (`WindowFrameMath`), Reduce Motion honored across all surfaces, ≥ 24 pt hit areas without layout shift, adaptive dual-hairline specular rims, thin-spaced high-contrast `DiffInk` in Light & Dark Mode, crescent optical iris, zero-clipping rounded shadows, hidden compact scrollbars, and draggable per-app orb offsets (`OrbLayout`) |
-| **Hardened Local Grammar, Reply & Recent-File Fidelity** | **Done** | Clause-aware deterministic subject–verb agreement rules (including object `"you"` and `i.e.` / `(i)` / hyphenated-compound / NBSP / U-initialism protections from 21 competitor-regression tests), light broken-Markdown fixes outside fenced code (`<10 ms`), `ReplyTidy` preamble/fence/thread stripping, GFM table detection, `RecentFiles` junk/lockfile/partial-download filtering, balanced-paren URLs + quoted/escaped path entity detection, and BOM/curly-apostrophe-safe sorted `DictionaryFile` persistence |
-| **Activity — Background Jobs & Diagnostics** | **Done** | Every action as a job: Esc-to-background, orb activity segment + menu bar mirror, Activity panel (live output, real `scp` progress via `script(1)`, Cancel, Retry, Undo, Open result), 2 transfers per host, ready results never auto-paste, email output redacted from disk, `Lens doctor [--bench] [--json]`, `Lens check-ai --bench`, and 5 automated headless VM suites (`popup`, `review`, `darkmode`, `activity`, `scp-transfer`) |
+| **Signature & Thread Safety** | **Done** | Hardened `EmailSplit` isolates corporate legal disclaimers, `Get Outlook for iOS` / `Sent from my…` app footers, empty drafts with auto-inserted Outlook signatures, inline `\u{FFFC}` logo lines, multi-paragraph corporate signatures (up to 12 lines, street addresses, `M:`/`Tel:`/`LinkedIn:` contact lines), and multilingual/flattened reply headers with exact UTF-16 `mineLength`; pre-paste verification + clipboard preservation; never auto-sends |
+| **Unified Tahoe Liquid Glass Design & Dark Mode** | **Done** | Single cohesive Tahoe Liquid Glass system (`LensSurface.swift`) across the floating surfaces: regular non-interactive Liquid Glass for panels (`ActivityPanel`, `Palette`, `ChangeToast`) and interactive capsules for controls (`Orb`, `ActivityPip`), reliable header `WindowDragGesture` dragging on macOS 26 & 27 with dragged-position memory on resize (`WindowFrameMath`), Reduce Motion honored across all surfaces, ≥ 24 pt hit areas without layout shift, adaptive dual-hairline specular rims, thin-spaced high-contrast `DiffInk` in Light & Dark Mode, crescent optical iris, zero-clipping rounded shadows, hidden compact scrollbars, and draggable per-app orb offsets (`OrbLayout`) |
+| **Hardened Local Grammar, Reply & Recent-File Fidelity** | **Done** | `ReplyTidy` preamble/fence/thread stripping, GFM table detection, `RecentFiles` junk/lockfile/partial-download filtering, balanced-paren URLs + quoted/escaped path entity detection |
+| **Activity — Background Jobs & Diagnostics** | **Done** | Every action as a job: Esc-to-background, orb activity segment + menu bar mirror, Activity panel (live output, real `scp` progress via `script(1)`, Cancel, Retry, Undo, Open result), 2 transfers per host, ready results never auto-paste, email output redacted from disk, `Lens doctor [--json]`, and automated headless VM suites (`popup`, `grammar-fast`, `darkmode`, `activity`, `scp-transfer`) |
 | **Finder, Terminal SCP & Jira** | **Done** | `ssh.ini` + `~/.ssh/config` + MRU host/folder picker, `ControlMaster` reuse, Ghostty split-pane/prompt/`rex` path detection, macOS 26 Finder file-reference URL resolution, Finder `.md` → Outlook `.eml`, cross-app Jira quick-open |
 
 ---
@@ -468,7 +383,7 @@ This roadmap tracks what is **already shipped** versus the remaining milestones 
 ### Explicit Non-Goals (Guardrails)
 
 1. **No browser extensions** — Native macOS Accessibility only.
-2. **No cloud accounts, sync, or telemetry** — Config, history, and dictionary remain plain local files.
+2. **No cloud accounts, sync, or telemetry** — Config and history remain plain local files.
 3. **No ghost-text AI autocomplete while typing** — Lens assists on pause or explicit trigger; never injects predictive text mid-sentence.
 4. **No auto-sending** — Lens edits drafts and attaches files; you always click Send.
-5. **No live grammar policing in terminals, code editors, or Finder** — Writing checks stay strictly inside Email and Webex.
+5. **No live checking anywhere** — Lens does not watch what you type in other apps; Grammar fast… runs only when you ask.

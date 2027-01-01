@@ -64,7 +64,8 @@ import Testing
         let a = QuickCatalog.toolsRow(kind: .grammar, title: "Grammar fast…")
         #expect(a.first { $0.id == "grammar.open.haiku" }?.isEnabled == true && a.first { $0.id == "grammar.open.sonnet" }?.isEnabled == true)
         #expect(!a.contains { $0.id.contains("appleFM") || $0.title.contains("Apple") })
-        #expect(a.allSatisfy { $0.isEnabled })
+        #expect(a.filter { $0.id != "grammar.last" }.allSatisfy { $0.isEnabled }, "only the last-result line is a label")
+        #expect(a.contains { $0.id == "grammar.test" } && a.contains { $0.id == "grammar.files" })
     }
 
     @Test func formatTextRowHasTheFiveModes() {

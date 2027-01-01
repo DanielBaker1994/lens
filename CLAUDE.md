@@ -19,7 +19,7 @@ Lens probe       # from a terminal: what Lens sees in the app in front (--app co
   (the user: "when I send an email, do I care what my dotfiles look like? No.").
 - **UI Parity Rule (mandatory):** Before any UI, action, writing engine, shortcut, or setting change, read
   `docs/UI-SURFACES.md` (and follow `.agents/skills/ui-parity-check/SKILL.md`) to update **every** sibling surface
-  (Palette, Review Drawer, Top Menu Bar, Orb Menu, Header `⚙` Menu, `Lens doctor`) in lockstep. Keep
+  (Palette, Top Menu Bar, Orb Menu, Header `⚙` Menu, `Lens doctor`) in lockstep. Keep
   `docs/UI-SURFACES.md` updated in the same commit; `make test` enforces parity via `UIConsistencyGuardTests.swift`.
 - Missing permission: run `Lens permissions` yourself; never tell the user to open System Settings.
 

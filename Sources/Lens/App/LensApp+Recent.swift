@@ -79,7 +79,7 @@ extension LensApp {
 
     /// ⏎ on Tools or Recent Files. A typed absolute path (`RealPath.enter`): real → open it, wrong → just close.
     func acceptEnter() {
-        guard panel.isVisible, case .list = model.mode, !model.fromDrawer else { return }
+        guard panel.isVisible, case .list = model.mode else { return }
         let tools = model.pill == .tools
         let typed = model.query.trimmingCharacters(in: .whitespacesAndNewlines)
         if tools || model.pill == .recent, !(tools && (typed == "/" || typed == "~")) {

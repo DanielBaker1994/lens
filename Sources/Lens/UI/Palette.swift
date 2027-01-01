@@ -86,26 +86,20 @@ final class LensPanel: LensMovablePanel {
     /// the coverage line 24), whatever the row count, filter or empty state.
     static let listSize = NSSize(width: RecentPillState.width, height: 120 + 10 * RecentPillState.rowHeight + 8 + 24)
     /// The one card size for the list tabs AND every Tools / form step (Create File, Format Text, Find Window, SSH, SCP, Grammar fast):
-    /// stepping in and out never resizes or moves the window. Drag-out steps (.mark, .fileSet), results and the Review Drawer keep their own.
+    /// stepping in and out never resizes or moves the window. Drag-out steps (.mark, .fileSet), and results keep their own.
     static let standardSize = listSize
     /// Chrome Tabs & Bookmarks gets its own wider card (two-line rows), clamped to ~92 % of the main screen's visible frame.
     static let chromeSize = NSSize(width: 1040, height: 640)
     @MainActor static func size(for model: PaletteModel, window axFrame: CGRect?) -> NSSize {
         let w: CGFloat = 600, chrome: CGFloat = 120
-        if !model.fromDrawer {
-            switch model.mode {
-            case .list, .pick, .ask, .saveTo, .sshForm, .scpLine, .grammarFast, .tool: return standardSize
-            default: break
-            }
+        switch model.mode {
+        case .list, .pick, .ask, .saveTo, .sshForm, .scpLine, .grammarFast, .tool: return standardSize
+        default: break
         }
-        let row: CGFloat = model.pill.isNumbered && !model.fromDrawer ? 37 : 33   // Tools rows carry a number badge
+        let row: CGFloat = model.pill.isNumbered ? 37 : 33   // Tools rows carry a number badge
         switch model.mode {
         case .list:
-            if !model.fromDrawer { return listSize }   // one size on every pill: switching pills never moves or resizes the window
-            let sections = model.sections
-            let n = sections.reduce(0) { $0 + $1.items.count }
-            let headers = CGFloat(PaletteSections.headerCount(sections, within: 10)) * PaletteView.sectionHeaderStep
-            return NSSize(width: w, height: n == 0 ? 240 : chrome + CGFloat(min(n, 10)) * row + headers)
+            return listSize   // one size on every pill: switching pills never moves or resizes the window
         case .pick:
             return NSSize(width: w, height: chrome + 20 + CGFloat(max(1, min(model.pickOptions.count, 10))) * row)
         case .ask(_, _, _, _, let suggestions):
@@ -337,11 +331,11 @@ final class PaletteModel {
     /// Grammar fast…: why the last ⌘⏎ did nothing ("Nothing to polish: the box is empty"), or why a polish was refused
     var grammarError: String?
     /// Grammar fast…: the engine (kept across openings), the result shown under the input (never on the clipboard until a copy button),
-    /// the engine of the run going on now (a run outlives the window), the one-line summary, the button that shows "Copied ✓",
-    /// the ⌘P prompt view, the ⌘H history rail.
+    /// the runs going on now keyed by their history entry (model, start, attempt; up to three at once, a run outlives the window),
+    /// the one-line summary, the button that shows "Copied ✓", the ⌘P prompt view, the ⌘H history rail.
     var grammarEngine = GrammarEngine.stored()
     var grammarOutput: String?
-    var grammarBusy: GrammarEngine?
+    var grammarStatus: [String: GrammarRunStatus] = [:]
     var grammarSummary: String?
     var grammarCopied: GrammarCopy.Format?
     /// the app the text came from ("Outlook Web", "Webex"); nil = the clipboard, typed or pasted
@@ -380,6 +374,13 @@ final class PaletteModel {
     enum GrammarPane { case input, output }
     /// the window shows the entry that is running now (the result pane says "Polishing…")
     var grammarViewingRun: Bool { grammarCurrentEntry.flatMap { grammarHistory.entry($0) }?.isRunning == true }
+    /// the shown run's status (model, seconds, attempt) while it goes on
+    var grammarViewedStatus: GrammarRunStatus? { grammarCurrentEntry.flatMap { grammarStatus[$0] } }
+    /// the entry shown failed: its text is in the box and Retry runs it again
+    var grammarCanRetry: Bool {
+        guard let e = grammarCurrentEntry.flatMap({ grammarHistory.entry($0) }) else { return false }
+        return e.isDraft && !e.isRunning && e.error != nil
+    }
     /// the copy buttons of the shown result (plain prose → one Copy; Markdown → Email · Webex · Markdown)
     var grammarCopyButtons: [GrammarCopy.Format] { grammarOutput.map(GrammarCopy.buttons(forResult:)) ?? [] }
     /// Outlook only: the email thread captured when Grammar fast opened (nil = none), whether ⌘T has it on (default on), and the read-only
@@ -427,16 +428,17 @@ final class PaletteModel {
         grammarError = nil
         Log.info("grammar", "engine: \(e.title)")
     }
-    /// Silently saves unpolished work as a 48h draft when leaving Grammar fast… (no prompt, never lose a draft).
+    /// Silently saves work as a 48h draft when leaving Grammar fast… (no prompt, never lose a draft). Only text that was typed or edited:
+    /// opening with the clipboard and closing unchanged saves nothing (`GrammarFast.savesDraft`). The same source text again updates its entry.
     func saveGrammarDraftIfNeeded() {
-        let trimmed = grammarText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, grammarBusy == nil else { return }
+        guard GrammarFast.savesDraft(text: grammarText, loaded: grammarOriginText) else { return }
+        if grammarHistory.runningEntries.contains(where: { GrammarHistory.sameText($0.original, grammarText) }) { return }   // that text is being polished: the run has its entry
         if grammarOutput != nil, let cur = grammarCurrentEntry,
            let entry = grammarHistory.entries.first(where: { $0.id == cur }),
            !entry.isDraft, entry.original == grammarText {
             return   // already saved as a completed polish, unchanged
         }
-        let draftID = grammarHistory.entries.first(where: { $0.id == grammarCurrentEntry && $0.isDraft })?.id
+        let draftID = grammarHistory.entries.first(where: { $0.id == grammarCurrentEntry && $0.isDraft && !$0.isRunning })?.id
         if let saved = grammarHistory.upsertDraft(id: draftID, text: grammarText, engine: grammarEngine) {
             grammarCurrentEntry = saved
             grammarHistory.save()
@@ -455,14 +457,14 @@ final class PaletteModel {
     /// "+ New": saves any in-progress draft silently, then starts an empty box ready to paste.
     func newGrammar() {
         saveGrammarDraftIfNeeded()
-        grammarText = ""; grammarOutput = nil; grammarSummary = nil; grammarError = nil; grammarCurrentEntry = nil
+        grammarText = ""; grammarOriginText = ""; grammarOutput = nil; grammarSummary = nil; grammarError = nil; grammarCurrentEntry = nil
         grammarNotice = nil; grammarOrigin = nil; grammarShowOriginal = false
         grammarShowPrompt = false; grammarShowThread = false
         grammarFocusRequest = .input
     }
     /// A history entry: shows its original, and its result (done), its running state, or why it failed (the text stays in the box).
     func recallGrammar(_ e: GrammarHistory.Entry) {
-        grammarText = e.original; grammarEngine = e.engine; if e.legacyEngine == nil { e.engine.store() }
+        grammarText = e.original; grammarOriginText = e.original; grammarEngine = e.engine; if e.legacyEngine == nil { e.engine.store() }
         grammarCurrentEntry = e.id; grammarShowPrompt = false; grammarShowThread = false
         if e.unseen { grammarHistory.setUnseen(id: e.id, false); grammarHistory.save() }   // looked at now
         grammarOutput = nil; grammarSummary = nil; grammarError = nil
@@ -713,10 +715,6 @@ final class PaletteModel {
     var showDiff = true
     /// A step is behind this one (LensApp.navStack is not empty): the footer word is Back, else Close.
     var canGoBack = false
-    /// Opened from the Review Drawer (Tab): the drawer is the step behind the action list ("Review › Actions").
-    var fromDrawer = false
-    /// issues the orb found in the field in front when the palette opened (the "Review N issues" row)
-    var reviewIssueCount = 0
     /// The modes behind this one (LensApp's navStack), oldest first: the header breadcrumb continues from them.
     var backModes: [Mode] = []
 
@@ -879,7 +877,6 @@ final class PaletteModel {
     /// What Esc does here, in one word for the footer (the rule in docs/UI-SURFACES.md §2.3).
     var escapeWord: String {
         if canGoBack { return "Back" }
-        if fromDrawer, case .list = mode { return "Back" }
         return "Close"
     }
     var mode: Mode = .list {
@@ -939,30 +936,23 @@ final class PaletteModel {
             return PaletteItem(action: a, entity: nil, score: 0)
         }
     }
-    /// The rows tied to the app in front (the old Here list): under the six on Tools, alone in the palette from the Review Drawer.
+    /// The rows tied to the app in front (the old Here list): under the seven on Tools.
     var appItems: [PaletteItem] { appItems(for: ctx) }
     func appItems(for ctx: AppContext) -> [PaletteItem] {
-        var out = ActionMatcher.items(config.actions, for: ctx).map { item -> PaletteItem in
-            guard item.action.run == DefaultActions.reviewIssuesRun else { return item }
-            var a = item.action
-            a.title = DefaultActions.reviewTitle(reviewIssueCount)   // "Review 4 issues"
-            return PaletteItem(action: a, entity: item.entity, score: item.score)
-        }
+        var out = ActionMatcher.items(config.actions, for: ctx)
         // Pane Shot: only with a terminal in front and Rex found, under IN <APP> (never a global Tools row)
-        if !fromDrawer, let pane = ToolRows.paneShotAction(bundleID: ctx.bundleID, rex: rexFound) {
+        if let pane = ToolRows.paneShotAction(bundleID: ctx.bundleID, rex: rexFound) {
             out.append(PaletteItem(action: pane, entity: nil, score: 0))
         }
         return out
     }
-    /// The list as shown: filtered; on Tools its six rows, then the app's rows under "IN <APP>" (numbering carries on);
-    /// from the drawer only the app's rows. Path rows of one action gather under a header. `items` is the same rows flat
+    /// The list as shown: filtered; on Tools its seven rows, then the app's rows under "IN <APP>" (numbering carries on). Path rows of one action gather under a header. `items` is the same rows flat
     /// (in display order), so `selected` indexes both.
     var sections: [PaletteSection] { sections(for: ctx) }
     /// `sections` as they were (or will be) for another context: `ctx.didSet` rebuilds the old list through here.
     func sections(for ctx: AppContext) -> [PaletteSection] {
         if pills.current.isFileList { return [] }   // those tabs are their own lists (`recentRows`)
         let app = appItems(for: ctx)
-        if fromDrawer { return PaletteSections.build(ActionMatcher.filter(app, query: query), sshHost: ctx.terminalSSHHost) }
         return PaletteSections.tools(toolItems, appItems: app, appName: ctx.displayAppName, query: query, sshHost: ctx.terminalSSHHost)
     }
     var items: [PaletteItem] { sections.flatMap(\.items) }
@@ -1092,6 +1082,9 @@ struct PaletteView: View {
     var searchChromeWeb: (String) -> Void = { _ in }
     /// a Grammar fast copy button (the app makes the clipboard content from the result file)
     var copyGrammar: ((GrammarCopy.Format) -> Void)?
+    /// Retry (the failed entry shown runs again) and Cancel (the running entry shown stops)
+    var retryGrammar: (() -> Void)?
+    var cancelGrammar: (() -> Void)?
 
     @FocusState private var searchFocused: Bool
     @FocusState private var sshFocus: PaletteModel.SSHField?
@@ -1160,9 +1153,9 @@ struct PaletteView: View {
         }
     }
 
-    /// Pills show in the list step only (a later step has its own breadcrumb; the drawer's list is `Review › Actions`).
+    /// Pills show in the list step only (a later step has its own breadcrumb).
     private var showsPills: Bool {
-        if case .list = model.mode { return !model.fromDrawer }
+        if case .list = model.mode { return true }
         return false
     }
 
@@ -1272,7 +1265,7 @@ struct PaletteView: View {
                                 let reason = model.disabledReason(for: item)
                                 row(item, selected: i == model.selected && reason == nil, disabledReason: reason,
                                     grouped: section.header != nil && section.header != PaletteSections.more,
-                                    number: model.pill.isNumbered && !model.fromDrawer ? i + 1 : nil)
+                                    number: model.pill.isNumbered ? i + 1 : nil)
                                     .id(i)
                                     .onTapGesture {
                                         guard reason == nil else { return }
@@ -1670,7 +1663,7 @@ struct PaletteView: View {
                         .lineLimit(1).truncationMode(.head)
                 }
             }
-        } else if model.pill.isNumbered && !model.fromDrawer {
+        } else if model.pill.isNumbered {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(item.title).lineLimit(1).truncationMode(.middle).layoutPriority(1)
                 Text(model.toolDetail(item))
@@ -1688,7 +1681,7 @@ struct PaletteView: View {
         let disabled = disabledReason != nil
         let fullPath = item.path?.full
         return HStack(spacing: 10) {
-            if model.pill.isNumbered && !model.fromDrawer {
+            if model.pill.isNumbered {
                 Text(number.map { $0 <= 9 ? "\($0)" : "" } ?? "")
                     .font(.system(size: 11, weight: .semibold, design: .rounded))
                     .foregroundStyle(selected ? LensInk.text : LensInk.dim)
@@ -1796,15 +1789,15 @@ struct PaletteView: View {
         }
     }
 
-    /// The tab strip's key (the palette opened from the Review Drawer has no tabs).
-    private var pillHint: String { model.fromDrawer ? "" : "Tab Next tab   " }
+    /// The tab strip's key.
+    private var pillHint: String { "Tab Next tab   " }
 
     private var footerText: String {
         let esc = "Esc \(model.escapeWord)"   // Back while a step is behind, Close only when none is
         switch model.mode {
         case .list where model.showsRecentList:
             return model.recentFooter(esc: esc)
-        case .list where model.pill.isNumbered && !model.fromDrawer:
+        case .list where model.pill.isNumbered:
             return "⏎ \(model.acceptVerb)   Tab Next tab"
         case .list:
             return model.selectedItem?.entity?.kind == .path
@@ -1890,7 +1883,23 @@ struct PaletteView: View {
             HStack(alignment: .center, spacing: 10) {
               Group {
                 if let e = model.grammarError {
-                    Label(e, systemImage: "exclamationmark.triangle").font(.system(size: 12)).foregroundStyle(.orange).lineLimit(2)
+                    HStack(spacing: 8) {
+                        Label(e, systemImage: "exclamationmark.triangle").font(.system(size: 12)).foregroundStyle(.orange).lineLimit(2)
+                        if model.grammarCanRetry {
+                            Button { retryGrammar?() } label: {
+                                HStack(spacing: 5) {
+                                    Image(systemName: "arrow.clockwise").font(.system(size: 11))
+                                    Text("Retry").font(.system(size: 12, weight: .medium))
+                                }
+                                .foregroundStyle(AnyShapeStyle(LensInk.onPill))
+                                .padding(.horizontal, 11).padding(.vertical, 4)
+                                .lensPill(true)
+                                .contentShape(Capsule())
+                            }
+                            .buttonStyle(.plain).focusable(false).focusEffectDisabled()
+                            .help("Run this text again (⌘⏎)").accessibilityLabel("Retry")
+                        }
+                    }
                 } else if let n = model.grammarNotice {
                     Label(n, systemImage: "info.circle").font(.system(size: 12)).foregroundStyle(LensInk.warning).lineLimit(2)
                 } else {
@@ -2138,9 +2147,28 @@ struct PaletteView: View {
     /// `Polished · 4.1s · Sonnet` + the `Rewritten` badge (or the Polishing… line while a run is open).
     private func grammarSummaryRow(changes: GrammarChanges.Result?, showingOriginal: Bool) -> some View {
         HStack(spacing: 8) {
-            if model.grammarViewingRun, let busy = model.grammarBusy {
+            if model.grammarViewingRun, let status = model.grammarViewedStatus {
                 ProgressView().controlSize(.small)
-                Text("Polishing with \(busy.title)…").font(.system(size: 12)).foregroundStyle(LensInk.dim).lineLimit(1)
+                TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                    Text("Polishing · " + status.text(now: ctx.date)).font(.system(size: 12)).foregroundStyle(LensInk.dim).lineLimit(2)
+                }
+                .accessibilityIdentifier("grammar-run-status")
+                Spacer(minLength: 6)
+                Button { cancelGrammar?() } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "xmark.circle").font(.system(size: 11))
+                        Text("Cancel").font(.system(size: 12, weight: .medium))
+                    }
+                    .foregroundStyle(AnyShapeStyle(LensInk.onPill))
+                    .padding(.horizontal, 11).padding(.vertical, 4)
+                    .lensPill(false, off: Color.primary.opacity(0.10))
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain).focusable(false).focusEffectDisabled()
+                .help("Stop this polish: your text is kept").accessibilityLabel("Cancel")
+            } else if model.grammarViewingRun {
+                ProgressView().controlSize(.small)
+                Text("Polishing…").font(.system(size: 12)).foregroundStyle(LensInk.dim).lineLimit(1)
             } else {
                 Text(showingOriginal ? GrammarChanges.originalNote : (model.grammarSummary ?? "Polished")).font(.system(size: 12)).foregroundStyle(LensInk.dim).lineLimit(1)
                 if changes == .rewritten && !showingOriginal {
@@ -2724,7 +2752,7 @@ struct PaletteView: View {
 
     /// The context summary on the list step only; from then on a › breadcrumb of the task (the app icon stays left).
     private var headerTitle: String {
-        if case .list = model.mode { return model.fromDrawer ? "Review › Actions" : model.ctx.headerSummary }
+        if case .list = model.mode { return model.ctx.headerSummary }
         return model.breadcrumb ?? model.ctx.headerSummary
     }
 

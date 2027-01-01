@@ -75,7 +75,7 @@ public enum NavigationKey {
     }
 
     /// - allowBareVimKeys: bare j / k move (only where no text field takes typing).
-    /// - allowTabCycle: Tab / ⇧Tab wrap-move (off where Tab means something else, e.g. the Review drawer).
+    /// - allowTabCycle: Tab / ⇧Tab wrap-move (off where Tab means something else).
     /// - isQueryEmpty: ⌫ steps back only when there is nothing left to delete.
     /// - allowHorizontal: bare → / ← open and close rows (only where no text caret needs them).
     /// - allowBareDigits: bare 1–9 run row 1–9 while the filter is empty (K2; off where digits are text, e.g. Ask).

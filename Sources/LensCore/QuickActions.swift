@@ -105,7 +105,7 @@ public enum QuickCatalog {
     static let configRow = QuickAction(id: "ssh.config", title: "Edit SSH Config…", subtitle: "~/.ssh/config", symbol: "doc.text", keywords: ["ssh_config", "hosts"])
 
     /// Tools list, the highlighted row. `path`/`localPath` for a path row.
-    public static func toolsRow(kind: QuickRowKind, title: String, path: Bool = false, localPath: Bool = false) -> [QuickAction] {
+    public static func toolsRow(kind: QuickRowKind, title: String, path: Bool = false, localPath: Bool = false, lastLine: String = GrammarLastResult.none) -> [QuickAction] {
         switch kind {
         case .sshScp:
             return [QuickAction(id: "open", title: "Open SSH & SCP", symbol: "terminal", shortcut: "⏎")]
@@ -114,8 +114,8 @@ public enum QuickCatalog {
             return [QuickAction(id: "open", title: "Open \(title)", symbol: "wand.and.sparkles", shortcut: "⏎"),
                     QuickAction(id: "grammar.open.sonnet", title: "Open with Sonnet", symbol: "sparkle", keywords: ["engine", "model"]),
                     QuickAction(id: "grammar.open.haiku", title: "Open with Haiku", symbol: "bolt", keywords: ["engine", "model", "fast"]),
-                    QuickAction(id: "grammar.edit-prompt", title: "Edit Grammar Prompt…", symbol: "pencil", keywords: ["claude.md", "instructions"]),
-                    keysRow, logsRow]
+                    QuickAction(id: "grammar.edit-prompt", title: "Edit Grammar Prompt…", symbol: "pencil", keywords: ["claude.md", "instructions"])]
+                + grammarStatusRows(lastLine: lastLine) + [keysRow, logsRow]
         case .formatText:
             return formatModes(section: nil) + [keysRow, logsRow]
         case .other:
@@ -129,9 +129,20 @@ public enum QuickCatalog {
     }
 
     /// Inside `Grammar fast…` (Raycast-grouped: Polish + Copy + Engines together, then View & History, then Prompt & Data; no ⌘1 / ⌘2 clutter).
-    public static func grammar(engine: GrammarEngine, copyButtons: [GrammarCopy.Format], hasHistory: Bool, showPrompt: Bool, showHistory: Bool, busy: Bool, showingOriginal: Bool? = nil) -> [QuickAction] {
+    /// The last-result line, Test Claude and Show Files: the same rows in the Grammar ⚙ menu, ⌘K on the Tools row and ⌘K in the window.
+    public static func grammarStatusRows(lastLine: String) -> [QuickAction] {
+        [QuickAction(id: "grammar.last", title: lastLine, symbol: "clock", section: "Claude", disabledReason: "Last result", keywords: ["status", "result", "last"]),
+         QuickAction(id: "grammar.test", title: "Test Claude", subtitle: "a tiny sample · shows the time or the problem", symbol: "checkmark.seal", keywords: ["check", "sign in", "connection", "try"]),
+         QuickAction(id: "grammar.files", title: "Show Files", subtitle: "the folder of saved results", symbol: "folder", keywords: ["results", "reveal", "finder"])]
+    }
+
+    /// `running`: the polish shown is going on (Cancel); `canRetry`: the entry shown failed (Retry). Other polishes may run meanwhile.
+    public static func grammar(engine: GrammarEngine, copyButtons: [GrammarCopy.Format], hasHistory: Bool, showPrompt: Bool, showHistory: Bool, busy running: Bool,
+                               showingOriginal: Bool? = nil, canRetry: Bool = false, lastLine: String = GrammarLastResult.none) -> [QuickAction] {
         var out = [QuickAction(id: "grammar.polish", title: "Polish Now", symbol: "wand.and.sparkles", shortcut: "⌘⏎", section: "Polish",
-                               disabledReason: busy ? "A polish is running" : nil, keywords: ["run", "fix"])]
+                               disabledReason: running ? "This text is being polished" : nil, keywords: ["run", "fix"])]
+        if canRetry { out.append(QuickAction(id: "grammar.retry", title: "Retry", symbol: "arrow.clockwise", shortcut: "⌘⏎", keywords: ["again", "failed", "error"])) }
+        if running { out.append(QuickAction(id: "grammar.cancel", title: "Cancel Polish", symbol: "xmark.circle", keywords: ["stop", "abort"])) }
         // the same buttons as the result screen: one Copy for plain prose; Email · Webex · Markdown for a Markdown result
         for (i, f) in copyButtons.enumerated() {
             out.append(QuickAction(id: "grammar.copy.\(f.rawValue)", title: f.title, symbol: "doc.on.doc", shortcut: i == 0 ? "⌃C" : nil, keywords: ["clipboard", "copy", "paste"]))
@@ -151,6 +162,7 @@ public enum QuickCatalog {
                 QuickAction(id: "grammar.new", title: "New Polish", symbol: "plus", keywords: ["clear", "empty"]),
                 QuickAction(id: "grammar.outlook", title: "Open as Outlook Draft", symbol: "envelope", keywords: ["email", "mail"]),
                 QuickAction(id: "grammar.edit-prompt", title: "Edit Grammar Prompt…", symbol: "pencil", section: "Prompt & Data", keywords: ["claude.md", "instructions"])]
+        out += grammarStatusRows(lastLine: lastLine)
         if hasHistory { out.append(QuickAction(id: "grammar.clear-history", title: "Clear Grammar History", symbol: "trash", keywords: ["delete", "forget"])) }
         return out
     }

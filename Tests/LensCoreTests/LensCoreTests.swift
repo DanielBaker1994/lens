@@ -250,7 +250,7 @@ struct MatcherTests {
         #expect(ids == Set(["paste-md-outlook", "paste-table-outlook", "strip-formatting",
                             "webex-attach",
                             "finder-eml",
-                            "review-issues", "grammar-fast"]))
+                            "grammar-fast"]))
     }
 
     @Test func sshHostsFollowIncludesAndGlobs() {

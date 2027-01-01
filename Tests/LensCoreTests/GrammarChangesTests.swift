@@ -61,7 +61,6 @@ struct GrammarChangesTests {
         #expect(GrammarFast.originLine(app: nil) == "From the clipboard")
     }
     @Test func aRunningOrUnseenResultSaysTheDraftWasNotLoaded() {
-        #expect(GrammarFast.notLoadedWhileRunning(app: "Outlook").contains("Outlook text was not loaded"))
         #expect(GrammarFast.lastResultInHistory.contains("⌘H"))
         #expect(GrammarFast.unreadable(app: "Gmail").contains("clipboard"))
     }
