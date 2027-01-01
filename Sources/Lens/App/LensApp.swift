@@ -121,6 +121,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             toggleQuickMenu: { [weak self] in self?.toggleQuickMenu() },
             runQuick: { [weak self] in self?.runQuick($0) },
             fileSetMenu: { [weak self] name, items in self?.fileSetMenu(name, items) },
+            openMarkedSet: { [weak self] in self?.openMarkedSet($0) },
             chooseSaveRow: { [weak self] in self?.chooseSaveRow($0) },
             chooseSaved: { [weak self] in self?.chooseSaved($0) },
             selectChrome: { [weak self] in self?.activateChromeItem($0) },
@@ -505,7 +506,6 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var ctx = ContextCapture.capture(mouse: false, config: model.config)
         ctx.hasSavedRemoteDirs = History.shared.hasSavedRemoteDirs
         FileSetLibrary.shared.reload()
-        if !FileSetLibrary.shared.sets.isEmpty { ctx.capabilities.append(AppContext.fileSetsCapability) }
         paletteReview = reviewable(pid: ctx.pid)
         model.reviewIssueCount = paletteReview?.issues.count ?? 0
         if model.reviewIssueCount > 0 { ctx.capabilities.append(AppContext.writingIssuesCapability) }
@@ -558,7 +558,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func devRun(_ id: String, accept auto: Bool, input: String? = nil) {
         if !panel.isVisible { toggle() }
         model.query = ""
-        // the three server rows keep their ids (from any app); the SSH & SCP panel is Tools row 3
+        // the three server rows keep their ids (from any app); the SSH & SCP panel is Tools row 6
         let direct = SSHRows.actions.first { $0.id == id }.map { PaletteItem(action: $0, entity: nil, score: 0) }
         guard let item = direct ?? model.items.first(where: { $0.action.id == id }) else {
             Log.error("dev", "dev-run \(id): not offered here (\(model.items.map(\.action.id).joined(separator: " ")))")
@@ -732,6 +732,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             } else {
                 model.query = ""
             }
+            if case .mark = prev.mode { refreshDoor() }   // a set may have been renamed, changed or deleted meanwhile
             model.focusTick += 1
         } else {
             model.query = ""
@@ -1815,7 +1816,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.onLayout?()
     }
 
-    /// ⌃Y in Send: back to marking (terminals: Mark files on screen in upload mode; ⏎ there comes back here).
+    /// ⌃Y in Send: back to marking (terminals: File Sets in upload mode; ⏎ there comes back here).
     private func markFilesToSend() -> Bool {
         guard DefaultActions.terminalIDs.contains(model.ctx.bundleID), model.ctx.capabilities.contains(AppContext.localScreenFilesCapability) else {
             model.scp.note = model.ctx.bundleID == "com.apple.finder" ? "Select the files in Finder, then open SCP local → remote again"
@@ -2154,7 +2155,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return (ctx.pid, content, caretX)
     }
 
-    /// A file set in the palette (Attach a file set…): the set's files over the mail, small enough to drag them into it.
+    /// A file set in the palette (File Sets): the set's files over the mail, small enough to drag them into it.
     private func openFileSetInPalette(_ name: String) {
         FileSetLibrary.shared.use(name)   // sets are listed by last use
         navStack.append((model.mode, model.query))
@@ -2303,7 +2304,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 defer { self.isPresentingMenu = false }
                 if FileSetActions.confirmDelete(name) {
                     if case .fileSet = self.model.mode { self.stepBack() }
-                    else if case .pick(let it, _, let first, let spec) = self.model.mode { self.loadPick(it, spec: spec, first: first) }
+                    else if case .mark = self.model.mode { self.refreshDoor() }
                 }
                 self.panel.makeKeyAndOrderFront(nil)
             }
@@ -2318,7 +2319,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return a
     }()
 
-    /// Rename… on a set row (Attach a file set…) or in the set view: an inline name step; ⏎ renames, Esc keeps it.
+    /// Rename… on a set row (File Sets) or in the set view: an inline name step; ⏎ renames, Esc keeps it.
     private func renameInPalette(_ name: String) {
         navStack.append((model.mode, model.query))
         var a = Self.renameAction
@@ -2353,11 +2354,12 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         switch back.mode {
         case .pick(let item, _, let first, let spec): loadPick(item, spec: spec, first: first)
         case .fileSet: model.mode = .fileSet(new); model.focusTick += 1
+        case .mark: model.mode = .mark; refreshDoor(); model.focusTick += 1
         default: model.mode = back.mode; model.focusTick += 1
         }
     }
 
-    /// Mark files on screen. Marking (the default): Space / Tab mark and step down (⇧ steps up), ⌃A marks every row
+    /// File Sets. Marking (the default): Space / Tab mark and step down (⇧ steps up), ⌃A marks every row
     /// shown (again: unmarks them), ⏎ adds the marks to the current set, ⌃G picks the set, ⌃O opens the File Sets
     /// window, ⌘L or typing filters. Typing: Space is a space; ⏎, Esc, Tab or any move go back to marking.
     private func handleMark(_ k: KeyStroke) -> Bool {
@@ -2383,7 +2385,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             uploadMarks()
             return true
         }   // ⌃U: upload the marks
-        let intent = NavigationKey.classify(k, isQueryEmpty: queryEmpty, allowHorizontal: model.markUpload && !model.markTyping)
+        let intent = NavigationKey.classify(k, isQueryEmpty: queryEmpty, allowHorizontal: !model.markTyping)
         switch intent {
         case .openRow:
             openMarkRow()
@@ -2397,7 +2399,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             else if !closeMarkLevel() { escapeBack() }   // inside a set / folder: back a level first
             return true
         case .accept:
-            if model.markTyping { model.markTyping = false }
+            if !model.markUpload, let set = model.marks.current?.fileSet { openMarkedSet(set) }   // File Sets: type its name, ⏎
+            else if model.markTyping { model.markTyping = false }
             else if model.markUpload { uploadMarks() }
             else { openSaveTo() }
             return true
@@ -2426,6 +2429,9 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// The marks (or the row under the cursor) → server pick → folder → one scp.
     private func uploadMarks() {
+        if !model.markUpload, let set = model.marks.current?.fileSet {   // File Sets, on a set row: that set
+            return startUpload(FileSetLibrary.shared.set(named: set)?.items ?? [], from: "files of \(set)")
+        }
         var files = model.markUpload ? model.basket.files : model.marks.markedFiles
         if files.isEmpty, let cur = model.marks.current {
             files = cur.fileSet.map { UploadBasket.present(model.setFiles($0)) } ?? (cur.missing ? [] : [cur])
@@ -2446,21 +2452,28 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if panel.isVisible { hide() }
     }
 
-    /// Opens Mark files on screen over the terminal: every file and folder its screen shows, resolved to full paths.
+    /// File Sets (Tools row 4): the files of the app in front (a terminal's screen, Finder's folder with the selection
+    /// marked), then the saved sets. `upload`: the same list as SCP's Pick files (terminals), where sets can be marked.
     private func openMarking(upload: Bool = false) {
         let ctx = model.ctx
-        let files = ctx.screenFiles()
+        let finder = ctx.bundleID == "com.apple.finder"
+        let selected = finder ? FileDoor.selection(ctx.selectedFiles, folder: ctx.finderFolder).map { Self.finderRow($0, source: FileDoor.selectedSource) } : []
+        let files = finder ? selected : ctx.screenFiles()
         navStack.append((model.mode, model.query))
         let folder = ctx.inRemoteShell ? (ctx.terminalRecent.flatMap(TerminalText.lastPromptFolder)).map { "\(ctx.terminalSSHHost ?? ""):\($0)" }
             : ctx.terminalCwd ?? ctx.terminalRecent.flatMap(TerminalText.lastPromptFolder).map { TerminalText.expand($0, home: NSHomeDirectory()) }
         // marks kept for this folder earlier in the session come back (UI audit F2); a set saved from them cleared them
         // Upload: the saved sets under the screen's files (FILE SETS), each a row that marks / opens the whole set
-        let sets = upload ? FileSetLibrary.shared.sets.filter { !$0.items.isEmpty } : []
-        model.uploadSets = sets.map { s in (s.name, s.items.filter { $0.host == nil }.map(Self.pickerRow)) }
-        let setRows = sets.map { ScreenFile(display: $0.name, path: "", source: "file sets", fileSet: $0.name) }
+        let setRows: [ScreenFile]
+        if upload {
+            let sets = FileSetLibrary.shared.sets.filter { !$0.items.isEmpty }
+            model.uploadSets = sets.map { s in (s.name, s.items.filter { $0.host == nil }.map(Self.pickerRow)) }
+            setRows = FileDoor.setRows(sets.map(\.name))
+        } else { setRows = doorSetRows() }
         var marks = FileMarks(files + setRows)
         let kept = model.keptMarks.restore(into: &marks, folder: folder)
         marks.unmark(Set(setRows.map(\.id)))
+        if finder { marks.restore(selected.map(\.id)) }
         model.markLevels = []
         model.markLevelName = nil
         model.basket = UploadBasket()
@@ -2470,11 +2483,12 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.marksRestored = kept > 0 ? marks.marked : nil
         model.markTyping = false
         model.markUpload = upload
-        model.marksFromFinder = false
-        model.markFolder = folder.map { ($0, ctx.terminalCwd != nil && !ctx.inRemoteShell ? "from Rex" : "from the prompt") }
+        model.marksFromRecent = false
+        model.markFolder = finder ? ctx.finderFolder.map { ($0, "from Finder") } : folder.map { ($0, ctx.terminalCwd != nil && !ctx.inRemoteShell ? "from Rex" : "from the prompt") }
         model.mode = .mark
         model.query = ""
         model.focusTick += 1
+        if finder { loadFinderFolder(selected: selected) }
         Log.info("mark", "\(files.count) files on screen (\(Set(files.map(\.source)).count) commands), folder \(folder ?? "-")\(ctx.inRemoteShell ? " on \(ctx.terminalSSHHost ?? "?")" : "")\(kept > 0 ? ", \(kept) marked · kept from before" : "")")
     }
 
@@ -2487,7 +2501,8 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// → in Upload › Pick files: a set row opens its files (all marked when none were yet), a folder on screen opens
     /// its entries (one level down); the level behind keeps its marks, cursor and filter for ←.
     private func openMarkRow() {
-        guard model.markUpload, let cur = model.marks.current else { return }
+        guard let cur = model.marks.current else { return }
+        if !model.markUpload { if let set = cur.fileSet { openMarkedSet(set) }; return }
         let rows: [ScreenFile], name: String, folder: (path: String, source: String)
         if let set = cur.fileSet {
             rows = model.setFiles(set)
@@ -2537,24 +2552,54 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return true
     }
 
-    /// Finder's "Add selected files to a set…": the selection becomes the marks and goes straight to Save to… (a new set
-    /// named after the folder, every set with `n new · m already in it`), then Saved: the same step as marking.
-    private func openFinderSaveTo() {
-        let files = model.ctx.selectedFiles.map { p -> ScreenFile in
-            var d: ObjCBool = false
-            FileManager.default.fileExists(atPath: p, isDirectory: &d)
-            return ScreenFile(display: (p as NSString).lastPathComponent, path: p, source: "Finder", isFolder: d.boolValue)
+    /// File Sets: the saved sets as rows (all items, missing ones flagged).
+    private func doorSetRows() -> [ScreenFile] {
+        let sets = FileSetLibrary.shared.sets
+        model.uploadSets = sets.map { ($0.name, $0.items.map(Self.pickerRow)) }
+        return FileDoor.setRows(sets.map(\.name))
+    }
+
+    /// The File Sets list with other files and / or the sets as they are now (a set saved, renamed, deleted): marks and cursor stay.
+    private func refreshDoor(files: [ScreenFile]? = nil) {
+        guard !model.markUpload else { return }
+        let old = model.marks
+        var marks = FileMarks((files ?? old.files.filter { $0.fileSet == nil }) + doorSetRows())
+        marks.restore(old.marked)
+        marks.query = model.query
+        if let id = old.current?.id, old.cursor > 0, let i = marks.shown.firstIndex(where: { $0.id == id }) { marks.setCursor(i) }
+        model.marks = marks
+    }
+
+    /// File Sets over Finder: the selection is there at once (marked), the rest of the folder is read off the main thread
+    /// (a network folder may be slow) and joins when it is in.
+    private func loadFinderFolder(selected: [ScreenFile]) {
+        guard let folder = model.ctx.finderFolder else { return }
+        let pid = model.ctx.pid
+        Task { [weak self] in
+            let entries = await Task.detached { Self.folderRows(folder) }.value
+            guard let self, self.panel.isVisible, self.model.ctx.pid == pid, self.model.ctx.finderFolder == folder else { return }
+            guard case .mark = self.model.mode, !self.model.markUpload else { return }
+            let rows = FileDoor.finderRows(selected: selected, entries: entries)
+            self.refreshDoor(files: rows)
+            self.model.onLayout?()
+            Log.info("mark", "Finder folder: \(rows.count) files (\(selected.count) selected), folder \(folder)")
         }
-        guard !files.isEmpty else { return flash("Select files in Finder first") }
-        model.markKey = nil   // Finder's selection is never kept as marks
-        model.marksRestored = nil
-        model.marks = FileMarks(files)
-        model.marks.toggleAllShown()
-        model.markUpload = false
-        model.markFolder = nil
-        model.marksFromFinder = true
-        Log.info("sets", "Finder: \(files.count) selected → Save to…")
-        openSaveTo()
+    }
+
+    nonisolated private static func folderRows(_ folder: String) -> [ScreenFile] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []).map { name in
+            finderRow((folder as NSString).appendingPathComponent(name), source: FileDoor.folderSource)
+        }
+    }
+
+    nonisolated private static func finderRow(_ path: String, source: String) -> ScreenFile {
+        ScreenFile(display: (path as NSString).lastPathComponent, path: path, source: source, isFolder: AppContext.diskKind(path) == .folder)
+    }
+
+    /// File Sets: ⏎ / → / click on a set row opens it in the palette; Esc there comes back to the list.
+    func openMarkedSet(_ name: String) {
+        model.markTyping = false
+        openFileSetInPalette(name)
     }
 
     /// ⏎ after marking: Save … to (the search field is the new set's name, the folder's name to start).
@@ -2609,10 +2654,11 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         switch i {
         case 1: openFileSetInPalette(set)
         case 2: startUpload(FileSetLibrary.shared.set(named: set)?.items ?? [], from: "files of \(set)")
-        case 3 where !model.marksFromFinder:
+        case 3 where !model.marksFromRecent:
             model.marks.clearMarks()
             model.mode = .mark
             model.query = ""
+            refreshDoor()   // with the set just saved
             model.focusTick += 1
         default: hide()
         }
@@ -2635,7 +2681,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .escape: hide(); return true
         case .accept: chooseSaved(model.selected); return true
         case let i?:
-            if let t = ListCursor.index(for: i, from: model.selected, count: model.marksFromFinder ? 3 : 4) { model.selected = t; return true }
+            if let t = ListCursor.index(for: i, from: model.selected, count: model.marksFromRecent ? 3 : 4) { model.selected = t; return true }
             return false
         case nil: return true
         }
@@ -2721,15 +2767,13 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return name
     }
 
-    /// The file set row that picks a set: open it to drag from (`lens:file-set-open`). Finder's add goes to Save to….
+    /// The set rename step's ⏎.
     private func fileSetRun(_ item: PaletteItem, pick: PickOption?, pick2: PickOption? = nil, input: String?) {
         let name = pick?.value ?? input?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard !name.isEmpty else { return }
         switch item.action.run {
         case "lens:file-set-rename":
             commitRename(from: name, to: input ?? name)
-        case "lens:file-set-open":
-            openFileSetInPalette(name)
         default:
             Log.error("sets", "unknown \(item.action.run)")
         }
@@ -2778,13 +2822,12 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         if let tool = PasteTool.tool(ofRun: item.action.run) { openTool(tool); return }   // Create File, Pretty Print, Text to Table, Find Window
-        if item.action.run == "lens:mark-files" { openMarking(); return }
-        if item.action.run == ToolRows.chromeBookmarksRun { openChromeView(); return }   // Tools row 3
-        if item.action.run == ToolRows.sshScpRun { openSSHScp(query: model.query); return }   // Tools row 4
+        if item.action.run == ToolRows.fileSetsRun { openMarking(); return }   // Tools row 4
+        if item.action.run == ToolRows.chromeBookmarksRun { openChromeView(); return }   // Tools row 7
+        if item.action.run == ToolRows.sshScpRun { openSSHScp(query: model.query); return }   // Tools row 6
         if item.action.run == "lens:mark-upload" { openSCPUpload(); return }
         if item.action.run == "lens:mark-download" { openSCPDownload(); return }
         if item.action.run == GrammarFast.run { startGrammar(); return }   // Tools row 2, the orb, the Review Drawer, the menu bar
-        if item.action.run == "lens:file-set-add" { openFinderSaveTo(); return }
         if item.action.run == DefaultActions.sshSpaceRun { openSSHForm(); return }
         if item.action.run == DefaultActions.reviewIssuesRun { openReviewFromPalette(); return }
         if let spec = item.action.pick {
@@ -3938,7 +3981,7 @@ final class LensApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Log.info("grammar", "history cleared")
     }
 
-    /// Review drawer, email and Webex: personal dictionary, dismissed suggestions; in email also File Sets (its row 1 is Attach a file set…).
+    /// Review drawer, email and Webex: personal dictionary, dismissed suggestions; in email also File Sets (its row 1 is File Sets).
     private func buildWritingSettings(_ m: NSMenu, email: Bool) {
         addDictionaryMenu(to: m)
         addResetDismissed(to: m)

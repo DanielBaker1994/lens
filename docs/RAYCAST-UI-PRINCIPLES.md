@@ -53,7 +53,7 @@ Every panel, list, overlay, footer, and `⌘K` Action Menu in Lens must adhere t
 
 ## 6. Consistent Multi-Select (`Space` Marks & Advances Everywhere)
 
-- On **every** markable list (`Mark files on screen`, `File Sets`, `Recent Files`, `Recent Screenshots`), pressing **`Space`** toggles the mark on the focused row **and advances selection to the next row** so the user can tap `Space, Space, Space` rapidly without alternating with `↓`.
+- On **every** markable list (`File Sets`, a set's files, `Recent Files`, `Recent Screenshots`), pressing **`Space`** toggles the mark on the focused row **and advances selection to the next row** so the user can tap `Space, Space, Space` rapidly without alternating with `↓`.
 - Every action available when `count >= 2` must forward **all `N` marked items** (never silently truncate to `.first`).
 
 ---

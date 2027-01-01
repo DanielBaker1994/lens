@@ -74,7 +74,7 @@ public struct Action: Sendable, Equatable, Identifiable {
     public var pathScope: PathScope?
     /// files input gating: require selected files to match these lowercase extensions (e.g. ["md", "markdown"])
     public var fileExtensions: [String] = []
-    /// added to the row's score: `priority = 10` puts a row above the entity rows of its app (Mark files on screen)
+    /// added to the row's score: `priority = 10` puts a row above the entity rows of its app
     public var priority = 0
     /// SF Symbol for the palette row (`icon = "paperclip"`); nil falls back to the action's kind (`Action.fallbackIcon`)
     public var icon: String?

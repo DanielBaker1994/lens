@@ -10,11 +10,11 @@ relaunch
 START=$(wc -l < $LOG); new() { tail -n +$((START+1)) $LOG; }
 killall Finder 2>/dev/null; sleep 2
 open -R $D/a.txt; sleep 2; ~/lens/bin/keytap 0 cmd; sleep 0.5
-L dev-run finder-add-to-set; sleep 1.5; ~/lens/bin/keytap 36; sleep 1; ~/lens/bin/keytap 36; sleep 0.5   # set "f1set"
+L dev-run tool-file-sets; waitlog "mark: Finder folder" 6; ~/lens/bin/keytap 36; sleep 1; ~/lens/bin/keytap 36; sleep 1; ~/lens/bin/keytap 36; sleep 0.5   # set "f1set"
 check "set made" 'L sets | grep -q "^f1set$"'
 
 serve; owa new; focusbody; sleep 1
-L dev-run email-file-set; sleep 1.5; ~/lens/bin/keytap 36; sleep 1.5   # ⏎ opens the set in the palette
+L dev-run tool-file-sets; sleep 1.5; ~/lens/bin/keytap 36; sleep 1.5   # ⏎ opens the set in the palette
 shot f1-1-set-beside-mail
 H=$(osascript -l JavaScript -e 'ObjC.import("AppKit"); $.NSScreen.mainScreen.frame.size.height')   # no Finder automation prompt
 T=$(new | grep "drag-out target:" | tail -1 | sed -E 's/.*target: (-?[0-9]+),(-?[0-9]+) ([0-9]+)×([0-9]+).*/\1 \2 \3 \4/')

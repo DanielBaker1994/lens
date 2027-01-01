@@ -165,7 +165,7 @@ final class PaletteModel {
         case pick(PaletteItem, [PickOption], first: PickOption?, spec: String)
         /// third step: type a value ({input}) into the search field, with optional MRU suggestions
         case ask(PaletteItem, PickOption?, PickOption?, String, suggestions: [String])
-        /// Mark files on screen: `marks` holds the files, the filter (the search field) and the marks
+        /// File Sets (and SCP's Pick files): `marks` holds the files, the filter (the search field) and the marks
         case mark
         /// One file set's files, over the app in front: drag rows out (the selection, or the row), right-click for more
         case fileSet(String)
@@ -600,7 +600,7 @@ final class PaletteModel {
             onLayout?()
         }
     }
-    /// Mark files on screen: every file the terminal shows, the filter, cursor and marks (by file, so they survive filtering).
+    /// File Sets: the files of the app in front, then the saved sets; the filter, cursor and marks (by file, so they survive filtering).
     /// Every change is kept for the folder (`markKey`) for the session (UI audit F2).
     var marks = FileMarks([]) {
         didSet {
@@ -610,11 +610,11 @@ final class PaletteModel {
     }
     /// Marks kept per folder for the session: reopening marking in the same folder restores them; saving clears them.
     @ObservationIgnored var keptMarks = KeptMarks()
-    /// The folder the marks are kept under (`/path`, or `host:/path` in an ssh pane); nil = not kept (Finder's selection).
+    /// The folder the marks are kept under (`/path`, or `host:/path` in an ssh pane); nil = not kept (Finder: its selection is the marks).
     var markKey: String?
     /// The marks put back on opening ("2 marked · kept from before · ⌃A clears"); nil once they change.
     var marksRestored: [String]?
-    /// Mark files on screen opened as "SCP local → remote": ⏎ puts the marks in the line's Send instead of a set.
+    /// The list opened as "SCP local → remote": ⏎ puts the marks in the line's Send instead of a set.
     var markUpload = false
     /// Upload › Pick files: the marks of every source (screen, whole sets, inside a set or folder), one upload.
     var basket = UploadBasket()
@@ -632,7 +632,12 @@ final class PaletteModel {
     /// Space / Tab / a click on the row under the cursor. In Upload a set row marks (or unmarks) all its present
     /// files, a missing file stays unmarked; the basket follows every change.
     func toggleCurrentMark(advance: Int) {
-        guard markUpload, let cur = marks.current else { return marks.toggleCurrent(advance: advance) }
+        guard let cur = marks.current else { return }
+        if !markUpload {   // File Sets: a set row is opened, never marked
+            if cur.fileSet == nil { marks.toggleCurrent(advance: advance) }
+            else if advance != 0 { marks.setCursor(min(max(marks.cursor + advance, 0), marks.shown.count - 1)) }
+            return
+        }
         if let set = cur.fileSet {
             basket.toggleSet(setFiles(set))
             if advance != 0 { marks.setCursor(min(max(marks.cursor + advance, 0), marks.shown.count - 1)) }
@@ -647,13 +652,13 @@ final class PaletteModel {
     /// ⌃A: every file row shown; in Upload never a FILE SETS row or a missing file (a set is taken on purpose,
     /// with Space or →), and the basket follows.
     func toggleAllShownMarks() {
-        guard markUpload else { return marks.toggleAllShown() }
+        guard markUpload else { return marks.toggleAllShown { $0.fileSet == nil } }
         marks.toggleAllShown { $0.fileSet == nil && !$0.missing }
         basket.sync(marks)
     }
 
-    /// The marks are Finder's selection (Add selected files to a set…), not a terminal screen: Save to… and Saved say so.
-    var marksFromFinder = false
+    /// The marks are Recent Files rows (Add to a Set…), not the File Sets list: Save to… and Saved say so.
+    var marksFromRecent = false
     /// True while typing in the filter: Space types a space. Any move, Tab, ⏎ or Esc goes back to marking (Space marks).
     var markTyping = false
     /// Save to…: a note under the rows ("All 3 are already in tax-2026").
@@ -735,9 +740,9 @@ final class PaletteModel {
             return ([taskName(item)] + picked, Self.askName(item))
         case .mark:
             if markUpload, let level = markLevelName { return ([SCPDirection.upload.title, "Pick files"], level) }
-            return (markUpload ? [SCPDirection.upload.title] : ["Mark files"], markUpload ? "Pick files" : nil)
-        case .saveTo: return marksFromFinder ? (["Add \(Self.count(marks.files.count, "Finder item"))"], "Save to…") : (["Mark files"], "Save \(Self.count(saveCount, "file")) to…")
-        case .saved: return (marksFromFinder ? ["Add \(Self.count(marks.files.count, "Finder item"))"] : ["Mark files"], "Saved")
+            return (markUpload ? [SCPDirection.upload.title] : ["File Sets"], markUpload ? "Pick files" : nil)
+        case .saveTo: return marksFromRecent ? (["Add \(Self.count(marks.files.count, "file"))"], "Save to…") : (["File Sets"], "Save \(Self.count(saveCount, "file")) to…")
+        case .saved: return (marksFromRecent ? ["Add \(Self.count(marks.files.count, "file"))"] : ["File Sets"], "Saved")
         case .fileSet(let name):
             let t = back()
             return ((t.isEmpty ? ["File set"] : t) + [name], nil)
@@ -765,8 +770,6 @@ final class PaletteModel {
     /// The task in a few words: "Upload 2 files", "Attach", "Download", "Polish or rewrite".
     func taskName(_ item: PaletteItem) -> String {
         switch item.action.id {
-        case "email-file-set": return "Attach"
-        case "browser-file-set": return "Drag files"
         case SSHRows.upID where ctx.bundleID == "com.apple.finder": return "Upload \(Self.count(ctx.selectedFiles.count, "file"))"
         default:
             var t = item.title
@@ -779,7 +782,6 @@ final class PaletteModel {
     static func stepName(_ spec: String) -> String? {
         switch spec.split(separator: " ").first.map(String.init) {
         case "lens:ssh-hosts": "Server"
-        case "lens:file-sets": "Set"
         case "lens:remote-dirs": "Folder"
         case "lens:remote-files", "lens:recent-files": "File"
         case "lens:rex-panes": "Pick Rex session"
@@ -802,13 +804,11 @@ final class PaletteModel {
             guard let item = selectedItem else { return "Open" }
             if let v = SSHRows.verb(id: item.action.id) { return v }
             if item.action.id == ToolRows.sshScpID { return "Open" }
-            if item.action.id == "email-file-set" { return "Attach" }
             return item.title.split(separator: " ").first.map(String.init) ?? "Open"
         case .pick(let item, _, _, let spec):
             if pickOptions.indices.contains(selected), pickOptions[selected].value == PickSources.editSSHConfig.value { return "Edit servers & folders" }
             switch spec.split(separator: " ").first.map(String.init) {
             case "lens:ssh-hosts": return "Use this server"
-            case "lens:file-sets": return "Open this set"
             case "lens:remote-dirs": return "List this folder"
             case "lens:remote-files": return "Download"
             case "lens:rex-panes": return "Capture this pane"
@@ -948,10 +948,9 @@ final class PaletteModel {
             a.title = DefaultActions.reviewTitle(reviewIssueCount)   // "Review 4 issues"
             return PaletteItem(action: a, entity: item.entity, score: item.score)
         }
-        // Pane Shot: only with a terminal in front and Rex found, right after `Mark files on screen…` (never a global Tools row)
+        // Pane Shot: only with a terminal in front and Rex found, under IN <APP> (never a global Tools row)
         if !fromDrawer, let pane = ToolRows.paneShotAction(bundleID: ctx.bundleID, rex: rexFound) {
-            let at = out.firstIndex { $0.action.id == "terminal-mark-files" }.map { $0 + 1 } ?? out.count
-            out.insert(PaletteItem(action: pane, entity: nil, score: 0), at: at)
+            out.append(PaletteItem(action: pane, entity: nil, score: 0))
         }
         return out
     }
@@ -1083,6 +1082,7 @@ struct PaletteView: View {
     var runQuick: (QuickAction) -> Void = { _ in }
     /// Right-click menu of a file set (or some of its files) in the palette.
     var fileSetMenu: (String, [FileSetItem]) -> NSMenu? = { _, _ in nil }
+    var openMarkedSet: (String) -> Void = { _ in }
     /// Save to…: row i chosen (click); Saved: option i chosen.
     var chooseSaveRow: (Int) -> Void = { _ in }
     var chooseSaved: (Int) -> Void = { _ in }
@@ -1301,22 +1301,12 @@ struct PaletteView: View {
                         let options = model.pickOptions
                         ForEach(options.indices, id: \.self) { i in
                             let o = options[i]
-                            if spec.hasPrefix("lens:file-sets") {
-                                // a whole set drags out as its files; click opens it, right-click for more
-                                pickRow(o, selected: i == model.selected, spec: spec)
-                                    .overlay(FileDragArea(urls: { FileSetActions.urls(FileSetLibrary.shared.set(named: o.value)?.items ?? []) },
-                                                          onClick: { _ in model.selected = i; choose(o) },
-                                                          menu: { fileSetMenu(o.value, FileSetLibrary.shared.set(named: o.value)?.items ?? []) },
-                                                          onDragStart: { n in Log.info("sets", "drag out: \(n) file(s) of set \(o.value) from the palette") }))
-                                    .help("Drag to attach all its files · click to pick files · right-click for more")
-                            } else {
-                                pickRow(o, selected: i == model.selected, spec: spec)
-                                    .onTapGesture {
-                                        guard o.value != PickSources.errorMarker else { return }
-                                        model.selected = i
-                                        choose(o)
-                                    }
-                            }
+                            pickRow(o, selected: i == model.selected, spec: spec)
+                                .onTapGesture {
+                                    guard o.value != PickSources.errorMarker else { return }
+                                    model.selected = i
+                                    choose(o)
+                                }
                         }
                         if options.isEmpty {
                             let msg = all.isEmpty
@@ -1630,7 +1620,6 @@ struct PaletteView: View {
         let isError = option.value == PickSources.errorMarker
         let icon = isError
             ? "exclamationmark.triangle"
-            : spec.hasPrefix("lens:file-sets") ? "folder"
             : spec.hasPrefix("lens:remote-files") ? (option.value == PickSources.typeFilename ? "character.cursor.ibeam" : "doc")
             : (option.value == PickSources.editSSHConfig.value ? "gearshape" : option.value.hasPrefix("/") ? "doc" : "server.rack")
         return HStack(spacing: 10) {
@@ -1832,7 +1821,7 @@ struct PaletteView: View {
         case .fileSet:
             return "Space Mark   ⌃A All shown   ⏎ \(model.inTerminal ? "Insert paths" : "Copy files")   ⌫ Remove   ⌘Z Undo   \(esc)"
         case .saveTo:
-            return "⏎ \(model.acceptVerb)   Type a name   ↑↓ Select   Esc Back\(model.marksFromFinder ? "" : " to marks")"
+            return "⏎ \(model.acceptVerb)   Type a name   ↑↓ Select   Esc Back\(model.marksFromRecent ? "" : " to marks")"
         case .saved:
             return "⏎ Done   ↑↓ Select   Esc Close"
         case .grammarFast:
@@ -1856,7 +1845,9 @@ struct PaletteView: View {
                 ? "Space Types a space   ⏎ Done   ⌃N/⌃P Move   Tab Mark   Esc Clear"
                 : model.markUpload
                     ? "Space Mark   → Open   ⏎ Send marked (or this row)   ⌘L Filter   \(esc)"
-                    : "Space Mark   ⌃A All shown   ⏎ Save…   ⌃U Upload   \(esc)"
+                    : model.marks.current?.fileSet != nil
+                        ? "⏎ Open set   ⌃U Upload   \(esc)"
+                        : "Space Mark   ⌃A All shown   ⏎ Save to a set…   ⌃U Upload   \(esc)"
         }
     }
 
@@ -1871,7 +1862,7 @@ struct PaletteView: View {
     private var placeholder: String {
         switch model.mode {
         case .pick: "Filter…"
-        case .mark: "Filter:  *.png   !draft   docs/**/*.pdf"
+        case .mark: model.markUpload ? "Filter:  *.png   !draft   docs/**/*.pdf" : "Filter files and sets:  *.png   !draft"
         case .fileSet(let name): "Filter \(name)…"
         case .saveTo: "New set name"
         case .ask(let item, _, _, let prompt, _): item.action.askPlaceholder ?? prompt
@@ -2806,7 +2797,7 @@ struct PaletteView: View {
             .padding(16)
             Divider().opacity(0.4)
             VStack(spacing: 2) {
-                ForEach(Array(PaletteView.savedOptions(set, markMore: !model.marksFromFinder).enumerated()), id: \.offset) { i, o in
+                ForEach(Array(PaletteView.savedOptions(set, markMore: !model.marksFromRecent).enumerated()), id: \.offset) { i, o in
                     HStack(spacing: 10) {
                         Image(systemName: o.symbol).frame(width: 18)
                         Text(o.title)
@@ -2825,7 +2816,7 @@ struct PaletteView: View {
         }
     }
 
-    /// Saved: Done · Open here · Upload · Mark more (a terminal's marks only; Finder's selection has no "more" on screen).
+    /// Saved: Done · Open here · Upload · Mark more (not from Recent Files, which has no marking list behind it).
     static func savedOptions(_ set: String, markMore: Bool = true) -> [(title: String, symbol: String)] {
         let base = [("Done", "checkmark"), ("Open “\(set)” here", "folder"), ("Upload “\(set)” to server…", "arrow.up.doc")]
         return markMore ? base + [("Mark more files", "checklist")] : base
@@ -2846,7 +2837,9 @@ struct PaletteView: View {
                 Spacer()
               }
                 let hidden = m.hiddenMarkedCount
-                Text("\(model.markedCount) marked" + (model.markLevels.isEmpty ? "" : " in all") + (model.marksRestored != nil ? " · kept from before · ⌃A clears" : "") + (hidden > 0 ? " · \(hidden) hidden by the filter" : "") + " · \(m.shown.count) of \(m.files.count) shown")
+                let fileCount = m.files.filter { $0.fileSet == nil }.count
+                Text(!model.markUpload && fileCount == 0 ? FileDoor.emptyNote(bundleID: model.ctx.bundleID, appName: model.ctx.appName, files: 0, sets: m.files.count) :
+                    "\(model.markedCount) marked" + (model.markLevels.isEmpty ? "" : " in all") + (model.marksRestored != nil ? " · kept from before · ⌃A clears" : "") + (hidden > 0 ? " · \(hidden) hidden by the filter" : "") + " · \(model.markUpload ? m.shown.count : m.shown.filter { $0.fileSet == nil }.count) of \(model.markUpload ? m.files.count : fileCount) shown")
                     .foregroundStyle(LensInk.dim).lineLimit(1).truncationMode(.tail)
             }
             .font(.system(size: 11.5))
@@ -2859,15 +2852,16 @@ struct PaletteView: View {
                             ForEach(Array(section.files.enumerated()), id: \.element.id) { j, f in
                                 let i = section.start + j
                                 markRow(f, selected: i == m.cursor, marked: markState(f, m), inSet: inSet[f.id])
-                                    .id(f.id)
                                     .onTapGesture {
                                         model.marks.setCursor(i)
                                         model.toggleCurrentMark(advance: 0)
                                         model.markTyping = false
                                     }
+                                    .overlay { if !model.markUpload, let set = f.fileSet { setRowDrag(set, at: i) } }
+                                    .id(f.id)
                             }
                         }
-                        if m.shown.isEmpty {
+                        if m.shown.isEmpty, model.markUpload || !m.files.isEmpty {   // File Sets says it in the line above
                             Text(m.files.isEmpty ? "No files on this screen. Run ls (or anything that prints names) and try again."
                                                  : "Nothing matches “\(model.query)”. Marks you made stay.")
                                 .foregroundStyle(LensInk.dim).padding(12)
@@ -2882,7 +2876,7 @@ struct PaletteView: View {
             Divider().opacity(0.4)
             HStack(spacing: 6) {
                 Text("Full path:").foregroundStyle(LensInk.dim)
-                Text(m.current.map { $0.host.map { h in "\(h):" } ?? "" }.map { $0 + (m.current?.path ?? "") } ?? "—")
+                Text(m.current?.fileSet != nil ? "—" : m.current.map { $0.host.map { h in "\(h):" } ?? "" }.map { $0 + (m.current?.path ?? "") } ?? "—")
                     .font(.system(size: 11.5, design: .monospaced)).lineLimit(1).truncationMode(.head)
                     .textSelection(.enabled)
                 Spacer()
@@ -2902,6 +2896,16 @@ struct PaletteView: View {
         return model.basket.isWhole(files) ? .on : model.basket.isPartial(files) ? .partial : .off
     }
 
+    /// File Sets: a set row drags out as all its files; click opens it, right-click is the one set menu.
+    private func setRowDrag(_ set: String, at i: Int) -> some View {
+        let items = { FileSetLibrary.shared.set(named: set)?.items ?? [] }
+        return FileDragArea(urls: { FileSetActions.urls(items()) },
+                            onClick: { _ in model.marks.setCursor(i); openMarkedSet(set) },
+                            menu: { fileSetMenu(set, items()) },
+                            onDragStart: { n in Log.info("sets", "drag out: \(n) file(s) of set \(set) from the palette") })
+            .help("Drag to attach all its files · click to open it · right-click for more")
+    }
+
     private func markRow(_ f: ScreenFile, selected: Bool, marked state: MarkState, inSet: String?) -> some View {
         let marked = state == .on || state == .partial
         return HStack(spacing: 10) {
@@ -2909,6 +2913,7 @@ struct PaletteView: View {
                 .font(.system(size: 15))
                 .foregroundStyle(marked ? AnyShapeStyle(Color.orange) : selected ? AnyShapeStyle(LensInk.dim) : AnyShapeStyle(.tertiary))
                 .frame(width: 18)
+                .opacity(f.fileSet != nil && !model.markUpload ? 0 : 1)   // File Sets: a set is opened, not marked
                 .accessibilityHidden(true)
             Image(systemName: f.fileSet != nil ? "tray.full" : f.isFolder ? "folder" : "doc")
                 .foregroundStyle(selected ? AnyShapeStyle(LensInk.text) : AnyShapeStyle(LensInk.dim)).frame(width: 16)
@@ -2940,7 +2945,7 @@ struct PaletteView: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(f.display)\(state == .on ? ", marked" : state == .partial ? ", partly marked" : state == .missing ? ", missing" : "")")
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .help(f.fileSet.map { "File set \($0): Space marks all its files, → opens it" } ?? f.host.map { "\($0):\(f.path)" } ?? f.path)
+        .help(f.fileSet.map { "File set \($0): \(model.markUpload ? "Space marks all its files, → opens it" : "⏎ or → opens it")" } ?? f.host.map { "\($0):\(f.path)" } ?? f.path)
     }
 
     private var appIcon: NSImage? {

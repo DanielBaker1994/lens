@@ -222,18 +222,17 @@ struct MatcherTests {
 
         let pdf = ctx { $0.bundleID = "com.apple.finder"; $0.selectedFilesReliable = true; $0.selectedFiles = ["/Users/me/a.pdf"] }
         let pdfIDs = ActionMatcher.items(actions, for: pdf).map(\.action.id)
-        #expect(pdfIDs == ["finder-add-to-set"])
-        #expect(!pdfIDs.contains("finder-eml"))
+        #expect(pdfIDs.isEmpty)
 
         let mixed = ctx { $0.bundleID = "com.apple.finder"; $0.selectedFilesReliable = true; $0.selectedFiles = ["/Users/me/a.md", "/Users/me/b.pdf"] }
         #expect(!ActionMatcher.items(actions, for: mixed).map(\.action.id).contains("finder-eml"))
 
         let md = ctx { $0.bundleID = "com.apple.finder"; $0.selectedFilesReliable = true; $0.selectedFiles = ["/Users/me/note.md"] }
-        #expect(ActionMatcher.items(actions, for: md).map(\.action.id) == ["finder-eml", "finder-add-to-set"])
+        #expect(ActionMatcher.items(actions, for: md).map(\.action.id) == ["finder-eml"])
 
         // Finder selection unreadable: offer Finder actions
         let unknown = ctx { $0.bundleID = "com.apple.finder" }
-        #expect(ActionMatcher.items(actions, for: unknown).map(\.action.id) == ["finder-eml", "finder-add-to-set"])
+        #expect(ActionMatcher.items(actions, for: unknown).map(\.action.id) == ["finder-eml"])
     }
 
     @Test func rejectedRowsStayOut() {
@@ -244,14 +243,14 @@ struct MatcherTests {
                      "terminal-scp-down", "terminal-scp-up", "terminal-ssh-space", "finder-scp",   // the SSH tab's rows (SSHRows)
                      "fix-grammar-email-desktop", "rewrite-email-desktop", "paste-md-outlook-desktop",
                      "fix-grammar-email", "rewrite-email", "webex-fix-grammar", "webex-rewrite",
-                     "fix-writing-email", "fix-writing-webex"] {   // Grammar fast… is the one grammar row
+                     "fix-writing-email", "fix-writing-webex",
+                     "terminal-mark-files", "finder-add-to-set", "email-file-set", "browser-file-set"] {   // File Sets (Tools row 4) is the one door; Grammar fast… the one grammar row
             #expect(!ids.contains(gone), "Pruned action still present: \(gone)")
         }
         #expect(ids == Set(["paste-md-outlook", "paste-table-outlook", "strip-formatting",
                             "webex-attach",
                             "finder-eml",
-                            "terminal-mark-files", "finder-add-to-set", "email-file-set", "review-issues",
-                            "browser-file-set", "grammar-fast"]))
+                            "review-issues", "grammar-fast"]))
     }
 
     @Test func sshHostsFollowIncludesAndGlobs() {

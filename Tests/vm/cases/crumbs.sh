@@ -21,7 +21,7 @@ shot crumbs-3-folder
 
 # 2. Mark files → Save to… → Saved → Open here → ⏎ types the paths at the prompt
 open -a Terminal; sleep 0.8
-L dev-run terminal-mark-files; sleep 1.5
+L dev-run tool-file-sets; sleep 1.5
 ~/lens/bin/keytap 125; sleep 0.2; ~/lens/bin/keytap 49; sleep 0.2; ~/lens/bin/keytap 49; sleep 0.3   # Makefile, PRODUCT.pdf
 ~/lens/bin/keytap 36; sleep 1.2; ~/lens/bin/keytap 36; waitlog "mark: saved" 6; sleep 0.5
 ~/lens/bin/keytap 125; sleep 0.3; ~/lens/bin/keytap 36; sleep 1.2      # ↓ Open here

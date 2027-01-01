@@ -96,16 +96,17 @@ import Foundation
     @Test func rowsPerPill() {
         func ids(_ p: Pill, rex: Bool = true) -> [String] { ToolRows.actions(for: p, rex: rex).map(\.title) }
         #expect(ids(.recent).isEmpty && ids(.screenshots).isEmpty, "the Recent tabs are native lists, no forwarded row")
-        #expect(ids(.tools) == ["Create File", "Grammar fast…", "Chrome Tabs & Bookmarks", "SSH & SCP", "File Sets", "Format Text", "Quit a Stuck App"], "rows 1–7, fixed order, Pane Shot is never global")
+        #expect(ids(.tools) == ["Create File", "Grammar fast…", "Format Text", "File Sets", "Quit a Stuck App", "SSH & SCP", "Chrome Tabs & Bookmarks"], "rows 1–7, fixed order, Pane Shot is never global")
         #expect(ids(.tools, rex: false) == ids(.tools), "Rex or not, the global rows are the same seven")
         let all = ToolRows.rows.map(\.command)
         #expect(Set(all) == ["filefast", "grammar-fast", "chrome-bookmarks", "ssh-scp", "file-sets", "format-text", "find-window"])
-        let chrome = ToolRows.actions(for: .tools, rex: true)[2]
+        let chrome = ToolRows.actions(for: .tools, rex: true)[6]
         #expect(chrome.id == "tool-chrome-bookmarks" && chrome.run == "lens:chrome-view" && chrome.pick == nil && chrome.icon == "bookmark")
-        let ssh = ToolRows.actions(for: .tools, rex: true)[3]
+        let ssh = ToolRows.actions(for: .tools, rex: true)[5]
         #expect(ssh.id == "tool-ssh-scp" && ssh.run == "lens:ssh-scp" && ssh.icon == "terminal")
-        let sets = ToolRows.actions(for: .tools, rex: true)[4]
-        #expect(sets.id == "tool-file-sets" && sets.run == "lens:file-set-open" && sets.pick == "lens:file-sets")
+        let sets = ToolRows.actions(for: .tools, rex: true)[3]
+        #expect(sets.id == "tool-file-sets" && sets.run == "lens:file-sets" && sets.pick == nil)
+        for k in ["mark", "attach", "drag", "finder"] { #expect(sets.keywords.contains(k), "the old rows' words find File Sets: \(k)") }
         #expect(ToolRows.detail(id: "tool-ssh-scp") == "SSH · SCP ↓ Download · SCP ↑ Upload")
         #expect(ToolRows.detail(id: "tool-format-text") == "Pretty Print · Table · To Grep · To SQL · Timestamp")
         for k in ["ssh", "scp", "connect", "login", "server", "shell", "panes", "rex", "download", "fetch", "pull", "get", "upload", "send", "put", "remote", "local"] { #expect(ssh.keywords.contains(k), "keyword \(k)") }
@@ -266,13 +267,13 @@ import Foundation
     var tools: [PaletteItem] { ToolRows.actions(for: .tools, rex: true).map { PaletteItem(action: $0, entity: nil, score: 0) } }
 
     @Test func appRowsFollowUnderADividerAndNumberingContinues() {
-        let app = [item("terminal-mark-files", "Mark files on screen…"), item("grammar-fast", "Grammar fast…"), item("terminal-x", "Other")]
+        let app = [item("terminal-y", "First"), item("grammar-fast", "Grammar fast…"), item("terminal-x", "Other")]
         let s = PaletteSections.tools(tools, appItems: app, appName: "Terminal", query: "")
         #expect(s.count == 2 && s[0].divider == nil && s[0].header == nil)
         #expect(s[1].divider == "IN TERMINAL")
         let flat = s.flatMap(\.items).map(\.action.id)
-        #expect(flat.prefix(7) == ["tool-create-file", "grammar-fast", "tool-chrome-bookmarks", "tool-ssh-scp", "tool-file-sets", "tool-format-text", "tool-find-window"])
-        #expect(flat.suffix(2) == ["terminal-mark-files", "terminal-x"], "8, 9: the app's rows; Grammar fast… is not shown twice")
+        #expect(flat.prefix(7) == ["tool-create-file", "grammar-fast", "tool-format-text", "tool-file-sets", "tool-find-window", "tool-ssh-scp", "tool-chrome-bookmarks"])
+        #expect(flat.suffix(2) == ["terminal-y", "terminal-x"], "8, 9: the app's rows; Grammar fast… is not shown twice")
         #expect(flat.filter { $0 == "grammar-fast" }.count == 1)
     }
 
@@ -287,7 +288,7 @@ import Foundation
         let zip = PaletteSections.tools(tools, appItems: app, appName: "Finder", query: "zip")
         #expect(zip.flatMap(\.items).map(\.action.id) == ["finder-x"] && zip[0].divider == "IN FINDER")
         let ssh = PaletteSections.tools(tools, appItems: app, appName: "Finder", query: "ssh")
-        #expect(ssh.flatMap(\.items).map(\.action.id) == ["tool-ssh-scp"] && ssh.allSatisfy { $0.divider == nil })
+        #expect(ssh.flatMap(\.items).first?.action.id == "tool-ssh-scp" && ssh.allSatisfy { $0.divider == nil })
     }
 
     @Test func headerCountsDividers() {

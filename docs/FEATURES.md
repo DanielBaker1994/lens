@@ -17,7 +17,7 @@ Screenshots of these flows: the "Lens in action" artifact. Spec of the rows: `do
 
 ## 0. Pills, Tools home and Recent (2026-12-12)
 
-`hyper+s` always opens on **Tools** (rows 1–5: Create File, Grammar fast…, SSH & SCP, Format Text, Find Window; then the app in front's rows under `IN <APP>`, numbered on from 6; Pane Shot is one of a terminal's rows there, never a global one). `⌘K` opens a searchable, Raycast-style action menu for the highlighted row or open panel; bare `1`–`9` / `⌘1`–`⌘9` run a row; `hyper+space` always opens on Tools. Tabs: Tools · Recent Files · Recent Screenshots, one fixed size, centred on the screen with the mouse. Tab / ⇧Tab = next / previous pill; Space marks; Esc = clear filter, back, close. **Recent** replays the FSEvents journal from the saved event id, fills gaps and cross-checks (every 5 minutes) from Spotlight, covers `~`, OneDrive / Dropbox / Google Drive (not iCloud Drive), git-repo dot folders and `[recent] include`, Lens's screenshot folder and `$TMPDIR` documents, shows a coverage line, and ends a filtered list with `Search all files (⌘F)` (by file name, any date, newest first, 200 at most). Screenshot: `docs/images/tools-pill.png`.
+`hyper+s` always opens on **Tools** (rows 1–7: Create File, Grammar fast…, Format Text, File Sets, Quit a Stuck App, SSH & SCP, Chrome Tabs & Bookmarks; then the app in front's rows under `IN <APP>`, numbered on from 8; Pane Shot is one of a terminal's rows there, never a global one). `⌘K` opens a searchable, Raycast-style action menu for the highlighted row or open panel; bare `1`–`9` / `⌘1`–`⌘9` run a row; `hyper+space` always opens on Tools. Tabs: Tools · Recent Files · Recent Screenshots, one fixed size, centred on the screen with the mouse. Tab / ⇧Tab = next / previous pill; Space marks; Esc = clear filter, back, close. **Recent** replays the FSEvents journal from the saved event id, fills gaps and cross-checks (every 5 minutes) from Spotlight, covers `~`, OneDrive / Dropbox / Google Drive (not iCloud Drive), git-repo dot folders and `[recent] include`, Lens's screenshot folder and `$TMPDIR` documents, shows a coverage line, and ends a filtered list with `Search all files (⌘F)` (by file name, any date, newest first, 200 at most). Screenshot: `docs/images/tools-pill.png`.
 
 ---
 
@@ -253,7 +253,7 @@ tested. "Copy" = the Outlook Web copy in `Tests/fixtures/` (real Outlook Web mar
   Local → Remote…**; Finder only the second).
 - **The line** (920 pt, the one step wider than the palette), in scp's order, small labels above each part:
   `[Server] : [Remote path] → [Save to (this Mac)]` and `[Send (this Mac)] → [Server] : [Remote path]`; the command it
-  runs shows underneath. Send = the marks from the Mark-files picker (opened first in a terminal), a set, or Finder's
+  runs shows underneath. Send = the marks from the file picker (opened first in a terminal), a set, or Finder's
   selection.
 - **Keys:** `⌃Y` completes: the rest of the first match is greyed after the caret, `⌃Y` (or `→` at the end) takes it;
   on an empty part (or no ghost; also when the typed text already names a choice) `⌃Y` opens the list and each further
@@ -277,10 +277,13 @@ tested. "Copy" = the Outlook Web copy in `Tests/fixtures/` (real Outlook Web mar
 - **Tested:** in the lens-test VM against `selftest` (utm's port forward was down): a download and a two-file upload,
   screenshots in `docs/review/scp-line/`.
 
-#### Drag a file set into this page… (Chrome, Edge, Safari, Brave; added 2026-12-09)
-- **Offered:** any web page except webmail (Outlook Web and Gmail keep **Attach a file set…**), once a file set exists.
-- **You:** pick a set; its files appear beside the page. Drag a row (or several marked rows) into an upload box, a chat,
-  a ticket, a form. ⏎ copies the files, ⌘C their paths.
+#### File Sets (Tools row 4, every app; one door since 2026-12-31)
+- **Offered:** always, at the same number. It replaced Mark files on screen…, Add selected files to a set…, Attach a
+  file set… and Drag a file set into this page….
+- **You see:** the files of the app in front (a terminal's screen; Finder's folder, your selection marked), then your
+  saved sets. In an app with no files to offer, just the sets.
+- **You:** mark files and ⏎ to save them as a set, or ⏎ on a set to open it beside the page or message and drag rows
+  into it. A set row also drags straight from the list (all its files). ⏎ in a set copies the files, ⌘C their paths.
 - **Also:** the browser's ⚙ menu has **Open File Sets…**; the File Sets window drags into the page the same way.
 
 #### Download <path> via scp…

@@ -10,7 +10,7 @@ relaunch
 START=$(wc -l < $LOG); new() { tail -n +$((START+1)) $LOG; }
 killall Finder 2>/dev/null; sleep 2
 open -R $D/a.txt; sleep 2; ~/lens/bin/keytap 0 cmd; sleep 0.5
-L dev-run finder-add-to-set; sleep 1.5; ~/lens/bin/keytap 36; sleep 1; ~/lens/bin/keytap 36; sleep 0.5   # set "findset"
+L dev-run tool-file-sets; waitlog "mark: Finder folder" 6; ~/lens/bin/keytap 36; sleep 1; ~/lens/bin/keytap 36; sleep 1; ~/lens/bin/keytap 36; sleep 0.5   # set "findset"
 check "set made from Finder" 'L sets | grep -q "^findset$"'
 check "Lens sets shows no (current)" '! L sets | grep -q current'
 
@@ -33,11 +33,11 @@ check "⏎ in the sidebar renames inline" 'new | grep -q "renamed findset → pr
 shot menus-3-window-renamed
 ~/lens/bin/keytap 53; sleep 0.5
 
-# 3. palette over Outlook Web: Attach a file set… → right-click the set row → Rename… → type → ⏎
+# 3. palette over Outlook Web: File Sets → right-click the set row → Rename… → type → ⏎
 serve; owa new; focusbody
-L dev-run email-file-set; sleep 1.5
-read px py pw ph <<< "$(~/lens/bin/wins Lens | awk -F'\t' '$6>=560 {print $4,$5,$6,$7; exit}')"
-~/lens/bin/rclick $((px + 200)) $((py + 96)); sleep 0.8   # the set row (no in-body breadcrumb since F8)
+L dev-run tool-file-sets; sleep 1.5
+read px py pw ph <<< "$(~/lens/bin/wins Lens | awk -F'\t' '$6>=280 && $6<=480 && $7>=150 {print $4,$5,$6,$7; exit}')"
+~/lens/bin/rclick $((px + 200)) $((py + 138)); sleep 0.8   # the set row, under the "No files to mark" line and the FILE SETS header
 shot menus-4-palette-set
 for i in 1 2 3 4 5 6; do ~/lens/bin/keytap 125; sleep 0.1; done; ~/lens/bin/keytap 36; sleep 0.8   # ↓×6 = Rename…
 shot menus-5-palette-rename

@@ -36,14 +36,6 @@ enum PickSources {
                 return PickOption(title: "\(host):\(d.path)", value: remoteDirValue(host: host, dir: d.path))
             }
             return dirs.isEmpty ? [] : dirs + [editSSHConfig]   // empty: emptyMessage says where folders come from
-        case "lens:file-sets":
-            // most recently used first, each with its item count
-            let lib = FileSetLibrary.shared
-            lib.reload()
-            let sets = lib.sets.map { s in
-                PickOption(title: "\(s.name)  ·  \(s.items.count) \(FileSetMenu.noun(s.items, plural: s.items.count != 1).lowercased())", value: s.name)
-            }
-            return sets
         case "lens:remote-files":
             let value = String(expanded.dropFirst(name.count)).trimmingCharacters(in: .whitespaces)
             guard let folder = parseRemoteDir(value) else { return [] }
@@ -70,7 +62,6 @@ enum PickSources {
         switch spec?.split(separator: " ").first.map(String.init) {
         case "lens:recent-files": return "No recent files found in Downloads, Desktop, or Documents (last 14 days)."
         case "lens:ssh-hosts": return "No SSH hosts found in ~/external/lens/ssh.ini or ~/.ssh/config."
-        case "lens:file-sets": return "No file sets yet: mark files in a terminal (Mark files on screen…) or add Finder files."
         case "lens:remote-dirs": return "No saved server folders yet: upload or download a file first, or add folders to ~/external/lens/ssh.ini."
         case "lens:chrome-bookmarks": return "No Chrome tabs or bookmarks found (grant Lens Automation for Chrome and Full Disk Access for Bookmarks in System Settings)."
         default: return "No options available."

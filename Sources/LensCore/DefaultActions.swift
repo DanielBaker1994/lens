@@ -44,7 +44,7 @@ public enum DefaultActions {
     public static let reviewIssuesRun = "lens:review-issues"
     public static func reviewTitle(_ n: Int) -> String { "Review \(n) issue\(n == 1 ? "" : "s")" }
 
-    /// The row that opens a Rex session of ssh blocks ("SSH to server…", Tools row 3 SSH & SCP, `SSHRows`); typing a server's name finds it.
+    /// The row that opens a Rex session of ssh blocks ("SSH to server…", Tools row 6 SSH & SCP, `SSHRows`); typing a server's name finds it.
     public static let sshSpaceRun = "lens:ssh-space"
 
     public static let toml = """
@@ -105,30 +105,6 @@ public enum DefaultActions {
     keep_lines = true
     preview = false
 
-    [[action]]
-    id = "email-file-set"
-    title = "Attach a file set…"
-    icon = "paperclip"
-    keywords = ["attach", "set", "files", "group", "drag", "outlook", "email"]
-    apps = \(emailApps)
-    url = "\(webmailURLTOML)"
-    needs = "file-sets"
-    priority = 10
-    pick = "lens:file-sets"
-    run = "lens:file-set-open"
-
-    # any web page but webmail (email-file-set covers that): drag a set's files into an upload box, a chat, a ticket
-    [[action]]
-    id = "browser-file-set"
-    title = "Drag a file set into this page…"
-    icon = "paperclip"
-    keywords = ["attach", "set", "files", "group", "drag", "drop", "upload", "chrome", "browser"]
-    apps = \(browsers)
-    not_url = "\(webmailURLTOML)"
-    needs = "file-sets"
-    pick = "lens:file-sets"
-    run = "lens:file-set-open"
-
     # ---- Webex ----
 
     [[action]]
@@ -140,19 +116,7 @@ public enum DefaultActions {
     pick = "lens:recent-files"
     run = "lens:webex-attach-here"
 
-    # ---- Terminals (detected paths: selection, AX line under mouse, or cwd-resolved filename) ----
-
-    [[action]]
-    id = "terminal-mark-files"
-    title = "Mark files on screen…"
-    icon = "checklist"
-    keywords = ["mark", "select", "pick", "files", "set", "group", "ls", "glob", "collect"]
-    apps = \(terminals)
-    needs = "screen-files"
-    priority = 10
-    run = "lens:mark-files"
-
-    # ---- Finder (selected files) ----
+    # ---- Finder (selected files; collecting files is Tools › File Sets) ----
 
     [[action]]
     id = "finder-eml"
@@ -164,15 +128,6 @@ public enum DefaultActions {
     file_ext = ["md", "markdown"]
     run = "for f in {files}; do case \\"$f\\" in *.md|*.markdown) b=\\"${f%.*}\\"; mdgen email \\"$f\\" \\"$b\\" --open --no-clipboard && echo \\"draft: $b.eml\\";; *) echo \\"skipped (not Markdown): $f\\";; esac; done; [ -d '/Applications/Microsoft Outlook.app' ] || open -R \\"$b.eml\\""
     output = "show"
-
-    [[action]]
-    id = "finder-add-to-set"
-    title = "Add selected files to a set…"
-    icon = "folder.badge.plus"
-    keywords = ["set", "group", "mark", "collect", "files", "attach", "later"]
-    apps = ["com.apple.finder"]
-    input = "files"
-    run = "lens:file-set-add"
 
     # ---- Grammar fast…: your draft (Outlook, Outlook Web, Gmail, Webex) or the clipboard, Sonnet / Haiku polishes it in the window, you copy the result ----
 

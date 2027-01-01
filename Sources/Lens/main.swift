@@ -115,6 +115,7 @@ case "probe":
         }
         if ctx.bundleID == "com.apple.finder" {
             print("  files     \(ctx.selectedFiles.isEmpty ? "-" : ctx.selectedFiles.joined(separator: "  ")) (reliable=\(ctx.selectedFilesReliable))")
+            print("  folder    \(ctx.finderFolder ?? "-")")
         }
         print("  entities  \(ctx.entities.map { "\($0.kind.rawValue):\($0.value)" }.joined(separator: "  "))")
         for n in ctx.notes { print("  note      \(n)") }

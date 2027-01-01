@@ -99,6 +99,7 @@ enum ContextCapture {
             let sel = selectedFinderFiles(focused: focused, window: window)
             ctx.selectedFiles = sel.paths
             ctx.selectedFilesReliable = sel.reliable
+            ctx.finderFolder = finderFolder(window: window)
         }
 
         lastTerminalScreen = nil
@@ -124,17 +125,7 @@ enum ContextCapture {
             containers.append(f)
             if let p = AX.element(f, kAXParentAttribute) { containers.append(p) }
         }
-        // bounded breadth-first walk of the window: list containers, without descending into their rows
-        if let w = window {
-            var queue = [w], seen = 0
-            while !queue.isEmpty && seen < 300 {
-                let el = queue.removeFirst()
-                seen += 1
-                let role = AX.role(el) ?? ""
-                if listRoles.contains(role) && role != "AXGroup" { containers.append(el); continue }
-                queue += AX.elements(el, kAXChildrenAttribute)
-            }
-        }
+        containers += finderLists(in: window)
         var fileViewEmpty = false, unreadable = false
         var paths: [String] = [], seen = Set<String>()
         for c in containers where listRoles.contains(AX.role(c) ?? "") {
@@ -157,6 +148,49 @@ enum ContextCapture {
             }
         }
         return ([], fileViewEmpty && !unreadable)
+    }
+
+    /// The window's list containers (sidebar, file view): a bounded breadth-first walk that does not descend into their rows.
+    private static func finderLists(in window: AXUIElement?) -> [AXUIElement] {
+        guard let window else { return [] }
+        var out: [AXUIElement] = [], queue = [window], seen = 0
+        while !queue.isEmpty && seen < 300 {
+            let el = queue.removeFirst()
+            seen += 1
+            if ["AXOutline", "AXList", "AXBrowser", "AXIconGroup", "AXTable"].contains(AX.role(el) ?? "") { out.append(el); continue }
+            queue += AX.elements(el, kAXChildrenAttribute)
+        }
+        return out
+    }
+
+    /// The folder Finder's window shows. Finder gives no AXDocument, but its items have file URLs: the folder the first
+    /// few share (`FileDoor.folder`); in column view the last column with files.
+    private static func finderFolder(window: AXUIElement?) -> String? {
+        for list in finderLists(in: window) {
+            var shown: [String] = []
+            if AX.role(list) == "AXBrowser" {
+                var columns: [AXUIElement] = [], queue = [list], seen = 0
+                while !queue.isEmpty && seen < 60 {
+                    let el = queue.removeFirst()
+                    seen += 1
+                    if AX.role(el) == "AXList" { columns.append(el) } else { queue += AX.elements(el, kAXChildrenAttribute) }
+                }
+                for c in columns.reversed() where shown.isEmpty { shown = shownPaths(in: c) }
+            } else { shown = shownPaths(in: list) }
+            if !shown.isEmpty { return FileDoor.folder(ofShown: shown) }
+        }
+        return nil
+    }
+
+    /// Paths of the first items under a file view (icon view nests them in groups).
+    private static func shownPaths(in list: AXUIElement) -> [String] {
+        var out: [String] = [], queue = [list], seen = 0
+        while !queue.isEmpty && seen < 80 && out.count < 8 {
+            let el = queue.removeFirst()
+            seen += 1
+            if let p = AX.string(el, "AXURL").flatMap(filePath(fromURL:)) { out.append(p) } else { queue += AX.elements(el, kAXChildrenAttribute).prefix(12) }
+        }
+        return out
     }
 
     /// A file URL (Finder's AXURL, often a `file:///.file/id=` reference URL) on the element or a near descendant, as a path.

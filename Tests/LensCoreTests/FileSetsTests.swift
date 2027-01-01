@@ -337,31 +337,50 @@ import Testing
         #expect(FileSetZip.names([item("/a/x.pdf"), item("/b/x.pdf")], layout: .flat) == ["x.pdf", "x (b).pdf"])
     }
 
-    @Test func markFilesRowLeadsTheTerminalPalette() {
+    @Test func localScreenFilesAreAKnownCapability() {
         var c = AppContext()
         c.bundleID = "com.mitchellh.ghostty"
         c.terminalRecent = "~/src/lens ❯ ls\nMakefile README.md"
         c.refreshEntities(home: "/Users/me", fileExists: { $0.hasPrefix("/Users/me/src/lens/") }, isFolder: { _ in false })
-        #expect(c.capabilities.contains(AppContext.screenFilesCapability))
-        let rows = ActionMatcher.items(ActionConfig.load(user: nil).actions, for: c) { _ in true }.map(\.action.id)
-        #expect(rows.first == "terminal-mark-files")   // the upload row is the SSH tab's now
-    }
-
-    @Test func noMarkRowWhenTheScreenShowsNoFiles() {
-        var c = AppContext()
-        c.bundleID = "com.mitchellh.ghostty"
+        #expect(c.capabilities.contains(AppContext.localScreenFilesCapability))
         c.terminalRecent = "~/src/lens ❯ echo hi\nhi"
         c.refreshEntities(home: "/Users/me", fileExists: { _ in false }, isFolder: { _ in false })
-        #expect(!ActionMatcher.items(ActionConfig.load(user: nil).actions, for: c).contains { $0.action.id == "terminal-mark-files" })
+        #expect(!c.capabilities.contains(AppContext.localScreenFilesCapability))
     }
 
-    @Test func outlookWebInboxWithoutAReadableURLStillOffersAttach() {
+    @Test func finderRowsAreTheSelectionThenTheFolder() {
+        func f(_ n: String, _ s: String) -> ScreenFile { ScreenFile(display: n, path: "/d/" + n, source: s) }
+        let sel = [f("note 10.txt", FileDoor.selectedSource)]
+        let all = [".DS_Store", "note 10.txt", "note 2.txt", "a.pdf"].map { f($0, FileDoor.folderSource) }
+        let rows = FileDoor.finderRows(selected: sel, entries: all)
+        #expect(rows.map(\.display) == ["note 10.txt", "a.pdf", "note 2.txt"], "selection first, each file once, no dotfiles")
+        #expect(rows[0].source == FileDoor.selectedSource)
+        let many = (0..<900).map { f("x\($0)", FileDoor.folderSource) }
+        #expect(FileDoor.finderRows(selected: sel, entries: many).count == FileDoor.maxEntries + 1)
+    }
+
+    @Test func finderFolderComesFromItsItems() {
+        #expect(FileDoor.folder(ofShown: ["/d/a", "/d/b.txt"]) == "/d")
+        #expect(FileDoor.folder(ofShown: ["/d/a", "/d/a/inside.txt", "/d/b.txt"]) == "/d", "an expanded folder row")
+        #expect(FileDoor.folder(ofShown: ["/d/a", "/e/b"]) == nil, "a search or Recents has no folder")
+        #expect(FileDoor.folder(ofShown: ["/Users"]) == "/" && FileDoor.folder(ofShown: []) == nil)
+    }
+
+    @Test func columnViewsOpenFolderIsNoSelection() {
+        #expect(FileDoor.selection(["/d/sub"], folder: "/d/sub").isEmpty)
+        #expect(FileDoor.selection(["/d", "/d/sub/a.txt"], folder: "/d/sub") == ["/d/sub/a.txt"])
+        #expect(FileDoor.selection(["/d/subway"], folder: "/d/sub") == ["/d/subway"])
+    }
+
+    @Test func fileSetsSaysWhyNothingCanBeMarked() {
+        #expect(FileDoor.emptyNote(bundleID: "com.google.Chrome", appName: "Chrome", files: 0, sets: 2) == "No files to mark in Chrome")
+        #expect(FileDoor.emptyNote(bundleID: "com.apple.finder", appName: "Finder", files: 0, sets: 0).contains("No sets yet"))
+        #expect(FileDoor.emptyNote(bundleID: "com.apple.finder", appName: "Finder", files: 3, sets: 0) == "")
+    }
+
+    @Test func webmailIsKnownFromTheWindowTitle() {
         // the bug: Chrome showed "Mail - Daniel Baker - Outlook" with no AXURL, so no email row matched
-        var c = AppContext()
-        c.bundleID = "com.google.Chrome"
-        c.url = DefaultActions.webmailURL(fromTitle: "Mail - Daniel Baker - Outlook - Google Chrome")
-        c.capabilities.append(AppContext.fileSetsCapability)
-        #expect(ActionMatcher.items(ActionConfig.load(user: nil).actions, for: c).map(\.action.id).contains("email-file-set"))
+        #expect(DefaultActions.webmailURL(fromTitle: "Mail - Daniel Baker - Outlook - Google Chrome") != nil)
         #expect(DefaultActions.webmailURL(fromTitle: "Inbox (3) - me@gmail.com - Gmail") == "https://mail.google.com/mail/")
         #expect(DefaultActions.webmailURL(fromTitle: "Outlooks for 2027 - news") == nil)
         #expect(DefaultActions.webmailURL(fromTitle: nil) == nil)
@@ -372,34 +391,6 @@ import Testing
         #expect(!ids.contains("terminal-scp-up"), "SCP local → remote is a row of the SSH tab (SSHRows)")
         #expect(SSHRows.actions.contains { $0.id == "terminal-scp-up" })
         #expect(!ids.contains("path-scp-up") && !ids.contains("terminal-scp-set"))
-    }
-
-    @Test func browserOffersDragASetOnAnyPageButWebmail() {
-        let actions = ActionConfig.load(user: nil).actions
-        var c = AppContext()
-        c.bundleID = "com.google.Chrome"
-        c.url = "https://jira.example.com/browse/ABC-1"
-        #expect(!ActionMatcher.items(actions, for: c).contains { $0.action.id == "browser-file-set" })   // no sets yet
-        c.capabilities.append(AppContext.fileSetsCapability)
-        #expect(ActionMatcher.items(actions, for: c).contains { $0.action.id == "browser-file-set" })
-        #expect(!ActionMatcher.items(actions, for: c).contains { $0.action.id == "email-file-set" })
-        c.url = nil   // a page Chrome gives no URL for still gets it
-        #expect(ActionMatcher.items(actions, for: c).contains { $0.action.id == "browser-file-set" })
-        c.url = "https://mail.google.com/mail/u/0/#inbox"   // webmail: the email row only, never both
-        let ids = ActionMatcher.items(actions, for: c).map(\.action.id)
-        #expect(ids.contains("email-file-set") && !ids.contains("browser-file-set"))
-        c.bundleID = "com.microsoft.Outlook"
-        c.url = nil
-        #expect(!ActionMatcher.items(actions, for: c).contains { $0.action.id == "browser-file-set" })
-    }
-
-    @Test func attachSetRowOnlyWhenThereAreSets() {
-        var c = AppContext()
-        c.bundleID = "com.microsoft.Outlook"
-        let actions = ActionConfig.load(user: nil).actions
-        #expect(!ActionMatcher.items(actions, for: c).contains { $0.action.id == "email-file-set" })
-        c.capabilities.append("file-sets")
-        #expect(ActionMatcher.items(actions, for: c).contains { $0.action.id == "email-file-set" })
     }
 }
 

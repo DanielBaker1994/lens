@@ -1,4 +1,4 @@
-# finder-set: Finder "Add selected files to a set…" goes straight to Save to… (counts) → Saved (UI audit F4);
+# finder-set: File Sets over Finder lists the folder with the selection marked, ⏎ → Save to… (counts) → Saved (UI audit F4);
 # the File Sets window's New Set… makes "Untitled set" with its name in edit mode.
 # Usage: Tests/vm/lens-vm run finder-set 120
 . ~/lens/bin/g.sh
@@ -12,9 +12,9 @@ START=$(wc -l < $LOG); new() { tail -n +$((START+1)) $LOG; }
 killall Finder 2>/dev/null; sleep 2
 open -R $D/a.txt; sleep 2; ~/lens/bin/keytap 0 cmd; sleep 0.5     # select all 4 items in Finder (3 files + a folder)
 
-# 1. the row → Save to… at once (no set pick, no name step)
-L dev-run finder-add-to-set; sleep 1.5
-check "Finder add goes straight to Save to…" 'new | grep -q "sets: Finder: 4 selected → Save to…"'
+# 1. File Sets: the 4 selected items are marked, ⏎ → Save to…
+L dev-run tool-file-sets; waitlog "mark: Finder folder" 6; sleep 0.5; shot finder-set-0-door; ~/lens/bin/keytap 36; sleep 1
+check "File Sets lists the folder, the selection marked" 'new | grep "mark: Finder folder" | tail -1 | grep -q "4 files (4 selected), folder $D"'
 shot finder-set-1-saveto
 ~/lens/bin/keytap 36; waitlog "mark: saved" 6      # ⏎: new set "findset"
 check "saved as a new set named after the folder" 'new | grep "mark: saved" | tail -1 | grep -q "saved 4 to findset: 4 new"'
@@ -23,7 +23,7 @@ shot finder-set-2-saved
 
 # 2. again: Save to… shows the existing set with "all already in it"
 open -R $D/a.txt; sleep 1.5; ~/lens/bin/keytap 0 cmd; sleep 0.5
-L dev-run finder-add-to-set; sleep 1.5
+L dev-run tool-file-sets; waitlog "mark: Finder folder" 6; sleep 0.5; shot finder-set-0-door; ~/lens/bin/keytap 36; sleep 1
 ~/lens/bin/keytap 125; sleep 0.4                    # ↓ to findset
 shot finder-set-3-already
 ~/lens/bin/keytap 36; sleep 0.6

@@ -16,9 +16,9 @@ pkill -x Terminal; sleep 1
 mkdir -p ~/lens/zdot
 printf "PROMPT='%%~ ❯ '\ncd %s\nclear\n" "$M" > ~/lens/zdot/.zshrc
 printf '#!/bin/zsh\nexport ZDOTDIR=%s/lens/zdot\nexec zsh -i\n' "$HOME" > ~/lens/marktest.command; chmod +x ~/lens/marktest.command
-open -a Terminal ~/lens/marktest.command; sleep 3
+open -a Terminal ~/lens/marktest.command; sleep 7   # Terminal's first window is slow in the VM
 ~/lens/bin/typekeys $'ls\n'; sleep 1
-mark() { open -a Terminal; sleep 0.8; L dev-run ${1:-terminal-mark-files}; waitlog "mark: [0-9]+ files on screen" 10; sleep 0.5; }
+mark() { open -a Terminal; sleep 0.8; L dev-run ${1:-tool-file-sets}; waitlog "mark: [0-9]+ files on screen" 10; sleep 0.5; }
 
 # 1. mark 2, Esc (back to the list), Esc (close)
 mark

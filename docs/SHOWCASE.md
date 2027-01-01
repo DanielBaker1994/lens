@@ -18,12 +18,12 @@
 
 | Surface | Trigger Context | Supported Actions | Engine / Safety |
 |---|---|---|---|
-| **Email** *(Outlook Desktop, Outlook Web, Gmail)* | Typing in message body | **Review N issues** *(#1 when the orb found issues: opens the Review Drawer)* · **Attach a file set…** *(#1 once a set exists)* · **Fix grammar & spelling · Apple FM** · **Fix & polish writing · Haiku** · **Strip formatting** | Apple on-device `FoundationModels` (~0.7 s) or `mdgen polish` on request; signatures & quoted threads untouched |
+| **Email** *(Outlook Desktop, Outlook Web, Gmail)* | Typing in message body | **Review N issues** *(#1 when the orb found issues: opens the Review Drawer)* · **Fix grammar & spelling · Apple FM** · **Fix & polish writing · Haiku** · **Strip formatting** | Apple on-device `FoundationModels` (~0.7 s) or `mdgen polish` on request; signatures & quoted threads untouched |
 | **Email** *(Replies)* | Typing above a quoted thread, or a message open in the reading pane | **Grammar fast…** with **Thread context** (reads the thread as read-only context, Sonnet / Haiku) | Written in the window, copied on request; never auto-sends |
 | **Email** *(Outlook + Markdown clipboard)* | Clipboard contains Markdown | **Paste Markdown as formatted email** *(ranked above the writing rows)* | Local `mdgen email` HTML conversion (no AI) |
 | **Webex** *(100% token-free)* | Typing in chat / any chat | **Review N issues** *(#1 when the orb found issues)* · **Fix grammar & spelling · Apple FM** · **Fix & polish writing · Haiku** · **Attach recent file to this chat…** | Keeps valid Webex Markdown; 14-day recent file picker; never auto-sends |
-| **Terminal** *(Ghostty, Terminal, iTerm2)* | Local or remote path selected, hovered, or cwd-resolved | **Mark files on screen…** *(#1 when files are on screen)* · **SCP local → remote** · **SCP remote → local** *(ssh pane, or once server folders are known)* | One line in scp's order (`[Server] : [Remote path] → [Save to]`, `[Send] → [Server] : [Remote path]`), `⌃Y` completes (ghost text, then the list); servers from active `ssh` + `~/external/lens/ssh.ini` + MRU + `~/.ssh/config`; Remote path from the paths you copied with that server (direction + age), then `ssh.ini` folders; `ControlMaster` passphrase reuse; never overwrites downloads; `⌃C` copies the full path; in an `ssh` pane the header names the server; after the first step the header is the task's breadcrumb (**SCP local → remote › Pick files**); header `⚙` menu: **Edit Servers & Folders…** (`ssh.ini`), **Edit SSH Config…**, **Open File Sets…** (plus **Pin Local Folder…**, **Pin Server Folder…** and the Clear rows) |
-| **Finder** | One or more files selected | **SCP local → remote** · **Open Markdown as Outlook draft** *(for `.md`)* · **Add selected files to a set…** | Background `scp` upload; local `mdgen email --open` `.eml` draft |
+| **Terminal** *(Ghostty, Terminal, iTerm2)* | Local or remote path selected, hovered, or cwd-resolved | **SCP local → remote** · **SCP remote → local** *(ssh pane, or once server folders are known)* | One line in scp's order (`[Server] : [Remote path] → [Save to]`, `[Send] → [Server] : [Remote path]`), `⌃Y` completes (ghost text, then the list); servers from active `ssh` + `~/external/lens/ssh.ini` + MRU + `~/.ssh/config`; Remote path from the paths you copied with that server (direction + age), then `ssh.ini` folders; `ControlMaster` passphrase reuse; never overwrites downloads; `⌃C` copies the full path; in an `ssh` pane the header names the server; after the first step the header is the task's breadcrumb (**SCP local → remote › Pick files**); header `⚙` menu: **Edit Servers & Folders…** (`ssh.ini`), **Edit SSH Config…**, **Open File Sets…** (plus **Pin Local Folder…**, **Pin Server Folder…** and the Clear rows) |
+| **Finder** | One or more files selected | **SCP local → remote** · **Open Markdown as Outlook draft** *(for `.md`)* | Background `scp` upload; local `mdgen email --open` `.eml` draft |
 
 ---
 
@@ -68,7 +68,7 @@ Clicking the orb when issues are present, or the palette's row 1 **Review N issu
   - **One-click batch fix (`⇧⏎`):** **`Fix N spelling & grammar issues`** applies all deterministic correctness fixes in reverse-offset order directly in place, preserving bold text, hyperlinks, fonts, signatures, and quoted threads.
   - **Keyboard-first stepping:** `↑`/`↓` (`⌃N`/`⌃P`, `J`/`K`) selects issues (`⌥↑`/`⌥↓` page, `⌘↑`/`⌘↓` first/last, `⌘1`–`⌘9` jump), `⏎` fixes one word in place while advancing to the next, `⌫`/`D` dismisses for the session, `A` adds to `~/external/lens/dictionary.txt`, and **`Tab`** switches straight to the full **Actions** palette.
 - **Explicit engine & Formatting bar:** Direct buttons for **`Apple FM`** (fast on-device grammar/spelling + light broken-Markdown fix), **`Haiku`** (more flexible grammar/writing polish), and **`Strip`** (instant formatting cleanup, no AI). Whichever AI engine isn't available on the Mac is visibly **greyed out** with its reason.
-- **In-context settings (`⚙` in header, `⌘K`):** Click `⚙` beside `×` (or press `⌘K`) for **Personal Dictionary ▸** (`Add Word…`, click any saved word to remove it, `Edit dictionary.txt…`), **Reset Dismissed Suggestions**, **Live Grammar Checking** / **Pause for 1 Hour**, **Use Apple Intelligence**, **Open File Sets…** (in email, where row 1 is *Attach a file set…*) and **Open Settings…** — without leaving the drawer.
+- **In-context settings (`⚙` in header, `⌘K`):** Click `⚙` beside `×` (or press `⌘K`) for **Personal Dictionary ▸** (`Add Word…`, click any saved word to remove it, `Edit dictionary.txt…`), **Reset Dismissed Suggestions**, **Live Grammar Checking** / **Pause for 1 Hour**, **Use Apple Intelligence**, **Open File Sets…** (in email) and **Open Settings…** — without leaving the drawer.
 - **Hover micro-popover:** Hovering over an underlined word opens a click-through-safe Liquid Glass card for 1-click fix, Dismiss, or Add to Dictionary without stealing focus.
 
 ![Anchored Review Drawer](images/02c-review-drawer.png)
@@ -81,7 +81,7 @@ Clicking the orb or pressing `⌃⌥⇧⌘Space` opens a compact command palette
 
 1. **Paste Markdown as formatted email** *(Instant)* — Promoted above the writing rows (below Review and Attach) whenever your clipboard holds Markdown in Outlook Desktop or Outlook Web. Converts Markdown cleanly to Outlook-safe HTML locally with no AI call.
 2. **Review N issues** — Row 1 whenever the orb found issues: opens the Review Drawer (the menu bar has it too).
-3. **Attach a file set…** — Row 1 once a set exists: the set opens in a compact palette beside the message (never over it); drag its files into the mail.
+3. **File Sets** (Tools row 4, in every app) — pick a set: it opens in a compact palette beside the message (never over it); drag its files into the mail.
 4. **Fix grammar & spelling · Apple FM** — On-device Foundation Models pass (greyed out when Apple FM can't run); also fixes light Markdown issues. It only changes plain words: anything that isn't plain letters (service and class names, kebab-case, file names, @mentions, emails, links, Markdown), any capitalised word mid-sentence or seen in the quoted thread (names) stays exactly as written; Markdown it may only repair.
 5. **Fix & polish writing · Haiku** — Press `⏎` to polish, pick a recent rewrite style, or type a custom instruction.
 6. **Grammar fast… with Thread context** *(Outlook)* — Turns rough notes (or a finished draft, or nothing) into a reply that fits the thread: who is who, what is still open, the tone people use. The thread is read from the quoted chain or the reading pane, never the attachments.
@@ -179,7 +179,7 @@ Lens supports **Cisco Webex** without requiring any API tokens or bots:
 Select one or more files in Finder and press `⌃⌥⇧⌘Space` (or click the right-edge Lens orb):
 
 - **SCP local → remote** — The selection is Send; type or `⌃Y` the server and the remote folder on one line (§5) and ⏎ uploads in the background via `scp`. Works whichever Finder pane has focus (sidebar included) and on macOS 26's file-reference URLs.
-- **Add selected files to a set…** — The selection goes straight to **Save to…**, the same step marking in a terminal ends in: a new set named after the folder (type to rename it), or an existing set with `n new · m already in it`; a file is never added twice. Then **Saved**: Done, Open here, Upload.
+- **File Sets** (Tools row 4) — The folder's files, your selection already marked: ⏎ goes to **Save to…**: a new set named after the folder (type to rename it), or an existing set with `n new · m already in it`; a file is never added twice. Then **Saved**: Done, Open here, Upload, Mark more.
 - **Open Markdown as Outlook draft** *(appears automatically when only `.md` / `.markdown` files are selected)* — Renders Markdown via `mdgen email --open` straight into a formatted Outlook `.eml` draft ready to review and send.
 
 ![Finder Actions for Selected Markdown File](images/07-finder-actions.png)
@@ -200,10 +200,10 @@ Relative names (`CLAUDE.md`, `docs/a.md`) resolve against the folder of the prom
 `/Users/you/src/lens/CLAUDE.md`, offered only when it exists on this Mac. In a pane running `ssh` (Rex reports the
 foreground process), paths are on the server: they resolve against the remote prompt's folder and only **SCP remote → local** is offered.
 
-- **SCP local → remote** → the Mark-files picker over the terminal: mark what's on screen (Space, ⌃A, `*.png`, `!rejects`), ⏎ puts them in the line's **Send**: `[Send (this Mac)] → [Server] : [Remote path]`, ⏎ copies, one scp in the background.
+- **SCP local → remote** → the file picker over the terminal: mark what's on screen (Space, ⌃A, `*.png`, `!rejects`), ⏎ puts them in the line's **Send**: `[Send (this Mac)] → [Server] : [Remote path]`, ⏎ copies, one scp in the background.
 - **SCP remote → local** → `[Server] : [Remote path] → [Save to (this Mac)]` (Save to starts at `~/Downloads/`, completes folders on this Mac, made when missing; auto-numbering, nothing is ever overwritten). In an `ssh` pane the line starts on that server at the prompt's folder. Server files kept in a set: right-click → **Download Server Files…**.
 
-![Upload files: the Mark-files picker in upload mode](images/08-terminal-scp.png)
+![Upload files: the file picker in upload mode](images/08-terminal-scp.png)
 
 The line is 920 pt wide (the only step wider than the palette), in scp's own order, each part with a small label; the
 active part has the accent border, and the command it will run shows under it (`scp -r utm:/srv/a.png ~/Downloads/`).
@@ -262,11 +262,12 @@ prod*  = -A -J bastion
 
 ### File sets: mark once, use anywhere
 
-**Mark files on screen…** (row 1 in a terminal that shows files) lists every file and folder the screen shows, each
+**File Sets** (Tools row 4, every app) lists the files of the app in front, then your saved sets. Over a terminal: every
+file and folder the screen shows; over Finder: the open folder, your selection already marked. Each is
 kept as its full path. Space / Tab mark, `⌃A` marks only the rows the filter shows, the filter takes words, globs and
 `!rejects`.
 
-![Mark files on screen](images/14-mark-files.png)
+![File Sets over a terminal](images/14-mark-files.png)
 
 **⏎ → Save to…**: a new set first (its name filled in with the folder), then every existing set with how many of the
 marked files are new to it. Typing an existing name turns row 1 into "Add to existing"; a set that already has them all
@@ -280,7 +281,7 @@ says so and saves nothing. A file is never added twice.
 
 ![Saved: Done, Open here, Upload, Mark more](images/16-saved.png)
 
-A set opens **inside the palette** (here over Finder; in Outlook through **Attach a file set…**); its hint follows the
+A set opens **inside the palette** (here over Finder; in Outlook through **File Sets** too); its hint follows the
 app (“into your message” in email, “into a folder” in Finder, “into any app” elsewhere; in a terminal ⏎ types the
 quoted paths at the prompt): drag one row, or every
 marked row (Space, ⌃A for every row shown), into the app; ⌫ takes the marked rows (or the cursor row) out of the set
@@ -330,7 +331,7 @@ One palette, three tabs under the header, always the same size and centred on th
 
 | Tab | What it lists | Keys worth knowing |
 |---|---|---|
-| **Tools** | Create File · Grammar fast… · SSH & SCP (`SSH ⌘1 · SCP ↓ Download ⌘2 · SCP ↑ Upload ⌘3`) · Format Text (Pretty Print · Table · To Grep · To SQL) · Find Window; below them (Pane Shot only in a terminal, with Rex), under `IN <APP>`, the actions for the app in front, the selection or the item under the mouse (everything above in this guide), numbered on from 7 | `1`–`9` run a row, `⌘⏎` the tool's main action, `⌘S` save the box, `⌘⇧C` copy the result, `⌘E` open the box as an Outlook draft (Text to Table, Grammar fast…) |
+| **Tools** | Create File · Grammar fast… · Format Text (Pretty Print · Table · To Grep · To SQL · Timestamp) · File Sets · Quit a Stuck App · SSH & SCP (`SSH ⌘1 · SCP ↓ Download ⌘2 · SCP ↑ Upload ⌘3`) · Chrome Tabs & Bookmarks; below them (Pane Shot only in a terminal, with Rex), under `IN <APP>`, the actions for the app in front, the selection or the item under the mouse (everything above in this guide), numbered on from 8 | `1`–`9` run a row, `⌘⏎` the tool's main action, `⌘S` save the box, `⌘⇧C` copy the result, `⌘E` open the box as an Outlook draft (Text to Table, Grammar fast…) |
 | **Recent Files** | Files that changed or arrived (downloads, Desktop, Documents, `/tmp`, folders Lens saves to), newest first, with why and where from | `⏎` does the right thing for the app in front (attach, insert path, reveal, copy); on one picture it opens the floating preview (`Esc` comes back). `Space` marks, `⌘O` open, `⌘⇧R` reveal, `⌘R` rename, `⌘⇧C` copy file |
 | **Recent Screenshots** | The screenshot history, newest first, with thumbnails | `⏎` / `⌘O` / double-click the floating preview, `⌘E` editor, `⌘M` merge marked, `⌘T` Copy Text |
 
@@ -368,19 +369,19 @@ panel. Text-editing keys in the search field stay native (`⌃A` `⌃E` `⌃B` `
 | Diff preview | `⌘D` · `⌘C` | Toggle **Diff** vs. **Final** view · Copy result |
 | Diff preview | `⌘K` · `Esc` | `⚙` settings menu · Back one step; the result waits in Activity as *ready* (Open result), so a Haiku run is never lost |
 | Message | `Esc` · `⏎` | Dismiss |
-| Mark files on screen | `Space` · `Tab` (`⇧` = up) | Mark / unmark the row and step down. While typing in the filter, `Space` types a space |
-| Mark files on screen | `⌃A` | Mark every row the filter shows (again: unmark them); rows the filter hides are never touched |
-| Mark files on screen | `⌘L` · type | Filter: words, globs `*.png` `**.png` `docs/**/*.pdf` `[A-Z]*`, rejects `!draft`, `*/` = folders |
-| Mark files on screen | `↑` / `↓` · `⌃P` / `⌃N` · `⏎` (typing) | Move (and stop typing: `Space` marks again) · Done filtering |
-| Mark files on screen | `⏎` | Save…: type a name for a new set (filled in with the folder) or ↑↓ to an existing one (each shows `n new · m already in it`), ⏎ saves, Esc back |
+| File Sets | `Space` · `Tab` (`⇧` = up) | Mark / unmark the row and step down. While typing in the filter, `Space` types a space |
+| File Sets | `⌃A` | Mark every row the filter shows (again: unmark them); rows the filter hides are never touched |
+| File Sets | `⌘L` · type | Filter: words, globs `*.png` `**.png` `docs/**/*.pdf` `[A-Z]*`, rejects `!draft`, `*/` = folders |
+| File Sets | `↑` / `↓` · `⌃P` / `⌃N` · `⏎` (typing) | Move (and stop typing: `Space` marks again) · Done filtering |
+| File Sets | `⏎` | Save…: type a name for a new set (filled in with the folder) or ↑↓ to an existing one (each shows `n new · m already in it`), ⏎ saves, Esc back |
 | Saved | `⏎` · `↑↓` · `Esc` | Done (closes) · Open the set here / Upload it / Mark more · Close |
-| Mark files on screen | `⌃U` | Send the marks (or the row) with SCP local → remote: they fill the line's Send |
+| File Sets | `⌃U` | Send the marks (or the row) with SCP local → remote: they fill the line's Send |
 | SCP line (SCP remote → local · SCP local → remote) | `⌃Y` · `→` (at the end) | Take the greyed rest of the first match; on an empty part (or no ghost) open the list, then each `⌃Y` fills the next row |
 | SCP line | `Tab` / `⇧Tab` · `↑↓` · `⏎` | Next / previous part (never completes) · Step the list · Copy (in Server: on to Remote path) |
 | SCP line | `⌃R` · `⌫` (list) · `Esc` | Swap the direction (server and path kept) · Forget the highlighted path · Close the list (typed text back), then back |
-| Mark files on screen | `Esc` · `⌫` on an empty filter | Clear the filter, then back to the action list · Back to the list |
-| Mark files on screen (again, same folder) | `⌃A` | Marks made earlier in this folder come back (`2 marked · kept from before · ⌃A clears`): Esc never loses them, saving them to a set clears them; ⌃A clears the kept marks. Kept until Lens quits |
-| File set in the palette (Attach a file set…) | drag a row · `Space` / `⌘-click` · `⌃A` | Drag files into the mail (dragging a marked row takes every marked file; a set row in the pick list drags the whole set) · Mark (square checkbox, as in marking) · Mark every row shown |
+| File Sets | `Esc` · `⌫` on an empty filter | Clear the filter, then back to the action list · Back to the list |
+| File Sets (again, same folder) | `⌃A` | Marks made earlier in this folder come back (`2 marked · kept from before · ⌃A clears`): Esc never loses them, saving them to a set clears them; ⌃A clears the kept marks. Kept until Lens quits |
+| File set in the palette | drag a row · `Space` / `⌘-click` · `⌃A` | Drag files into the mail (dragging a marked row takes every marked file; a set row in the pick list drags the whole set) · Mark (square checkbox, as in marking) · Mark every row shown |
 | File set in the palette | `⏎` · `⌘C` · right-click · type · `Esc` | Copy the files (⌘V where files are accepted; in a terminal ⏎ types the quoted paths at the prompt instead) · Copy paths · Copy / Copy Paths / Show in Finder / Upload / Zip ▸ / Rename / Remove / Trash / Delete set · Filter · Clear the filter, then back (marks stay) |
 | File set in the palette | `⌫` · `⌘Z` | Remove the marked rows (or the cursor row) from the set, files stay on disk · Put back (the File Sets window's undo: ⌘Z in either undoes the last remove made in either). Going back is `Esc` only |
 | File Sets window | `⌃A` / `⌘A` · `⌘-click` · drag · right-click | Select all / some files; drag them out as the real files (missing / server files stay behind); right-click a set or rows for the palette's menu (Copy, Copy Paths, Show in Finder, Upload, Zip ▸, Rename / Remove, Move to Trash, Delete Set) |

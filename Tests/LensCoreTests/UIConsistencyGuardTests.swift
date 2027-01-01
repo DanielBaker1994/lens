@@ -227,15 +227,15 @@ struct UIConsistencyGuardTests {
         #expect(copy.contains("GrammarResults.read") && copy.contains("Executor.outlookHTML(file:") && copy.contains("webexMarkdown"), "copy buttons are produced from the saved file")
     }
 
-    @Test func attachFileSetLeadsTheEmailPalette() {
-        var c = AppContext()
-        c.bundleID = "com.microsoft.Outlook"
-        c.focusedEditable = true
-        c.focusedRole = "AXTextArea"
-        c.selectionReliable = true
-        c.capabilities.append(AppContext.fileSetsCapability)
-        #expect(ActionMatcher.items(ActionConfig.load(user: nil).actions, for: c).first?.action.id == "email-file-set",
-                "Attach a file set… must be row 1 in email once a set exists: see docs/UI-SURFACES.md §2.6")
+    /// File Sets (Tools row 4) is the one door: no app has a set row of its own, and its list opens, drags and uploads sets.
+    @Test func fileSetsIsTheOneDoor() {
+        let section = "docs/UI-SURFACES.md §2.6"
+        for a in ActionConfig.load(user: nil).actions {
+            #expect(!a.run.hasPrefix("lens:file-set") && !a.run.hasPrefix("lens:mark-files"), "\(a.id) is a second door to file sets: \(section)")
+        }
+        #expect(ToolRows.rows[3].id == ToolRows.fileSetsID, "File Sets is row 4 in every app: \(section)")
+        #expect(Self.lensApp.contains("run == ToolRows.fileSetsRun { openMarking()") && Self.lensApp.contains("func loadFinderFolder"), "File Sets lists the front app's files: \(section)")
+        #expect(Self.read("Sources/Lens/UI/Palette.swift").contains("setRowDrag("), "a set row drags out as all its files: \(section)")
     }
 
     @Test func noSurfaceMentionsHarper() {
@@ -364,7 +364,7 @@ struct UIConsistencyGuardTests {
     // MARK: 4c''. marks are kept per folder for the session, saving clears them (UI audit F2)
 
     @Test func marksAreKeptPerFolder() {
-        #expect((Self.body(of: "openMarking", in: Self.lensApp) ?? "").contains("keptMarks.restore("), "Mark files on screen must restore the folder's kept marks (docs/UI-SURFACES.md §2.3, UI audit F2)")
+        #expect((Self.body(of: "openMarking", in: Self.lensApp) ?? "").contains("keptMarks.restore("), "File Sets must restore the folder's kept marks (docs/UI-SURFACES.md §2.3, UI audit F2)")
         #expect((Self.body(of: "commitMarks", in: Self.lensApp) ?? "").contains("keptMarks.clear("), "saving marks to a set must clear the folder's kept marks")
         #expect(Self.read("Sources/Lens/UI/Palette.swift").contains("kept from before"), "the marking line must say the marks were kept from before")
     }
@@ -534,7 +534,7 @@ struct UIConsistencyGuardTests {
                         "docs/SHOWCASE.md feature matrix names “\(m.1)”, which no built-in action is called (DefaultActions.swift titles)")
             }
         }
-        #expect(named >= 13, "the guard found only \(named) action names in SHOWCASE's matrix: did its layout change?")
+        #expect(named >= 10, "the guard found only \(named) action names in SHOWCASE's matrix: did its layout change?")
     }
 
     @Test func showcaseImagesExist() {
@@ -655,7 +655,7 @@ struct UIConsistencyGuardTests {
         #expect(Pill.allCases.map(\.rawValue) == ["tools", "recent", "screenshots"], "Tab order: \(section)")
         #expect(Pill.allCases.map(\.title) == ["Tools", "Recent Files", "Recent Screenshots"], "one name per tab: \(section)")
         #expect(!HotkeySlot.allCases.map(\.rawValue).contains("shots"), "no `shots` hotkey slot (an old line is ignored): \(section)")
-        #expect(ToolRows.rows.map(\.title) == ["Create File", "Grammar fast…", "Chrome Tabs & Bookmarks", "SSH & SCP", "File Sets", "Format Text", "Quit a Stuck App"], "Tools rows 1–7, Pane Shot only under IN <TERMINAL>: \(section)")
+        #expect(ToolRows.rows.map(\.title) == ["Create File", "Grammar fast…", "Format Text", "File Sets", "Quit a Stuck App", "SSH & SCP", "Chrome Tabs & Bookmarks"], "Tools rows 1–7, Pane Shot only under IN <TERMINAL>: \(section)")
         #expect(ToolRows.rows.allSatisfy { !["shot-screenshot", "shot-screenshot-recents", "tools-recent-files"].contains($0.id) }, "no Screenshot / Recent rows in Tools: \(section)")
         for k in ["case .edit", "case .copyText", "case .copyMarkdown", "case .open", "case .openWith"] {
             #expect(recentApp.contains(k), "LensApp+Recent.swift does not handle `\(k)`: \(section)")
@@ -692,7 +692,7 @@ struct UIConsistencyGuardTests {
         let section = "docs/UI-SURFACES.md §3 `grammar-fast`"
         let palette = Self.read("Sources/Lens/UI/Palette.swift")
         let app = Self.lensApp
-        #expect(ToolRows.rows[1].id == GrammarFast.actionID && ToolRows.rows[2].id == ToolRows.chromeBookmarksID && ToolRows.rows[3].id == ToolRows.sshScpID, "Grammar fast… is row 2, Chrome Tabs & Bookmarks row 3, SSH & SCP row 4: \(section)")
+        #expect(ToolRows.rows[1].id == GrammarFast.actionID && ToolRows.rows[5].id == ToolRows.sshScpID && ToolRows.rows[6].id == ToolRows.chromeBookmarksID, "Grammar fast… is row 2, SSH & SCP row 6, Chrome Tabs & Bookmarks row 7: \(section)")
         #expect(palette.contains("grammarToolbar") && palette.contains("grammarRail") && palette.contains("grammarPrompt") && palette.contains("GrammarEngine.allCases"), "Palette lost the engine strip / history rail / prompt view: \(section)")
         let handle = Self.body(of: "handleGrammarFast", in: app) ?? ""
         for key in ["GrammarEngine.forNumber", "grammarShowPrompt", "grammarShowHistory", "newGrammar", "copyGrammar(nil)"] {

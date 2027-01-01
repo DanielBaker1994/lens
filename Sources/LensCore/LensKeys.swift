@@ -20,7 +20,7 @@ public enum KeyScope: String, CaseIterable, Sendable {
         case .recent: "Recent Files tab"
         case .screenshots: "Recent Screenshots tab"
         case .here: "Actions (from the Review Drawer)"
-        case .mark: "Marking files"
+        case .mark: "File Sets"
         case .fileSet: "A set's files"
         case .form: "SSH & SCP panel"
         case .grammarFast: "Grammar fast"
@@ -68,7 +68,7 @@ public enum LensKeys {
         r(.palette, "⌃Tab  ⌃⇧Tab  ← →", "Switch tab too (← → while the filter is empty)"), r(.palette, "⌘/", "The keys of this step"),
         r(.palette, "⌘C ⌘X ⌘V ⌘A ⌘Z ⇧⌘Z", "Edit keys, in every field"), r(.palette, "⌃W", "Delete the word before the cursor"),
         r(.tools, "⏎", "Run the row"),
-        r(.tools, "1–9  ⌘1–⌘9", "Run row 1–9 at once: 1 Create File, 2 Grammar fast…, 3 Chrome Tabs & Bookmarks, 4 SSH & SCP, 5 File Sets, 6 Format Text, 7 Quit a Stuck App; 8, 9… are this app's rows under “IN <APP>” (in a terminal with Rex that includes Pane Shot; the filter finds both)"),
+        r(.tools, "1–9  ⌘1–⌘9", "Run row 1–9 at once: 1 Create File, 2 Grammar fast…, 3 Format Text, 4 File Sets, 5 Quit a Stuck App, 6 SSH & SCP, 7 Chrome Tabs & Bookmarks; 8, 9… are this app's rows under “IN <APP>” (in a terminal with Rex that includes Pane Shot; the filter finds both)"),
         r(.tools, "⌘Y", "Activity"), r(.tools, "⌃C  ⌘C", "Copy the full path of a path row (⌘C with an empty filter)"),
         r(.here, "⌘Y", "Activity"), r(.here, "⌃C  ⌘C", "Copy the full path of a path row (⌘C with an empty filter)"),
         r(.recent, "Space", "Mark the row (with a filter typed: press ↑ ↓ first to give the list the keyboard)"), r(.recent, "⌃A", "Mark every row shown (⌘A only selects the filter's text); more than 10 files to open, attach, paste or forget ask first: ⏎ again, Esc cancels"),
@@ -81,8 +81,8 @@ public enum LensKeys {
         r(.screenshots, "⌘E", "Open in Screenshot Editor (2+ marked open stacked and numbered on the left, like Hyper+X; ⌘M does the same)"), r(.screenshots, "⌘K  right-click", "Actions: Open · Open With… · Reveal in Finder · Copy · Pictures · Organize"),
         r(.screenshots, "⌘⇧P", "Show / hide the large picture on the right (thumbnails | preview; on by default)"), r(.screenshots, "⌘T", "Copy the text from the picture"), r(.screenshots, "⌘⇧M", "Copy as Markdown"),
         r(.screenshots, "⌘⇧R  ⌘R  ⌘⇧C  ⌃C", "Reveal · Rename in place (stem selected, ⏎ renames, Esc cancels) · Copy file · Copy path (no Forget: the list is the folder)"),
-        r(.mark, "Space  Tab", "Mark and step (⇧ steps up)"), r(.mark, "⌃A", "Mark every row shown"), r(.mark, "⏎", "Add the marks to the set"),
-        r(.mark, "⌃U", "Upload the marks"), r(.mark, "→ ←", "Open / close a folder (Upload)"),
+        r(.mark, "Space  Tab", "Mark and step (⇧ steps up)"), r(.mark, "⌃A", "Mark every row shown"), r(.mark, "⏎", "Save the marks to a set (on a set: open it)"),
+        r(.mark, "⌃U", "Upload the marks"), r(.mark, "→ ←", "Open a set; open / close a folder (Upload)"),
         r(.fileSet, "Space", "Mark the row"), r(.fileSet, "⌫", "Take out of the set (the files stay)"), r(.fileSet, "⌘Z", "Undo"), r(.fileSet, "⌃A", "Mark every row shown"),
         r(.fileSet, "⌘C", "Copy the paths"),
         r(.form, "⏎", "Connect / run (SSH to server… with that session already open: switch to it, nothing is closed)"), r(.form, "⌘⏎", "Replace the open Rex session of that server with a fresh one (SSH)"),

@@ -1,4 +1,4 @@
-# filesets: Mark files on screen in Terminal → a file set → the File Sets window → drag the real files into Finder.
+# filesets: File Sets over Terminal → a file set → the File Sets window → drag the real files into Finder.
 # Real keys throughout: ⌘L + typed globs/rejects (a space typed into the filter must stay a space), ⌃A marks only the
 # rows the filter shows, Space/Tab mark the row under the cursor, ⏎ saves; then a file is deleted while the window is
 # open (it must stay listed, marked missing, not dragged, not zipped).
@@ -34,7 +34,7 @@ sleep 3
 ~/lens/bin/typekeys $'find docs -type f\n'; sleep 1.2
 
 # 1. the row, then the marking view with every file on screen
-L dev-run terminal-mark-files; waitlog "mark: [0-9]+ files on screen" 10
+L dev-run tool-file-sets; waitlog "mark: [0-9]+ files on screen" 10
 line=$(new | grep "mark: .* files on screen" | tail -1); echo "$line"
 n=$(echo "$line" | sed -E 's/.*mark: ([0-9]+) files.*/\1/')
 check "marking view lists the 8 files and folders on screen (got $n)" '[ "$n" = 8 ]'
@@ -61,7 +61,7 @@ check "set holds nothing the filter hid" '! has PRODUCT.pdf && ! has Makefile'
 #    filter ("pdf !review"), ⌃A marks the 2 shown rows (Makefile stays marked, hidden), ⏎ adds all 3 to marktest
 sleep 1.5
 open -a Terminal; sleep 0.8
-L dev-run terminal-mark-files; waitlog "mark: [0-9]+ files on screen" 10
+L dev-run tool-file-sets; waitlog "mark: [0-9]+ files on screen" 10
 ~/lens/bin/typekeys 'Make'; sleep 0.4
 ~/lens/bin/keytap 48; sleep 0.3              # Tab: mark Makefile
 ~/lens/bin/keytap 53; sleep 0.3              # Esc: clear the filter, marks stay
@@ -81,7 +81,7 @@ check "adding to an existing set from Save to… (3 new)" 'new | grep "mark: sav
 # 3b. the same files again: Save to… shows "all already in it" and ⏎ there saves nothing
 before=$(sets | grep -c '"path"')
 open -a Terminal; sleep 0.8
-L dev-run terminal-mark-files; waitlog "mark: [0-9]+ files on screen" 10
+L dev-run tool-file-sets; waitlog "mark: [0-9]+ files on screen" 10
 ~/lens/bin/keytap 37 cmd; sleep 0.3; ~/lens/bin/typekeys '*.png'; sleep 0.4
 ~/lens/bin/keytap 0 ctrl; sleep 0.3; ~/lens/bin/keytap 125; sleep 0.2
 n0=$(new | grep -c "mark: saved")
@@ -132,7 +132,7 @@ check "the missing file was not dragged" '[ ! -e $DROP/PRODUCT.pdf ]'
 check "originals are still in place (copied, not moved)" '[ -f $M/Makefile ] && [ -f $M/PRODUCT.png ] && [ -f $M/docs/SHOWCASE.png ]'
 check "drag logged from the window" 'new | grep -q "sets: drag out: 4 file"'
 
-# 6b. the set in the palette over Finder (what Attach a file set… shows over a mail): drag one row into the folder
+# 6b. the set in the palette over Finder (what opening a set shows over a mail): drag one row into the folder
 rm -f $DROP/*; sleep 0.5
 open $DROP; sleep 1.5
 L sets attach marktest; waitlog "sets: palette: marktest" 6

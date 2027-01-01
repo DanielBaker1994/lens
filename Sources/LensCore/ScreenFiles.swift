@@ -359,7 +359,7 @@ public struct FileMarks: Sendable, Equatable {
     }
 }
 
-/// Marks kept per folder for the session (UI audit F2, Q2 = a): leaving Mark files on screen / SCP local → remote
+/// Marks kept per folder for the session (UI audit F2, Q2 = a): leaving File Sets / SCP local → remote
 /// (Esc, a click away, an upload) keeps them; reopening in the same folder (`/Users/me/src`, or `host:/srv/x` in an ssh
 /// pane) marks them again; saving them to a set clears that folder. Memory only: an app restart forgets them.
 /// Usage: `kept.keep(marks, folder: f)` … `let n = kept.restore(into: &fresh, folder: f)`

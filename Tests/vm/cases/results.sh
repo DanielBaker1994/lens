@@ -33,7 +33,7 @@ check "Activity opened: nothing unseen (pip clears)" '! L jobs --json | grep -q 
 
 # 3. Copy in a set's view: a step that stays, Esc back to the set
 printf '{"sets":[{"name":"results","created":"2026-12-08T15:45:09Z","updated":"2026-12-08T15:45:09Z","items":[{"added":"2026-12-08T15:45:09Z","isFolder":false,"path":"%s/lens/marktest/Makefile"},{"added":"2026-12-08T15:45:09Z","isFolder":false,"path":"%s/lens/marktest/README.md"}]}]}' $HOME $HOME > $LENS_SETS
-focusbody; L dev-run email-file-set; sleep 1.5; L dev-choose results; sleep 1.2
+focusbody; L dev-run tool-file-sets; sleep 1.5; ~/lens/bin/keytap 36; sleep 1.2
 ~/lens/bin/keytap 0 cmd; sleep 0.2; ~/lens/bin/keytap 36; sleep 3
 shot results-4-copied
 check "the copy ends in a step that stays" 'new | grep -q "result step (stays): Copied 2 files"'

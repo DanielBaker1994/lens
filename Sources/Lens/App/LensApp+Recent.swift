@@ -427,7 +427,7 @@ extension LensApp {
             model.marks.toggleAllShown()
             model.markUpload = false
             model.markFolder = nil
-            model.marksFromFinder = true   // the marks are not a folder's: nothing is kept for later
+            model.marksFromRecent = true   // the marks are not a folder's: nothing is kept for later
             Log.info("recent", "\(files.count) file(s) → Save to…")
             openSaveTo()
         case .upload:

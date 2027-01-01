@@ -157,7 +157,7 @@ struct GrammarHistoryRunTests {
 
 @Suite("Grammar · Tools rows 1–7 never move")
 struct ToolsRowsStayTests {
-    static let rowIDs = ["tool-create-file", "grammar-fast", "tool-chrome-bookmarks", "tool-ssh-scp", "tool-file-sets", "tool-format-text", "tool-find-window"]
+    static let rowIDs = ["tool-create-file", "grammar-fast", "tool-format-text", "tool-file-sets", "tool-find-window", "tool-ssh-scp", "tool-chrome-bookmarks"]
 
     @Test(arguments: [
         ("com.microsoft.Outlook", nil), ("Cisco-Systems.Spark", nil), ("com.google.Chrome", "https://outlook.office.com/mail/0/"),

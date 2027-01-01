@@ -1,5 +1,5 @@
 # filesets-scp: upload what you marked, and a whole file set, to a server over the loopback alias `selftest`.
-# Terminal shows `ls`; Mark files on screen; filter '*.png', ⌃A, ⌃U → host → folder; then the one upload row
+# Terminal shows `ls`; File Sets; filter '*.png', ⌃A, ⌃U → host → folder; then the one upload row
 # "SCP local → remote" (the same picker, ⏎ uploads). Files must land, a deleted file must not be offered.
 # Needs the ssh alias `selftest` (Tests/vm/README.md). Usage: Tests/vm/lens-vm run filesets-scp 180
 . ~/lens/bin/g.sh
@@ -30,7 +30,7 @@ open -a Terminal ~/lens/scptest.command; sleep 3
 ~/lens/bin/typekeys $'ls\n'; sleep 1.2
 
 # 1. mark the two PNGs, ⌃U → selftest → folder: one scp
-L dev-run terminal-mark-files; waitlog "mark: [0-9]+ files on screen" 10
+L dev-run tool-file-sets; waitlog "mark: [0-9]+ files on screen" 10
 ~/lens/bin/keytap 37 cmd; sleep 0.3
 ~/lens/bin/typekeys '*.png'; sleep 0.5
 ~/lens/bin/keytap 0 ctrl; sleep 0.3                     # ⌃A: the 2 shown

@@ -250,7 +250,7 @@ final class FileSetWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NS
         undoButton.isHidden = !library.canUndo   // the store the palette's ⌘Z uses too
         revealButton.isHidden = lastZip == nil
         if selectedName == nil {
-            statusLabel.stringValue = "Mark files in a terminal (⇪ space › Mark files on screen…) or drop files here."
+            statusLabel.stringValue = "Mark files in Hyper+S › File Sets (over a terminal or Finder), or drop files here."
         } else if statusLabel.stringValue.isEmpty {
             statusLabel.stringValue = FileSetWindowLevel.idleStatus
         }

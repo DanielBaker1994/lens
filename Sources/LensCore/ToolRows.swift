@@ -22,32 +22,31 @@ public enum ToolRows {
         public var keywords: [String] = []
     }
 
-    /// Tools row 3: Google Chrome open tabs + bookmarks view (`.chrome`, `ChromeView`).
+    /// Tools row 7: Google Chrome open tabs + bookmarks view (`.chrome`, `ChromeView`).
     public static let chromeBookmarksID = "tool-chrome-bookmarks"
     public static let chromeBookmarksRun = "lens:chrome-view"
-    /// Tools row 4: the SSH / SCP ↓ / SCP ↑ panel (`SSHPanelMode`).
+    /// Tools row 6: the SSH / SCP ↓ / SCP ↑ panel (`SSHPanelMode`).
     public static let sshScpID = "tool-ssh-scp"
     public static let sshScpRun = "lens:ssh-scp"
-    /// Tools row 5: saved marked file lists (`lens:file-sets` picker → `.fileSet(name)`).
+    /// Tools row 4, the one door to file sets: the front app's files (terminal screen, Finder folder) to mark, then the saved sets (`.mark`).
     public static let fileSetsID = "tool-file-sets"
-    public static let fileSetsRun = "lens:file-set-open"
-    public static let fileSetsPick = "lens:file-sets"
+    public static let fileSetsRun = "lens:file-sets"
 
     /// The Tools list: rows 1–7 are what bare `1`–`9` / `⌘1`–`⌘9` run, always in this order.
     /// The rows of the app in front follow as 8, 9… (`PaletteModel.sections`).
     public static let rows: [Row] = [
         Row(pill: .tools, id: "bansho-filefast", title: "Create File", command: "filefast", icon: "doc.badge.plus", detail: "paste text, save it as a file", tool: .createFile),
         Row(pill: .tools, id: GrammarFast.actionID, title: GrammarFast.title, command: "grammar-fast", icon: "wand.and.sparkles", detail: GrammarFast.detail),
-        Row(pill: .tools, id: chromeBookmarksID, title: "Chrome Tabs & Bookmarks", command: "chrome-bookmarks", icon: "bookmark", detail: "search open tabs & bookmarks · jump or open",
-            keywords: ["bookmark", "bookmarks", "tab", "tabs", "url", "open", "site", "link"]),
-        Row(pill: .tools, id: sshScpID, title: "SSH & SCP", command: "ssh-scp", icon: "terminal", detail: SSHPanelMode.stripTitle,
-            keywords: ["ssh", "scp", "connect", "login", "server", "shell", "panes", "rex", "download", "fetch", "pull", "get", "upload", "send", "put", "remote", "local"]),
-        Row(pill: .tools, id: fileSetsID, title: "File Sets", command: "file-sets", icon: "folder.badge.plus", detail: "saved marked file lists · drag, copy, upload",
-            keywords: ["sets", "marked", "files", "lists", "screen", "saved", "recent"]),
         Row(pill: .tools, id: "tool-format-text", title: "Format Text", command: "format-text", icon: "text.alignleft", detail: FormatTextMode.stripTitle, tool: .formatText,
             keywords: ["format", "pretty", "print", "json", "xml", "table", "grep", "sql", "in", "text", "list", "csv", "timestamp", "trunc", "interval", "between", "time"]),
+        Row(pill: .tools, id: fileSetsID, title: "File Sets", command: "file-sets", icon: "folder.badge.plus", detail: "mark files here · open, drag, upload a set",
+            keywords: ["sets", "set", "mark", "marked", "files", "lists", "screen", "saved", "recent", "attach", "drag", "drop", "collect", "group", "finder", "glob"]),
         Row(pill: .tools, id: "bansho-find-window", title: FindWindow.title, command: "find-window", icon: "macwindow", detail: FindWindow.detail, tool: .findWindow,
             keywords: FindWindow.keywords),
+        Row(pill: .tools, id: sshScpID, title: "SSH & SCP", command: "ssh-scp", icon: "terminal", detail: SSHPanelMode.stripTitle,
+            keywords: ["ssh", "scp", "connect", "login", "server", "shell", "panes", "rex", "download", "fetch", "pull", "get", "upload", "send", "put", "remote", "local"]),
+        Row(pill: .tools, id: chromeBookmarksID, title: "Chrome Tabs & Bookmarks", command: "chrome-bookmarks", icon: "bookmark", detail: "search open tabs & bookmarks · jump or open",
+            keywords: ["bookmark", "bookmarks", "tab", "tabs", "url", "open", "site", "link"]),
     ]
 
     /// Pane Shot is not a global Tools row: it is offered only under `IN <APP>` while a terminal is in front (`paneShotAction`).
@@ -55,7 +54,7 @@ public enum ToolRows {
                                         detail: "a Rex pane as a picture", needsRex: true, toShotHelper: true)
 
     /// Pane Shot as a palette action, only when `bundleID` is a terminal (Terminal / Rex / Ghostty / iTerm2 / Warp…) and Rex was found; else nil.
-    /// Usage: `ToolRows.paneShotAction(bundleID: ctx.bundleID, rex: true)` → the row to add beside `Mark files on screen…`
+    /// Usage: `ToolRows.paneShotAction(bundleID: ctx.bundleID, rex: true)` → the row to add under `IN <APP>`
     public static func paneShotAction(bundleID: String, rex: Bool) -> Action? {
         guard rex, DefaultActions.terminalIDs.contains(bundleID) else { return nil }
         let r = paneShotRow
@@ -67,7 +66,7 @@ public enum ToolRows {
     /// The one-line detail of a row. `id` is the palette row's action id (`Row.tool?.rowID ?? Row.id`).
     public static func detail(id: String) -> String { (rows + [paneShotRow]).first { ($0.tool?.rowID ?? $0.id) == id }?.detail ?? "" }
 
-    /// The rows of one pill as palette actions (only Tools has any; the Recent tabs are native file lists, `RecentPillView`; SSH & SCP is row 3 and opens the panel, `SSHPanelMode`).
+    /// The rows of one pill as palette actions (only Tools has any; the Recent tabs are native file lists, `RecentPillView`; SSH & SCP is row 6 and opens the panel, `SSHPanelMode`).
     public static func actions(for pill: Pill, rex: Bool) -> [Action] {
         rows.filter { $0.pill == pill && (rex || !$0.needsRex) }.map { r in
             let run: String
@@ -77,7 +76,6 @@ public enum ToolRows {
             else if r.id == fileSetsID { run = fileSetsRun }
             else { run = r.tool?.run ?? ShotHelper.runPrefix + r.command }
             var a = Action(id: r.tool?.rowID ?? r.id, title: r.title, run: run)
-            if r.id == fileSetsID { a.pick = fileSetsPick }
             a.icon = r.icon
             a.keywords = r.keywords
             return a

@@ -113,8 +113,8 @@ import Foundation
     @Test func theRowSaysItQuitsTheWholeApp() {
         #expect(FindWindow.title == "Quit a Stuck App" && PasteTool.findWindow.title == "Quit a Stuck App")
         #expect(FindWindow.detail == "point at its window; quits the whole app")
-        let row = ToolRows.rows[6]
-        #expect(row.title == "Quit a Stuck App" && row.detail == FindWindow.detail && row.tool == .findWindow, "still Tools row 7")
+        let row = ToolRows.rows[4]
+        #expect(row.title == "Quit a Stuck App" && row.detail == FindWindow.detail && row.tool == .findWindow, "Tools row 5")
         #expect(row.keywords.contains("find window") && row.keywords.contains("kill"))
         #expect(ToolRows.detail(id: "tool-find-window") == FindWindow.detail)
         let c = FindWindow.Candidate(kind: .underPointer, pid: 7, app: "Pages", title: "", size: "", note: "")
@@ -170,7 +170,7 @@ import Foundation
         #expect(LensKeys.rows(for: .grammarFast).map(\.keys).contains("Tab  ⇧Tab"))
         #expect(LensKeys.rows(for: .grammarFast).map(\.keys).contains("⌃C  ⌘⇧C") && LensKeys.rows(for: .grammarFast).map(\.keys).contains("⌘P"))
         let tools = LensKeys.rows(for: .tools).map(\.does).joined()
-        #expect(tools.contains("3 Chrome Tabs & Bookmarks") && tools.contains("5 File Sets") && tools.contains("7 Quit a Stuck App") && tools.contains("Pane Shot") && !tools.contains("7 Pane Shot"))
+        #expect(tools.contains("3 Format Text") && tools.contains("4 File Sets") && tools.contains("5 Quit a Stuck App") && tools.contains("7 Chrome Tabs & Bookmarks") && tools.contains("Pane Shot") && !tools.contains("7 Pane Shot"))
     }
 
     @Test func filterPicksTheMode() {

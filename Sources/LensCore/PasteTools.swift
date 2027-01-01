@@ -247,7 +247,7 @@ public enum PrettyPrint {
 
 public enum FindWindow {
     public static let countdownSeconds = 2
-    /// Tools row 7. It ends the WHOLE app (SIGTERM, then SIGKILL), not one window: the name and detail say so. `find window` stays a search keyword.
+    /// Tools row 5. It ends the WHOLE app (SIGTERM, then SIGKILL), not one window: the name and detail say so. `find window` stays a search keyword.
     public static let title = "Quit a Stuck App"
     public static let detail = "point at its window; quits the whole app"
     public static let keywords = ["find window", "kill", "force", "frozen", "hung"]

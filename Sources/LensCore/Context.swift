@@ -35,6 +35,8 @@ public struct AppContext: Sendable, Codable, Equatable {
     public var capabilities: [String] = []
     /// Finder selected file paths (from Accessibility when available).
     public var selectedFiles: [String] = []
+    /// The folder Finder's front window shows (nil: a search, Recents, no window).
+    public var finderFolder: String?
     /// True when Finder answered the selected-files query (so empty really means nothing selected).
     public var selectedFilesReliable = false
     /// Terminal context (from `rex` when available): active pane's working directory and ssh host.
@@ -78,12 +80,8 @@ public struct AppContext: Sendable, Codable, Equatable {
         if inRemoteShell || hasSavedRemoteDirs { capabilities.append(Self.downloadCapability) }
     }
 
-    /// `capabilities` entry set when the terminal screen shows files or folders (gates "Mark files on screen…").
-    public static let screenFilesCapability = "screen-files"
     /// Set when a local (not ssh) terminal screen shows files: gates "SCP local → remote".
     public static let localScreenFilesCapability = "local-screen-files"
-    /// `capabilities` entry set when at least one file set exists (gates "Attach a file set…").
-    public static let fileSetsCapability = "file-sets"
     /// the orb found writing issues in the field in front (the palette's "Review N issues" row)
     public static let writingIssuesCapability = "writing-issues"
 
@@ -135,10 +133,9 @@ public struct AppContext: Sendable, Codable, Equatable {
         }
         var seen = Set<Entity>()
         entities = all.filter { seen.insert($0).inserted }
-        capabilities.removeAll { $0 == Self.screenFilesCapability || $0 == Self.localScreenFilesCapability }
-        if !screenFiles(home: home, kind: { p in fileExists(p) ? (isFolder(p) ? .folder : .file) : nil }).isEmpty {
-            capabilities.append(Self.screenFilesCapability)
-            if !inRemoteShell { capabilities.append(Self.localScreenFilesCapability) }
+        capabilities.removeAll { $0 == Self.localScreenFilesCapability }
+        if !remote, !screenFiles(home: home, kind: { p in fileExists(p) ? (isFolder(p) ? .folder : .file) : nil }).isEmpty {
+            capabilities.append(Self.localScreenFilesCapability)
         }
         updateDownloadCapability()
     }
